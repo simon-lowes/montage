@@ -28,10 +28,12 @@
 #   <dir>/sadie-ku100    binaural ambisonics (MONTAGE_HRTF_DIR; SADIE II's KU100 HRIRs, Apache-2.0; only with --hrtf)
 #   <dir>/translate      Translate Captions and Transcript (MONTAGE_TRANSLATION_MODELS; Opus-MT, CC-BY-4.0: English to
 #                                           German and back, 270 MB each, only with --translation; other pairs download
-#                                           on first use, pinned in src/media/TranslationModels.inc)
+#                                           on first use, pinned in src/media/TranslationModels.inc. --interface-
+#                                           translations adds English to each language Montage's interface ships in
+#                                           (translations/*.ts), 280-360 MB each, for scripts/draft-translations.sh)
 #
 #   scripts/fetch-models.sh [dir] [--voice-clone] [--stems] [--dme|--dme-all] [--hrtf] [--lipsync] [--bwe|--bwe-test]
-#                           [--translation]   (default: ./models)
+#                           [--translation] [--interface-translations]   (default: ./models)
 set -euo pipefail
 VOICE_CLONE=0
 ALL_STEMS=0
@@ -42,7 +44,7 @@ BWE=0
 TRANSLATION=0
 ARGS=()
 for a in "$@"; do
-  if [ "$a" = "--voice-clone" ]; then VOICE_CLONE=1; elif [ "$a" = "--stems" ]; then ALL_STEMS=1; elif [ "$a" = "--dme" ]; then DME=1; elif [ "$a" = "--dme-all" ]; then DME=2; elif [ "$a" = "--hrtf" ]; then HRTF=1; elif [ "$a" = "--lipsync" ]; then LIPSYNC=1; elif [ "$a" = "--bwe" ]; then BWE=2; elif [ "$a" = "--bwe-test" ]; then BWE=1; elif [ "$a" = "--translation" ]; then TRANSLATION=1; else ARGS+=("$a"); fi
+  if [ "$a" = "--voice-clone" ]; then VOICE_CLONE=1; elif [ "$a" = "--stems" ]; then ALL_STEMS=1; elif [ "$a" = "--dme" ]; then DME=1; elif [ "$a" = "--dme-all" ]; then DME=2; elif [ "$a" = "--hrtf" ]; then HRTF=1; elif [ "$a" = "--lipsync" ]; then LIPSYNC=1; elif [ "$a" = "--bwe" ]; then BWE=2; elif [ "$a" = "--bwe-test" ]; then BWE=1; elif [ "$a" = "--translation" ]; then TRANSLATION=1; elif [ "$a" = "--interface-translations" ]; then TRANSLATION=2; else ARGS+=("$a"); fi
 done
 DIR=${ARGS[0]:-models}
 sha256() { if command -v sha256sum > /dev/null; then sha256sum "$1" | cut -d' ' -f1; else shasum -a 256 "$1" | cut -d' ' -f1; fi; }
@@ -271,7 +273,7 @@ slr-ussr.xml 1fd6acc8a8f40373379bea2899ffd96fc34b22d9b044d0474dabd4c89af44efb
 slr-vivitar.xml c5c67e3fe38e8fa19044acadc7730047690435f66aac563f55ffe04997a88111
 slr-zeiss.xml 49aa211a41fd5fe391d26af5fa65bdf9428d60863ffff15d3916fa1c520dc101
 LENSES
-if [ "$TRANSLATION" = 1 ]; then
+if [ "$TRANSLATION" != 0 ]; then
   # Opus-MT (Jörg Tiedemann and Santhosh Thottingal, University of Helsinki, CC-BY-4.0) in Xenova's ONNX exports with
   # 4-bit weights, at the revisions src/media/TranslationModels.inc pins; one folder per direction, as the app keeps them.
   opus() {  # from, to, revision, encoder, decoder, source.spm, vocab.json and config.json SHA-256s
@@ -288,6 +290,27 @@ if [ "$TRANSLATION" = 1 ]; then
   opus de en 399dfd68706739fffd503f876093e455ae268a06 7efef0b87af0e3a44a626b627cbf39fb46a47c75a921c25dea284c1c5caad736 \
     64fc295f689ed834934848d48f4077e87bb5672fab89a7ad273fd5a7ece673bf bbd1f495eea99c8e21ae086d9146e0fa7b096c3dfdd9ba07ab8b631889df5c9b \
     d5acea957b265a78554999144459c5e391e0df525864edc8287bc090290baa44 6754743ec4754957d8552dad869d1314f3af6626b67446ec4cebe5e2fbaa0fc4
+  if [ "$TRANSLATION" = 2 ]; then
+    # English to the other languages the interface ships in (translations/montage_<language>.ts), for its drafts.
+    opus en fr 28726206f80896b90035bd99cccd5cc1e151f916 2b001395e7b4a9455ecc138e275742cf6acbb75fd71989601aeae661649bc278 \
+      989ceb6b14ff14e8724d4cdb93395af6bf8c0eb702d7ea08026054611e43fbc2 173e9f493a668fe396d599e28d414a201193094e6ffd7a4678e5aab0f6d3d838 \
+      f2ba9c69ae20f96b8bd821239a9152be422394f980350b77907cffc183db5f2d b522b73fcc86f77981349c1df2a2e041eed0dbcbea4acf2635019cf21d51ffc0
+    opus en es 4b002a4c7edd54a7ced58877258b87f7efd3f892 1b9e2244529875fce98a97098b25fd72b7c391452b9166e6937d4d54a1c52468 \
+      9f8e01e980522aa0cede657675b8b128f631a9e8688dcf862c5ff4e78b0caa62 4dd547c24816a335e7b0b2e63376a8f1b3cbfc671eda5ab808dd44fdadaa8791 \
+      b074b4cca0036ade5a39ea97faabd534e1015482c480fc2cb02c6481983eb163 499eae1f97eeba63172fc884f92fd727ae803b7ceb79c0f653aa4b011152af2f
+    opus en it 075406e3c8c2c30634d4a1bd8f00c21d9e162011 f3cea818e78342e0246888753888e19b2ad3dc3f0a2ff6cea490814574e0d7ce \
+      88fb85030cfeed728308663acc7e0390ff1d5808f688b03968efd24076a6dd15 2efff2c37e51842c2817a6770280979b5dd803cebbe2928e576d42a888f89537 \
+      40c98ffc0013f2f09ed9127418131738ad9c2de4d8f7f52d52532332bb2bf78c 1cf40ab3aa16e8b6ea7c9766981de1da705a161564c0d5ad187c1e62e5c8ee85
+    opus en ru e050376e960175e8ddc5cff85025dc8436cddd68 3a394fdf6381ca74d540b3827e87df0eeefccea83e6b87e2672524681e18b501 \
+      cc12658786a05976abfa4ed6ebd999196371b0e62dc9baba90f6c016c00fa44c 16bebef1389a0b8ab452772c4e35b9e605e5713f8ac7baa71ca701394eaa086d \
+      5cf0d95d930d8d3e783c9e2f46a72f08b43a18060dab4ddefbcb66a733efedcb db16bf0ea7bac239273214c3b9ab44577884227371a9a25e0191b7baf8d6f167
+    opus en zh 046f55aec303cdee3e0318604406d4df20f1e8ea b3919f14c6eeffc80476e6c2fb6a7ff445e9ee8d8fb7ed2df72e230b64b30c4f \
+      ad15e25e9577dc54076d667e10cc56bd5f16c02f8a606a34ba8084298f6242b3 5775ddc9e3ff2fae91554da56468ad35ff56edaba870fea74447bc7234bfdaa8 \
+      22c957348eed495ee925afc40a36da3e387c8a34a734c8486967c2dca271613e 4727d1229a04f95bf6f39abf949d8080615433d99d6ebd85f81c09edd247d5fa
+    opus en ar 034a684356c19021a187cda4d7f823298b913921 a69612da382d17330034ebbbdab83da4da158db3249536aa121ed3edd240d8d5 \
+      f0cc51086074ba7d5bf32967b09eac3fa14ed30a83fb3508bc5fcb1be65e44dc 81ac8f4d4ee271f4109eac67560a31f9c2d555463ba5eb95c32c6deee8ae819d \
+      8b74af9e4c1ec122b8d06362db6c38795e10ca2b0156b2110cf08d4716744b76 8135d646cd810090349e8833b7ba593ac3b72d632f8858cb34925bdbcb6a1bea
+  fi
   echo "Translation models: MONTAGE_TRANSLATION_MODELS=$DIR/translate"
 fi
 # SADIE II's KU100 dummy head (University of York, zenodo.org/records/12092466; media/Sofa.cpp names the same file).

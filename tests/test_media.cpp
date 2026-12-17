@@ -46859,7 +46859,8 @@ private slots:
 
     void interfaceTranslationDrafts() {
         // Machine drafts for Montage's own interface: untranslated texts get one, still unfinished for review; finished
-        // translations, rich text and plural forms are left alone; placeholders must survive and the mnemonic comes back.
+        // translations are left alone; placeholders must survive and the mnemonic comes back; rich text goes a run of words
+        // at a time, and a plural's draft fills each of its forms.
         const std::string ts = R"(<?xml version="1.0" encoding="utf-8"?>
 <!DOCTYPE TS>
 <TS version="2.1" language="de">
@@ -46918,21 +46919,31 @@ private slots:
         QCOMPARE(before.messages, 9);
         QCOMPARE(before.finished, 1);
         QCOMPARE(before.existing, 0);
-        std::vector<std::string> asked;
+        std::vector<std::vector<std::string>> asked;
+        std::map<std::string, std::string> german = {{"Open Project…", "Projekt öffnen."}, {"Exported %1 to %2", "% 1 nach% 2 exportiert"},
+                                                     {"Lost %1", "Verloren"}, {"Lost", ""}, {", %1 selected ", "%1 ausgewählt."},
+                                                     {"Search and Replace", "Suchen &Ersetzen"}, {"Bold", "Fett"}, {"%n clips", "%n Clips"},
+                                                     {"Black & White", "Schwarz & Weiß"}};
         auto fake = [&](const std::vector<std::string>& in, std::vector<std::string>& out) {
-            asked = in;
-            out = {"Projekt öffnen.", "% 1 nach% 2 exportiert", "Verloren", "%1 ausgewählt.", "Suchen &Ersetzen", "Schwarz & Weiß"};
+            asked.push_back(in);
+            out.clear();
+            for (const std::string& t : in) out.push_back(german.count(t) ? german.at(t) : t);
             return true;
         };
         std::string out, err;
         InterfaceDraftStats st;
         QVERIFY2(draftInterfaceTranslation(ts, fake, out, &st, 0, &err), err.c_str());
-        // The mnemonic is taken off before translating (an engine name's "&" is a word); rich text and plurals are not
-        // sent.
-        QCOMPARE(asked, (std::vector<std::string>{"Open Project…", "Exported %1 to %2", "Lost %1", ", %1 selected ", "Search and Replace",
-                                                  "Black & White"}));
-        QCOMPARE(st.drafted, 5);
-        QCOMPARE(st.skipped, 3);  // rich text, plural forms, and the draft that lost %1
+        // The mnemonic is taken off before translating (an engine name's "&" is a word); rich text goes without its tags,
+        // a plural as the plural ("(s)" written out).
+        // A draft that lost a placeholder is tried again, the words around it on their own: here no better.
+        QCOMPARE(asked, (std::vector<std::vector<std::string>>{{"Open Project…", "Exported %1 to %2", "Lost %1", ", %1 selected ", "Search and Replace",
+                                                                "Bold", "%n clips", "Black & White"},
+                                                               {"Lost"}}));
+        QCOMPARE(st.drafted, 7);
+        QCOMPARE(st.skipped, 1);  // the draft that lost %1
+        QVERIFY2(out.find("<translation type=\"unfinished\">&lt;b&gt;Fett&lt;/b&gt;</translation>") != std::string::npos, out.c_str());
+        QVERIFY2(out.find("<translation type=\"unfinished\">\n            <numerusform>%n Clips</numerusform>\n            <numerusform>%n Clips</numerusform>\n"
+                          "        </translation>") != std::string::npos, out.c_str());
         QVERIFY2(out.find("<translation type=\"unfinished\">&amp;Projekt öffnen…</translation>") != std::string::npos, out.c_str());
         QVERIFY(out.find("<translation type=\"unfinished\">%1 nach %2 exportiert</translation>") != std::string::npos);  // (put together)
         QVERIFY(out.find("<translation type=\"unfinished\">, %1 ausgewählt </translation>") != std::string::npos);
@@ -46942,7 +46953,7 @@ private slots:
         QVERIFY2(out.find("<translation type=\"unfinished\">Suchen &amp;&amp;Ersetzen</translation>") != std::string::npos, out.c_str());
         QVERIFY(out.find("Verloren") == std::string::npos);
         const InterfaceDraftStats after = interfaceTranslationStatus(out);
-        QCOMPARE(after.existing, 5);
+        QCOMPARE(after.existing, 7);
         QCOMPARE(after.finished, 1);
         // Drafting again changes nothing: drafts are not redone.
         std::string again;
@@ -46952,6 +46963,37 @@ private slots:
         }, again, &st));
         QCOMPARE(again.find("x %1") != std::string::npos, true);  // (only "Lost %1" is still open)
         QCOMPARE(st.drafted, 1);
+        // The second try at a placeholder: "Lost %1" as "Verloren %1".
+        german["Lost"] = "Verloren";
+        asked.clear();
+        QVERIFY(draftInterfaceTranslation(out, fake, again, &st));
+        QCOMPARE(asked, (std::vector<std::vector<std::string>>{{"Lost %1"}, {"Lost"}}));
+        QCOMPARE(st.drafted, 1);
+        QVERIFY2(again.find("<translation type=\"unfinished\">Verloren %1</translation>") != std::string::npos, again.c_str());
+        {
+            // Signs a model has no piece for come back as "<unk>", a run of them as one: put back from the source in
+            // order, where the source's missing signs make as many runs as there are "<unk>"; else no draft.
+            std::string signs = ts;
+            const std::string first = "<source>Lost %1</source>";
+            signs.replace(signs.find(first), first.size(), "<source>Shutter Angle (°)</source>");
+            const std::string second = "<source>Search and Replace</source>";
+            signs.replace(signs.find(second), second.size(), "<source>Pinch (-) or Bulge (+°)</source>");
+            const std::string third = "<source>, %1 selected </source>";
+            signs.replace(signs.find(third), third.size(), "<source>Hue (°) and Tint (+)</source>");
+            std::map<std::string, std::string> spanish = {{"Shutter Angle (°)", "Ángulo de obturación (<unk>)"},
+                                                          {"Pinch (-) or Bulge (+°)", "Pellizco (-) o bulto (<unk>)"},
+                                                          {"Hue (°) and Tint (+)", "Tono (<unk>) y tinte"}};
+            std::string drafted;
+            QVERIFY(draftInterfaceTranslation(signs, [&](const std::vector<std::string>& in, std::vector<std::string>& o) {
+                o.clear();
+                for (const std::string& t : in) o.push_back(spanish.count(t) ? spanish.at(t) : "");
+                return true;
+            }, drafted, &st));
+            QVERIFY2(drafted.find(">Ángulo de obturación (°)</translation>") != std::string::npos, drafted.c_str());
+            QVERIFY2(drafted.find(">Pellizco (-) o bulto (+°)</translation>") != std::string::npos, drafted.c_str());
+            QVERIFY2(drafted.find("Tono") == std::string::npos, drafted.c_str());  // (two signs missing, one "<unk>": no draft)
+            QCOMPARE(st.drafted, 2);
+        }
         // Drafts that lost letters or wrote plus signs for words: garbled in a language of another script, not in one of
         // Latin letters ("hat" is German, not "That" cut short).
         QVERIFY(garbledDraft("Render Queue", "调试 + ueue"));
@@ -46962,6 +47004,13 @@ private slots:
         QVERIFY(!garbledDraft("That clip has no sound", "Der Clip hat keinen Ton"));
         QVERIFY(!garbledDraft("Delay / Echo", "Retard / Écho"));
         QVERIFY(!garbledDraft("Gain +6 dB", "Усиление +6 дБ"));
+        // (and a line of dialogue, as the films' subtitles write it, is no draft of a label)
+        QVERIFY(garbledDraft("Fade up:", "- Vergeudet:"));
+        QVERIFY(!garbledDraft("-23 (EBU R128)", "-23 (EBU R128)"));
+        QVERIFY(!garbledDraft(" - Review", " - Revisión"));
+        // (nor one with an HTML entity written out)
+        QVERIFY(garbledDraft("Screen %1: %2", "Écran %1 &#160;: %2"));
+        QVERIFY(!garbledDraft("Black & White", "Noir & Blanc"));
         // A draft where the model wrote "<unk>" for a word or sign it did not know is garbled, so it is not kept.
         std::string garbled;
         QVERIFY(draftInterfaceTranslation(out, [](const std::vector<std::string>& in, std::vector<std::string>& o) {
@@ -47061,6 +47110,171 @@ private slots:
                              qPrintable(name + ": " + translation));
                 }
             }
+        }
+    }
+
+    void interfaceTranslationChecksAndReview() {
+        // Qt Linguist's own checks of each translated text, the drafts put right where they can be (never a finished
+        // translation), and a speaker's review sheet applied back.
+        const std::string ts = R"(<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE TS>
+<TS version="2.1" language="zh_CN">
+<context>
+    <name>montage::MainWindow</name>
+    <message>
+        <source>&amp;Open Project…</source>
+        <translation type="unfinished">打开项目</translation>
+    </message>
+    <message>
+        <source>Saved.</source>
+        <translation type="unfinished">已保存</translation>
+    </message>
+    <message>
+        <source> (English)</source>
+        <translation type="unfinished">（英语）</translation>
+    </message>
+    <message>
+        <source>Remove %1</source>
+        <translation type="unfinished">删除</translation>
+    </message>
+    <message>
+        <source>Stop</source>
+        <translation type="unfinished">停止！</translation>
+    </message>
+    <message>
+        <source>Fade up:</source>
+        <translation type="unfinished">- 淡入：</translation>
+    </message>
+    <message>
+        <source>Save &amp;As…</source>
+        <translation type="unfinished">另存为…(&amp;A)</translation>
+    </message>
+    <message>
+        <source>Done.</source>
+        <translation>完成</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n clip(s)</source>
+        <translation type="unfinished">
+            <numerusform>%n 个片段!</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>-6 dB</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+</TS>
+)";
+        auto problemsOf = [](const std::vector<InterfaceIssue>& issues, const std::string& source) {
+            std::vector<std::string> out;
+            for (const InterfaceIssue& i : issues)
+                if (i.source == source) out.push_back(i.problem);
+            return out;
+        };
+        const auto issues = checkInterfaceTranslation(ts);
+        QCOMPARE(problemsOf(issues, "&Open Project…"), (std::vector<std::string>{"Accelerator possibly missing in translation.",
+                                                                                 "Translation does not end with the same punctuation as the source text."}));
+        QCOMPARE(problemsOf(issues, "Saved."), (std::vector<std::string>{"Translation does not end with the same punctuation as the source text."}));
+        QCOMPARE(problemsOf(issues, " (English)"),
+                 (std::vector<std::string>{"Translation does not have same leading and trailing whitespace as the source text."}));
+        QCOMPARE(problemsOf(issues, "Remove %1"),
+                 (std::vector<std::string>{"Translation does not refer to the same place markers as in the source text."}));
+        QCOMPARE(problemsOf(issues, "Stop").size(), size_t(1));
+        QCOMPARE(problemsOf(issues, "%n clip(s)").size(), size_t(1));
+        // (a full-width full stop or colon is the source's own, and Chinese gives an accelerator after the text)
+        QVERIFY(problemsOf(issues, "Fade up:").empty() && problemsOf(issues, "Save &As…").empty());
+        QCOMPARE(issues.size(), size_t(8));
+        for (const InterfaceIssue& i : issues) QCOMPARE(i.finished, i.source == "Done.");
+
+        std::string fixed, err;
+        InterfaceRepairStats rs;
+        QVERIFY2(repairInterfaceDrafts(ts, fixed, &rs, &err), err.c_str());
+        QCOMPARE(rs.repaired, 5);
+        QCOMPARE(rs.cleared, 2);  // the one without %1, and the line of dialogue
+        for (const char* expected : {"<translation type=\"unfinished\">打开项目…(&amp;O)</translation>", "<translation type=\"unfinished\">已保存。</translation>",
+                                     "<translation type=\"unfinished\"> （英语）</translation>", "<translation type=\"unfinished\">停止</translation>",
+                                     "<source>Remove %1</source>\n        <translation type=\"unfinished\"></translation>",
+                                     "<source>Fade up:</source>\n        <translation type=\"unfinished\"></translation>",
+                                     "<translation>完成</translation>",  // (finished: the translator's)
+                                     "<numerusform>%n 个片段</numerusform>"})
+            QVERIFY2(fixed.find(expected) != std::string::npos, expected);
+        const auto left = checkInterfaceTranslation(fixed);
+        QCOMPARE(left.size(), size_t(1));
+        QCOMPARE(left[0].source, std::string("Done."));
+        std::string again;
+        QVERIFY(repairInterfaceDrafts(fixed, again, &rs));
+        QCOMPARE(again, fixed);
+        QCOMPARE(rs.repaired + rs.cleared, 0);
+        // In Arabic, a question ends with its own question mark; elsewhere the accelerator goes on the first letter.
+        const std::string arabic = R"(<TS version="2.1" language="ar"><context><name>X</name>
+    <message>
+        <source>Save &amp;them?</source>
+        <translation type="unfinished">احفظها</translation>
+    </message>
+</context></TS>)";
+        QVERIFY(repairInterfaceDrafts(arabic, again));
+        QVERIFY2(again.find("<translation type=\"unfinished\">&amp;احفظها؟</translation>") != std::string::npos, again.c_str());
+
+        // The review sheet: each unfinished text (a plural a row a form), in a spreadsheet's CSV; a text that starts
+        // like a formula behind an apostrophe.
+        const std::string sheet = interfaceReviewSheet(fixed);
+        QVERIFY(sheet.rfind("\xEF\xBB\xBF\"Context\",\"Source\",\"Form\",\"Translation\",\"Status\",\"Correction\",\"Approved\",\"Note\"\r\n", 0) == 0);
+        QVERIFY2(sheet.find("\"montage::MainWindow\",\"Saved.\",\"\",\"已保存。\",\"draft\",\"\",\"\",\"\"\r\n") != std::string::npos, sheet.c_str());
+        QVERIFY(sheet.find("\"montage::MainWindow\",\"%n clip(s)\",\"1\",\"%n 个片段\",\"draft\"") != std::string::npos);
+        QVERIFY(sheet.find("\"'-6 dB\",\"\",\"\",\"untranslated\"") != std::string::npos);
+        QVERIFY(sheet.find("Done.") == std::string::npos);
+        QVERIFY(interfaceReviewSheet(fixed, true).find("\"Done.\",\"\",\"完成\",\"finished\"") != std::string::npos);
+        // A speaker's sheet, its columns in their own order: a correction (the accelerator put back), approvals of a
+        // text and of a plural's only form, a draft turned down, a note over two lines, a correction that lost %1, and
+        // a text no longer in the file.
+        const std::string reviewed =
+            "\xEF\xBB\xBFSource,Context,Approved,Correction,Note,Translation,Form\r\n"
+            "\"&Open Project…\",montage::MainWindow,,打开工程…,\"Use 项目, not 工程?\nCheck the glossary\",,\r\n"
+            "Saved.,montage::MainWindow,yes,,,已保存。,\r\n"
+            "Stop,montage::MainWindow,no,,,停止,\r\n"
+            "Remove %1,montage::MainWindow,,删除,,,\r\n"
+            "%n clip(s),montage::MainWindow,X,,,%n 个片段,1\r\n"
+            "Gone,montage::MainWindow,yes,,,走了,\r\n"
+            "'-6 dB,montage::MainWindow,,'-6 分贝,,,\r\n";
+        std::string applied;
+        InterfaceReviewStats review;
+        QVERIFY2(applyInterfaceReview(fixed, reviewed, applied, &review, &err), err.c_str());
+        QCOMPARE(review.rows, 7);
+        QCOMPARE(review.finished, 4);
+        QCOMPARE(review.corrected, 2);
+        QCOMPARE(review.cleared, 1);
+        QCOMPARE(review.notes, 1);
+        QCOMPARE(review.rejected.size(), size_t(2));
+        QVERIFY2(review.rejected[0].find("Remove %1: Translation does not refer to the same place markers") != std::string::npos, review.rejected[0].c_str());
+        QVERIFY2(review.rejected[1].find("Gone: no longer in the file") != std::string::npos, review.rejected[1].c_str());
+        for (const char* expected : {"<source>&amp;Open Project…</source>\n        <translatorcomment>Use 项目, not 工程?\nCheck the glossary</translatorcomment>\n"
+                                     "        <translation>打开工程…(&amp;O)</translation>",
+                                     "<translation>已保存。</translation>", "<source>Stop</source>\n        <translation type=\"unfinished\"></translation>",
+                                     "<source>Remove %1</source>\n        <translation type=\"unfinished\"></translation>",
+                                     "<translation>\n            <numerusform>%n 个片段</numerusform>\n        </translation>",
+                                     "<translation>-6 分贝</translation>", "<translation type=\"unfinished\"> （英语）</translation>"})
+            QVERIFY2(applied.find(expected) != std::string::npos, expected);
+        QCOMPARE(interfaceTranslationStatus(applied).finished, 5);
+        QCOMPARE(checkInterfaceTranslation(applied).size(), size_t(1));  // (still "Done.", the translator's to look at)
+        // The same sheet again changes nothing.
+        QVERIFY(applyInterfaceReview(applied, reviewed, again, &review));
+        QCOMPARE(again, applied);
+        QCOMPARE(review.notes, 0);
+        QVERIFY(!applyInterfaceReview(fixed, "Text,Other\r\n", again, &review, &err));
+
+        // And every language Montage ships passes the checks.
+        const QDir shipped(QStringLiteral(MONTAGE_TEST_DATA_DIR "/../../translations"));
+        const QStringList files = shipped.entryList({QStringLiteral("montage_*.ts")}, QDir::Files);
+        QVERIFY(!files.isEmpty());
+        for (const QString& name : files) {
+            QFile f(shipped.filePath(name));
+            QVERIFY(f.open(QIODevice::ReadOnly));
+            const auto found = checkInterfaceTranslation(f.readAll().toStdString());
+            QString first;
+            for (size_t i = 0; i < std::min<size_t>(found.size(), 5); ++i)
+                first += QString::fromStdString("\n" + found[i].context + " | " + found[i].source + " -> " + found[i].translation + ": " + found[i].problem);
+            QVERIFY2(found.empty(), qPrintable(name + first));
         }
     }
 

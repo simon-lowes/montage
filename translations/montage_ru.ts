@@ -22,9 +22,9 @@
     <message numerus="yes">
         <source>%n effect(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Эффекты в %n</numerusform>
+            <numerusform>Эффекты в %n</numerusform>
+            <numerusform>Эффекты в %n</numerusform>
         </translation>
     </message>
     <message>
@@ -38,9 +38,9 @@
     <message numerus="yes">
         <source>%n keyframe(s) on %1 parameters</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n Ключи %1 параметры</numerusform>
+            <numerusform>%n Ключи %1 параметры</numerusform>
+            <numerusform>%n Ключи %1 параметры</numerusform>
         </translation>
     </message>
     <message>
@@ -58,17 +58,17 @@
     <message numerus="yes">
         <source> with %n other(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform> при этом %n другие</numerusform>
+            <numerusform> при этом %n другие</numerusform>
+            <numerusform> при этом %n другие</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>, %n clip(s) selected</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>, %n выбранные клипы</numerusform>
+            <numerusform>, %n выбранные клипы</numerusform>
+            <numerusform>, %n выбранные клипы</numerusform>
         </translation>
     </message>
 </context>
@@ -1166,7 +1166,7 @@
     </message>
     <message>
         <source>Crop Right</source>
-        <translation type="unfinished">Себе?</translation>
+        <translation type="unfinished">Себе</translation>
     </message>
     <message>
         <source>Crop Top</source>
@@ -2282,7 +2282,7 @@
     </message>
     <message>
         <source>HDR Palette</source>
-        <translation type="unfinished">ДРЧ &amp;&amp;lt; &amp;&amp;lt; Палет &amp;&amp;gt; &amp;&amp;gt;</translation>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>HTJ2K (256 lines)</source>
@@ -5338,39 +5338,39 @@
     </message>
     <message>
         <source>APV 10-bit 4:2:2 in MP4, AAC sound</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">APV 10-бит 4:2:2 в MP4, звук AAC</translation>
     </message>
     <message>
         <source>APV 12-bit 4:4:4 with transparency, for graphics and finishing</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">APV 12-бит 4:4:4 с транспарентностью, для графики и завершения</translation>
     </message>
     <message>
         <source>APV 422 10-bit</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">APV 422 10-бит</translation>
     </message>
     <message>
         <source>APV 422 10-bit (MP4)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">APV 422 10-бит (MP4)</translation>
     </message>
     <message>
         <source>APV 4444 12-bit (alpha)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">APV 4444 12-битный (альфа)</translation>
     </message>
     <message>
         <source>Elastic Audio</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Эластичные звуки</translation>
     </message>
     <message>
         <source>General</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Общие сведения</translation>
     </message>
     <message>
         <source>Open intra-frame intermediate, 10-bit 4:2:2</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Открывай внутрифреймовую промежуточную, 10 бит 4:2:2</translation>
     </message>
     <message>
         <source>Pitch Edits</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Редактирование</translation>
     </message>
     <message>
         <source>Varispeed</source>
@@ -5378,11 +5378,11 @@
     </message>
     <message>
         <source>A Picture on the Surface</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Картина на поверхности</translation>
     </message>
     <message>
         <source>Nothing (Only the Track)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ничего (только дорожка)</translation>
     </message>
     <message>
         <source>Picture</source>
@@ -5390,19 +5390,19 @@
     </message>
     <message>
         <source>Picture Opacity</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Непрозрачность</translation>
     </message>
     <message>
         <source>Picture Width</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Картинка</translation>
     </message>
     <message>
         <source>Picture X</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Рисунок X</translation>
     </message>
     <message>
         <source>Picture Y</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Иллюстрация Y</translation>
     </message>
     <message>
         <source>Show</source>
@@ -5410,155 +5410,155 @@
     </message>
     <message>
         <source>Strokes Follow the Surface Track</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Строки следуют по поверхности дороги</translation>
     </message>
     <message>
         <source>Surface Tracker</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Наземный трассы</translation>
     </message>
     <message>
         <source>The Mesh</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Меш</translation>
     </message>
     <message>
         <source>The Surface Held Still</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Земля все еще не засела</translation>
     </message>
     <message>
         <source>The Surface Put Back</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Поверхность повернута назад</translation>
     </message>
     <message>
         <source>3D Layer</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">3D слой</translation>
     </message>
     <message>
         <source>Aim X</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Цель X</translation>
     </message>
     <message>
         <source>Aim Y (up)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Цель Y (вверх)</translation>
     </message>
     <message>
         <source>Aim Z</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Цель Z</translation>
     </message>
     <message>
         <source>Aim at a Point</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Целься в точку</translation>
     </message>
     <message>
         <source>As It Is</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Как есть</translation>
     </message>
     <message>
         <source>Cylinder</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Баллон</translation>
     </message>
     <message>
         <source>Hide the Picture&apos;s Track</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Скрыть путь картины</translation>
     </message>
     <message>
         <source>Lens (own camera, field of view °)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Лензы (самая камера, поле обзора °)</translation>
     </message>
     <message>
         <source>Lit by the Scene</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Семена</translation>
     </message>
     <message>
         <source>On Material (0: all)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">На материале (0: все)</translation>
     </message>
     <message>
         <source>Pan (Y°)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Пановая (Y°)</translation>
     </message>
     <message>
         <source>Picture From Track (0: none)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Рисунок с дорожки (0: нет)</translation>
     </message>
     <message>
         <source>Pivot X (from the middle)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Поворот X (с середины)</translation>
     </message>
     <message>
         <source>Pivot Y (up, from the middle)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Позитив Y (вверх, с середины)</translation>
     </message>
     <message>
         <source>Plane</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Самолет</translation>
     </message>
     <message>
         <source>Position Z (back from where the frame fills the view)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Положение Z (от точки, где рама заполняет вид)</translation>
     </message>
     <message>
         <source>Shape Colour</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Цвет формы</translation>
     </message>
     <message>
         <source>Shape Metalness</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Металлическая форма</translation>
     </message>
     <message>
         <source>Shape Roughness</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Грубость</translation>
     </message>
     <message>
         <source>Solved Footage or Camera Track (0: nearest below, or the highest)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Растворенный футаж или дорожка камеры (0: ближайший вниз или самый высокий)</translation>
     </message>
     <message>
         <source>Take The Camera From (USD, glTF)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Возьмите камеру из (долл. США, glTF)</translation>
     </message>
     <message>
         <source>The File</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Файл</translation>
     </message>
     <message>
         <source>The Picture</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Картина</translation>
     </message>
     <message>
         <source>The Scene&apos;s Camera</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Камера сцены</translation>
     </message>
     <message>
         <source>Width (solved or file camera, the scene&apos;s units)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Вид (раскрытая или архивная камера, блоки места преступления)</translation>
     </message>
     <message>
         <source>Above</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Выше</translation>
     </message>
     <message>
         <source>Combine Paths</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Совпадающие пути</translation>
     </message>
     <message>
         <source>Copies</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Копии</translation>
     </message>
     <message>
         <source>Copies Go</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Копии</translation>
     </message>
     <message>
         <source>Corner</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Угол</translation>
     </message>
     <message>
         <source>Corners</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Углы</translation>
     </message>
     <message>
         <source>Dash Offset (px)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Dash Смещение (px)</translation>
     </message>
     <message>
         <source>End</source>
@@ -5566,7 +5566,7 @@
     </message>
     <message>
         <source>Ends</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Конец</translation>
     </message>
     <message>
         <source>Even-Odd</source>
@@ -5574,111 +5574,111 @@
     </message>
     <message>
         <source>Exclude Overlaps</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Исключая перепады</translation>
     </message>
     <message>
         <source>Fill Rule</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Заполнить правило</translation>
     </message>
     <message>
         <source>First Copy&apos;s Opacity</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Непрозрачность первого копирования</translation>
     </message>
     <message>
         <source>Gradient End X (radial: its edge)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Гудентный конец X (радиальная: его край)</translation>
     </message>
     <message>
         <source>Gradient End Y</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Склонный конец Y</translation>
     </message>
     <message>
         <source>Gradient Start X</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Слабая загрузка X</translation>
     </message>
     <message>
         <source>Gradient Start Y</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Строительный запуск Y</translation>
     </message>
     <message>
         <source>Group</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Группа</translation>
     </message>
     <message>
         <source>Inner Radius (px)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Внутренний радиус (px)</translation>
     </message>
     <message>
         <source>Intersect</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Интерсект</translation>
     </message>
     <message>
         <source>Keep Each</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сохранить каждый</translation>
     </message>
     <message>
         <source>Last Copy&apos;s Opacity</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Непрозрачность последнего экземпляра</translation>
     </message>
     <message>
         <source>Non-Zero</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">НеZero</translation>
     </message>
     <message>
         <source>Offset Paths</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Отступления</translation>
     </message>
     <message>
         <source>One After Another</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Один за другим</translation>
     </message>
     <message>
         <source>Outer Radius (px)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Внешний радиус (px)</translation>
     </message>
     <message>
         <source>Path</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Путь</translation>
     </message>
     <message>
         <source>Paths</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Путь</translation>
     </message>
     <message>
         <source>Pinch (-) or Bulge (+)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Пинч (-) или Бульж (+)</translation>
     </message>
     <message>
         <source>Pinch and Bulge</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Пунч и Бульж</translation>
     </message>
     <message>
         <source>Points</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Пункты</translation>
     </message>
     <message>
         <source>Points Every (px)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Очки (px)</translation>
     </message>
     <message>
         <source>Points Moving Together</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Вопросы, которые мы движемся вместе</translation>
     </message>
     <message>
         <source>Repeater</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Повторитель</translation>
     </message>
     <message>
         <source>Ridges a Segment</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Перемещает сегмент</translation>
     </message>
     <message>
         <source>Round Corners</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Круглые углы</translation>
     </message>
     <message>
         <source>Sharp Corner Limit</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Острый угол</translation>
     </message>
     <message>
         <source>Start</source>
@@ -5686,11 +5686,11 @@
     </message>
     <message>
         <source>Stroke</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Строуктура</translation>
     </message>
     <message>
         <source>Together</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Вместе</translation>
     </message>
     <message>
         <source>Trim</source>
@@ -5698,75 +5698,75 @@
     </message>
     <message>
         <source>Twist</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Твист</translation>
     </message>
     <message>
         <source>Union</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Союз</translation>
     </message>
     <message>
         <source>Wiggle</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Вигл</translation>
     </message>
     <message>
         <source>Wiggles a Second</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Секунду</translation>
     </message>
     <message>
         <source>Zig Zag</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Зиг Заг</translation>
     </message>
     <message>
         <source>Azimuth</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Азимут</translation>
     </message>
     <message>
         <source>Fix Polarity</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Полярность</translation>
     </message>
     <message>
         <source>Flutter (over 4 Hz)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Плюх (свыше 4 Гц)</translation>
     </message>
     <message>
         <source>Follow Over Time</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">С течением времени</translation>
     </message>
     <message>
         <source>Pilot Tone (Hz, 0 = find)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Экспериментальный тон (Hz, 0 = найдётся)</translation>
     </message>
     <message>
         <source>Wow (under 4 Hz)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Вау (до 4 Гц)</translation>
     </message>
     <message>
         <source>Wow and Flutter</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Вау и Флаттер</translation>
     </message>
     <message>
         <source>Blue Hue (° towards Red)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Синий хвей (° в сторону красного)</translation>
     </message>
     <message>
         <source>Blue Strength</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Синий уровень прочности</translation>
     </message>
     <message>
         <source>Boundary</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Граница</translation>
     </message>
     <message>
         <source>Colour Correlation</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Цветовая корреляция</translation>
     </message>
     <message>
         <source>Compression Starts</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Начинается подавление</translation>
     </message>
     <message>
         <source>Crosstalk</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Перекрестная связь</translation>
     </message>
     <message>
         <source>Custom</source>
@@ -5774,95 +5774,95 @@
     </message>
     <message>
         <source>Custom Blue x</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Синий х</translation>
     </message>
     <message>
         <source>Custom Blue y</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Синяя y</translation>
     </message>
     <message>
         <source>Custom Green x</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Зеленый х</translation>
     </message>
     <message>
         <source>Custom Green y</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Типы y</translation>
     </message>
     <message>
         <source>Custom Red x</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Красный х</translation>
     </message>
     <message>
         <source>Custom Red y</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Красный y</translation>
     </message>
     <message>
         <source>Detail Kept (Replace)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Подробная информация (замена)</translation>
     </message>
     <message>
         <source>Exposure Fall-off (Stops)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Воздействие (остановка)</translation>
     </message>
     <message>
         <source>Fitted Matrix</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Установленная матрица</translation>
     </message>
     <message>
         <source>Green Hue (° towards Blue)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Зеленый хвей (° в сторону голубого)</translation>
     </message>
     <message>
         <source>Green Strength</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Зеленая сила</translation>
     </message>
     <message>
         <source>Highest Exposure (Stops from Grey)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Самое высокое воздействие (сцены от Серого)</translation>
     </message>
     <message>
         <source>Lowest Exposure (Stops from Grey)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Самая низкая степень воздействия (сцены от Серого)</translation>
     </message>
     <message>
         <source>Model</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Модель</translation>
     </message>
     <message>
         <source>Model: Carried to the Next Frame</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Модель: Перенести на следующую основу</translation>
     </message>
     <message>
         <source>Model: Cluster Size (px at 1920 Wide)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Модель: Размер кластера (px по 1920 году по ширине)</translation>
     </message>
     <message>
         <source>Model: Clusters</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Модель: кластеры</translation>
     </message>
     <message>
         <source>Model: Colour Correlation</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Модель: корреляция цвета</translation>
     </message>
     <message>
         <source>Model: Fine Grain Size (px at 1920 Wide)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Модель: размер мелкозерночного зерна (px по ширине 1920 года)</translation>
     </message>
     <message>
         <source>Model: Kurtosis (3 Gaussian)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Модель: Куртоз (3 гауссана)</translation>
     </message>
     <message>
         <source>Model: Strength at Mid Grey (%)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Модель: Прочность на среднесерой (%)</translation>
     </message>
     <message>
         <source>Model: Tonal Response (0.5 Sensor, 1 Negative)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Модель: тональная реакция (0,5 датчика, 1 отрицательный)</translation>
     </message>
     <message>
         <source>Model: Towards Yellow-Blue</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Модель: к желто-голубому</translation>
     </message>
     <message>
         <source>P3</source>
@@ -5878,139 +5878,139 @@
     </message>
     <message>
         <source>Red Hue (° towards Green)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Красный хвей (° в сторону зеленого)</translation>
     </message>
     <message>
         <source>Red Strength</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Красная прочность</translation>
     </message>
     <message>
         <source>Clean Plate</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Чистый табличка</translation>
     </message>
     <message>
         <source>Corrected Screen</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Исправленный экран</translation>
     </message>
     <message>
         <source>Edge Extend</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Расширить угол</translation>
     </message>
     <message>
         <source>Frame Spacing</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Промежуток времени</translation>
     </message>
     <message>
         <source>Frames (median)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Рамки (средние)</translation>
     </message>
     <message>
         <source>Hide the Plate Track</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Скрыть табло</translation>
     </message>
     <message>
         <source>Made from the Picture</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сделано из фотографии</translation>
     </message>
     <message>
         <source>Plate</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Номер</translation>
     </message>
     <message>
         <source>Plate Blur (px)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Пластиночный отруб (px)</translation>
     </message>
     <message>
         <source>Plate Frame Spacing</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Протяжение полос</translation>
     </message>
     <message>
         <source>Plate Frames (median)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Пластые рамки (средние)</translation>
     </message>
     <message>
         <source>Plate Screen Threshold</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Пороговое значение для табличной скрин</translation>
     </message>
     <message>
         <source>Plate Shrink (px)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Пластинку (px)</translation>
     </message>
     <message>
         <source>Plate Track (V number, 0: the one above)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Номер табличной дорожки (V, 0: один из указанных выше)</translation>
     </message>
     <message>
         <source>Screen Found</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Найдена скриншот</translation>
     </message>
     <message>
         <source>Screen Threshold</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Пороговое значение</translation>
     </message>
     <message>
         <source>Shrink (px)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Кривая (рх)</translation>
     </message>
     <message>
         <source>Solid From (alpha)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Твердые из (альфа)</translation>
     </message>
     <message>
         <source>A Camera of Its Own</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Камера, имеющая свой собственный</translation>
     </message>
     <message>
         <source>A File&apos;s Camera</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Камера файла</translation>
     </message>
     <message>
         <source>ADX10 (film scan, 10-bit printing density)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">ADX10 (сканирование слайдов, плотность печатания в 10 бит)</translation>
     </message>
     <message>
         <source>ADX16 (film scan, 16-bit printing density)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">ADX16 (сканирование слайдов, плотность печатания 16 бит)</translation>
     </message>
     <message>
         <source>Adobe RGB (1998)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Adobe RGB (1998)</translation>
     </message>
     <message>
         <source>Canon Log 2 / Cinema Gamut</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Журнал канона 2/ Кинотеат</translation>
     </message>
     <message>
         <source>Cast Shadows (on other cards and the ground)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&quot;Каст Тени&quot; (на других картах и земле)</translation>
     </message>
     <message>
         <source>Depth of Field</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Глубина поля</translation>
     </message>
     <message>
         <source>Frame Held (sequence frame)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ведомость (последовательность)</translation>
     </message>
     <message>
         <source>Ground Height (y)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Высота грунта (y)</translation>
     </message>
     <message>
         <source>Hide the Projected Picture&apos;s Track</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Скрыть проекцию проецируемой картины</translation>
     </message>
     <message>
         <source>Light Distance (card widths)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Расстояние между светом (ширина карточки)</translation>
     </message>
     <message>
         <source>Lit by a Light</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Польза от света</translation>
     </message>
     <message>
         <source>Project On Material (0: all)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Проект по материалам (0: все)</translation>
     </message>
     <message>
         <source>Project One Frame Held</source>
@@ -6022,583 +6022,583 @@
     </message>
     <message>
         <source>Project Through</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Проект</translation>
     </message>
     <message>
         <source>Projection Mix</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Прогнозная смесь</translation>
     </message>
     <message>
         <source>Projector Lens (field of view °)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Проектор Lens (поле обзора °)</translation>
     </message>
     <message>
         <source>Projector&apos;s Solved Footage or Camera Track (0: nearest below, or the highest)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Проектор Solded Foodage или камера дорожка (0: ближайшая вниз или самая высокая)</translation>
     </message>
     <message>
         <source>Projector: Take The Camera From (USD, glTF)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Проектор: взять камеру из (долл. США, glTF)</translation>
     </message>
     <message>
         <source>Projector: The File&apos;s Camera Number</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Проектор: Номер камеры файла</translation>
     </message>
     <message>
         <source>Roughness</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Глупость</translation>
     </message>
     <message>
         <source>Scene Units a Metre (0: 1000 for its own or the scene&apos;s camera, else 1)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сценарий Установите Метр (0: 1000 для собственного или видеокамеры, в остальном 1)</translation>
     </message>
     <message>
         <source>Shadows on a Ground</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Тени на земле</translation>
     </message>
     <message>
         <source>Sony S-Log3 / S-Gamut3 (VENICE)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Sony S-Log3/S-Gamut3 (ВЕНЦИЯ)</translation>
     </message>
     <message>
         <source>Sony S-Log3 / S-Gamut3.Cine (VENICE)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сони С-Лог3/С-Гамут3</translation>
     </message>
     <message>
         <source>The Camera Solved by the 3D Camera Tracker</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Камера, покрытая 3D-образным трекером</translation>
     </message>
     <message>
         <source>The Projected Picture</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Прогнозируемая картина</translation>
     </message>
     <message>
         <source>JPEG XL Sequence (lossless)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">JPEG XL Последовательность (бесполезная)</translation>
     </message>
     <message>
         <source>One numbered lossless JPEG XL a frame, 16-bit (half float in linear light), with transparency</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Один номер без потерь JPEG XL рама, 16 бит (полуполовина в линейном свете), с транспарентностью</translation>
     </message>
     <message>
         <source>Bicubic</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Бикубик</translation>
     </message>
     <message>
         <source>Bilinear</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Двулинейные</translation>
     </message>
     <message>
         <source>Blur the Map (px)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Расклей карту (px)</translation>
     </message>
     <message>
         <source>Clamp</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Зажим</translation>
     </message>
     <message>
         <source>Colour Levels (0: off)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Уровень цвета (0: вырублено)</translation>
     </message>
     <message>
         <source>Contour Smear</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Контур</translation>
     </message>
     <message>
         <source>Displace by Layer</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сброс по слоям</translation>
     </message>
     <message>
         <source>Edges</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Кривые</translation>
     </message>
     <message>
         <source>Hard mix</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Твердая смесь</translation>
     </message>
     <message>
         <source>Hide the Map Track</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Скрыть трассу карты</translation>
     </message>
     <message>
         <source>Horizontal Amount (px)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Горизонтальная сумма (px)</translation>
     </message>
     <message>
         <source>Horizontal From</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Горизонтальный</translation>
     </message>
     <message>
         <source>Map</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Карта</translation>
     </message>
     <message>
         <source>Map Track (V number, 0: the one above)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Картовая дорожка (V номер, 0: один из приведенных выше)</translation>
     </message>
     <message>
         <source>Oil Paint</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Масляная краска</translation>
     </message>
     <message>
         <source>Painterly</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Продолжительность</translation>
     </message>
     <message>
         <source>Roundness</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Круглая</translation>
     </message>
     <message>
         <source>Sampling</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Выборка</translation>
     </message>
     <message>
         <source>Sharpness</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Резкость</translation>
     </message>
     <message>
         <source>Smear Length (px)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Длина углы (px)</translation>
     </message>
     <message>
         <source>Structure Smoothing (px)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сглаживание структуры (px)</translation>
     </message>
     <message>
         <source>The Clip Itself</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Словно &quot;Клип&quot;</translation>
     </message>
     <message>
         <source>Transparent</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">прозрачный</translation>
     </message>
     <message>
         <source>Vertical Amount (px)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Вертикальная сумма (px)</translation>
     </message>
     <message>
         <source>Vertical From</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Вертикальный</translation>
     </message>
     <message>
         <source>Wrap</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Шарнировку</translation>
     </message>
     <message>
         <source>12 dB/oct</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">12 дБ/окт</translation>
     </message>
     <message>
         <source>24 dB/oct</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">24 дБ/окт</translation>
     </message>
     <message>
         <source>36 dB/oct</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">36 дБ/окт</translation>
     </message>
     <message>
         <source>48 dB/oct</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">48 дБ/окт</translation>
     </message>
     <message>
         <source>Band-Pass</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Панель</translation>
     </message>
     <message>
         <source>Bell</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Колокол</translation>
     </message>
     <message>
         <source>High Cut</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Высокий отруб</translation>
     </message>
     <message>
         <source>High Shelf</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Высокий шельф</translation>
     </message>
     <message>
         <source>Low Cut</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Низкий отруб</translation>
     </message>
     <message>
         <source>Low Shelf</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Низкий шельф</translation>
     </message>
     <message>
         <source>Notch</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Зачеркивание</translation>
     </message>
     <message>
         <source>Tilt</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Приклонить</translation>
     </message>
     <message>
         <source>Band %1 (Hz)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Группа %1 (Гц)</translation>
     </message>
     <message>
         <source>Band %1 (dB)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Группа %1 (dB)</translation>
     </message>
     <message>
         <source>Band %1 On</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Группа %1 включена</translation>
     </message>
     <message>
         <source>Band %1 Q</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Группа %1 Q</translation>
     </message>
     <message>
         <source>Band %1 Slope</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Группа %1</translation>
     </message>
     <message>
         <source>Band %1 Type</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Тип группы %1</translation>
     </message>
     <message>
         <source>High Band (Hz)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Высокий бал (Hz)</translation>
     </message>
     <message>
         <source>High Band (dB)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Высокий уровень (дБ)</translation>
     </message>
     <message>
         <source>High Band On</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Высокое пластырь</translation>
     </message>
     <message>
         <source>High Band Q</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Высокий уровень Q</translation>
     </message>
     <message>
         <source>High Band Slope</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Высокий пластырь</translation>
     </message>
     <message>
         <source>High Band Type</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Тип высокогруппы</translation>
     </message>
     <message>
         <source>Low Band (Hz)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Низкая группа (Гц)</translation>
     </message>
     <message>
         <source>Low Band (dB)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Низкая группа (дБ)</translation>
     </message>
     <message>
         <source>Low Band On</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Низкая группа</translation>
     </message>
     <message>
         <source>Low Band Q</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Низкая группа Q</translation>
     </message>
     <message>
         <source>Low Band Slope</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Низкая группа</translation>
     </message>
     <message>
         <source>Low Band Type</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Тип с низкой группой</translation>
     </message>
     <message>
         <source>12-bit 4:4:4, keeps transparency for graphics</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">12 бит 4:4:4, обеспечивает прозрачность графики</translation>
     </message>
     <message>
         <source>A Mask on the Clip</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Маска на скачке</translation>
     </message>
     <message>
         <source>A Shape Layer&apos;s Path</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Путь к обряду</translation>
     </message>
     <message>
         <source>AV2 (AVM, draft MP4 binding)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">AV2 (ПТрМ, проект MP4 связует)</translation>
     </message>
     <message>
         <source>AV2 through its reference encoder (slow); its MP4 binding is a working draft, IVF or OBU by the file&apos;s extension</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">AV2 через свой справочный кодер (медленный); его MP4 связывает рабочий проект, IVF или OBU в виде расширения файла</translation>
     </message>
     <message>
         <source>Along the Path</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">По пути</translation>
     </message>
     <message>
         <source>As the Text Is Aligned</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Как текст отождествлен</translation>
     </message>
     <message>
         <source>From the Start</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">С самого начала</translation>
     </message>
     <message>
         <source>H.264 + AC-3 (MPEG-TS)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Н.264 + АС-3 (МПЕГ-ТС)</translation>
     </message>
     <message>
         <source>H.264 + E-AC-3 (MP4)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">H.264 + E-AC-3 (MP4)</translation>
     </message>
     <message>
         <source>H.264 with E-AC-3 sound to 7.1, its dialogue level measured</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">H.264 с звуком E-AC-3 до 7,1 при измерении уровня диалога</translation>
     </message>
     <message>
         <source>In the Middle</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">В середине</translation>
     </message>
     <message>
         <source>Mask Number</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Маски</translation>
     </message>
     <message>
         <source>Mask or Shape Path From Clip</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Маска или форма пути из слипа</translation>
     </message>
     <message>
         <source>Motion Blur Samples</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Пробелы в движении</translation>
     </message>
     <message>
         <source>On the Feather</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">На съедобном</translation>
     </message>
     <message>
         <source>Radial Blur</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Радиальное Пятно</translation>
     </message>
     <message>
         <source>Shape Path</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Строить путь</translation>
     </message>
     <message>
         <source>Shape Track (0 the Nearest Below)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Строка (0 - самая близкая ниже)</translation>
     </message>
     <message>
         <source>Spin (°)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Округ (°)</translation>
     </message>
     <message>
         <source>Spread From End to End</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Распределить от конца до конца</translation>
     </message>
     <message>
         <source>The highest-quality ProRes, 12-bit 4:4:4 with transparency</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Высококачественный ProRes, 12 бит 4:4:4 с транспарентностью</translation>
     </message>
     <message>
         <source>To the End</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Конец</translation>
     </message>
     <message>
         <source>Transport stream for broadcast: H.264 with AC-3 sound to 5.1, its dialogue level measured</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Транспортный поток для трансляции: H.264 с звуком АС-3 до 5.1, уровень диалога которого измеряется</translation>
     </message>
     <message>
         <source>Aperture Blades (0: round)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Пласты для апертуры (0: круглое)</translation>
     </message>
     <message>
         <source>Blade Rotation (°)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Вращение блинчика (°)</translation>
     </message>
     <message>
         <source>Depth of Field (through the scene&apos;s camera: the Camera clip&apos;s)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Глубина поля (через камеру сцены: видеокамеру)</translation>
     </message>
     <message>
         <source>Focal Length (mm on a 36 mm sensor; 0: from the field of view)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Контактная длина (мм на 36-мм датчике; 0: с поля обзора)</translation>
     </message>
     <message>
         <source>Focus Distance (0: what is at the middle)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Расстояние фокуса (0: что находится на среднем)</translation>
     </message>
     <message>
         <source>Scene Units a Metre</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сценарий a Метр</translation>
     </message>
     <message>
         <source>JPEG XS 4:2:2 10-bit (MXF)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">JPEG XS 4:2:2 10-бит (MXF)</translation>
     </message>
     <message>
         <source>JPEG XS 4:4:4 12-bit (MXF)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">JPEG XS 4:4:4 12-бит (MXF)</translation>
     </message>
     <message>
         <source>JPEG XS at 8 bits a pixel, 12-bit 4:4:4, for finishing and graphics</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">JPEG XS на 8 бит пикселя, 12 бит 4:4:4 для финишной и графической работы</translation>
     </message>
     <message>
         <source>Light intra-frame mezzanine at 5 bits a pixel, for live production and contribution</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Световая внутрифреймовая мецзонин по 5 бит за пиксел, для живого производства и вклада</translation>
     </message>
     <message>
         <source>A Quarter of the Splats</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Четвёртый сплетни</translation>
     </message>
     <message>
         <source>A Track&apos;s Picture</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Картина трека</translation>
     </message>
     <message>
         <source>An Eighth of the Splats</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Восьмое место в склатах</translation>
     </message>
     <message>
         <source>As the Face</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Как лицо</translation>
     </message>
     <message>
         <source>Back</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Назад</translation>
     </message>
     <message>
         <source>Back Fill</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Заполнение задней панели</translation>
     </message>
     <message>
         <source>Back Gradient&apos;s Bottom</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Верхняя нижняя часть градуса</translation>
     </message>
     <message>
         <source>Back Picture&apos;s Track (V number)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Верните дорожку (V номер)</translation>
     </message>
     <message>
         <source>Colour Range</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Цветовой диапазон</translation>
     </message>
     <message>
         <source>Colour Range Middle</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Средняя цветовая дальность</translation>
     </message>
     <message>
         <source>Colour Range Width (each channel)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Цветовой диапазон (каждый канал)</translation>
     </message>
     <message>
         <source>Drop Splats Fainter Than (opacity)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сброс склепов, объём которых выше (непрозрачность)</translation>
     </message>
     <message>
         <source>Drop Splats Farther From Their Neighbours Than (0: none)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Опустить дальние сплетни от своих соседей, чем (0: нет)</translation>
     </message>
     <message>
         <source>Drop Splats Larger Than (the file&apos;s units, 0: none)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сброс слатз больше чем (блоки файла, 0: нет)</translation>
     </message>
     <message>
         <source>Drop the Splats in It</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Бросай в него Сплэтс</translation>
     </message>
     <message>
         <source>Edge Bevel</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сверху</translation>
     </message>
     <message>
         <source>Every Splat</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Каждый сплетень</translation>
     </message>
     <message>
         <source>Face Fill</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Наполнение лица</translation>
     </message>
     <message>
         <source>Face Gradient&apos;s Bottom</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Лицо внизу</translation>
     </message>
     <message>
         <source>Face Picture&apos;s Track (V number)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Лик-фотография (номер V)</translation>
     </message>
     <message>
         <source>Half the Splats</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Половина сплетен</translation>
     </message>
     <message>
         <source>Highlight Blend</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Подсветка свечей</translation>
     </message>
     <message>
         <source>Highlight Color</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Цвет</translation>
     </message>
     <message>
         <source>Highlight Opacity</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Подсветка непрозрачности</translation>
     </message>
     <message>
         <source>Inner Bevel</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Внутренний поворот</translation>
     </message>
     <message>
         <source>Keep Only the Splats in It</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Держи в нем только сплетни</translation>
     </message>
     <message>
         <source>Keep the Splats Inside It</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Держи сплетни внутри</translation>
     </message>
     <message>
         <source>Keep the Splats Outside It</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Держите сплетни снаружи</translation>
     </message>
     <message>
         <source>Layer Bevel</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Слой</translation>
     </message>
     <message>
         <source>Light Altitude (°)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Высота света (°)</translation>
     </message>
     <message>
         <source>Light Angle</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Световой угол</translation>
     </message>
     <message>
         <source>Model (glTF, GLB, OBJ, USD) or Splats (PLY, SPZ, glTF)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Модель (глТФ, ГЛБ, ОБЖ, долл. США) или сплаты (ПЛИ, СПЗ, ГЦФ)</translation>
     </message>
     <message>
         <source>Neighbours a Splat Needs Within That Distance</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Соседи, которым нужна смена, в пределах этого расстояния</translation>
     </message>
     <message>
         <source>Outer Bevel</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Наружная сторона</translation>
     </message>
     <message>
         <source>Pillow Emboss</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Подушки</translation>
     </message>
     <message>
         <source>Shadow Blend</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Теневой свет</translation>
     </message>
     <message>
         <source>Shadow Color</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Цвет тени</translation>
     </message>
     <message>
         <source>Sides&apos; Fill</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Заправка боковых</translation>
     </message>
     <message>
         <source>Sides&apos; Gradient&apos;s Bottom</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сбоку внизу</translation>
     </message>
     <message>
         <source>Sides&apos; Picture&apos;s Track (V number)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Дорожка боковых картин (V номер)</translation>
     </message>
     <message>
         <source>Sphere Centre X</source>
@@ -6610,395 +6610,395 @@
     </message>
     <message>
         <source>Sphere Centre Z</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Центр &quot;Сфера&quot; Z</translation>
     </message>
     <message>
         <source>Sphere Radius (distance from its centre)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Радиус (дальность от центра)</translation>
     </message>
     <message>
         <source>Splats Removed by Hand (their numbers in the file)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сплаты удалены вручную (их номера в файле)</translation>
     </message>
     <message>
         <source>The Crop Box Keeps</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Коробка для урожая сохраняет</translation>
     </message>
     <message>
         <source>The Splats Inside It</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сплетни внутри</translation>
     </message>
     <message>
         <source>The Splats Outside It</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сплетни снаружи</translation>
     </message>
     <message>
         <source>Their Centres as Points</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Их центры в качестве центров</translation>
     </message>
     <message>
         <source>Thickness (px)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Толщина (px)</translation>
     </message>
     <message>
         <source>While Editing, Draw</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Редактирование, рисование</translation>
     </message>
     <message>
         <source>Cast Shadows (in the 3D layers&apos; scene)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&quot;Каст Тени&quot; (в сцене 3D слоя)</translation>
     </message>
     <message>
         <source>Focus Distance (0: the scene&apos;s middle depth)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Расстояние фокуса (0: средняя глубина сцены)</translation>
     </message>
     <message>
         <source>Focus Distance 0 Focuses on the Scene</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Расстояние 0 фокусирует внимание на сцене</translation>
     </message>
     <message>
         <source>Follow Speed Changes and Time Remapping</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Следить за изменениями скорости и перезагрузкой времени</translation>
     </message>
     <message>
         <source>Shutter Phase (°)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Фаза заглушки (°)</translation>
     </message>
     <message>
         <source>Stand in the 3D Layers&apos; Scene</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Встаньте в сцену 3D слоев</translation>
     </message>
     <message>
         <source>Samples (0: Auto)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Образцы (0: Авто)</translation>
     </message>
     <message>
         <source>Lit as Drawn Alone (in the 3D layers&apos; scene)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Листья как &quot;Дрисан Один&quot; (в сцене 3D слоя)</translation>
     </message>
     <message>
         <source>Above Threshold</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Выше порогового уровня</translation>
     </message>
     <message>
         <source>Band %1 Attack (ms)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Панель %1 Атака (мс)</translation>
     </message>
     <message>
         <source>Band %1 Dynamics</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Диаметры группы %1</translation>
     </message>
     <message>
         <source>Band %1 Range (dB)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Диапазон %1 (дБ)</translation>
     </message>
     <message>
         <source>Band %1 Ratio</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Соотношение числа %1</translation>
     </message>
     <message>
         <source>Band %1 Release (ms)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Выпуск группы %1 (мс)</translation>
     </message>
     <message>
         <source>Band %1 Threshold (dB)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Пороговое значение %1 (dB)</translation>
     </message>
     <message>
         <source>Below Threshold</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ниже порогового уровня</translation>
     </message>
     <message>
         <source>Each Side Its Own</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Каждая сторона своей собственной</translation>
     </message>
     <message>
         <source>Every Channel</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Каждый канал</translation>
     </message>
     <message>
         <source>Find in Speech</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Найти в речи</translation>
     </message>
     <message>
         <source>High Band Attack (ms)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Высокий уровень пластов (мс)</translation>
     </message>
     <message>
         <source>High Band Dynamics</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Высокие динамические группы</translation>
     </message>
     <message>
         <source>High Band Range (dB)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Высокий диапазон дальности (dB)</translation>
     </message>
     <message>
         <source>High Band Ratio</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Высокий показатель числа</translation>
     </message>
     <message>
         <source>High Band Release (ms)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Выпуск высокопарных (мс)</translation>
     </message>
     <message>
         <source>High Band Threshold (dB)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Высокий пороговый уровень по барам (dB)</translation>
     </message>
     <message>
         <source>Low Band Attack (ms)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Низкая группа (мс)</translation>
     </message>
     <message>
         <source>Low Band Dynamics</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Низкая динамика ядер</translation>
     </message>
     <message>
         <source>Low Band Range (dB)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Низкая дальность движения (дБ)</translation>
     </message>
     <message>
         <source>Low Band Ratio</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Низкий коэффициент числа</translation>
     </message>
     <message>
         <source>Low Band Release (ms)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Низкая группа выбросов (мс)</translation>
     </message>
     <message>
         <source>Low Band Threshold (dB)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Низкий пороговый уровень по барам (дБ)</translation>
     </message>
     <message>
         <source>Right Decay at 1 kHz (s)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Правое падение при 1 кГц (с)</translation>
     </message>
     <message>
         <source>Right Decay at 125 Hz (s)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Правое осень при 125 Гц (с)</translation>
     </message>
     <message>
         <source>Right Decay at 2 kHz (s)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Правое очко при 2 кГц (с)</translation>
     </message>
     <message>
         <source>Right Decay at 250 Hz (s)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Правое осень при 250 Гц (с)</translation>
     </message>
     <message>
         <source>Right Decay at 4 kHz (s)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Правое очко при 4 кГц (с)</translation>
     </message>
     <message>
         <source>Right Decay at 500 Hz (s)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Правое осень при 500 Гц (с)</translation>
     </message>
     <message>
         <source>Right Decay at 8 kHz (s)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Правое очко при 8 кГц (с)</translation>
     </message>
     <message>
         <source>Right Room Level (dB)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Уровень правой комнаты (dB)</translation>
     </message>
     <message>
         <source>Ring On Past the Clip&apos;s End</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Кольцо в конце клипа</translation>
     </message>
     <message>
         <source>Static</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Статический</translation>
     </message>
     <message>
         <source>True Stereo</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Истинный стерео</translation>
     </message>
     <message>
         <source>Works In</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Работает в</translation>
     </message>
     <message>
         <source>Wow Rate in Speech (Hz, 0 = find)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Вау, скорость речи (Hz, 0 = найдётся)</translation>
     </message>
     <message>
         <source>A Set Line</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Поддельная линия</translation>
     </message>
     <message>
         <source>As the First Face</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Как первое лицо</translation>
     </message>
     <message>
         <source>Base colour</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Цвет базы</translation>
     </message>
     <message>
         <source>Base colour (times the title&apos;s colours)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Цвет базы (время цвета названия)</translation>
     </message>
     <message>
         <source>Base colour from</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Цвет основания</translation>
     </message>
     <message>
         <source>Base weight</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Базовый вес</translation>
     </message>
     <message>
         <source>Base weight from</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Базовый вес от</translation>
     </message>
     <message>
         <source>Coat</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Пальто</translation>
     </message>
     <message>
         <source>Coat colour</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Цвет шкуры</translation>
     </message>
     <message>
         <source>Coat colour from</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Цвет шкуры</translation>
     </message>
     <message>
         <source>Coat from</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Пальто из</translation>
     </message>
     <message>
         <source>Coat index of refraction</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Индекс переплавки</translation>
     </message>
     <message>
         <source>Coat roughness</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Жесткая одежда</translation>
     </message>
     <message>
         <source>Coat roughness from</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Пальто из шкуры</translation>
     </message>
     <message>
         <source>Emission (nits)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Выбросы (в нишах)</translation>
     </message>
     <message>
         <source>Emission colour</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Цвет выбросов</translation>
     </message>
     <message>
         <source>Emission colour from</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Цвет выбросов</translation>
     </message>
     <message>
         <source>Emission from</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Выбросы</translation>
     </message>
     <message>
         <source>Every Face, From the Left</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Все лица, слева</translation>
     </message>
     <message>
         <source>Faces</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Лица</translation>
     </message>
     <message>
         <source>Follow the Planar Track</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Следуйте плану</translation>
     </message>
     <message>
         <source>Fourth Face&apos;s Sound</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Четвёртый звук лица</translation>
     </message>
     <message>
         <source>Keep Only What They Cover</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сохранить только то, что они покрывают</translation>
     </message>
     <message>
         <source>Keep Water Detail</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сохранить информацию о воде</translation>
     </message>
     <message>
         <source>Leave Out What They Cover</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Оставьте то, что они покрывают</translation>
     </message>
     <message>
         <source>Lit as drawn</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Вычисленная литра</translation>
     </message>
     <message>
         <source>Matte From</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Мэтт из</translation>
     </message>
     <message>
         <source>Matte Track (0: none)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Дорожка Мэтта (0: нет)</translation>
     </message>
     <message>
         <source>Metalness</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Металличность</translation>
     </message>
     <message>
         <source>Metalness from</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Металличность из</translation>
     </message>
     <message>
         <source>Mirror About</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Зеркало о</translation>
     </message>
     <message>
         <source>Mirror Line (% of height)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Зеркало-линия (% от высоты)</translation>
     </message>
     <message>
         <source>Normal map from</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Обычная карта</translation>
     </message>
     <message>
         <source>Normal map strength</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Нормальная прочность карты</translation>
     </message>
     <message>
         <source>Open physically based</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Откройте физический объект</translation>
     </message>
     <message>
         <source>Open surface on material (0: all)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Открытая поверхность на материале (0: все)</translation>
     </message>
     <message>
         <source>Planar Track&apos;s Reference Frame</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Исходная основа для панелей</translation>
     </message>
     <message>
         <source>Plane Bottom Left X</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Самолет внизу слева X</translation>
     </message>
     <message>
         <source>Plane Bottom Left Y</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Самолет внизу слева Y</translation>
     </message>
     <message>
         <source>Plane Bottom Right X</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Самолет внизу справа X</translation>
     </message>
     <message>
         <source>Plane Bottom Right Y</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Самолет внизу справа Y</translation>
     </message>
     <message>
         <source>Plane Top Left X</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Самолет сверху X</translation>
     </message>
     <message>
         <source>Plane Top Left Y</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Самолет сверху слева Y</translation>
     </message>
     <message>
         <source>Plane Top Right X</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Полеты направо X</translation>
     </message>
     <message>
         <source>Plane Top Right Y</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Самолет сверху справа Y</translation>
     </message>
     <message>
         <source>Program</source>
@@ -7006,143 +7006,143 @@
     </message>
     <message>
         <source>Reflect in Water</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Поразмыслить в воде</translation>
     </message>
     <message>
         <source>Reflection Blur (px)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Отражение (px)</translation>
     </message>
     <message>
         <source>Reflection Darkening</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Затмение</translation>
     </message>
     <message>
         <source>Reflection Fade Toward Camera</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Стиль мышления в направлении камеры</translation>
     </message>
     <message>
         <source>Reflection Strength</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сила мысли</translation>
     </message>
     <message>
         <source>Second Face&apos;s Sound</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Звук второго лица</translation>
     </message>
     <message>
         <source>Shader</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Шейдер</translation>
     </message>
     <message>
         <source>Smoothing (frames either side)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Смох (рамки сбоку)</translation>
     </message>
     <message>
         <source>Specular colour</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Цвета</translation>
     </message>
     <message>
         <source>Specular colour from</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Цвета, из которого</translation>
     </message>
     <message>
         <source>Specular index of refraction</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Спекулированный индекс рефракции</translation>
     </message>
     <message>
         <source>Specular roughness</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Чувствительная грубость</translation>
     </message>
     <message>
         <source>Specular roughness from</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Чувствительная грубость</translation>
     </message>
     <message>
         <source>Specular weight</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Вес человека</translation>
     </message>
     <message>
         <source>Specular weight from</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Полуразовой вес</translation>
     </message>
     <message>
         <source>Splats lit by the scene</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сплетни, зажженные на месте преступления</translation>
     </message>
     <message>
         <source>Surface</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Поверхность</translation>
     </message>
     <message>
         <source>Surface Track</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">На поверхности</translation>
     </message>
     <message>
         <source>Surface opacity</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Взрыв на поверхности</translation>
     </message>
     <message>
         <source>Surface opacity from</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Взрыв на поверхности</translation>
     </message>
     <message>
         <source>The Largest Face</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Самое большое лицо</translation>
     </message>
     <message>
         <source>The Mask and Matte</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Маски и Мэтт</translation>
     </message>
     <message>
         <source>The Water&apos;s Top Edge</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Верхняя часть воды</translation>
     </message>
     <message>
         <source>The file&apos;s materials</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Материалы файла</translation>
     </message>
     <message>
         <source>Third Face&apos;s Sound</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Звук третьего лица</translation>
     </message>
     <message>
         <source>Transmission</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Передача</translation>
     </message>
     <message>
         <source>Transmission colour</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Цвет передачи</translation>
     </message>
     <message>
         <source>Transmission colour from</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Цвет передачи</translation>
     </message>
     <message>
         <source>Transmission from</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Передача</translation>
     </message>
     <message>
         <source>Water Bottom (% of height)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Водяной покров (% от высоты)</translation>
     </message>
     <message>
         <source>Water Edge Softness (px)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Мягкая вода (px)</translation>
     </message>
     <message>
         <source>Water Left (% of width)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Вода слева (% ширины)</translation>
     </message>
     <message>
         <source>Water Right (% of width)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Право (% ширины)</translation>
     </message>
     <message>
         <source>Water Top (% of height)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Верхняя часть воды (% от высоты)</translation>
     </message>
     <message>
         <source>Zoom Lens (focal length solved for every frame)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Зум Ленз (длина фокальной длины установлена для каждой рамы)</translation>
     </message>
     <message>
         <source>DNxHR HQ in MXF OP1a, each channel a mono track</source>
@@ -7150,11 +7150,11 @@
     </message>
     <message>
         <source>Kept</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сохраняется</translation>
     </message>
     <message>
         <source>Lens Distortion (Camera Gyro)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Деформация линз (Камера Гиро)</translation>
     </message>
     <message>
         <source>Removed</source>
@@ -7162,23 +7162,23 @@
     </message>
     <message>
         <source>Fujifilm F-Log / F-Gamut</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Фуджифилм F-Log/F-Gamut</translation>
     </message>
     <message>
         <source>Insta360 I-Log / Rec.2020</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Инста360 I-Log/Rec.2020</translation>
     </message>
     <message>
         <source>Sony S-Log2 / S-Gamut</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Sony S-Log2/ S-Gamut</translation>
     </message>
     <message>
         <source>VVC / H.266 10-bit</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">ВВК/Н.266 10-бит</translation>
     </message>
     <message>
         <source>VVC through VVenC: smaller than HEVC at the same quality, slow to encode</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">VVC через VVenC: меньше, чем ГЭМТС при одинаковом качестве, медленно кодируется</translation>
     </message>
 </context>
 <context>
@@ -7252,7 +7252,30 @@
     </message>
     <message>
         <source>White</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Белый</translation>
+    </message>
+</context>
+<context>
+    <name>ProjectHistoryDialog</name>
+    <message>
+        <source>Added</source>
+        <translation type="unfinished">Добавлено</translation>
+    </message>
+    <message>
+        <source>Removed</source>
+        <translation type="unfinished">Удалить</translation>
+    </message>
+    <message>
+        <source>Trimmed</source>
+        <translation type="unfinished">Обрезь</translation>
+    </message>
+    <message>
+        <source>Moved</source>
+        <translation type="unfinished">Переведено</translation>
+    </message>
+    <message>
+        <source>Changed</source>
+        <translation type="unfinished">Изменено</translation>
     </message>
 </context>
 <context>
@@ -7308,9 +7331,9 @@
     <message numerus="yes">
         <source>Saved &quot;%1&quot; with %n field(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Сохранить «%1 » с полями %n</numerusform>
+            <numerusform>Сохранить «%1 » с полями %n</numerusform>
+            <numerusform>Сохранить «%1 » с полями %n</numerusform>
         </translation>
     </message>
     <message>
@@ -7340,9 +7363,9 @@
     <message numerus="yes">
         <source>Filled %n graphic(s) from the table</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Заполненные графики %n из таблицы</numerusform>
+            <numerusform>Заполненные графики %n из таблицы</numerusform>
+            <numerusform>Заполненные графики %n из таблицы</numerusform>
         </translation>
     </message>
     <message>
@@ -7376,17 +7399,17 @@
     <message numerus="yes">
         <source>%1 saved and corrected on %n clip(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%1 сохранен и исправлен на %n</numerusform>
+            <numerusform>%1 сохранен и исправлен на %n</numerusform>
+            <numerusform>%1 сохранен и исправлен на %n</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>%1 corrected on %n clip(s), not saved: %2</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%1 исправлено на %n, не сохранено: %2</numerusform>
+            <numerusform>%1 исправлено на %n, не сохранено: %2</numerusform>
+            <numerusform>%1 исправлено на %n, не сохранено: %2</numerusform>
         </translation>
     </message>
     <message>
@@ -7400,9 +7423,9 @@
     <message numerus="yes">
         <source>%1 corrected on %n clip(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%1 исправлено на %n</numerusform>
+            <numerusform>%1 исправлено на %n</numerusform>
+            <numerusform>%1 исправлено на %n</numerusform>
         </translation>
     </message>
     <message>
@@ -7609,7 +7632,7 @@ Download it now?</source>
     </message>
     <message>
         <source>Lip Sync redraws the mouth of the person shown to say what another track says. Do you have their consent?</source>
-        <translation type="unfinished">Лип Синк перекрасивает рот человека, показав, что говорит другой трек</translation>
+        <translation type="unfinished">Лип Синк перекрасивает рот человека, показав, что говорит другой трек?</translation>
     </message>
     <message>
         <source>Remove Background</source>
@@ -7669,7 +7692,7 @@ Download it now?</source>
     </message>
     <message>
         <source>The speech in this clip stops at %1 kHz. Bandwidth Extension rebuilds what is above with AP-BWE (MIT), which runs on this computer, using its %2 to %3 kHz model.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">В этом клипе речь заканчивается на %1 kHz. Bandwidth Usement восстанавливает то, что выше с AP-BWE (MIT), который работает на этом компьютере, используя его %2 в %3 Модель kHz.</translation>
     </message>
     <message>
         <source>%1 GB</source>
@@ -7690,25 +7713,25 @@ Download it now?</source>
     <message numerus="yes">
         <source>All %n file(s) the hash list records are there and match.</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Все %n файлов хэш-листов есть и совпадают.</numerusform>
+            <numerusform>Все %n файлов хэш-листов есть и совпадают.</numerusform>
+            <numerusform>Все %n файлов хэш-листов есть и совпадают.</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>%n file(s) match; problems found:</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n файлов совпадают; найдены проблемы:</numerusform>
+            <numerusform>%n файлов совпадают; найдены проблемы:</numerusform>
+            <numerusform>%n файлов совпадают; найдены проблемы:</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>and %n more</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>и %n больше</numerusform>
+            <numerusform>и %n больше</numerusform>
+            <numerusform>и %n больше</numerusform>
         </translation>
     </message>
     <message>
@@ -7785,7 +7808,7 @@ Download it now?</source>
     </message>
     <message>
         <source>Generated speech (%1) in a voice cloned from %2 with Chatterbox Multilingual in Montage, %3; the speaker&apos;s consent was confirmed by the editor.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сформированная речь (%1) в голосе, клонированном от %2 с чаттербоксом на двух языках в Монтаже, %3; согласие оратора было подтверждено редактором.</translation>
     </message>
     <message>
         <source>Voiceovers from text use Kokoro (Apache-2.0), a speech model that runs on this computer, with misaki&apos;s pronunciation dictionaries.</source>
@@ -7842,9 +7865,9 @@ Download it now?</source>
     <message numerus="yes">
         <source>Separated %n clip(s) into %1 stems each</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Разделенные %n обоймы в %1</numerusform>
+            <numerusform>Разделенные %n обоймы в %1</numerusform>
+            <numerusform>Разделенные %n обоймы в %1</numerusform>
         </translation>
     </message>
     <message>
@@ -7874,9 +7897,9 @@ Download it now?</source>
     <message numerus="yes">
         <source>Transcribed %n clip(s): %1 words</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Переписанные %n клипы: %1 слова</numerusform>
+            <numerusform>Переписанные %n клипы: %1 слова</numerusform>
+            <numerusform>Переписанные %n клипы: %1 слова</numerusform>
         </translation>
     </message>
     <message>
@@ -7935,7 +7958,7 @@ Download it now?</source>
     </message>
     <message>
         <source>Speech from %1 converted to a voice cloned from %2 with Chatterbox in Montage, %3; the speaker&apos;s consent was confirmed by the editor.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Выступление %1 преобразован в голос, клонированный из %2 с &quot;Частербоксом&quot; в Монтаже, %3; согласие оратора было подтверждено редактором.</translation>
     </message>
     <message>
         <source>No sequence</source>
@@ -7975,7 +7998,7 @@ Download it now?</source>
     </message>
     <message>
         <source>Converted %1 to %2&apos;s voice: the original is the clip&apos;s previous take</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Преобразовано %1 в %2&quot;Голос: оригинал - предыдущий дубль клипа&quot;</translation>
     </message>
     <message>
         <source>The reference clip has no index either; choose a clip that plays</source>
@@ -8119,47 +8142,47 @@ Download it now?</source>
     </message>
     <message>
         <source>SMPTE ST 2110 streams (from their SDP files)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">SMPTE ST 2110 Потоки (из их файлов SDP)</translation>
     </message>
     <message>
         <source>Cannot add %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Невозможно добавить %1</translation>
     </message>
     <message>
         <source>Separation is into 2, 3, 4 or 5 stems or two speakers</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Разделение на 2, 3, 4 или 5 выступов или два оратора</translation>
     </message>
     <message>
         <source>Separating dialogue, music and effects uses Bandit v2 (Watcharasupat, Wu and Orife; the model is licensed CC BY-SA 4.0), which runs on this computer.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">В рамках диалога, музыки и эффектов используется Bandit v2 (Watcharasupat, Wu и Orife; модель лицензирована CC BY-SA 4.0), которая работает на этом компьютере.</translation>
     </message>
     <message>
         <source>Separating speakers uses Conv-TasNet (Luo and Mesgarani) as trained by Joris Cosentino on LibriSpeech&apos;s voices (the model is licensed CC BY-SA 4.0), which runs on this computer.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Слушатели, проводящие разделку, используют Конв-Таснет (Луо и Месгарани), как учил Джорис Косентино по голосам ЛибриСпиеха (модель лицензирована CC BY-SA 4.0), которая работает на этом компьютере.</translation>
     </message>
     <message numerus="yes">
         <source>Separated %n clip(s) into two speakers each</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Разделил %n на два человека каждый</numerusform>
+            <numerusform>Разделил %n на два человека каждый</numerusform>
+            <numerusform>Разделил %n на два человека каждый</numerusform>
         </translation>
     </message>
     <message>
         <source>The MXF file&apos;s sound is wrapped as one clip, and its sample size is not given</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Звук файла MXF завернут как один клип, и размер выборки не указан</translation>
     </message>
     <message>
         <source>The MXF file&apos;s sound clip has no room for its length</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">У файла MXF нет места для его длины</translation>
     </message>
     <message>
         <source>The MXF file&apos;s sound clip is longer than its length field can say</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Звуковой клип файла MXF длиннее, чем его длинное поле может сказать</translation>
     </message>
     <message>
         <source>The reference clip&apos;s index gives a track no time scale; choose a clip that plays</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Индекс клипа показывает путь без временных шкал; выбрать клип, который играет</translation>
     </message>
 </context>
 <context>
@@ -8178,27 +8201,27 @@ Download it now?</source>
     </message>
     <message>
         <source>Next Mode</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Следующий режим</translation>
     </message>
     <message>
         <source>Previous Mode</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Предыдущий режим</translation>
     </message>
     <message>
         <source>Primaries Mode</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Режим приматов</translation>
     </message>
     <message>
         <source>HDR Palette Mode</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Режим Palette</translation>
     </message>
     <message>
         <source>Curves Mode</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Режим кривых</translation>
     </message>
     <message>
         <source>Colour Warper Mode</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Режим цветного варпера</translation>
     </message>
 </context>
 <context>
@@ -8478,9 +8501,9 @@ Download it now?</source>
     <message numerus="yes">
         <source>Added %n ADR cue(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Добавлено %n к выпискам ДОПОГ</numerusform>
+            <numerusform>Добавлено %n к выпискам ДОПОГ</numerusform>
+            <numerusform>Добавлено %n к выпискам ДОПОГ</numerusform>
         </translation>
     </message>
     <message>
@@ -8502,9 +8525,9 @@ Download it now?</source>
     <message numerus="yes">
         <source>Read %n ADR cue(s) from %1</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Читать %n клей из %1</numerusform>
+            <numerusform>Читать %n клей из %1</numerusform>
+            <numerusform>Читать %n клей из %1</numerusform>
         </translation>
     </message>
     <message>
@@ -8577,7 +8600,7 @@ Download it now?</source>
     </message>
     <message>
         <source>Aligned to the guide: %1 anchors, stretched %2–%3 %</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Присоединился к руководству: %1 якоря, растянутые %2–%3 %</translation>
     </message>
     <message>
         <source>Pick Take</source>
@@ -8592,11 +8615,11 @@ Download it now?</source>
     </message>
     <message>
         <source>Angle %1: %2 (key %3 in bank %4, picked with Alt+%4; Shift-click cuts at the playhead)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Угол %1: %2 (ключ %3 в банке %4), выбранный с Alt+ %4; Shift-clic отрубы в плей-хеде)</translation>
     </message>
     <message>
         <source>Angle %1: %2 (Shift-click cuts at the playhead)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Угол %1: %2 (отрубы в плей-хеде)</translation>
     </message>
 </context>
 <context>
@@ -8685,6 +8708,90 @@ Download it now?</source>
         <source>New conversation with %1</source>
         <translation type="unfinished">Новый разговор с %1</translation>
     </message>
+    <message>
+        <source>Plan First</source>
+        <translation type="unfinished">Первый план</translation>
+    </message>
+    <message>
+        <source>Show the Assistant&apos;s plan before anything changes: approve each step, then carry them out. Each step is one undo step, and Revert Plan takes them all back.</source>
+        <translation type="unfinished">Покажи план помощника прежде чем что-нибудь изменится: утвердить каждый шаг, затем выполнить его. Каждый шаг - это шаг, и переосмыслить план, и все они возвращаются.</translation>
+    </message>
+    <message>
+        <source>Plan</source>
+        <translation type="unfinished">План</translation>
+    </message>
+    <message>
+        <source>Tick the steps to carry out; the others are skipped</source>
+        <translation type="unfinished">Выделить шаги для выполнения; остальные пропущены</translation>
+    </message>
+    <message>
+        <source>Carry Out Approved Steps</source>
+        <translation type="unfinished">Провести утвержденные мероприятия</translation>
+    </message>
+    <message>
+        <source>Revert Plan</source>
+        <translation type="unfinished">План обновления</translation>
+    </message>
+    <message>
+        <source>Put the project back as it was before the plan, in one undo step</source>
+        <translation type="unfinished">Верните проект, как было до плана, в один шаг</translation>
+    </message>
+    <message>
+        <source>Discard Plan</source>
+        <translation type="unfinished">План отключения</translation>
+    </message>
+    <message>
+        <source>Plan discarded</source>
+        <translation type="unfinished">План отклоняется</translation>
+    </message>
+    <message numerus="yes">
+        <source>Plan reverted; %n change(s) the plan and you both made keep yours</source>
+        <translation type="unfinished">
+            <numerusform>План возвращен; %n меняет план и вы оба делаете свои</numerusform>
+            <numerusform>План возвращен; %n меняет план и вы оба делаете свои</numerusform>
+            <numerusform>План возвращен; %n меняет план и вы оба делаете свои</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Plan reverted</source>
+        <translation type="unfinished">План возвращен</translation>
+    </message>
+    <message numerus="yes">
+        <source>The Assistant proposes a plan of %n step(s): tick the ones to carry out.</source>
+        <translation type="unfinished">
+            <numerusform>Помощник предлагает план действий в %n: пометить те, которые должны быть выполнены.</numerusform>
+            <numerusform>Помощник предлагает план действий в %n: пометить те, которые должны быть выполнены.</numerusform>
+            <numerusform>Помощник предлагает план действий в %n: пометить те, которые должны быть выполнены.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>approved</source>
+        <translation type="unfinished">Утверждено</translation>
+    </message>
+    <message>
+        <source>carrying out…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>done</source>
+        <translation type="unfinished">выполнено</translation>
+    </message>
+    <message>
+        <source>done, nothing changed</source>
+        <translation type="unfinished">Ничего не изменилось</translation>
+    </message>
+    <message>
+        <source>failed</source>
+        <translation type="unfinished">не удалось</translation>
+    </message>
+    <message>
+        <source>reverted</source>
+        <translation type="unfinished">возвращенные</translation>
+    </message>
+    <message>
+        <source>%1. %2</source>
+        <translation type="unfinished">%1. %2</translation>
+    </message>
 </context>
 <context>
     <name>montage::AssistantSession</name>
@@ -8707,6 +8814,50 @@ Download it now?</source>
     <message>
         <source>The agent link is gone</source>
         <translation type="unfinished">Связь агента исчезла</translation>
+    </message>
+    <message>
+        <source>Propose a Plan</source>
+        <translation type="unfinished">Предложение плана</translation>
+    </message>
+    <message>
+        <source>The Assistant is busy: wait for it, or stop it</source>
+        <translation type="unfinished">Помощник занят: подожди, или остановись</translation>
+    </message>
+    <message>
+        <source>There is no plan: turn on Plan First and ask</source>
+        <translation type="unfinished">Нет никакого плана: повернуть план первый и спросить</translation>
+    </message>
+    <message>
+        <source>The plan was begun in another project</source>
+        <translation type="unfinished">План был начат в рамках другого проекта</translation>
+    </message>
+    <message>
+        <source>The project is open read-only</source>
+        <translation type="unfinished">Проект открыт только для чтения</translation>
+    </message>
+    <message>
+        <source>No approved step is left to carry out</source>
+        <translation type="unfinished">Не предусматривается никаких утвержденных шагов</translation>
+    </message>
+    <message>
+        <source>Assistant plan step %1: %2</source>
+        <translation type="unfinished">Этап помощника плана %1: %2</translation>
+    </message>
+    <message>
+        <source>Nothing of the plan has been carried out</source>
+        <translation type="unfinished">План не выполнен</translation>
+    </message>
+    <message>
+        <source>The plan was carried out in another project</source>
+        <translation type="unfinished">План осуществлялся в рамках другого проекта</translation>
+    </message>
+    <message>
+        <source>Step %1 could not be taken out: %2</source>
+        <translation type="unfinished">Этап %1 не может быть удален: %2</translation>
+    </message>
+    <message>
+        <source>Revert Assistant Plan</source>
+        <translation type="unfinished">План по пересмотру плана помощника</translation>
     </message>
 </context>
 <context>
@@ -8780,7 +8931,7 @@ Download it now?</source>
     </message>
     <message>
         <source>How fast the descriptions are read, to tell whether one fits its gap</source>
-        <translation type="unfinished">Как быстро читают описания, чтобы определить, подходит ли он к своему разрыву?</translation>
+        <translation type="unfinished">Как быстро читают описания, чтобы определить, подходит ли он к своему разрыву</translation>
     </message>
     <message>
         <source>Find Gaps</source>
@@ -8861,9 +9012,9 @@ Download it now?</source>
     <message numerus="yes">
         <source>%n gap(s) of %1 s or more between the dialogue</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n промежутков в %1 с или более между диалогом</numerusform>
+            <numerusform>%n промежутков в %1 с или более между диалогом</numerusform>
+            <numerusform>%n промежутков в %1 с или более между диалогом</numerusform>
         </translation>
     </message>
     <message>
@@ -8877,9 +9028,9 @@ Download it now?</source>
     <message numerus="yes">
         <source>Too long: cut %n word(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Слишком длинный: вырезанные слова %n</numerusform>
+            <numerusform>Слишком длинный: вырезанные слова %n</numerusform>
+            <numerusform>Слишком длинный: вырезанные слова %n</numerusform>
         </translation>
     </message>
     <message>
@@ -8889,9 +9040,9 @@ Download it now?</source>
     <message numerus="yes">
         <source>%n description(s), all fitting their gaps</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n - описание, все из которых соответствуют их пробелам</numerusform>
+            <numerusform>%n - описание, все из которых соответствуют их пробелам</numerusform>
+            <numerusform>%n - описание, все из которых соответствуют их пробелам</numerusform>
         </translation>
     </message>
     <message>
@@ -8941,9 +9092,9 @@ Download it now?</source>
     <message numerus="yes">
         <source>Drafted %n description(s) from the pictures: read each one through and correct it</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Составлено описание %n из картин: прочти каждый и исправь его</numerusform>
+            <numerusform>Составлено описание %n из картин: прочти каждый и исправь его</numerusform>
+            <numerusform>Составлено описание %n из картин: прочти каждый и исправь его</numerusform>
         </translation>
     </message>
     <message>
@@ -8961,9 +9112,9 @@ Download it now?</source>
     <message numerus="yes">
         <source>Voiced %n description(s) on the AD track</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Описания в %n на трассе AD</numerusform>
+            <numerusform>Описания в %n на трассе AD</numerusform>
+            <numerusform>Описания в %n на трассе AD</numerusform>
         </translation>
     </message>
     <message>
@@ -8977,9 +9128,9 @@ Download it now?</source>
     <message numerus="yes">
         <source>Ducked %n clip(s) under the descriptions</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Утёсные %n обложки в описании</numerusform>
+            <numerusform>Утёсные %n обложки в описании</numerusform>
+            <numerusform>Утёсные %n обложки в описании</numerusform>
         </translation>
     </message>
     <message>
@@ -9027,9 +9178,9 @@ Download it now?</source>
     <message numerus="yes">
         <source>The %n selected clip(s) will dip wherever someone speaks on the tracks ticked below. The result is volume keyframes you can adjust on the timeline.</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n выбранные клипы окунутся в то место, где кто-то говорит на тиках ниже. В результате вы можете скорректировать кривые на графике.</numerusform>
+            <numerusform>%n выбранные клипы окунутся в то место, где кто-то говорит на тиках ниже. В результате вы можете скорректировать кривые на графике.</numerusform>
+            <numerusform>%n выбранные клипы окунутся в то место, где кто-то говорит на тиках ниже. В результате вы можете скорректировать кривые на графике.</numerusform>
         </translation>
     </message>
     <message>
@@ -9091,26 +9242,26 @@ Download it now?</source>
     <message numerus="yes">
         <source>Ducked %n clip(s) under %1 stretch(es) of dialogue</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Утёртые %n обложки в рамках диалога %1</numerusform>
+            <numerusform>Утёртые %n обложки в рамках диалога %1</numerusform>
+            <numerusform>Утёртые %n обложки в рамках диалога %1</numerusform>
         </translation>
     </message>
     <message>
         <source>Keep up to date</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Не отставать от графика</translation>
     </message>
     <message>
         <source>The duck remembers its dialogue tracks and these settings. When dialogue under it is added, trimmed,
 moved or muted, its keyframes are made again as part of that edit. A keyframe you move by hand is kept.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Утка помнит свои диалоговые дорожки и эти настройки. Когда диалог под ним добавлен, вырезан, перемещён или вырезан, его клавиатуры снова делаются как часть этого редактирования. Клавиатура, которую вы двигаете вручную, сохраняется.</translation>
     </message>
     <message numerus="yes">
         <source>(%n keyframe(s) moved by hand kept)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>(%n (Краткие кнопки, перемещающиеся вручную)</numerusform>
+            <numerusform>(%n (Краткие кнопки, перемещающиеся вручную)</numerusform>
+            <numerusform>(%n (Краткие кнопки, перемещающиеся вручную)</numerusform>
         </translation>
     </message>
 </context>
@@ -9203,9 +9354,9 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     <message numerus="yes">
         <source>Mixed %n clip(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Сменные %n</numerusform>
+            <numerusform>Сменные %n</numerusform>
+            <numerusform>Сменные %n</numerusform>
         </translation>
     </message>
 </context>
@@ -9450,9 +9601,9 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     <message numerus="yes">
         <source>; %n with spelling mistakes</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>; %n с орфографическими ошибками</numerusform>
+            <numerusform>; %n с орфографическими ошибками</numerusform>
+            <numerusform>; %n с орфографическими ошибками</numerusform>
         </translation>
     </message>
     <message>
@@ -9618,9 +9769,9 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     <message numerus="yes">
         <source>%n clip(s) in this sequence have not been transcribed yet. Transcribe them first? Click Generate again when it finishes.</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n в этой последовательности пока не транскрибированы. Переписать их сначала? Нажмите на кнопку General снова, когда он закончит.</numerusform>
+            <numerusform>%n в этой последовательности пока не транскрибированы. Переписать их сначала? Нажмите на кнопку General снова, когда он закончит.</numerusform>
+            <numerusform>%n в этой последовательности пока не транскрибированы. Переписать их сначала? Нажмите на кнопку General снова, когда он закончит.</numerusform>
         </translation>
     </message>
     <message>
@@ -9698,9 +9849,9 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     <message numerus="yes">
         <source>Generated %n caption(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Сформированные субтитры %n</numerusform>
+            <numerusform>Сформированные субтитры %n</numerusform>
+            <numerusform>Сформированные субтитры %n</numerusform>
         </translation>
     </message>
     <message>
@@ -9722,9 +9873,9 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     <message numerus="yes">
         <source>%n SDH caption(s): </source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n субтитры ОДЗ: </numerusform>
+            <numerusform>%n субтитры ОДЗ: </numerusform>
+            <numerusform>%n субтитры ОДЗ: </numerusform>
         </translation>
     </message>
     <message>
@@ -9734,9 +9885,9 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     <message numerus="yes">
         <source>%n other caption track(s) hidden</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n другие заголовочные следы, скрытые</numerusform>
+            <numerusform>%n другие заголовочные следы, скрытые</numerusform>
+            <numerusform>%n другие заголовочные следы, скрытые</numerusform>
         </translation>
     </message>
     <message>
@@ -9766,17 +9917,17 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     <message numerus="yes">
         <source>%n subtitle(s) read from their pictures; %1 word(s) to check (underlined)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n субтитры, читаемые на их фотографиях; %1 слова для проверки (подчеркнуты)</numerusform>
+            <numerusform>%n субтитры, читаемые на их фотографиях; %1 слова для проверки (подчеркнуты)</numerusform>
+            <numerusform>%n субтитры, читаемые на их фотографиях; %1 слова для проверки (подчеркнуты)</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>%n subtitle(s) read from their pictures</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n субтитры, читаемые на их фотографиях</numerusform>
+            <numerusform>%n субтитры, читаемые на их фотографиях</numerusform>
+            <numerusform>%n субтитры, читаемые на их фотографиях</numerusform>
         </translation>
     </message>
     <message>
@@ -10153,11 +10304,11 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Detect Shot Changes</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Выявление изменений в выстрелах</translation>
     </message>
     <message>
         <source>EBU-TT-D (*.xml)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">ЭБУ-ТТ-Д (*.xml)</translation>
     </message>
     <message>
         <source>Off</source>
@@ -10165,39 +10316,39 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>No caption starts or ends this close to a shot change, except starting on it or ending the gap before it (Netflix: half a second)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Никакая надпись не начинается или заканчивается так близко к сценарию, кроме как начинаю или заканчивая пробелом перед ним (Netflix: пол секунды)</translation>
     </message>
     <message>
         <source>Clear of shot changes:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Очистить изменения в снимках:</translation>
     </message>
     <message>
         <source>Translated into %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Перевод в %1</translation>
     </message>
     <message numerus="yes">
         <source>; looking for shot changes in %n clip(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>; поиск изменений в %n</numerusform>
+            <numerusform>; поиск изменений в %n</numerusform>
+            <numerusform>; поиск изменений в %n</numerusform>
         </translation>
     </message>
     <message>
         <source>TTML, IMSC 1.3 (*.ttml)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">TTML, IMSC 1.3 (*.ttml)</translation>
     </message>
     <message>
         <source>Looking for shot changes inside the clips...</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ищу изменения в записях...</translation>
     </message>
     <message>
         <source>Skip</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Пропустить</translation>
     </message>
     <message>
         <source>Translate Transcript</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Перевод транскрипции</translation>
     </message>
 </context>
 <context>
@@ -10369,9 +10520,9 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     <message numerus="yes">
         <source>%n sound channel(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n звуковые каналы</numerusform>
+            <numerusform>%n звуковые каналы</numerusform>
+            <numerusform>%n звуковые каналы</numerusform>
         </translation>
     </message>
     <message>
@@ -10384,7 +10535,7 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>SDP Files</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Файлы SDP</translation>
     </message>
     <message>
         <source>SDP files (*.sdp);;All files (*)</source>
@@ -10392,71 +10543,71 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Offer to NMOS controllers (their connection becomes the feed)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Предложение контроллерам NMOS (их подключение становится каналом питания)</translation>
     </message>
     <message>
         <source>SDP files, apart by ;</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">файлы SDP, отдельно от ;</translation>
     </message>
     <message>
         <source>interface=address interface2=address (ST 2022-7&apos;s second path)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">conterster=Affect2=адрес (ST 2022-7 второй путь)</translation>
     </message>
     <message>
         <source>Montage capture</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Захват в подъезде</translation>
     </message>
     <message>
         <source>NMOS: %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">NMOS: %1</translation>
     </message>
     <message>
         <source>registered with %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">зарегистрировано на %1</translation>
     </message>
     <message>
         <source>at %1, no registry yet</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">В %1, пока нет регистра</translation>
     </message>
     <message>
         <source>Offered to NMOS controllers (%1): not connected</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Предложено регуляторам ГМОС (%1) не подключено</translation>
     </message>
     <message>
         <source>Connected by an NMOS controller (%1)%2</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Подсоединено регулятором NMOS (%1) %2</translation>
     </message>
     <message>
         <source>, for the next recording</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">, для следующей записи</translation>
     </message>
     <message numerus="yes">
         <source>%n kind(s) of device</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n типа устройства</numerusform>
+            <numerusform>%n типа устройства</numerusform>
+            <numerusform>%n типа устройства</numerusform>
         </translation>
     </message>
     <message>
         <source>Already recording %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Уже записан %1</translation>
     </message>
     <message>
         <source>This build does not open &quot;%1&quot; (see &quot;kinds&quot;)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Это здание не открывает &quot;%1&quot; (см. &quot;виды&quot;)</translation>
     </message>
     <message>
         <source>Recording to %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Запись в %1</translation>
     </message>
     <message>
         <source>Stopping</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Остановить</translation>
     </message>
     <message>
         <source>Not offered to NMOS controllers</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Не предлагается контроллерам ГМОС</translation>
     </message>
     <message>
         <source>Unknown action %1</source>
@@ -10468,71 +10619,71 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>How late a sound device&apos;s sound arrives (its input latency): taken off, so it lines up with the pictures (a feed&apos;s own sound keeps its times)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Как поздно звук звука звука (его входной латентности): снято, так что он выстраивается на картинки (свое время звука корма)</translation>
     </message>
     <message>
         <source>Sound latency:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Звучит с опозданием:</translation>
     </message>
     <message>
         <source>Watch it on the Source monitor (mark In and Out as it records)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Следите за этим на мониторе источника (отметьте как он записывает и выключает)</translation>
     </message>
     <message>
         <source>Live package while recording</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Велосипед во время записи</translation>
     </message>
     <message>
         <source>The package&apos;s folder (what it held is replaced)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Папка пакета (что он содержит, заменяется)</translation>
     </message>
     <message>
         <source>Live Package Folder</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Папка с живым пакетом</translation>
     </message>
     <message>
         <source>HLS and DASH</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">HLS и DASH</translation>
     </message>
     <message>
         <source>HLS</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">HLS</translation>
     </message>
     <message>
         <source>DASH</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Дэш</translation>
     </message>
     <message>
         <source>For:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Для:</translation>
     </message>
     <message>
         <source>CMAF</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">КМВ</translation>
     </message>
     <message>
         <source>MPEG-TS for HLS (CMAF for DASH)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">MPEG-TS для HLS (CMAF для DASH)</translation>
     </message>
     <message>
         <source>Segments:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сегменты:</translation>
     </message>
     <message>
         <source>AAC</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">ААК</translation>
     </message>
     <message>
         <source>Opus</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Опус</translation>
     </message>
     <message>
         <source>AC-3 (to 5.1)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">АС-3 (к 5.1)</translation>
     </message>
     <message>
         <source>E-AC-3 (to 7.1)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">E-AC-3 (до 7.1)</translation>
     </message>
     <message>
         <source>None</source>
@@ -10544,47 +10695,47 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Low latency (segments sent in parts as they are made)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Низкая запоздалость (сегменты, посылаемые частями, как они делаются)</translation>
     </message>
     <message>
         <source> segments of 2 s</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished"> отсеки в течение 2 с</translation>
     </message>
     <message>
         <source>Window:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Окно:</translation>
     </message>
     <message>
         <source>Serve on port</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Служить в порту</translation>
     </message>
     <message>
         <source>Any free</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Любой свободный</translation>
     </message>
     <message>
         <source>To the network</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">В сеть</translation>
     </message>
     <message>
         <source>Off: players on this computer only</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Выключено: игроки только на этом компьютере</translation>
     </message>
     <message>
         <source>Every sound stream of the feed, each in its language</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Каждый звуковой поток корма, каждый на своем языке</translation>
     </message>
     <message>
         <source>The recording keeps the main sound</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Запись сохраняет основной звук</translation>
     </message>
     <message>
         <source>The feed&apos;s, when it has them</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Скорм, когда они есть</translation>
     </message>
     <message>
         <source>Always listed</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Всегда перечисляется</translation>
     </message>
     <message>
         <source>Captions:</source>
@@ -10592,15 +10743,15 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Ad Break</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Перерыв</translation>
     </message>
     <message>
         <source>An ad break from the next picture, on a keyframe: a cue to the players and to what they pass it to</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Рекорд от следующей фотографии, на клавиатуре: сигнал игрокам и то, что они передают</translation>
     </message>
     <message>
         <source>Length not known</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Длина неизвестна</translation>
     </message>
     <message>
         <source>Chapter</source>
@@ -10608,123 +10759,123 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>A chapter from the next picture, in the package&apos;s chapter list</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Глава из следующей картины, в списке глав пакета</translation>
     </message>
     <message>
         <source>While recording:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">При записи:</translation>
     </message>
     <message>
         <source>No live package is being made</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Не производится никаких посылка</translation>
     </message>
     <message>
         <source>Chapter %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Глава %1</translation>
     </message>
     <message>
         <source>Choose a folder for the live package</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Выберите папку для пакета в прямом эфире</translation>
     </message>
     <message>
         <source>Live package: %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Вольт: %1</translation>
     </message>
     <message>
         <source>A live package needs a folder</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Живой пакет требует папки</translation>
     </message>
     <message>
         <source>The live package&apos;s captions are auto, always or none</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Заголовки в виде живого пакета - авто, всегда или нет</translation>
     </message>
     <message>
         <source>The live package&apos;s window is 3 to 100, its segments cmaf or ts, its sound aac, libopus, ac3, eac3 or none</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Окно в виде живого пакета составляет от 3 до 100, его сегменты смаф или ts, звуковой аак, либопус, ак3, эак3 или нет</translation>
     </message>
     <message>
         <source>Low latency needs CMAF segments (its parts are CMAF chunks)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Низкая латентность требует сегментов CMAF (его части - отрубы CMAF)</translation>
     </message>
     <message>
         <source>Packaged live into %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Упакованные в файл %1</translation>
     </message>
     <message>
         <source>An ad break&apos;s duration is 0 (not known) to 3600 seconds</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Продолжительность рекламного перерыва составляет 0 (не известно) до 3600 секунд</translation>
     </message>
     <message>
         <source>An ad break of %1 s from the next picture</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Обед с %1 на следующей фотографии</translation>
     </message>
     <message>
         <source>An ad break from the next picture</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Рекламный перерыв от следующей фотографии</translation>
     </message>
     <message>
         <source>A chapter from the next picture</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Глава из следующей картины</translation>
     </message>
     <message numerus="yes">
         <source>Live: %n segment(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Живо: %n сегментов</numerusform>
+            <numerusform>Живо: %n сегментов</numerusform>
+            <numerusform>Живо: %n сегментов</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>Live package ended: %n segment(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Велосипед закончился: %n сегментов</numerusform>
+            <numerusform>Велосипед закончился: %n сегментов</numerusform>
+            <numerusform>Велосипед закончился: %n сегментов</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>%n sound stream(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n звукопотоков</numerusform>
+            <numerusform>%n звукопотоков</numerusform>
+            <numerusform>%n звукопотоков</numerusform>
         </translation>
     </message>
     <message>
         <source>captions</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Заголовки</translation>
     </message>
     <message numerus="yes">
         <source>%n ad cue(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n ad кавычки</numerusform>
+            <numerusform>%n ad кавычки</numerusform>
+            <numerusform>%n ad кавычки</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>%n chapter(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n главы</numerusform>
+            <numerusform>%n главы</numerusform>
+            <numerusform>%n главы</numerusform>
         </translation>
     </message>
     <message>
         <source>%1 pictures dropped (the encoders fell behind)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 сброшено (кодеры отстали)</translation>
     </message>
     <message>
         <source>(and at this computer&apos;s address on the network)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">(и по адресу этого компьютера в сети)</translation>
     </message>
     <message>
         <source>This build does not record &quot;%1&quot; (see &quot;kinds&quot;)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">В этом здании не регистрируется «%1 » (см. « виды»)</translation>
     </message>
     <message>
         <source>jpeg_xs_bpp is 0.5 to 24 bits a pixel</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">jpeg_xs_bpp - 0,5-24 бит пикселя</translation>
     </message>
 </context>
 <context>
@@ -10779,11 +10930,11 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>As Crosstalk (neutrals kept, no offset)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Как крестчатый (нейтральные не опускаются, не опускаются)</translation>
     </message>
     <message>
         <source>Fit the camera&apos;s crosstalk, as under LED light, as a Crosstalk effect whose primaries can then be moved by hand</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Поставьте перекрестный стойку камеры, как под светодиодным светом, как эффектом Кроссталька, чьи первичные данные затем могут быть перемещены вручную</translation>
     </message>
 </context>
 <context>
@@ -10893,9 +11044,9 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     <message numerus="yes">
         <source>%1  (%2, %n shot(s))</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%1 (%2, %n выстрелов)</numerusform>
+            <numerusform>%1 (%2, %n выстрелов)</numerusform>
+            <numerusform>%1 (%2, %n выстрелов)</numerusform>
         </translation>
     </message>
     <message>
@@ -10928,11 +11079,11 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Show only some of the clips</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Показать только некоторые из клипов</translation>
     </message>
     <message>
         <source>All clips</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Все клипы</translation>
     </message>
     <message>
         <source>Graded</source>
@@ -10940,31 +11091,31 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Not graded</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Не отсортировано</translation>
     </message>
     <message>
         <source>Flagged</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Флагированные</translation>
     </message>
     <message>
         <source>Label: %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Знак: %1</translation>
     </message>
     <message>
         <source>Group: %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Группа: %1</translation>
     </message>
     <message>
         <source>A clip moves along its own track: drop it before a clip on the same track</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Клип движется по своей собственной дорожке: сбросить его перед клипом на той же дорожке</translation>
     </message>
     <message>
         <source>Reorder Clip</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Перезагрузить с проскальзывание</translation>
     </message>
     <message>
         <source>%1 (graded)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 (класс)</translation>
     </message>
 </context>
 <context>
@@ -10985,15 +11136,15 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     <name>montage::CommandFinder</name>
     <message>
         <source>Find Command</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Поиск команд</translation>
     </message>
     <message>
         <source>Type the name of a command, an effect or a preset</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Введите название команды, эффекта или предварительного набора</translation>
     </message>
     <message>
         <source>Return runs the one chosen; the last used are listed first</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Вернуться в выбранный список; последний из используемых в списке записан в списке</translation>
     </message>
     <message>
         <source>Generator</source>
@@ -11005,7 +11156,7 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Audio effect</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Аудиовизуальный эффект</translation>
     </message>
     <message>
         <source>Effect</source>
@@ -11116,7 +11267,7 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source> (+%1 more)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished"> (+%1 (более)</translation>
     </message>
     <message>
         <source>Rebuild a sequence cut to %1 (a mix, a grade, effects and titles) to play against %2</source>
@@ -11204,25 +11355,25 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     <message numerus="yes">
         <source>%n colour node(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n цветовые узлы</numerusform>
+            <numerusform>%n цветовые узлы</numerusform>
+            <numerusform>%n цветовые узлы</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>+ %n effect(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>+ %n</numerusform>
+            <numerusform>+ %n</numerusform>
+            <numerusform>+ %n</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>%n effect(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Эффекты в %n</numerusform>
+            <numerusform>Эффекты в %n</numerusform>
+            <numerusform>Эффекты в %n</numerusform>
         </translation>
     </message>
     <message>
@@ -11447,27 +11598,27 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>does not compile (line %1)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">не составляет (линия %1)</translation>
     </message>
     <message numerus="yes">
         <source>program + %n effect(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>программа + %n</numerusform>
+            <numerusform>программа + %n</numerusform>
+            <numerusform>программа + %n</numerusform>
         </translation>
     </message>
     <message>
         <source>program</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">программа</translation>
     </message>
     <message>
         <source>Shader</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Шейдер</translation>
     </message>
     <message>
         <source>Add a shader node after the picked node: a fragment program of your own, with up to 8 inputs</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Добавить узел теневой системы после выбранного узла: свою собственную программу фрагментов, с 8 вводимыми данными</translation>
     </message>
 </context>
 <context>
@@ -11559,9 +11710,9 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     <message numerus="yes">
         <source>All %n shot(s) match the reference.</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Все снимки%n соответствуют ссылкам.</numerusform>
+            <numerusform>Все снимки%n соответствуют ссылкам.</numerusform>
+            <numerusform>Все снимки%n соответствуют ссылкам.</numerusform>
         </translation>
     </message>
     <message>
@@ -11586,19 +11737,19 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Checking in the background: the shots are listed here when it is done.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Проверка на заднем плане: выстрелы перечислены здесь, когда они сделаны.</translation>
     </message>
     <message>
         <source>Match Transforms</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Совпадение трансформов</translation>
     </message>
     <message>
         <source>Find the position, scale and rotation of the clips selected in the timeline (else every shot) from the reference, however little they differ</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Найти положение, масштаб и вращение клипов, выбранных в графике (ссылка на каждый снимок) из исходной записи, хотя они и не отличаются друг от друга</translation>
     </message>
     <message>
         <source>The project&apos;s takes nearest the reference&apos;s picture for the selected shot, best first: the one picked is put in by Apply Fix</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Лучший вариант проекта - это фото, которое можно получить в выбранном снимке: выбранный снимок вводится Applement Fix</translation>
     </message>
     <message>
         <source>Take:</source>
@@ -11618,15 +11769,15 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>The reference in the Program monitor in step with this sequence, wiped beside it or as their difference</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ссылка в программе мониторинга в соответствии с этой последовательностью, стерта рядом с ней или как разница между ними</translation>
     </message>
     <message>
         <source>Reference in viewer:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ссылка на зрителя:</translation>
     </message>
     <message>
         <source>Matching the shots&apos; transforms to the reference…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Совпадение с тем, что происходит в результате выстрелов…</translation>
     </message>
     <message>
         <source>(gone)</source>
@@ -11634,7 +11785,7 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>, not checked frame by frame</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">, не проверяется рама по раму</translation>
     </message>
 </context>
 <context>
@@ -11718,9 +11869,9 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     <message numerus="yes">
         <source>%n cue(s), %1 of music</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n кавычки, %1 музыки</numerusform>
+            <numerusform>%n кавычки, %1 музыки</numerusform>
+            <numerusform>%n кавычки, %1 музыки</numerusform>
         </translation>
     </message>
     <message>
@@ -11738,9 +11889,9 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     <message numerus="yes">
         <source>Vocal or instrumental suggested for %n piece(s) of music</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Вокальный или инструмент, предложенный для %n музыкальных произведений</numerusform>
+            <numerusform>Вокальный или инструмент, предложенный для %n музыкальных произведений</numerusform>
+            <numerusform>Вокальный или инструмент, предложенный для %n музыкальных произведений</numerusform>
         </translation>
     </message>
     <message>
@@ -11763,19 +11914,19 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     <name>montage::DeckController</name>
     <message>
         <source>The deck is busy: %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">На палубе много работы: %1</translation>
     </message>
     <message>
         <source>No deck answered on %1 (%2)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">На %1 не отвечает палуба (%2)</translation>
     </message>
     <message>
         <source>No deck connected</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Не подсоединена палуба</translation>
     </message>
     <message>
         <source>No tape</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Нет ленты</translation>
     </message>
     <message>
         <source>Record</source>
@@ -11787,27 +11938,27 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Fast forward</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Быстрый вперед</translation>
     </message>
     <message>
         <source>Rewind</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Отмотай назад</translation>
     </message>
     <message>
         <source>Shuttle</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Шаттл</translation>
     </message>
     <message>
         <source>Jog</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Джог</translation>
     </message>
     <message>
         <source>Variable</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Изменение</translation>
     </message>
     <message>
         <source>Standby</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Резерв</translation>
     </message>
     <message>
         <source>Stop</source>
@@ -11815,67 +11966,67 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source> (local)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished"> (местный)</translation>
     </message>
     <message>
         <source>%1  %2</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 %2</translation>
     </message>
     <message>
         <source>The deck is busy</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">В палубе много работы</translation>
     </message>
     <message>
         <source>Nothing to capture</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Нечего брать</translation>
     </message>
     <message>
         <source>Batch capture: starting</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Захват партии: начало</translation>
     </message>
     <message>
         <source>Clip %1 of %2: %3</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Скрутить %1 из %2: %3</translation>
     </message>
     <message>
         <source>Captured</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Похитили</translation>
     </message>
     <message>
         <source>Batch Capture</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Захват партии</translation>
     </message>
     <message>
         <source>Batch capture: %1 of %2 clips captured</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Захват партии: %1 из снятых %2 клипов</translation>
     </message>
     <message>
         <source>The Program runs at %1 fps and the deck at %2: set the deck&apos;s rate to the Program&apos;s</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Программа работает на %1 fps и палуба на %2: установить скорость палубы на уровень программы</translation>
     </message>
     <message>
         <source>Edit to tape: setting up</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Редактировать запись: установка</translation>
     </message>
     <message>
         <source>Edit to tape: rolling</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Правка к ленте</translation>
     </message>
     <message>
         <source>Edit to tape: done</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Правка к записи: сделано</translation>
     </message>
     <message>
         <source>Edit to tape: %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Правка записи: %1</translation>
     </message>
     <message>
         <source>No sound input to read LTC from</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Нет звука для чтения LTC из</translation>
     </message>
     <message>
         <source>%1 has no channel %2 to read LTC from</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 не имеет канала %2 для чтения LTC из</translation>
     </message>
     <message>
         <source>Cannot open %1</source>
@@ -11883,130 +12034,130 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Not chasing</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Не гонятся</translation>
     </message>
     <message>
         <source>Locked  %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Заблокировано %1</translation>
     </message>
     <message>
         <source>Freewheeling  %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Свободный колесо %1</translation>
     </message>
     <message>
         <source>Locking…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Закрываю…</translation>
     </message>
     <message>
         <source>No LTC</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">ЛТК отсутствует</translation>
     </message>
     <message>
         <source>No serial ports</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Нет серийных портов</translation>
     </message>
     <message numerus="yes">
         <source>%n serial port(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n серийных портов</numerusform>
+            <numerusform>%n серийных портов</numerusform>
+            <numerusform>%n серийных портов</numerusform>
         </translation>
     </message>
     <message>
         <source>Disconnected</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Отключено</translation>
     </message>
     <message>
         <source>Stopping</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Остановить</translation>
     </message>
     <message>
         <source>Nothing running</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ничего не работает</translation>
     </message>
     <message>
         <source>Montage no longer answers as a deck</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Монтаж больше не отвечает как палуба</translation>
     </message>
     <message>
         <source>program_start is not a timecode</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Программа_запуск не является временным кодом</translation>
     </message>
     <message>
         <source>Montage answers as a deck on %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ответы Монтаж как палуба на %1</translation>
     </message>
     <message>
         <source>Chasing LTC</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Охота на ЛТК</translation>
     </message>
     <message>
         <source>No deck connected: &quot;connect&quot; first</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Не подсоединена палуба: &quot;подсоединить&quot;</translation>
     </message>
     <message>
         <source>Unknown command</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Неизвестная команда</translation>
     </message>
     <message>
         <source>timecode is not a timecode</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Время не является временным кодом</translation>
     </message>
     <message>
         <source>Cueing to %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Приведение в %1</translation>
     </message>
     <message>
         <source>Clip %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Скрутить %1</translation>
     </message>
     <message>
         <source>An entry&apos;s in and out are not timecodes, In before Out</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Вход и выход не являются временными кодами, в начале</translation>
     </message>
     <message numerus="yes">
         <source>Capturing %n clip(s): &quot;status&quot; follows it</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Захват %n обложки: &quot;статус&quot; следует за ним</numerusform>
+            <numerusform>Захват %n обложки: &quot;статус&quot; следует за ним</numerusform>
+            <numerusform>Захват %n обложки: &quot;статус&quot; следует за ним</numerusform>
         </translation>
     </message>
     <message>
         <source>in and out must be timecodes on the tape, In before Out</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">На ленте должны быть коды времени, прежде чем выйти</translation>
     </message>
     <message>
         <source>No sequence open</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Не открыта последовательность</translation>
     </message>
     <message>
         <source>program_in is not a timecode</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">программа_in не является временным кодом</translation>
     </message>
     <message>
         <source>Editing to tape from %1 to %2: &quot;status&quot; follows it</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Редактирование записи с %1 до %2: &quot;статус&quot; следует за ней</translation>
     </message>
     <message>
         <source>Unknown action</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Неизвестное действие</translation>
     </message>
     <message>
         <source>The audio device has no input %1 to read LTC from</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Звуковое устройство не имеет ввода %1 для чтения LTC из</translation>
     </message>
     <message>
         <source>The audio device is not open: %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Звуковое устройство не открыто: %1</translation>
     </message>
 </context>
 <context>
     <name>montage::DeckDialog</name>
     <message>
         <source>Deck Control</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Контроль за палубой</translation>
     </message>
     <message>
         <source>Connect</source>
@@ -12014,23 +12165,23 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Serial port:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Серийный порт:</translation>
     </message>
     <message>
         <source>No deck connected</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Не подсоединена палуба</translation>
     </message>
     <message>
         <source>Rewind</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Отмотай назад</translation>
     </message>
     <message>
         <source>Shuttle back at twice play speed</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Закрыть два раза на скорости</translation>
     </message>
     <message>
         <source>Back a frame</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Задний план</translation>
     </message>
     <message>
         <source>Stop</source>
@@ -12042,11 +12193,11 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>On a frame</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">На рамке</translation>
     </message>
     <message>
         <source>Fast forward</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Быстрый вперед</translation>
     </message>
     <message>
         <source>Cue</source>
@@ -12054,19 +12205,19 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>The deck is busy: %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">На палубе много работы: %1</translation>
     </message>
     <message>
         <source>Cue to:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Приводится к:</translation>
     </message>
     <message>
         <source>Deck</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Палуб</translation>
     </message>
     <message>
         <source>An ALE or CSV log (empty: the Program&apos;s In to Out, as one clip)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Журнал ALE или CSV (порожний журнал: программа в исходе, в виде одного отрывка)</translation>
     </message>
     <message>
         <source>Choose…</source>
@@ -12074,23 +12225,23 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Capture Log</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Журнал захвата</translation>
     </message>
     <message>
         <source>Logs (*.ale *.csv *.txt)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Журналы (*.ale *.csv *.txt)</translation>
     </message>
     <message>
         <source>Log:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Журнал:</translation>
     </message>
     <message>
         <source>Network stream</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сетевой поток</translation>
     </message>
     <message>
         <source>The deck&apos;s picture:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Картина палубы:</translation>
     </message>
     <message>
         <source>Address or device:</source>
@@ -12114,27 +12265,27 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>LTC</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">ЛТК</translation>
     </message>
     <message>
         <source>VITC</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">ВИТЦ</translation>
     </message>
     <message>
         <source>Timer</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Таймер</translation>
     </message>
     <message>
         <source>LTC or VITC</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">ЛТК или ВИТЦ</translation>
     </message>
     <message>
         <source>The deck&apos;s timecode, read as it plays to place pictures that carry none of their own</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Код времени палубы, который он читает, как он показывает, чтобы показывать фотографии, которые не носят их собственные</translation>
     </message>
     <message>
         <source>Deck timecode:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Время работы:</translation>
     </message>
     <message>
         <source>Capture</source>
@@ -12142,11 +12293,11 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Batch Capture</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Захват партии</translation>
     </message>
     <message>
         <source>Record In on the tape:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Запишите на пленку:</translation>
     </message>
     <message>
         <source>Assemble</source>
@@ -12154,7 +12305,7 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>V</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">V</translation>
     </message>
     <message>
         <source>A%1</source>
@@ -12162,43 +12313,43 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Channels:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Каналы:</translation>
     </message>
     <message>
         <source>Edit the Program&apos;s In to Out onto Tape</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Изменить программу на запись</translation>
     </message>
     <message>
         <source>The Program plays out through Reference Output while the deck records it</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Программа работает через справочный выпуск, а палуба регистрирует его</translation>
     </message>
     <message>
         <source>Edit to Tape</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Правка к записи</translation>
     </message>
     <message>
         <source>Answer as a deck on:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ответ на палубу:</translation>
     </message>
     <message>
         <source>The Program starts at:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Программа начинается с:</translation>
     </message>
     <message>
         <source>Answer as a Deck</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ответ как укладка</translation>
     </message>
     <message>
         <source>Default input</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">По умолчанию</translation>
     </message>
     <message>
         <source>LTC from:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">ЛТК:</translation>
     </message>
     <message>
         <source>Channel:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Канал:</translation>
     </message>
     <message>
         <source> frames</source>
@@ -12206,15 +12357,15 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Offset:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Смещение:</translation>
     </message>
     <message>
         <source>Chase LTC</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Проверьте ЛТК</translation>
     </message>
     <message>
         <source>Montage as a Deck</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Монтаж как палуба</translation>
     </message>
     <message>
         <source>Disconnect</source>
@@ -12222,11 +12373,11 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Mark the Program&apos;s In and Out first</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Отметьте программу в начале и в конце программы</translation>
     </message>
     <message>
         <source>The tape&apos;s In is not a timecode</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Плёнка не является временным кодом</translation>
     </message>
 </context>
 <context>
@@ -12237,38 +12388,38 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>another project is open (it was begun on %1)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Другой проект открыт (начало на %1)</translation>
     </message>
     <message>
         <source>It was not applied: %1.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Не применялось: %1.</translation>
     </message>
     <message>
         <source>Montage stopped while this ran</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Монтаж остановился, пока он бежал</translation>
     </message>
     <message numerus="yes">
         <source>Montage stopped %n time(s) while this ran: it was not taken up again</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Монтаж остановился %n время, когда это происходило: оно не было принято снова</numerusform>
+            <numerusform>Монтаж остановился %n время, когда это происходило: оно не было принято снова</numerusform>
+            <numerusform>Монтаж остановился %n время, когда это происходило: оно не было принято снова</numerusform>
         </translation>
     </message>
     <message>
         <source>The project kept with it could not be read</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Проект, который был сохранен, не мог быть прочитан</translation>
     </message>
     <message>
         <source>Taken up again after Montage stopped: the project was copied to %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">После остановки Монтаж, проект был скопирован на %1</translation>
     </message>
     <message numerus="yes">
         <source>, %n file(s) missing</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>, %n недостающих файлов</numerusform>
+            <numerusform>, %n недостающих файлов</numerusform>
+            <numerusform>, %n недостающих файлов</numerusform>
         </translation>
     </message>
     <message>
@@ -12277,14 +12428,14 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Taken up again after Montage stopped, but it failed: %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Получено снова после остановки Монтаж, но не удалось: %1</translation>
     </message>
     <message numerus="yes">
         <source>, %n file(s) already whole left as they were</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>, %n уже целые файлы остались</numerusform>
+            <numerusform>, %n уже целые файлы остались</numerusform>
+            <numerusform>, %n уже целые файлы остались</numerusform>
         </translation>
     </message>
     <message>
@@ -12293,47 +12444,47 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>its sequence is gone</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Его последовательность исчезла</translation>
     </message>
     <message>
         <source>another sequence is open</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">другая последовательность открыта</translation>
     </message>
     <message>
         <source>“%1” is gone</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">▪ %1 , исчез</translation>
     </message>
     <message>
         <source>“%1” was moved</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">▸ %1 Δ было перенесено</translation>
     </message>
     <message>
         <source>no project is open</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">не работает проект</translation>
     </message>
     <message>
         <source>it waits to be looked over</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Он ждет, когда его осмотрят</translation>
     </message>
     <message>
         <source>%1 has finished, but %2: its result was kept and not applied. Apply it from the Render Queue panel&apos;s task list.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 закончил, но %2: результат был сохранен и не применен. Примените его из списка задач группы Render Queue.</translation>
     </message>
     <message>
         <source>Finished: %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Завершено: %1</translation>
     </message>
     <message>
         <source>Working</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Рабочие</translation>
     </message>
     <message>
         <source>Run in Background</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Пробежать в фоновой форме</translation>
     </message>
     <message>
         <source>Close this and carry on editing: the job goes on, is listed with the render queue, and its result is applied when it ends</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Закрыть это и продолжить редактирование: работа продолжается, перечислена с очереди, и результат применяется по окончании</translation>
     </message>
     <message>
         <source>Cancel</source>
@@ -12341,7 +12492,7 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>the project changed while it ran</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">проект изменился, пока он работал</translation>
     </message>
 </context>
 <context>
@@ -12405,17 +12556,17 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     <message numerus="yes">
         <source>Imported %n file(s) from a watch folder</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Импортировать %n файлов из папки часов</numerusform>
+            <numerusform>Импортировать %n файлов из папки часов</numerusform>
+            <numerusform>Импортировать %n файлов из папки часов</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>Import %n Files</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Импортировать %n файлов</numerusform>
+            <numerusform>Импортировать %n файлов</numerusform>
+            <numerusform>Импортировать %n файлов</numerusform>
         </translation>
     </message>
     <message>
@@ -12556,18 +12707,18 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>New VFX versions: %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Новые версии VFX: %1</translation>
     </message>
     <message>
         <source>New VFX Versions</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Новые версии VFX</translation>
     </message>
     <message numerus="yes">
         <source>Auto Duck was made again and kept %n keyframe(s) moved by hand</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Автоупаковка была сделана снова и сохранена %n Ключи, перемещающиеся вручную</numerusform>
+            <numerusform>Автоупаковка была сделана снова и сохранена %n Ключи, перемещающиеся вручную</numerusform>
+            <numerusform>Автоупаковка была сделана снова и сохранена %n Ключи, перемещающиеся вручную</numerusform>
         </translation>
     </message>
 </context>
@@ -12663,34 +12814,34 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>transition</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">переходного периода</translation>
     </message>
     <message>
         <source>generator</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">генератор</translation>
     </message>
     <message>
         <source>on-screen controls</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Контроль на экране</translation>
     </message>
     <message>
         <source>renders on the GPU</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">принимает решения по ГПС</translation>
     </message>
 </context>
 <context>
     <name>montage::EncodeFolderJobs</name>
     <message>
         <source>Encoding %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Кодирование %1</translation>
     </message>
     <message>
         <source>Encode Folders</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Зашифровать папки</translation>
     </message>
     <message>
         <source>Each file that lands in one of these folders is encoded with its preset into its output folder once it has stopped growing, as a background job. Each file is encoded once, also after a restart.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Каждый файл, который попадает в одну из этих папок, закодируется с его предварительной встроенной в папку выпуска, как только он прекратит расти, как фоновая работа. Каждый файл закодируется один раз, также после повторного запуска.</translation>
     </message>
     <message>
         <source>Folder</source>
@@ -12702,7 +12853,7 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Output folder</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Папка вывода</translation>
     </message>
     <message>
         <source>Add Folder…</source>
@@ -12714,66 +12865,66 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Folder to Encode From</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Папка для кодирования из</translation>
     </message>
     <message>
         <source>Folder to Encode Into</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Папка для кодирования</translation>
     </message>
 </context>
 <context>
     <name>montage::EqDisplay</name>
     <message>
         <source>Bell</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Колокол</translation>
     </message>
     <message>
         <source>Low Shelf</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Низкий шельф</translation>
     </message>
     <message>
         <source>High Shelf</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Высокий шельф</translation>
     </message>
     <message>
         <source>Low Cut</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Низкий отруб</translation>
     </message>
     <message>
         <source>High Cut</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Высокий отруб</translation>
     </message>
     <message>
         <source>Notch</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Зачеркивание</translation>
     </message>
     <message>
         <source>Band-Pass</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Панель</translation>
     </message>
     <message>
         <source>Tilt</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Приклонить</translation>
     </message>
     <message>
         <source>EQ display</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Диск EQ</translation>
     </message>
     <message>
         <source>Double-click to add a band; drag a dot to move it; scroll over a dot to change its Q; right-click a dot for more</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Дважды щелчок для добавления группы; перетащить точку для перемещения; перевернуть через точку для изменения Q; с помощью правой щелчки точки для большего числа</translation>
     </message>
     <message numerus="yes">
         <source>%n band(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n диапазоны</numerusform>
+            <numerusform>%n диапазоны</numerusform>
+            <numerusform>%n диапазоны</numerusform>
         </translation>
     </message>
     <message>
         <source>%1 kHz</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 kHz</translation>
     </message>
     <message>
         <source>%1 Hz</source>
@@ -12781,15 +12932,15 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Low band</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Низкая полоса</translation>
     </message>
     <message>
         <source>High band</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Высокий оркестр</translation>
     </message>
     <message>
         <source>Band %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Группа %1</translation>
     </message>
     <message>
         <source>%1 dB</source>
@@ -12797,11 +12948,11 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Q %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Q %1</translation>
     </message>
     <message>
         <source>%1 dB/oct</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 dB/oct</translation>
     </message>
     <message>
         <source>off</source>
@@ -12809,11 +12960,11 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>%1, %2 dB</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1, %2 dB</translation>
     </message>
     <message>
         <source>An EQ has at most %1 bands</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">В EQ есть не более групп %1</translation>
     </message>
     <message>
         <source>Type</source>
@@ -12821,126 +12972,126 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Slope</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Склон</translation>
     </message>
     <message>
         <source>Band On</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Включите</translation>
     </message>
     <message>
         <source>Delete Band</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Удалить группу</translation>
     </message>
 </context>
 <context>
     <name>montage::EqPanel</name>
     <message>
         <source>Add Band</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Добавить группу</translation>
     </message>
     <message>
         <source>Add a bell at 1 kHz (or double-click the display where you want one)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Добавить звонок на 1 кГц (или двойной щелчок дисплея, где вы хотите его)</translation>
     </message>
     <message>
         <source>Add EQ Band</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Добавить EQ</translation>
     </message>
     <message>
         <source>Gain shown above and below 0 dB</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Прибыль, показываемая выше и ниже 0 дБ</translation>
     </message>
     <message>
         <source>Display range</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Диапазон отображения</translation>
     </message>
     <message>
         <source>±%1 dB</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">± %1 дБ</translation>
     </message>
     <message>
         <source>Spectrum</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Спектр</translation>
     </message>
     <message>
         <source>Show the spectrum of what plays behind the curve</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Показать спектр того, что играет за кривой</translation>
     </message>
     <message>
         <source>Large Window</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Большое окно</translation>
     </message>
     <message>
         <source>Open this EQ in a window of its own, as large as you like</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Откройте этот EQ в своем собственном окне, как бы вы ни хотели</translation>
     </message>
     <message>
         <source>Show the tips</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Показать кончики</translation>
     </message>
     <message>
         <source>Show tips</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Показать советы</translation>
     </message>
     <message>
         <source>Move EQ Band</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Перейти к EC</translation>
     </message>
     <message>
         <source>Change EQ Band</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Изменение EC Band</translation>
     </message>
     <message>
         <source>Remove EQ Band</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Удалить EQ</translation>
     </message>
     <message>
         <source>Change EQ Band Type</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Изменить тип EC</translation>
     </message>
     <message>
         <source>Change EQ Band Slope</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Изменение EC Band Sloope</translation>
     </message>
     <message>
         <source>Switch EQ Band On</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Переключите EQ</translation>
     </message>
     <message>
         <source>Switch EQ Band Off</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Переключить группу EQ</translation>
     </message>
     <message>
         <source>Bell</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Колокол</translation>
     </message>
     <message>
         <source>Low Shelf</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Низкий шельф</translation>
     </message>
     <message>
         <source>High Shelf</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Высокий шельф</translation>
     </message>
     <message>
         <source>Low Cut</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Низкий отруб</translation>
     </message>
     <message>
         <source>High Cut</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Высокий отруб</translation>
     </message>
     <message>
         <source>Notch</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Зачеркивание</translation>
     </message>
     <message>
         <source>Band-Pass</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Панель</translation>
     </message>
     <message>
         <source>Tilt</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Приклонить</translation>
     </message>
     <message>
         <source>Type</source>
@@ -12952,7 +13103,7 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Freq</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Фрик</translation>
     </message>
     <message>
         <source> dB</source>
@@ -12964,15 +13115,15 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Q</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Q</translation>
     </message>
     <message>
         <source>%1 dB/oct</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 dB/oct</translation>
     </message>
     <message>
         <source>Slope</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Склон</translation>
     </message>
     <message>
         <source>On</source>
@@ -12984,11 +13135,11 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Hold to hear only this band&apos;s part of the sound as it plays</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Слушать только часть звука этой группы, когда она играет</translation>
     </message>
     <message>
         <source>Solo band (hold)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Группа соло (холд)</translation>
     </message>
     <message>
         <source>Delete</source>
@@ -12996,83 +13147,83 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Delete this band</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Удалить эту группу</translation>
     </message>
     <message>
         <source>Change EQ Band Frequency</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Изменение частоты EQ</translation>
     </message>
     <message>
         <source>Change EQ Band Gain</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Изменение размера EC</translation>
     </message>
     <message>
         <source>Change EQ Band Q</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Изменение группы EQ</translation>
     </message>
     <message>
         <source>Fold the tips</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сложить кончики</translation>
     </message>
     <message>
         <source>Tips</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Рекомендации</translation>
     </message>
     <message>
         <source>Hide tips</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Скрыть кончики</translation>
     </message>
     <message>
         <source>• Double-click an empty part of the display to add a band there (up to 16). Add Band puts one at 1 kHz.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">• Дважды щелкните пустую часть дисплея, чтобы добавить группу (до 16).</translation>
     </message>
     <message>
         <source>• Drag a band&apos;s dot sideways to change its frequency, up or down to change its gain. Hold Shift for finer steps; hold Ctrl (Cmd on a Mac) to move in one direction only.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">• Перетащить точку полосы, чтобы изменить частоту, вверх или вниз, чтобы изменить свою прибыль.</translation>
     </message>
     <message>
         <source>• Scroll over a dot to make its band narrower or wider (its Q).</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">• перекручиваться по точке, чтобы сделать свою группу более узкой или широкой (его Q).</translation>
     </message>
     <message>
         <source>• Right-click a dot to change its type (bell, shelf, cut, notch, band-pass or tilt), a cut&apos;s slope, or to switch it off or delete it. Double-click a dot to switch its band off or back on.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">• скрутить правую точку для изменения ее типа (колечка, полка, отруб, сустав, полоска или наклон), наклон отруба или для его выключения или удаления.</translation>
     </message>
     <message>
         <source>• Pick a band and press Delete to remove it.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">• Выбери группу и нажмите &quot;Снять&quot; для удаления.</translation>
     </message>
     <message>
         <source>• Hold Solo, or hold Alt (Option on a Mac) while you drag a dot, to hear only that band&apos;s part of the sound as it plays. Let go and everything comes back.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">• Держите Solo или держите Alt (Вариант на Mac), пока вы тянете точку, чтобы услышать только часть звука, который играет группа.</translation>
     </message>
     <message>
         <source>• The strip under the display sets the picked band exactly. With the display focused, Tab moves between bands, the arrow keys move one and Page Up or Page Down change its Q.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">* Строка под дисплеем точно устанавливает выбранную группу.</translation>
     </message>
     <message>
         <source>• Large Window opens the EQ in a window you can make as big as you like; it stays in step with this one.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">• Большое окно открывает EQ в окне, которое вы можете сделать как можно больше; оно остается в ногу с этим.</translation>
     </message>
     <message>
         <source>No bands yet: double-click the display to add one</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Нет полос: двойное скручивание дисплея для добавления одного</translation>
     </message>
     <message>
         <source>No band picked</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ни одна группа не выбрала</translation>
     </message>
     <message>
         <source>Low band</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Низкая полоса</translation>
     </message>
     <message>
         <source>High band</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Высокий оркестр</translation>
     </message>
     <message>
         <source>Band %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Группа %1</translation>
     </message>
     <message>
         <source>Parametric EQ</source>
@@ -13080,19 +13231,19 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Static: the gain stays where it is set. Above or below threshold: the band&apos;s gain moves by up to the range while the sound in its band is louder (or quieter) than the threshold</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Статически: прибыль остается там, где она установлена. Выше или ниже порогового: выигрыш группы движется вверх до диапазона, в то время как звук в его полосе громче (или тише), чем порог</translation>
     </message>
     <message>
         <source>Static</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Статический</translation>
     </message>
     <message>
         <source>Above Threshold</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Выше порогового уровня</translation>
     </message>
     <message>
         <source>Below Threshold</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ниже порогового уровня</translation>
     </message>
     <message>
         <source>Dynamics</source>
@@ -13104,11 +13255,11 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>How far the gain moves: below 0 a cut, above 0 a boost</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Как далеко двигается рост: ниже 0 отруба, выше 0 от отметки от отметки от отметки до отметки от величины до отметки, которая может быть получена при помощи отметки, приходящейся на от</translation>
     </message>
     <message>
         <source>Range</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Диапазон</translation>
     </message>
     <message>
         <source>Ratio</source>
@@ -13120,43 +13271,43 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Attack</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Атака</translation>
     </message>
     <message>
         <source>Release</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Выпуск</translation>
     </message>
     <message>
         <source>Make EQ Band Dynamic</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сделать EQ лентой динамическим</translation>
     </message>
     <message>
         <source>Make EQ Band Static</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сделать EQ Band Static</translation>
     </message>
     <message>
         <source>Change EQ Band Threshold</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Изменение порогового значения EQ</translation>
     </message>
     <message>
         <source>Change EQ Band Range</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Изменение диапазона EQ</translation>
     </message>
     <message>
         <source>Change EQ Band Ratio</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Изменение коэффициента EC</translation>
     </message>
     <message>
         <source>Change EQ Band Attack</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Изменение ОК</translation>
     </message>
     <message>
         <source>Change EQ Band Release</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Изменение EC Band</translation>
     </message>
     <message>
         <source>• Dynamics makes the picked band&apos;s gain move with the sound in its band: by up to its range (a cut or a boost) while that sound is above the threshold (or below it), and not at all otherwise. On a track, the EQ&apos;s Sidechain lets its dynamic bands follow another track instead.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">• Динамика делает выигрыш скейт-группы с помощью звука в её полосе: по диапазону (срезать или увеличить) в то время как этот звук выше порогового (или ниже) уровня, и совсем не наоборот.</translation>
     </message>
 </context>
 <context>
@@ -13573,9 +13724,9 @@ HDR output is 10-bit and tagged; PQ carries HDR10 metadata.</source>
     <message numerus="yes">
         <source>%1 (%n channels)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%1 (%n каналов)</numerusform>
+            <numerusform>%1 (%n каналов)</numerusform>
+            <numerusform>%1 (%n каналов)</numerusform>
         </translation>
     </message>
     <message>
@@ -13601,7 +13752,7 @@ HDR output is 10-bit and tagged; PQ carries HDR10 metadata.</source>
     <message>
         <source>Stems for delivery: each track&apos;s, bus&apos;s or role&apos;s part of the mix, exactly as it plays in it,
 written beside the export as &quot;&lt;name&gt; - &lt;track&gt;.wav&quot;. Together they add up to the mix.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Поставку: каждый трек, автобус или роль, точно так же, как и в нем, написаны рядом с экспортом как &quot;&lt;name&gt; - &lt;track&gt;Вместе они смешались с миксом.</translation>
     </message>
     <message>
         <source>Stems:</source>
@@ -13982,11 +14133,11 @@ Do you want to replace it?</source>
     </message>
     <message>
         <source>Frame lines</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Основные линии</translation>
     </message>
     <message>
         <source>The framing of the footage on screen, from its Framing Decision List (FDL)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Составление видеозаписи на экране из списка ее решений (СПЗ)</translation>
     </message>
     <message>
         <source>Lossless</source>
@@ -13994,23 +14145,23 @@ Do you want to replace it?</source>
     </message>
     <message>
         <source>Visually lossless (distance 1)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Визуально беспомощные (расстояние 1)</translation>
     </message>
     <message>
         <source>Smaller (distance 2)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Менее (расстояние 2)</translation>
     </message>
     <message>
         <source>How JPEG XL frames are coded: lossless keeps every value; a distance trades a little for much smaller files</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Как JPEG XL шифруется: без потерь сохраняет все значения; расстояние меняет немного на гораздо более мелкие файлы</translation>
     </message>
     <message>
         <source>JPEG XL:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">ДЖЕГ XL:</translation>
     </message>
     <message>
         <source>The preset&apos;s (16-bit, or half floats in linear light)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Предсборная запись (16 бит, или половина плаваний в линейном свете)</translation>
     </message>
     <message>
         <source>8-bit</source>
@@ -14022,263 +14173,263 @@ Do you want to replace it?</source>
     </message>
     <message>
         <source>Half float</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Полуплавильный</translation>
     </message>
     <message>
         <source>Float</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Плаву</translation>
     </message>
     <message>
         <source>JPEG XL frames&apos; samples: integers, or half floats and floats that keep light past white</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Образцы JPEG XL рам: целые или полполовины плаваний и поплавков, которые сохраняют свет мимо белого</translation>
     </message>
     <message>
         <source>JPEG XL alpha premultiplied</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">JPEG XL альфа-средняя</translation>
     </message>
     <message>
         <source>Colour written multiplied by alpha, as compositing programs keep it; else straight</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Цвет, умноженный на альфа, как сочленяющие программы сохраняют его; в остальном прямая</translation>
     </message>
     <message>
         <source>Needs libjxl 0.9 or later: alpha is written straight</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Нужна либджксл 0,9 или позже: альфа написана натуралом</translation>
     </message>
     <message>
         <source>JPEG XL depth:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Глубина JPEG XL:</translation>
     </message>
     <message>
         <source>Coded as two fields, the top first, each rendered at its own moment half a frame apart, as 1080i deliveries ask</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Кодируется как два поля, первое верхнее, каждое в свой момент, пополовину рамы, как 1080i-я поставка требует</translation>
     </message>
     <message>
         <source>Both fields from one picture (PsF)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Оба поля с одной фотографии (PsF)</translation>
     </message>
     <message>
         <source>Each frame&apos;s two halves as its fields, as progressive pictures are carried in 1080i, instead of each field rendered at its own moment</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Каждая рама в два раза пополам, так как прогрессивные изображения распространяются в 1080i, вместо того, чтобы каждое поле было сделано в свой момент</translation>
     </message>
     <message>
         <source> (in MP4 by AV2&apos;s draft binding, which may still change: name the file .ivf or .obu for a settled form, without sound)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished"> (в MP4 на проект AV2, который все еще может измениться: имя файла .ivf или .obu для установленного бланка без звука)</translation>
     </message>
     <message>
         <source>Exported %1, but it does not keep its buffer model (%2). A strict ingest check may refuse it; Quality Check&apos;s Buffer model lists the frames.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Экспортируемая %1, но не сохраняет буферную модель (%2).</translation>
     </message>
     <message>
         <source>The preset&apos;s</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Предсказки</translation>
     </message>
     <message>
         <source>%1 bits a pixel</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 бит пикселя</translation>
     </message>
     <message>
         <source>JPEG XS:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">ДЖЕГ XS:</translation>
     </message>
     <message>
         <source>Not stated</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Не указывается</translation>
     </message>
     <message>
         <source>Constant bit rate (CBR)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Постоянная скорость бита (CBR)</translation>
     </message>
     <message>
         <source>Variable bit rate (VBR)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Скорость изменения бита (VBR)</translation>
     </message>
     <message>
         <source> kbit/s</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished"> Кбит/с</translation>
     </message>
     <message>
         <source>The rate the stream states: its bit rate when constant, its highest when variable</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Скорость потока показывает: скорость бита, когда константа, самая высокая, когда переменная</translation>
     </message>
     <message>
         <source> kbit</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished"> Кбит</translation>
     </message>
     <message>
         <source>A second&apos;s buffer</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Секундное буферное устройство</translation>
     </message>
     <message>
         <source>The decoder buffer the stream states. The lowest setting is a second at the rate.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Декодер держит поток в буфере. Самая низкая установка - секунда со скоростью.</translation>
     </message>
     <message>
         <source>Buffer model (HRD):</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Модель буффера (РЛР):</translation>
     </message>
     <message>
         <source>Untouched footage already coded as this export is (H.264, HEVC, AV1, VP9 or XDCAM&apos;s MPEG-2 at this size, rate and sampling) is copied a GOP at a time; only the GOPs around edits, effects and titles are encoded again</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Нетронутые записи, уже закодированные как экспорт (H.264, HEVC, AV1, VP9 или XDCAM MPEG-2 при таком размере, скорости и выборке), копируются GOP в одно время; только GOP вокруг редактирования, эффектов и заголовков снова кодируются</translation>
     </message>
     <message>
         <source>Smart rendering works with ProRes, DNxHR, H.264, HEVC, AV1, VP9 and XDCAM HD422</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Смарт-фотография работает с ProRes, DNxHR, H.264, ГЭВК, AV1, VP9 и XDCAM HD422</translation>
     </message>
     <message>
         <source>, a constant %1 kbit/s with its buffer model stated (%2 kbit)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">, постоянная %1 kbit/s с его буферной моделью (%2 kbit)</translation>
     </message>
     <message>
         <source>, no more than %1 kbit/s with its buffer model stated (%2 kbit)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">, не более %1 кбит/с с указанной буферной моделью (%2 кбит)</translation>
     </message>
     <message>
         <source>12 bits a sample</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">12 бит проб</translation>
     </message>
     <message>
         <source>10 bits a sample</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">10 бит проб</translation>
     </message>
     <message>
         <source>ProRes 4444 and 4444 XQ hold 12 bits a sample; choose 10 for tools that read no more</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Проре 4444 и 4444 XQ содержат 12 бит образцов; 10 для инструментов, которые не читают больше</translation>
     </message>
     <message>
         <source>ProRes depth:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Глубина ProRes:</translation>
     </message>
     <message>
         <source>Carry grain as parameters (AV1)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Отнести зерно в качестве параметров (AV1)</translation>
     </message>
     <message>
         <source>Each shot&apos;s grain measured, as Measure Grain measures it, and taken out of the picture before it is encoded, then written beside it as AV1 film grain parameters, which the player&apos;s decoder puts back: the bits go to the picture instead of the grain</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Зерно каждого снимка измеряется, как мерил злака измеряет его, и вынимается из картины до того, как он кодируется, затем записывается как параметры сцены AV1, которые декодер игрока возвращает: биты идут на картинку вместо зерен</translation>
     </message>
     <message>
         <source>Fastest (largest files)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Самый быстрый (самый большой файл)</translation>
     </message>
     <message>
         <source>Balanced</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сбалансированные</translation>
     </message>
     <message>
         <source>Smallest (slowest)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Маленький (самый медленный)</translation>
     </message>
     <message>
         <source>None (not compressed)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Нет (не сжатые)</translation>
     </message>
     <message>
         <source>How hard PNG frames are compressed: always lossless; a higher level takes longer and makes smaller files</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Как же жесткие рамки PNG сжаты: всегда без потерь; более высокий уровень занимает больше времени и делает более мелкие файлы</translation>
     </message>
     <message>
         <source>PNG compression:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Компрессия PNG:</translation>
     </message>
     <message>
         <source>8 bits a channel</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">8 бит на канал</translation>
     </message>
     <message>
         <source>16 bits a channel</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">16 бит канала</translation>
     </message>
     <message>
         <source>PNG depth:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Глубина PNG:</translation>
     </message>
     <message>
         <source>XDCAM HD422&apos;s own</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Собственная XDCAM HD422</translation>
     </message>
     <message>
         <source>XDCAM HD422&apos;s buffer</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Резерв для XDCAM HD422</translation>
     </message>
     <message>
         <source>, a VBV buffer MPEG-2 cannot state at this rate (16 to %1 kbit)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">, буфер VBV MPEG-2 не может быть установлен таким образом (16- %1 кбит)</translation>
     </message>
     <message>
         <source>, a constant %1 kbit/s with its VBV stated (%2 kbit)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">, константа %1 кбит/с с VBV указано (%2 кбит)</translation>
     </message>
     <message>
         <source>, no more than %1 kbit/s with its VBV stated (%2 kbit)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">, не более %1 кбит/с с VBV, указанным (%2 кбит)</translation>
     </message>
     <message>
         <source>States a buffer model (HRD) in H.264 or H.265 video, AV1&apos;s decoder model, or sets MPEG-2&apos;s (its VBV), as broadcast ingest checks it. Constant: exactly this rate, padded where the pictures need fewer bits. Variable: never more than this rate, at the quality set above. The export is checked against it when it is written.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Включает буферную модель (HRD) в H.264 или H.265 видео, декодерную модель AV1, или устанавливает MPEG-2 (его VBV), как её проверяет по радио. Постоянно: именно эта скорость, добавляемая там, где фотографии нуждаются в меньшем количестве. Изменённая: никогда не больше этой скорости, по указанному выше качеству. Экспорт проверяется по этому поводу, когда она написана.</translation>
     </message>
     <message>
         <source>The grain carried: each shot&apos;s own, measured, or a profile saved by name for every shot</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Зерно, которое перевозилось: каждый выстрел, измеренный или профиль, сохранившийся по имени для каждого выстрела</translation>
     </message>
     <message>
         <source>Each shot&apos;s own, measured</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Каждый выстрел, измеряемый</translation>
     </message>
     <message>
         <source>%1 (this project)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 (этот проект)</translation>
     </message>
     <message>
         <source>%1 (library)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 (библиотечное издание)</translation>
     </message>
     <message>
         <source>, a constant %1 kbit/s with its decoder model stated</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">, константа %1 kbit/s с моделью декодера</translation>
     </message>
     <message>
         <source>, no more than %1 kbit/s with its decoder model stated</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">, не более %1 кбит/с с его моделью декодера</translation>
     </message>
     <message>
         <source>JPEG XS&apos;s rate: each picture the same number of bytes, its width times its height times this, over 8; or lossless, each picture as many bytes as it takes</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Скорость JPEG XS: каждое изображение одного и того же числа байтов, ширина которого умножается на высоту, больше 8; или без потерь, каждая фотография, столько же байтов, сколько она берет</translation>
     </message>
     <message>
         <source>Leave out the names of people in the sources&apos; credentials</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Не упоминайте имена людей в документах источников</translation>
     </message>
     <message>
         <source>The sources&apos; assertions that name their authors or signers are redacted from the new credentials</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Утверждения источников о том, что их авторы или подписавшие лица были названы, отредактированы из новых документов</translation>
     </message>
     <message>
         <source>Content Credentials cannot go in %1 exports</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Полномочия не могут быть получены в экспорте %1</translation>
     </message>
     <message>
         <source>Code regions finer</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Кодовые области</translation>
     </message>
     <message>
         <source>Parts of the picture given more of the bits than the rest, each frame&apos;s passed to the encoder: H.264, HEVC and VP9 (VP9 then codes in its real-time mode)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Части фотографии, показанные больше битов, чем остальные, каждая рама перешла на конденсатор: H.264, HEVC и VP9 (и затем коды VP9 в режиме реального времени)</translation>
     </message>
     <message>
         <source>Faces</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Лица</translation>
     </message>
     <message>
         <source>Each face found in the picture, a little larger than the face</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Каждое лицо, найденное на картинке, немного больше лица</translation>
     </message>
     <message>
         <source>Clip masks</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Маски для слипа</translation>
     </message>
     <message>
         <source>The bounds of every clip&apos;s effect masks, as their keys and trackers move them</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Границы каждого клипа маски, когда их ключи и следы перемещают их</translation>
     </message>
     <message>
         <source>Box</source>
@@ -14286,52 +14437,52 @@ Do you want to replace it?</source>
     </message>
     <message>
         <source>A rectangle of the frame: its left, top, width and height in percent of the frame</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">прямоугольник рамы: левая, верхняя, ширина и высота в процентах от рамы</translation>
     </message>
     <message>
         <source>How much finer than the rest: at 100 %, a fifth of the encoder&apos;s quantiser range</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Насколько лучше, чем остальные: 100%, пятая часть квантового диапазона энкодера</translation>
     </message>
     <message>
         <source>Exact Y′CbCr conversion (slower)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Точное преобразование Y-C-C-Cr (ниже)</translation>
     </message>
     <message>
         <source>Every Y′CbCr code worked out from the matrix and range formulas in double precision and rounded,
 rather than by the scaler&apos;s faster fixed-point arithmetic (planar Y′CbCr formats, 8 to 16 bits)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Каждый код Y ECBCr разрабатывался на основе матрицы и формул дальности с двойной точностью и округлением, а не на основе более быстрой арифметической фиксированной точки (планировка Y y CbCr форматов 8-16 бит)</translation>
     </message>
     <message>
         <source>A signed record in the file of who made it, with what, and each AI model that generated or changed it, with the credentials its sources carried; checked at contentcredentials.org/verify.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Подписанная запись в файле, с кем он был сделан, и каждая модель АИ, которая создала или изменила его, с документами, которые были получены из его источников; проверка на контенте.org/проверьте.</translation>
     </message>
     <message>
         <source>%1 interlaced, 2:3:3:2 pulldown</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 вставлен, 2:3:3:2</translation>
     </message>
     <message>
         <source>%1, 2:3:3:2 pulldown</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1, 2:3:3:2 отключение</translation>
     </message>
     <message>
         <source>25 interlaced, Euro pulldown</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">25 перемешиваемых, отток евро</translation>
     </message>
     <message>
         <source>50, Euro pulldown</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">50, отключение евро</translation>
     </message>
     <message>
         <source>Bottom field first</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Первое нижнее поле</translation>
     </message>
     <message>
         <source>The lower field shown first and flagged so, as DV and some standard definition deliveries ask; it applies to interlaced exports and to pulldown at an interlaced rate</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Нижнее поле показано первым и обозначено таким образом, как это требуют DV и некоторые стандартные определения; оно применяется к взаимоувязанным экспортным операциям и к свертыванию по интерфикационной ставке</translation>
     </message>
     <message>
         <source>VVC&apos;s quantiser (QP): lower values give higher quality and larger files</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Квантовый код VVC (QP): более низкие значения обеспечивают более высокое качество и более крупные файлы</translation>
     </message>
 </context>
 <context>
@@ -14476,9 +14627,15 @@ rather than by the scaler&apos;s faster fixed-point arithmetic (planar Y′CbCr 
 Grabbed %4
 %n grade effect(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%1 в %2 в %3
+Схватка %4
+%n Класс</numerusform>
+            <numerusform>%1 в %2 в %3
+Схватка %4
+%n Класс</numerusform>
+            <numerusform>%1 в %2 в %3
+Схватка %4
+%n Класс</numerusform>
         </translation>
     </message>
     <message>
@@ -14511,59 +14668,59 @@ Grabbed %4
     </message>
     <message>
         <source>Export Picture…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Экспортировать картинку…</translation>
     </message>
     <message>
         <source>PNG (*.png)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">ПНГ (*.png)</translation>
     </message>
     <message>
         <source>JPEG (*.jpg)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">КГВ (*.jpg)</translation>
     </message>
     <message>
         <source>TIFF (*.tif)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">МТЗС (*.tif)</translation>
     </message>
     <message>
         <source>JPEG XL, lossless (*.jxl)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">JPEG XL без потерь (*.jxl)</translation>
     </message>
     <message>
         <source>Export Picture</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Экспортировать картинку</translation>
     </message>
     <message>
         <source>Saved the still to %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сохранить останки для %1</translation>
     </message>
     <message>
         <source>New Shared Album…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Новый общий альбом…</translation>
     </message>
     <message>
         <source>New Shared Album</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Новый общий альбом</translation>
     </message>
     <message>
         <source>Name (every project lists it):</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Имя (каждый проект перечисляет его):</translation>
     </message>
     <message>
         <source>Split Screen</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Скриншот</translation>
     </message>
     <message>
         <source>Show the selected stills at once in the Program monitor, each in its part of the frame (drag the divider to see the picture)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Показать выбранные стеллажи в мониторе программы, каждый в своей части рама (отбросьте разделитель, чтобы увидеть картину)</translation>
     </message>
     <message>
         <source>Copy to Album</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Копировать в Альбом</translation>
     </message>
     <message>
         <source>%1 (shared)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 (совместно)</translation>
     </message>
     <message>
         <source>JPEG XL, 16-bit HDR (*.jxl)</source>
@@ -14571,7 +14728,7 @@ Grabbed %4
     </message>
     <message>
         <source>OpenEXR, half float (*.exr)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">OpenEXR, полуплавающий (*.exr)</translation>
     </message>
     <message>
         <source>OpenEXR, half float HDR (*.exr)</source>
@@ -14579,31 +14736,32 @@ Grabbed %4
     </message>
     <message>
         <source>A shared album: every project&apos;s Gallery lists it</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Общий альбом: в галерее каждого проекта он записан</translation>
     </message>
     <message>
         <source>
 HDR kept as OpenEXR</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">
+Доклад о развитии человеческого потенциала, сохраняющийся в качестве OpenEXR</translation>
     </message>
     <message>
         <source>Select two or more stills (up to %1) for a split screen</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Выберите два или более тиши (до %1) для разделенного экрана</translation>
     </message>
     <message>
         <source>Stills %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Стилс %1</translation>
     </message>
     <message>
         <source>Pick the stills to copy</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Выбери, что скопировать</translation>
     </message>
     <message numerus="yes">
         <source>Copied %n still(s) to %1</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Копированный %n все еще %1</numerusform>
+            <numerusform>Копированный %n все еще %1</numerusform>
+            <numerusform>Копированный %n все еще %1</numerusform>
         </translation>
     </message>
 </context>
@@ -14611,7 +14769,7 @@ HDR kept as OpenEXR</source>
     <name>montage::GettingStartedDialog</name>
     <message>
         <source>Getting started</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Начинаем</translation>
     </message>
 </context>
 <context>
@@ -14639,17 +14797,17 @@ HDR kept as OpenEXR</source>
     <message numerus="yes">
         <source>shared · %n effect(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Общие последствия %n</numerusform>
+            <numerusform>Общие последствия %n</numerusform>
+            <numerusform>Общие последствия %n</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>%n effect(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Эффекты в %n</numerusform>
+            <numerusform>Эффекты в %n</numerusform>
+            <numerusform>Эффекты в %n</numerusform>
         </translation>
     </message>
     <message>
@@ -14830,7 +14988,7 @@ HDR kept as OpenEXR</source>
     </message>
     <message>
         <source>This grade&apos;s effects run as a list. Use Nodes to put its colour effects in nodes, one each.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Используйте узлы, чтобы поместить цветные эффекты в узлы, по одному.</translation>
     </message>
     <message>
         <source>In</source>
@@ -14838,7 +14996,7 @@ HDR kept as OpenEXR</source>
     </message>
     <message>
         <source>the compound&apos;s</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">соединение</translation>
     </message>
     <message>
         <source>Out</source>
@@ -14846,7 +15004,7 @@ HDR kept as OpenEXR</source>
     </message>
     <message>
         <source>alpha linked</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Альфа связана</translation>
     </message>
     <message>
         <source> · own space</source>
@@ -14854,39 +15012,39 @@ HDR kept as OpenEXR</source>
     </message>
     <message>
         <source>into Y′, Cb, Cr</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">в Y, Cb, Cr</translation>
     </message>
     <message>
         <source>into R, G, B</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">в R, G, B</translation>
     </message>
     <message>
         <source>joins Y′, Cb, Cr</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">:: присоединяются к Y, Cb, Cr</translation>
     </message>
     <message>
         <source>joins R, G, B</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Присоединяются к Р, G, B</translation>
     </message>
     <message numerus="yes">
         <source>%n node(s) inside</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n узлы внутри</numerusform>
+            <numerusform>%n узлы внутри</numerusform>
+            <numerusform>%n узлы внутри</numerusform>
         </translation>
     </message>
     <message>
         <source>matte: %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Матт: %1</translation>
     </message>
     <message>
         <source>matte: offline</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Мэтт: отключено</translation>
     </message>
     <message>
         <source>Whose nodes are shown: the clip&apos;s own grade, or its colour group&apos;s before or after it</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Чьи узлы показаны: собственный класс клипа, или его цветовая группа до или после него</translation>
     </message>
     <message>
         <source>Clip</source>
@@ -14894,11 +15052,11 @@ HDR kept as OpenEXR</source>
     </message>
     <message>
         <source>Group pre-clip</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Группа предварительного скручивания</translation>
     </message>
     <message>
         <source>Group post-clip</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Группа после скопления</translation>
     </message>
     <message>
         <source>Up</source>
@@ -14906,35 +15064,35 @@ HDR kept as OpenEXR</source>
     </message>
     <message>
         <source>Back out of the compound node shown</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Назад из узла, показанного</translation>
     </message>
     <message>
         <source>Put the colour effects in nodes, one each, in series</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Поместить цветные эффекты в узлы, по одному, в ряды</translation>
     </message>
     <message>
         <source>Splitter</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Разбрызгивание</translation>
     </message>
     <message>
         <source>Add a splitter after the picked node, a node for each channel and a combiner</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Добавить разделитель после выбранного узла, узел для каждого канала и комбинатор</translation>
     </message>
     <message>
         <source>Red, Green, Blue</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Красный, зелёный, синий</translation>
     </message>
     <message>
         <source>Luma and Colour Differences (Y′CbCr)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Лума и различия в цвете (Y__CbCr)</translation>
     </message>
     <message>
         <source>Compound</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Состав</translation>
     </message>
     <message>
         <source>Keep the picked nodes (Ctrl+click to pick several) as one compound node; save or insert one</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сохранить выбранные узлы (Ctrl+clic для выбора нескольких) в качестве одного узла соединения; сохранить или вставить один узел</translation>
     </message>
     <message>
         <source>Matte</source>
@@ -14942,11 +15100,11 @@ HDR kept as OpenEXR</source>
     </message>
     <message>
         <source>Key the picked node by a picture from the bin</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Откройте выбранный узел по фотографии из мусорного бака</translation>
     </message>
     <message>
         <source>Make Compound</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сделать комбинацию</translation>
     </message>
     <message>
         <source>Open</source>
@@ -14958,11 +15116,11 @@ HDR kept as OpenEXR</source>
     </message>
     <message>
         <source>Save Compound…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сохранить комбинацию…</translation>
     </message>
     <message>
         <source>Save Compound Node</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сохранить узел соединения</translation>
     </message>
     <message>
         <source>Name:</source>
@@ -14974,79 +15132,79 @@ HDR kept as OpenEXR</source>
     </message>
     <message>
         <source>No saved compound nodes yet</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Никаких сберегаемых узлов</translation>
     </message>
     <message>
         <source>Its Luma</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Лума</translation>
     </message>
     <message>
         <source>Its Alpha</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Альфа</translation>
     </message>
     <message>
         <source>No pictures in the bin</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Никаких фотографий в мусорном баке</translation>
     </message>
     <message>
         <source>Add Splitter and Combiner</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Добавить бросок и комбинатор</translation>
     </message>
     <message>
         <source>Open Compound</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Открыть</translation>
     </message>
     <message>
         <source>Expand Compound</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Расширение комплекса</translation>
     </message>
     <message>
         <source>Use Key as Clip&apos;s Alpha</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Использовать ключ как Альфа Клипа</translation>
     </message>
     <message>
         <source>Clip&apos;s Own Alpha</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Собственная Альфа</translation>
     </message>
     <message>
         <source>Make Compound Node</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сделать узел соединения</translation>
     </message>
     <message>
         <source>Expand Compound Node</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Расширить узел соединения</translation>
     </message>
     <message>
         <source>Pick a compound node to save</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Выбери узел соединения для сохранения</translation>
     </message>
     <message>
         <source>Could not save the compound node: %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Невозможно сохранить узел соединения: %1</translation>
     </message>
     <message>
         <source>Saved compound node &quot;%1&quot;</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сохранённый узел соединения «%1 »</translation>
     </message>
     <message>
         <source>Not a compound node: %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Не соединенный узел: %1</translation>
     </message>
     <message>
         <source>Insert Compound Node</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Вставить узел соединения</translation>
     </message>
     <message>
         <source>Pick the corrector the matte keys</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Выбери корректуру ключей матов</translation>
     </message>
     <message>
         <source>Add Matte</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Добавить Мэтт</translation>
     </message>
     <message>
         <source>Key as Alpha</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ключ как Альфа</translation>
     </message>
 </context>
 <context>
@@ -15151,9 +15309,9 @@ Projects it was inserted into play its pictures from there, so they would need r
     <message numerus="yes">
         <source>%1  (%n field(s))</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%1 (%n поля)</numerusform>
+            <numerusform>%1 (%n поля)</numerusform>
+            <numerusform>%1 (%n поля)</numerusform>
         </translation>
     </message>
     <message>
@@ -15181,7 +15339,7 @@ Projects it was inserted into play its pictures from there, so they would need r
     </message>
     <message>
         <source>This display does not show HDR</source>
-        <translation type="unfinished">Этот дисплей не показывает &amp;&amp;lt; &amp;&amp;lt; Доклада о развитии человеческого потенциала &amp;&amp;gt; &amp;&amp;gt;</translation>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>On Windows, HDR viewing also needs the main display to show HDR</source>
@@ -15193,11 +15351,11 @@ Projects it was inserted into play its pictures from there, so they would need r
     </message>
     <message>
         <source>HDR viewing on Linux needs a Wayland session (this one is X11)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Взгляд на Linux в ДРЧ требует сессии Wailand (этот ушёл X11)</translation>
     </message>
     <message>
         <source>HDR viewing on Linux needs a Wayland session (this display is &quot;%1&quot;)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Посмотр ДРЧ на Linux требует сеанс Wailand (это отображение &quot;%1&quot;)</translation>
     </message>
     <message>
         <source>This compositor does not take HDR pictures (it has no Wayland colour management)</source>
@@ -15205,58 +15363,58 @@ Projects it was inserted into play its pictures from there, so they would need r
     </message>
     <message>
         <source>This compositor&apos;s colour management cannot describe HDR pictures (%1)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Управление цветом этого композитора не может описать картинки, полученные в рамках ДРЧ (%1)</translation>
     </message>
     <message>
         <source>This build cannot describe HDR pictures to Wayland (it needs wayland-protocols 1.41 or later, or Qt 6.10.2)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">В этом документе не могут быть описаны фотографии ДРЧ в Вейленде (для этого нужны протоколы 1,41 или более поздние, или Qt 6.10.2)</translation>
     </message>
     <message>
         <source>HDR viewing is available on macOS (EDR displays), Windows (with HDR switched on) and Wayland on Linux</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">С просмотром ДРЧ можно ознакомиться на macOS (показателях ERD), Windows (с включением ДРЧ) и Wayland на Linux</translation>
     </message>
     <message>
         <source>The graphics device cannot draw into half-float textures</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Устройство графики не может вставляться в полуполуполосные текстуры</translation>
     </message>
     <message>
         <source>The graphics device could not make the HDR viewer&apos;s shaders</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Устройство графики не могло сделать зрителей ДРЧ</translation>
     </message>
     <message>
         <source>The connection to the Wayland compositor failed</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Связь с композитором Вэйленда не сработала</translation>
     </message>
     <message>
         <source>The compositor did not take the HDR picture&apos;s description (%1)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Композитор не использовал описание ДРЧ (%1)</translation>
     </message>
     <message>
         <source>The Wayland compositor went away</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Композитор Вэйленда исчез</translation>
     </message>
 </context>
 <context>
     <name>montage::IdeaCard</name>
     <message>
         <source>Previous idea</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Предыдущая идея</translation>
     </message>
     <message>
         <source>The idea shown here before (Left)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Идея, показываемая здесь до (Лефт)</translation>
     </message>
     <message>
         <source>Next idea</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Следующая идея</translation>
     </message>
     <message>
         <source>The idea shown here after this one (Right)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Идея, показываемая здесь после этого (право)</translation>
     </message>
     <message>
         <source>Shots in this idea</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">В этой идее</translation>
     </message>
     <message>
         <source>Play</source>
@@ -15264,87 +15422,87 @@ Projects it was inserted into play its pictures from there, so they would need r
     </message>
     <message>
         <source>Play this idea in the player; your video stays as it is</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Играйте эту идею в игроке, ваше видео остается таким, как есть</translation>
     </message>
     <message>
         <source>Use this</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Используйте это</translation>
     </message>
     <message>
         <source>Use this idea</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Используй эту идею</translation>
     </message>
     <message>
         <source>Make this idea a new version of your video, beside the one you have (you can undo it)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сделай эту идею новой версией своего видео, помимо того, что у тебя есть (вы можете отменить ее)</translation>
     </message>
     <message>
         <source>Not this</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Не это</translation>
     </message>
     <message>
         <source>Not this idea</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Не эта идея</translation>
     </message>
     <message>
         <source>Show another idea here; this one will not be suggested again</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Покажите другую идею здесь; эта идея не будет предлагаться снова</translation>
     </message>
     <message>
         <source>Adjust</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Отрегулировать</translation>
     </message>
     <message>
         <source>Adjust this idea</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Скорректировать эту идею</translation>
     </message>
     <message>
         <source>Change the length, pace or music, then get a new idea with those settings</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Измени длину, скорость или музыку, затем получишь новую идею с этими настройками</translation>
     </message>
     <message>
         <source>What was wrong with the last one?</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Что было не так с последним?</translation>
     </message>
     <message>
         <source>Too long</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Слишком долго</translation>
     </message>
     <message>
         <source>Wrong music</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Неправильная музыка</translation>
     </message>
     <message>
         <source>Boring</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Скукота</translation>
     </message>
     <message>
         <source>Wrong people</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Неверные люди</translation>
     </message>
     <message>
         <source>&amp;Length</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Длина</translation>
     </message>
     <message>
         <source>&amp;Pace</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Пейс</translation>
     </message>
     <message>
         <source>&amp;Music</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Музыка</translation>
     </message>
     <message>
         <source>Get a new idea</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Получите новую идею</translation>
     </message>
     <message>
         <source>Get a new idea with these settings</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Получите новую идею с этими настройками</translation>
     </message>
     <message>
         <source>Change the length, pace or music first</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сначала измените длину, скорость или музыку</translation>
     </message>
     <message>
         <source>%1 of %2</source>
@@ -15352,11 +15510,11 @@ Projects it was inserted into play its pictures from there, so they would need r
     </message>
     <message>
         <source>Idea %1 of %2 shown here</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Идея %1 %2 показана здесь</translation>
     </message>
     <message>
         <source>Idea %1: %2</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Идея %1: %2</translation>
     </message>
     <message>
         <source>Stop</source>
@@ -15364,38 +15522,38 @@ Projects it was inserted into play its pictures from there, so they would need r
     </message>
     <message>
         <source>Stop playing this idea</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Хватит играть эту идею</translation>
     </message>
     <message>
         <source>Play this idea</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сыграй эту идею</translation>
     </message>
     <message>
         <source>You turned this one down. You can still use it.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ты отказался, ты можешь использовать его.</translation>
     </message>
     <message>
         <source>Made as “%1”.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сделано Δ%1.</translation>
     </message>
     <message>
         <source>No music</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Нет музыки</translation>
     </message>
     <message>
         <source>The music this idea uses</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Музыка, которую использует эта идея</translation>
     </message>
     <message>
         <source>A new idea with these settings</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Новая идея с этими настройками</translation>
     </message>
     <message numerus="yes">
         <source>%n shot(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n</numerusform>
+            <numerusform>%n</numerusform>
+            <numerusform>%n</numerusform>
         </translation>
     </message>
     <message>
@@ -15408,62 +15566,62 @@ Projects it was inserted into play its pictures from there, so they would need r
     <message numerus="yes">
         <source>%n second(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n секунды</numerusform>
+            <numerusform>%n секунды</numerusform>
+            <numerusform>%n секунды</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>%n minute(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n минуты</numerusform>
+            <numerusform>%n минуты</numerusform>
+            <numerusform>%n минуты</numerusform>
         </translation>
     </message>
     <message>
         <source>Calm</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Успокойся</translation>
     </message>
     <message>
         <source>Lively</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Живо</translation>
     </message>
     <message>
         <source>Steady</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Устойчивый</translation>
     </message>
     <message>
         <source>Ideas</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Идеи</translation>
     </message>
     <message>
         <source>Ideas for your video appear here once you add photos, videos or music.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Идеи вашего видео появляются здесь, когда вы добавляете фотографии, видео или музыку.</translation>
     </message>
     <message>
         <source>Use This Idea</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Используй эту идею</translation>
     </message>
     <message>
         <source>This idea could not be made</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Эту идею не удалось сделать</translation>
     </message>
     <message>
         <source>Your idea is now “%1”: Edit › Undo takes it back</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Твоя идея теперь Δ %1: Правка ο Отменить это</translation>
     </message>
     <message>
         <source>No new idea right now: try Adjust, or add more photos, videos or music</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Нет новой идеи сейчас: попробуй поменять настройку или добавить больше фотографий, видео или музыки</translation>
     </message>
     <message>
         <source>Thanks: later ideas will take that into account</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Спасибо: в последующих идеях это будет учтено</translation>
     </message>
     <message>
         <source>No idea with these settings yet: try another length, pace or music</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Пока не знаю, как это сделать: попробовать другую длину, скорость или музыку</translation>
     </message>
     <message>
         <source>Finding ideas for your video…</source>
@@ -15707,7 +15865,7 @@ Put its Position on what it should follow first; Anchor then offsets it from tha
     </message>
     <message>
         <source>How long it lasts</source>
-        <translation type="unfinished">Как долго это длится?</translation>
+        <translation type="unfinished">Как долго это длится</translation>
     </message>
     <message>
         <source>Clip Animation</source>
@@ -15748,17 +15906,17 @@ Put its Position on what it should follow first; Anchor then offsets it from tha
     <message numerus="yes">
         <source>Runs on each of the group&apos;s %n clip(s) before its own effects, to match the shots.</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Пробывает на каждом из клипов%n перед своим собственным эффектом, чтобы сравнить их с выстрелами.</numerusform>
+            <numerusform>Пробывает на каждом из клипов%n перед своим собственным эффектом, чтобы сравнить их с выстрелами.</numerusform>
+            <numerusform>Пробывает на каждом из клипов%n перед своим собственным эффектом, чтобы сравнить их с выстрелами.</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>Runs on each of the group&apos;s %n clip(s) after its own effects: the group&apos;s look.</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Прогонки на %n клипов группы после их собственного эффекта: взгляд группы.</numerusform>
+            <numerusform>Прогонки на %n клипов группы после их собственного эффекта: взгляд группы.</numerusform>
+            <numerusform>Прогонки на %n клипов группы после их собственного эффекта: взгляд группы.</numerusform>
         </translation>
     </message>
     <message>
@@ -15768,9 +15926,9 @@ Put its Position on what it should follow first; Anchor then offsets it from tha
     <message numerus="yes">
         <source>%n node(s). Pick one in the Nodes panel to see only its effects.</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n узлы. Выберите один из них в панели Ноудсов, чтобы увидеть только его эффект.</numerusform>
+            <numerusform>%n узлы. Выберите один из них в панели Ноудсов, чтобы увидеть только его эффект.</numerusform>
+            <numerusform>%n узлы. Выберите один из них в панели Ноудсов, чтобы увидеть только его эффект.</numerusform>
         </translation>
     </message>
     <message>
@@ -15784,9 +15942,9 @@ Put its Position on what it should follow first; Anchor then offsets it from tha
     <message numerus="yes">
         <source>Shared node &quot;%1&quot;: a change here is seen on all %n clip(s) using it.</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Совместный узел &quot;%1&quot;: изменение здесь видно на всех %n обложках с его использованием.</numerusform>
+            <numerusform>Совместный узел &quot;%1&quot;: изменение здесь видно на всех %n обложках с его использованием.</numerusform>
+            <numerusform>Совместный узел &quot;%1&quot;: изменение здесь видно на всех %n обложках с его использованием.</numerusform>
         </translation>
     </message>
     <message>
@@ -15832,9 +15990,9 @@ Put its Position on what it should follow first; Anchor then offsets it from tha
     <message numerus="yes">
         <source>%n compositing node(s) make this clip&apos;s picture. Pick one in the Composite panel to see its settings.</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n compositing узлы делают картинку этого клипа. Выберите один из них в композитном щитке, чтобы увидеть его настройки.</numerusform>
+            <numerusform>%n compositing узлы делают картинку этого клипа. Выберите один из них в композитном щитке, чтобы увидеть его настройки.</numerusform>
+            <numerusform>%n compositing узлы делают картинку этого клипа. Выберите один из них в композитном щитке, чтобы увидеть его настройки.</numerusform>
         </translation>
     </message>
     <message>
@@ -15848,9 +16006,9 @@ Put its Position on what it should follow first; Anchor then offsets it from tha
     <message numerus="yes">
         <source>Grades in its %n colour node(s), as copied from a clip.</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Классы в его %n Цветные узлы, как копировано из клипа.</numerusform>
+            <numerusform>Классы в его %n Цветные узлы, как копировано из клипа.</numerusform>
+            <numerusform>Классы в его %n Цветные узлы, как копировано из клипа.</numerusform>
         </translation>
     </message>
     <message>
@@ -15880,9 +16038,9 @@ Put its Position on what it should follow first; Anchor then offsets it from tha
     <message numerus="yes">
         <source>%n effect(s), processed top to bottom before the fader.</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n эффекты, обработанные сверху донизу до утехи.</numerusform>
+            <numerusform>%n эффекты, обработанные сверху донизу до утехи.</numerusform>
+            <numerusform>%n эффекты, обработанные сверху донизу до утехи.</numerusform>
         </translation>
     </message>
     <message>
@@ -15924,9 +16082,9 @@ Put its Position on what it should follow first; Anchor then offsets it from tha
     <message numerus="yes">
         <source>Holding the %n perforation(s) of the reference frame</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Содержание%n перфорации контрольной системы</numerusform>
+            <numerusform>Содержание%n перфорации контрольной системы</numerusform>
+            <numerusform>Содержание%n перфорации контрольной системы</numerusform>
         </translation>
     </message>
     <message>
@@ -15960,9 +16118,9 @@ Put its Position on what it should follow first; Anchor then offsets it from tha
     <message numerus="yes">
         <source>Analysed: %n frame(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Анализ: %n</numerusform>
+            <numerusform>Анализ: %n</numerusform>
+            <numerusform>Анализ: %n</numerusform>
         </translation>
     </message>
     <message>
@@ -16140,17 +16298,17 @@ Put its Position on what it should follow first; Anchor then offsets it from tha
     <message numerus="yes">
         <source>%n spot(s) marked. Click dirt on the Program monitor to mark it on that frame; Ctrl-click a spot to remove it.</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n пятна отмечены. Кликните на мониторе программы, чтобы отметить его на этой раме; скрутите пятно для удаления.</numerusform>
+            <numerusform>%n пятна отмечены. Кликните на мониторе программы, чтобы отметить его на этой раме; скрутите пятно для удаления.</numerusform>
+            <numerusform>%n пятна отмечены. Кликните на мониторе программы, чтобы отметить его на этой раме; скрутите пятно для удаления.</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>%n stroke(s). Alt-click the Program monitor where to copy from, then paint; Esc stops.</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n ударов. Альт-щёлкает программный монитор, где скопировать, затем красить; Esc останавливается.</numerusform>
+            <numerusform>%n ударов. Альт-щёлкает программный монитор, где скопировать, затем красить; Esc останавливается.</numerusform>
+            <numerusform>%n ударов. Альт-щёлкает программный монитор, где скопировать, затем красить; Esc останавливается.</numerusform>
         </translation>
     </message>
     <message>
@@ -16188,9 +16346,9 @@ Put its Position on what it should follow first; Anchor then offsets it from tha
     <message numerus="yes">
         <source>Solved: %1° lens, %2 px error, %n point(s)%3</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Рассмотрено: линза %1, ошибка %2 px, %n %3</numerusform>
+            <numerusform>Рассмотрено: линза %1, ошибка %2 px, %n %3</numerusform>
+            <numerusform>Рассмотрено: линза %1, ошибка %2 px, %n %3</numerusform>
         </translation>
     </message>
     <message>
@@ -16284,7 +16442,7 @@ Drag the corners onto it in the Program monitor first; the clip beneath this one
     </message>
     <message>
         <source>Analysed over the clip: steady</source>
-        <translation type="unfinished">Анализировал на обложке:</translation>
+        <translation type="unfinished">Анализировал на обложке</translation>
     </message>
     <message>
         <source>Frame by frame (may shimmer)</source>
@@ -16356,7 +16514,7 @@ Drag the corners onto it in the Program monitor first; the clip beneath this one
     </message>
     <message>
         <source>%1 points. Drag points and handles; click the outline to add a point; Alt-click a point: corner or smooth; Ctrl-click: remove it.</source>
-        <translation type="unfinished">%1 очков. Перетаскивать точки и ручки; нажать на контур для добавления точки; Альт-щёлкните точку: угол или гладкий; склеп / / / / / / / / / / / нумерация / нумерация / нумерация / нумерация нумерация ну</translation>
+        <translation type="unfinished">%1 очков. Перетаскивать точки и ручки; нажать на контур для добавления точки; Альт-щёлкните точку: угол или гладкий; склеп / / / / / / / / / / / нумерация / нумерация / нумерация / нумерация нумерация ну.</translation>
     </message>
     <message>
         <source>Path:</source>
@@ -16425,17 +16583,17 @@ Drag the corners onto it in the Program monitor first; the clip beneath this one
     <message numerus="yes">
         <source>%n frame(s) clicked</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n</numerusform>
+            <numerusform>%n</numerusform>
+            <numerusform>%n</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>%n segmented</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n</numerusform>
+            <numerusform>%n</numerusform>
+            <numerusform>%n</numerusform>
         </translation>
     </message>
     <message>
@@ -16672,7 +16830,7 @@ Drag the corners onto it in the Program monitor first; the clip beneath this one
     </message>
     <message>
         <source>A Lua formula for the value at each frame, such as &lt;code&gt;value + wiggle(2, 10)&lt;/code&gt;. It can use &lt;code&gt;value&lt;/code&gt; (the keyed value), &lt;code&gt;time&lt;/code&gt;, &lt;code&gt;frame&lt;/code&gt;, &lt;code&gt;wiggle(per second, amount)&lt;/code&gt;, &lt;code&gt;random(lo, hi)&lt;/code&gt;, &lt;code&gt;loopOut(&quot;cycle&quot;)&lt;/code&gt;, &lt;code&gt;param(&quot;clip&quot;, &quot;setting&quot;)&lt;/code&gt;, &lt;code&gt;audio(track)&lt;/code&gt;, &lt;code&gt;linear&lt;/code&gt;, &lt;code&gt;ease&lt;/code&gt; and Lua&apos;s maths (&lt;code&gt;sin&lt;/code&gt;, &lt;code&gt;abs&lt;/code&gt;, …).</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">A Формула Lua для значения на каждой раме, например &lt;code&gt;значение + хихика (2, 10)&lt;/code&gt;. Он может использовать &lt;code&gt;стоимость&lt;/code&gt; (значение ключа), &lt;code&gt;время&lt;/code&gt;, &lt;code&gt;рама&lt;/code&gt;, &lt;code&gt;хихикание (на секунду, количество)&lt;/code&gt;, &lt;code&gt;случайный (lo, hi)&lt;/code&gt;, &lt;code&gt;lineout (&quot;цикл&quot;)&lt;/code&gt;, &lt;code&gt;&quot;Клип&quot;, &quot;Класс&quot;&lt;/code&gt;, &lt;code&gt;аудио (путь)&lt;/code&gt;, &lt;code&gt;линейные&lt;/code&gt;, &lt;code&gt;легкость&lt;/code&gt; и математики Луи (&lt;code&gt;грех&lt;/code&gt;, &lt;code&gt;abs&lt;/code&gt;, …).</translation>
     </message>
     <message>
         <source>Bake to Keyframes</source>
@@ -16792,7 +16950,7 @@ Drag the corners onto it in the Program monitor first; the clip beneath this one
     </message>
     <message>
         <source>Give the text selected in the Text box its own font, size, weight, colour, outline, tracking or baseline</source>
-        <translation type="unfinished">Укажите выбранный текст в графе &amp;&amp;quot; Текст &amp;&amp;quot; его собственный шрифт, размер, вес, цвет, план, отслеживание или базис</translation>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Clear Styles</source>
@@ -16808,7 +16966,7 @@ Drag the corners onto it in the Program monitor first; the clip beneath this one
     </message>
     <message>
         <source>“%1”</source>
-        <translation type="unfinished">▸%1 </translation>
+        <translation type="unfinished">▸%1</translation>
     </message>
     <message>
         <source>Font</source>
@@ -17025,9 +17183,9 @@ Drag the corners onto it in the Program monitor first; the clip beneath this one
     <message numerus="yes">
         <source>Tracked %n frame(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Проверенные %n</numerusform>
+            <numerusform>Проверенные %n</numerusform>
+            <numerusform>Проверенные %n</numerusform>
         </translation>
     </message>
     <message>
@@ -17049,9 +17207,9 @@ Drag the corners onto it in the Program monitor first; the clip beneath this one
     <message numerus="yes">
         <source>Followed for %n frame(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Прослеживается для %n</numerusform>
+            <numerusform>Прослеживается для %n</numerusform>
+            <numerusform>Прослеживается для %n</numerusform>
         </translation>
     </message>
     <message>
@@ -17069,9 +17227,9 @@ Drag the corners onto it in the Program monitor first; the clip beneath this one
     <message numerus="yes">
         <source>Tracked the object: %n frame(s) segmented</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Отслеживал объект: %n рам разделены</numerusform>
+            <numerusform>Отслеживал объект: %n рам разделены</numerusform>
+            <numerusform>Отслеживал объект: %n рам разделены</numerusform>
         </translation>
     </message>
     <message>
@@ -17093,9 +17251,9 @@ Drag the corners onto it in the Program monitor first; the clip beneath this one
     <message numerus="yes">
         <source>Tracked %n pin(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Прослеживаемые штыри %n</numerusform>
+            <numerusform>Прослеживаемые штыри %n</numerusform>
+            <numerusform>Прослеживаемые штыри %n</numerusform>
         </translation>
     </message>
     <message>
@@ -17109,82 +17267,82 @@ Drag the corners onto it in the Program monitor first; the clip beneath this one
     <message numerus="yes">
         <source>Follow Focus: %n key(s) on Focus Depth</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Сосредоточьтесь на следующем: %n Ключи о глубине фокуса</numerusform>
+            <numerusform>Сосредоточьтесь на следующем: %n Ключи о глубине фокуса</numerusform>
+            <numerusform>Сосредоточьтесь на следующем: %n Ключи о глубине фокуса</numerusform>
         </translation>
     </message>
     <message>
         <source>Track Surface</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Поверхность дорожки</translation>
     </message>
     <message>
         <source>Lay a mesh inside the mask on this frame and follow the surface as it moves and bends, to both ends of the clip</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Положи сетку в маску на эту рамку и следуй по поверхности, когда она движется и изгибается, к обоим концам клипа</translation>
     </message>
     <message>
         <source>Export ST Maps...</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Экспортировать карты ST...</translation>
     </message>
     <message>
         <source>An OpenEXR for each frame with the ST map and the surface&apos;s motion vectors</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">OpenEXR для каждой рамы с картой ST и векторами движения поверхности</translation>
     </message>
     <message>
         <source>Export ST Maps</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Экспорт карт ST</translation>
     </message>
     <message numerus="yes">
         <source>Wrote %n ST map(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Автор карт ST %n</numerusform>
+            <numerusform>Автор карт ST %n</numerusform>
+            <numerusform>Автор карт ST %n</numerusform>
         </translation>
     </message>
     <message>
         <source>Tracked on %1 of %2 frames, %3 vertices</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Отслеживание %1 из %2 рам, %3 вершины</translation>
     </message>
     <message numerus="yes">
         <source>Tracked the surface on %n frame(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Проверил поверхность на %n</numerusform>
+            <numerusform>Проверил поверхность на %n</numerusform>
+            <numerusform>Проверил поверхность на %n</numerusform>
         </translation>
     </message>
     <message>
         <source>Vertices on the Monitor</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Векторы на мониторе</translation>
     </message>
     <message>
         <source>Drag a vertex on the Program monitor to where the surface is on that frame where the track has slipped; Ctrl-click one to let it go. Then Solve Again From Here. Esc stops.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Перетащите вершину на мониторе программы туда, где поверхность на той рамке, где поскользнулась дорожка; сделайте клик на кнопку, чтобы она отступила. Затем снова отойдите отсюда. Эск остановится.</translation>
     </message>
     <message>
         <source>Solve Again From Here</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Опять решиться отсюда</translation>
     </message>
     <message>
         <source>Keep the track up to the playhead and track on from there, holding the vertices put by hand</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Держи дорожку до ручной дорожки и дальше, держа вершины</translation>
     </message>
     <message>
         <source>Solve Surface Again</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Опять расчистить поверхность</translation>
     </message>
     <message>
         <source>Shape Contents</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Содержание</translation>
     </message>
     <message>
         <source>What the layer holds, the first drawn on top; a group&apos;s items are indented under it</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Что у слоя, первый нарисованный сверху; предметы группы распределены под ним</translation>
     </message>
     <message>
         <source>Contents</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Содержание</translation>
     </message>
     <message>
         <source>Add</source>
@@ -17192,139 +17350,139 @@ Drag the corners onto it in the Program monitor first; the clip beneath this one
     </message>
     <message>
         <source>Add a shape, a fill or stroke, an operator that changes the paths above it, a repeater or a group</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Добавить форму, наполнение или инсульт, оператор, который изменяет маршруты над ним, ретранслятор или группу</translation>
     </message>
     <message>
         <source>Remove the Picked Item</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Удалить выбранный элемент</translation>
     </message>
     <message>
         <source>Move the Picked Item Up</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Перенести выбранный элемент</translation>
     </message>
     <message>
         <source>Move the Picked Item Down</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сдвинуть выбранный предмет вниз</translation>
     </message>
     <message>
         <source>Remove Shape Item</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Удалить элемент формы</translation>
     </message>
     <message>
         <source>Move Shape Item</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сдвинуть элемент</translation>
     </message>
     <message>
         <source>Import SVG…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Импорт SVG…</translation>
     </message>
     <message>
         <source>Make an SVG drawing&apos;s paths, groups, fills, strokes and gradients this layer&apos;s contents, to edit and animate</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сделать рисунки SVG для редактирования и анимации</translation>
     </message>
     <message>
         <source>Import SVG</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Импорт SVG</translation>
     </message>
     <message>
         <source>SVG drawings (*.svg)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Чертежи SVG (*.svg)</translation>
     </message>
     <message>
         <source>Could not import %1: %2</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Невозможно импортировать %1: %2</translation>
     </message>
     <message>
         <source>Not made into shapes: %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Не оформлены в форму: %1</translation>
     </message>
     <message>
         <source>Path From a Mask</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Путь от маски</translation>
     </message>
     <message>
         <source>Item Name</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Название</translation>
     </message>
     <message>
         <source>Rename Shape Item</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Переименовать в моду</translation>
     </message>
     <message>
         <source>Closed</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Закрыто</translation>
     </message>
     <message>
         <source>Points</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Пункты</translation>
     </message>
     <message>
         <source>Copy the path drawn with the pen as a Bézier mask on one of this layer&apos;s effects into its contents</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Скопировать путь, нарисованный с помощью ручки, как маска Безье на одном из эффектов этого слоя в его содержимое</translation>
     </message>
     <message>
         <source>Draw a path with the pen as a Bézier mask on one of this layer&apos;s effects first</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Нарисуйте путь с пером как маска Безье на одном из эффектов этого слоя сначала</translation>
     </message>
     <message>
         <source>Writing ST maps...</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Написание карт ST...</translation>
     </message>
     <message>
         <source>Effect&apos;s Mask</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Маска эффекта</translation>
     </message>
     <message>
         <source>Band Settings and Keyframes</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Параметры и ключи</translation>
     </message>
     <message>
         <source>Font Axis Tag</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Фонтограмма ось</translation>
     </message>
     <message>
         <source>Axis tag (wght, wdth, slnt…)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ось метка (Wht, wdth, slnt...)</translation>
     </message>
     <message>
         <source>Add Font Axis</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Добавить ось шрифта</translation>
     </message>
     <message>
         <source>Set a variable font axis for the whole title, to key like any setting (styled runs set their own)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Установить ось изменяемого шрифта для всего заголовка, ключа, как любой настройки (заголовки для своих)</translation>
     </message>
     <message>
         <source>A font axis tag is up to four letters or digits, such as wght or wdth</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ось шрифта - это до четырех букв или цифр, таких как wght или wdth</translation>
     </message>
     <message>
         <source>Remove the Font Axes</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Удалить фонтановые аксы</translation>
     </message>
     <message>
         <source>Font Axes</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Фонтовые очки</translation>
     </message>
     <message>
         <source>Remove Font Axes</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Удалить фонтановые аксы</translation>
     </message>
     <message>
         <source>Extrude, move, turn, scale or recolour the letters in 3D a letter, word or line at a time</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Выдворить, двигаться, повернуть, масштабировать или перекрасить буквы в 3D буквой, словом или строчкой за раз</translation>
     </message>
     <message>
         <source>Gradient Stops</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Слабая остановка</translation>
     </message>
     <message>
         <source>Add Gradient Stop</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Добавить стоп-кадр</translation>
     </message>
     <message>
         <source>Add a stop between the gradient&apos;s last two, its place, colour and opacity to key</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Добавить остановку между двумя последними, местом, цветом и дымностью ключа</translation>
     </message>
     <message>
         <source>Nuke camera (*.chan);;USD scene with the placed models (*.usda);;USD package with the placed models (*.usdz)</source>
@@ -17332,67 +17490,67 @@ Drag the corners onto it in the Program monitor first; the clip beneath this one
     </message>
     <message>
         <source>The clip or its effect is gone: the analysis was not applied</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Клип или его эффект исчез: анализ не был применен</translation>
     </message>
     <message>
         <source>%1 (Pre-Clip Node)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 (предоткрывающий узел)</translation>
     </message>
     <message>
         <source>%1 (Post-Clip Node)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 (пост-крутка)</translation>
     </message>
     <message>
         <source>Pre-Clip, Outside the Nodes</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Предварительный слип, снаружи узла</translation>
     </message>
     <message>
         <source>Post-Clip, Outside the Nodes</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">После проскальзывания, вне узлов</translation>
     </message>
     <message>
         <source>Gives the picture&apos;s luma and colour differences (Y′, Cb, Cr) as three grey pictures, to grade apart.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Показывает люму и различия в цвете (Y, Cb, Cr) как три серых изображения, чтобы расставить их по полочкам.</translation>
     </message>
     <message>
         <source>Gives the picture&apos;s red, green and blue as three grey pictures, to grade apart.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Подает красный, зеленый и синий рисунок как три серых картинки, чтобы расставить их по полочкам.</translation>
     </message>
     <message>
         <source>Joins Y′, Cb and Cr again, each from its input.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Присоединяется к Y, Cb и Cr снова, каждый из них из своего вклада.</translation>
     </message>
     <message>
         <source>Joins red, green and blue again, each from its input.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Присоединяется к красному, зелёному и синему, каждый из них из своего входа.</translation>
     </message>
     <message numerus="yes">
         <source>%n node(s) kept as one. Double-click it in the Nodes panel to open it.</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n узлы сохранились как один. Двойной щелчок в панели узлов для открытия.</numerusform>
+            <numerusform>%n узлы сохранились как один. Двойной щелчок в панели узлов для открытия.</numerusform>
+            <numerusform>%n узлы сохранились как один. Двойной щелчок в панели узлов для открытия.</numerusform>
         </translation>
     </message>
     <message>
         <source>A key from &quot;%1&quot; (its %2).</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ключ от «%1 » (его %2).</translation>
     </message>
     <message>
         <source>alpha</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">альфа</translation>
     </message>
     <message>
         <source>luma</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Люма</translation>
     </message>
     <message>
         <source>A key from a bin item that is no longer there: none.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ключ от мусорного бака, которого больше нет: нет.</translation>
     </message>
     <message>
         <source>The words of the text layer &quot;%1&quot; in this clip (in %2)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Слова текстового слоя «%1 » в этом клипе (в %2)</translation>
     </message>
     <message>
         <source>Text</source>
@@ -17400,48 +17558,48 @@ Drag the corners onto it in the Program monitor first; the clip beneath this one
     </message>
     <message>
         <source>Text: %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Текст: %1</translation>
     </message>
     <message>
         <source>Edit Text</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Изменить текст</translation>
     </message>
     <message numerus="yes">
         <source>Solved: a zoom from %1° to %2°, %3 px error, %n point(s)%4</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Рассмотрено: увеличение от %1 до %2, ошибка %3 px, %n %4</numerusform>
+            <numerusform>Рассмотрено: увеличение от %1 до %2, ошибка %3 px, %n %4</numerusform>
+            <numerusform>Рассмотрено: увеличение от %1 до %2, ошибка %3 px, %n %4</numerusform>
         </translation>
     </message>
     <message>
         <source>Track the surface the patch is on backwards from the playhead</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Отследить поверхность пятна назад от игровой головы</translation>
     </message>
     <message>
         <source>Track the surface the patch is on from the playhead on, so the patch keeps to it in perspective.
 Draw the mask on this frame first; the surface round it is tracked, and its corners can then be dragged in the Program monitor and tracked again.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Отследите поверхность пятна от игровой головы, так что пятно держится в перспективе. Нарисуйте маску на этой рамке сначала; поверхность вокруг него отслеживается, и затем ее углы могут быть втянуты в монитор программы и снова отследить.</translation>
     </message>
     <message>
         <source>Dash Pattern</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Схема &amp; ломки</translation>
     </message>
     <message>
         <source>Add Dash</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Добавить Dash</translation>
     </message>
     <message>
         <source>Add a dash and gap to the end of the stroke&apos;s dash pattern</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Добавить тире и зазор в конец рисунка тире хода</translation>
     </message>
     <message>
         <source>Remove Dash</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Удалить Dash</translation>
     </message>
     <message>
         <source>Take the last dash and gap off the stroke&apos;s dash pattern</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Берите последний тире и зайдите по схеме тире</translation>
     </message>
     <message>
         <source>Apply</source>
@@ -17449,43 +17607,43 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Use the program as typed (also done on leaving the box)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Использовать программу в том виде, в каком она была напечатана (также сделано при выходе из ящика)</translation>
     </message>
     <message>
         <source>Does not compile: %1. Until it does, the node passes its first input on.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Не компилирует: %1. До этого узел проходит первый ввод.</translation>
     </message>
     <message>
         <source>Compiles. It reads no inputs.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Составы, они не пишут входных данных.</translation>
     </message>
     <message>
         <source>Compiles. Its inputs, in order: %1.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Составляет. Ввод: %1.</translation>
     </message>
     <message>
         <source>Key %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ключ %1</translation>
     </message>
     <message>
         <source>Remove the key at the playhead</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Удалить ключ в игровой головке</translation>
     </message>
     <message>
         <source>Key at the playhead</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ключ в игровой головке</translation>
     </message>
     <message>
         <source>Key over the clip, starting at the playhead</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ключ от клипа, начиная с игровой кнопки</translation>
     </message>
     <message>
         <source>; camera motion data: %1, %2° lens, its distortion known</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">; данные о движении камеры: %1, %2° объектив, его искажение известно</translation>
     </message>
     <message>
         <source>Analyze a clip with camera motion data first (GoPro, Sony, DJI, Insta360, Canon or Blackmagic RAW files, a CAMM track, or a .gcsv log beside the clip)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Проанализируйте сначала клип с данными о движении камеры (GoPro, Sony, DJI, Insta360, Canon или Blackmagic RAW, дорожка CAMM или журнал .gcsv рядом с клипом)</translation>
     </message>
 </context>
 <context>
@@ -17668,7 +17826,7 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>How the picture is shown in an HDR sequence. Expanded brings its highlights up so they look like HDR; titles and graphics made in Montage stay at reference white.</source>
-        <translation type="unfinished">Как картина показана в последовательности &amp;&amp;lt; &amp;&amp;lt; Доклада о развитии человеческого потенциала &amp;&amp;gt; &amp;&amp;gt; . Расширенный доклад поднимает основные моменты, чтобы они выглядели как &amp;&amp;lt; &amp;&amp;lt; Доклада о развитии человеческого потенциала &amp;&amp;gt; &amp;&amp;gt; ; названия и графики, сделанные в Монтаже, остаются в справочном</translation>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>SDR in HDR:</source>
@@ -17748,31 +17906,31 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Apply the lens and sensor corrections recorded in the DNG</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Применить изменения в рассеивателях и датчиках, зарегистрированные в ДУПГ</translation>
     </message>
     <message>
         <source>The DNG&apos;s opcode lists: lens shading and vignetting, distortion and chromatic aberration, bad pixels</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">В списке кодов DNG перечислены: струя и вигнетирование линз, искажение и цветность, плохие пиксели</translation>
     </message>
     <message>
         <source>Remove pulldown: find the cadence</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Удалить отключение: найти каденцию</translation>
     </message>
     <message>
         <source>Remove 2:3:3:2 pulldown: starts on A (A A)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Удалить 2:3:3:2 отключение: начинается с A (A A)</translation>
     </message>
     <message>
         <source>Remove 2:2:2:4 pulldown: starts on A (A A)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Удалить 2:2:2:4 отключение: начинается с A (A A)</translation>
     </message>
     <message>
         <source>Remove Euro pulldown: starts on its first picture</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Удалить отключение Евро: начать с первого рисунка</translation>
     </message>
     <message>
         <source>Video made from 23.976 or 24 frame pictures: 29.97 or 30 frame video through 2:3, 2:3:3:2 or 2:2:2:4 pulldown, or 25 frame video through Euro pulldown (a field repeated twice a second). Its fields are woven back into those frames, so it plays at 23.976 or 24 with no combed or repeated frames. Finding the cadence reads the whole file, and starts again wherever an edit made after the pulldown broke it</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Видео с 23.976 или 24 кадра: 29,97 или 30 кадра видео до 2:3, 2:3:3:3 или 2:2:2:4 отслоение, или 25 кадр видео с помощью откачки Евро (поле повторяется дважды в секунду). Его поля встроены обратно в эти кадра, поэтому он играет на 23,976 или 24 без комбинирования или повторения. Поиск каденции читает весь файл и начинается снова, когда редактирование сделано после отталкивания сломал его</translation>
     </message>
 </context>
 <context>
@@ -17900,9 +18058,9 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     <message numerus="yes">
         <source>Copied %n keyframe(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Количество копированных в %n</numerusform>
+            <numerusform>Количество копированных в %n</numerusform>
+            <numerusform>Количество копированных в %n</numerusform>
         </translation>
     </message>
     <message>
@@ -17915,19 +18073,19 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>%1 Path</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Путь %1</translation>
     </message>
     <message>
         <source>Stretch Keyframes</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Стрекотирование ключей</translation>
     </message>
     <message>
         <source>Exponential</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Экспонентские</translation>
     </message>
     <message>
         <source>Logarithmic</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Логарифмические</translation>
     </message>
     <message>
         <source>Sine</source>
@@ -17935,15 +18093,15 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Circular</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Циркуляр</translation>
     </message>
     <message>
         <source>Back (Overshoot)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Назад (обгон)</translation>
     </message>
     <message>
         <source>Elastic</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Эластичная</translation>
     </message>
     <message>
         <source>Bounce</source>
@@ -17951,19 +18109,19 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>%1 In</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1</translation>
     </message>
     <message>
         <source>%1 Out</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 Выходит</translation>
     </message>
     <message>
         <source>%1 In and Out</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 Вход и выход</translation>
     </message>
     <message>
         <source>Easing Curve</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Легкая кривая</translation>
     </message>
     <message>
         <source>In</source>
@@ -17975,7 +18133,7 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>In and Out</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Вход и выход</translation>
     </message>
 </context>
 <context>
@@ -18055,17 +18213,17 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     <message numerus="yes">
         <source>Trained %n step(s) on %1 frame(s); the last error %2.</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Обучено %n шагов на рамах %1; последняя ошибка %2.</numerusform>
+            <numerusform>Обучено %n шагов на рамах %1; последняя ошибка %2.</numerusform>
+            <numerusform>Обучено %n шагов на рамах %1; последняя ошибка %2.</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>%n example frame(s).</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n примеры.</numerusform>
+            <numerusform>%n примеры.</numerusform>
+            <numerusform>%n примеры.</numerusform>
         </translation>
     </message>
     <message>
@@ -18091,9 +18249,9 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     <message numerus="yes">
         <source>Given to %n clip(s) as a Learned Effect.</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Причитается к %n клипов как к &quot;Усвоенному эффекту&quot;.</numerusform>
+            <numerusform>Причитается к %n клипов как к &quot;Усвоенному эффекту&quot;.</numerusform>
+            <numerusform>Причитается к %n клипов как к &quot;Усвоенному эффекту&quot;.</numerusform>
         </translation>
     </message>
 </context>
@@ -18202,25 +18360,25 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     <message numerus="yes">
         <source>%n line(s) drawn</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n</numerusform>
+            <numerusform>%n</numerusform>
+            <numerusform>%n</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>%n line(s) straight within %1 px (rms %2)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n линий, прямо внутри %1 px (множества %2)</numerusform>
+            <numerusform>%n линий, прямо внутри %1 px (множества %2)</numerusform>
+            <numerusform>%n линий, прямо внутри %1 px (множества %2)</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>Corners from %n frame(s) within %1 px (rms %2)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Углы от %n в рамках %1 px (множества %2)</numerusform>
+            <numerusform>Углы от %n в рамках %1 px (множества %2)</numerusform>
+            <numerusform>Углы от %n в рамках %1 px (множества %2)</numerusform>
         </translation>
     </message>
     <message>
@@ -18245,7 +18403,7 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Finding the board in the background: the fit is shown here when it is done.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Найти доску на заднем плане: приём показан здесь, когда он сделан.</translation>
     </message>
 </context>
 <context>
@@ -18313,9 +18471,9 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     <message numerus="yes">
         <source>%n lens profile(s) fit this camera.</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n Снимки линз соответствуют этой камере.</numerusform>
+            <numerusform>%n Снимки линз соответствуют этой камере.</numerusform>
+            <numerusform>%n Снимки линз соответствуют этой камере.</numerusform>
         </translation>
     </message>
     <message>
@@ -18332,7 +18490,7 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Corrects %1.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Исправления %1.</translation>
     </message>
     <message>
         <source>A %1 lens: its picture is made rectilinear (Fisheye to Rectilinear in the Inspector).</source>
@@ -18351,7 +18509,7 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>&lt;h3&gt;Montage %1&lt;/h3&gt;&lt;p&gt;Montage is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.&lt;/p&gt;&lt;p&gt;Montage is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License (the next tab) for more details.&lt;/p&gt;&lt;p&gt;Its source code is at &lt;a href=&quot;https://github.com/simon-lowes/montage&quot;&gt;github.com/simon-lowes/montage&lt;/a&gt;, and the source for each release, including every library its packages bundle, is attached to the release.&lt;/p&gt;&lt;p&gt;This copy runs with FFmpeg %2 (%3) and Qt %4 (LGPL-3.0).&lt;/p&gt;&lt;p&gt;This product includes Gain Map technology under license by Adobe.&lt;/p&gt;</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&lt;h3&gt;Монтаж %1&lt;/h3&gt;&lt;p&gt;Montage — бесплатное программное обеспечение: вы можете перераспределить его и/или изменить в соответствии с условиями GNU General Public License, опубликованной Foundation Free Software, либо 3 версии лицензии, либо (на вашем месте) любой более поздней версии.&lt;/p&gt;&lt;p&gt;Монтаж распространяется в надежде на то, что он будет полезен, но без всякой угрозы; без даже подразумеваемой гарантии МЕРЧАНТАБИЛИЗАЦИИ или ФЕНСИКИ ДЛЯ ЧАСТНОСТИ ЦЕЛЕЙ. Более подробную информацию см. в GNU General Public License (в следующей вкладке).&lt;/p&gt;&lt;p&gt;Его исходный код &lt;a href=&quot;https://github.com/simon-lowes/montage&quot;&gt;gitub.com/simon-lowes/монтаж&lt;/a&gt;, и источник каждого выпуска, включая каждую библиотеку, его пакет, прилагается к выпуску.&lt;/p&gt;&lt;p&gt;Эта копия работает с FFmpeg %2 (%3) и Qt%4 (LGPL-3.0).&lt;/p&gt;&lt;p&gt;Этот продукт включает технологию Gen Map, которая была лицензирована Adobe.&lt;/p&gt;</translation>
     </message>
     <message>
         <source>Montage</source>
@@ -18403,7 +18561,7 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Note %1: %2</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Примечание %1: %2</translation>
     </message>
 </context>
 <context>
@@ -18483,9 +18641,9 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     <message numerus="yes">
         <source>Wrote %n page(s) to %1</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Записано %n страниц в %1</numerusform>
+            <numerusform>Записано %n страниц в %1</numerusform>
+            <numerusform>Записано %n страниц в %1</numerusform>
         </translation>
     </message>
     <message>
@@ -18502,95 +18660,95 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Type the script beside its pages, each line laid out as you type it</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Введите сценарий рядом со своими страницами, каждая строка, как вы его печатаете</translation>
     </message>
     <message>
         <source>Look for each line again in every take</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Посмотрите на каждую строчку снова в каждом дубле</translation>
     </message>
     <message>
         <source>Two-Up</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Дважды вверх</translation>
     </message>
     <message>
         <source>Play two takes of the line picked side by side, each from where it starts the line</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Воспроизвести два отрыва линии, выбранной бок о бок, каждый из того места, где начинается линия</translation>
     </message>
     <message>
         <source>Revision</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Пересмотр</translation>
     </message>
     <message>
         <source>Script revisions: what changes is starred and its pages issued in the revision&apos;s colour</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Скрипты: какие изменения являются звездными, а их страницы выпускаются в цвете</translation>
     </message>
     <message>
         <source>New Revision…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Новый пересмотр…</translation>
     </message>
     <message>
         <source>Read Revised Draft…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Читать пересмотренный вариант…</translation>
     </message>
     <message>
         <source>Read Revised Draft</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Читать пересмотренный проект</translation>
     </message>
     <message>
         <source>Fountain: INT. or EXT. starts a scene, a name in capitals above each speech</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Источник: NNT. или ExT. начинает сцену, имя в столицах над каждой речью</translation>
     </message>
     <message>
         <source>Click a line of the script first</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Нажмите сначала строчку сценария</translation>
     </message>
     <message>
         <source>; revision %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">; пересмотр %1</translation>
     </message>
     <message>
         <source>Revise Script</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Изменить скрипт</translation>
     </message>
     <message>
         <source>New Script Revision</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Новый скрипт</translation>
     </message>
     <message>
         <source>Revision %1: changes from now on are marked with it</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Пересмотр %1: изменения теперь помечены им</translation>
     </message>
     <message>
         <source>Clear Script Note</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Чистая скриптовая запись</translation>
     </message>
     <message>
         <source>Script Note</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Скрип-нот</translation>
     </message>
     <message>
         <source>Two-Up needs two takes of the line</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Дважды, два раза,</translation>
     </message>
     <message>
         <source>(circled)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">(кругло)</translation>
     </message>
     <message>
         <source>The takes of this line cannot be shown</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Выбрать эту линию невозможно</translation>
     </message>
     <message>
         <source>Note…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Примечание…</translation>
     </message>
     <message>
         <source>Clear Note</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Очистить примечание</translation>
     </message>
     <message>
         <source>New Revision</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Новый пересмотр</translation>
     </message>
     <message>
         <source>Name:</source>
@@ -18598,15 +18756,15 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Revision Colour</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Пересмотр цвета</translation>
     </message>
     <message>
         <source>Pages:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Стр:</translation>
     </message>
     <message>
         <source>Type Script</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Тип</translation>
     </message>
 </context>
 <context>
@@ -18658,9 +18816,9 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     <message numerus="yes">
         <source>%n file(s) offline</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n Отключить файлы</numerusform>
+            <numerusform>%n Отключить файлы</numerusform>
+            <numerusform>%n Отключить файлы</numerusform>
         </translation>
     </message>
     <message>
@@ -18740,7 +18898,7 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Dialogue intelligibility at the playhead (0 to 1; under about 0.45 hard to follow), from the last Sequence › Dialogue Intelligibility… analysis</source>
-        <translation type="unfinished">Разъяснение диалога в плей-хеде (0-1; около 0,45 трудно проследить), начиная с последнего анализа последовательности :</translation>
+        <translation type="unfinished">Разъяснение диалога в плей-хеде (0-1; около 0,45 трудно проследить), начиная с последнего анализа последовательности</translation>
     </message>
     <message>
         <source>-23 (EBU R128)</source>
@@ -18776,18 +18934,18 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>DO</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">ДОЛ</translation>
     </message>
     <message>
         <source>Dropouts of the audio device since the last reset: times it ran out of sound or lost a block of its input, as a busy computer makes it. A larger buffer in Monitoring › Audio device helps</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Выброс аудиоприбора с момента последнего включения: время, когда звук закончился, или он потерял блок ввода, как это делает занятой компьютер. Большой буфер в мониторе : AudioSystem помогает</translation>
     </message>
 </context>
 <context>
     <name>montage::MainWindow</name>
     <message>
         <source>%1 · %2×%3 · %4 fps · cache %5 MB</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 · %2×%3 · %4 Фпс - кэш %5 БМ</translation>
     </message>
     <message>
         <source>Welcome to Montage — import media with Ctrl+I or drag files onto the Media bin</source>
@@ -19027,11 +19185,11 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Export &amp;IMF Master…</source>
-        <translation type="unfinished">- &amp;Да, я тоже…</translation>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Export Immersive Master (&amp;ADM BWF)…</source>
-        <translation type="unfinished">- &amp;Повелитель экспорта (ADM BWF)…</translation>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Export Immersive Audio (&amp;IAMF)…</source>
@@ -19520,9 +19678,9 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     <message numerus="yes">
         <source>Split by speaker: %n people, each on their own track</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Разделено на один оратор: %n человек, каждый на своем собственном пути</numerusform>
+            <numerusform>Разделено на один оратор: %n человек, каждый на своем собственном пути</numerusform>
+            <numerusform>Разделено на один оратор: %n человек, каждый на своем собственном пути</numerusform>
         </translation>
     </message>
     <message>
@@ -20367,7 +20525,7 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Add C&amp;hapter Marker</source>
-        <translation type="unfinished">&amp;Добавить раздел &amp;&amp;quot; Глава &amp;&amp;quot;</translation>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Add C&amp;lip Marker</source>
@@ -20719,7 +20877,7 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Personal HRTF (SOFA File)...</source>
-        <translation type="unfinished">Личная ЦГПЧ (SOFA Файл)</translation>
+        <translation type="unfinished">Личная ЦГПЧ (SOFA Файл)...</translation>
     </message>
     <message>
         <source>Personal HRTF</source>
@@ -20735,7 +20893,7 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Personal HRTF (%1)...</source>
-        <translation type="unfinished">Личные данные ЦГПЧ (%1).</translation>
+        <translation type="unfinished">Личные данные ЦГПЧ (%1)...</translation>
     </message>
     <message>
         <source>Stereo 3D View</source>
@@ -20988,9 +21146,9 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     <message numerus="yes">
         <source>%n model(s) went to the processor because the device would not take or run them: %1</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n моделей были направлены в процессор, потому что устройство не принимало их или не запускало: %1</numerusform>
+            <numerusform>%n моделей были направлены в процессор, потому что устройство не принимало их или не запускало: %1</numerusform>
+            <numerusform>%n моделей были направлены в процессор, потому что устройство не принимало их или не запускало: %1</numerusform>
         </translation>
     </message>
     <message>
@@ -21148,9 +21306,9 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     <message numerus="yes">
         <source>%n marker(s) from remote review</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n от дистанционных маркеров</numerusform>
+            <numerusform>%n от дистанционных маркеров</numerusform>
+            <numerusform>%n от дистанционных маркеров</numerusform>
         </translation>
     </message>
     <message>
@@ -21183,7 +21341,7 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>The project has unsaved changes. Save them?</source>
-        <translation type="unfinished">- В проекте не были сохранены изменения</translation>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Open Project</source>
@@ -21219,7 +21377,7 @@ Open it read-only? You can watch, play and export it; it follows their saves, an
         <source>“%2” was left open by %1, who has not been heard from since %3 (Montage closed unexpectedly, or the computer went to sleep).
 
 Take it over and edit it?</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">“%2Δ был оставлен открытым %1, о которых не было слышно с тех пор %3 (Монтедж неожиданно закрылся, или компьютер уснул)?</translation>
     </message>
     <message>
         <source>Take Over</source>
@@ -21232,9 +21390,9 @@ Take it over and edit it?</source>
     <message numerus="yes">
         <source>%n file(s) offline: playing from their proxies</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n файлов в офлайне: игра с их прокси</numerusform>
+            <numerusform>%n файлов в офлайне: игра с их прокси</numerusform>
+            <numerusform>%n файлов в офлайне: игра с их прокси</numerusform>
         </translation>
     </message>
     <message>
@@ -21296,9 +21454,9 @@ Take it over and edit it?</source>
     <message numerus="yes">
         <source>Imported %n sequence(s) from %1</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Импортированные последовательности %n из %1</numerusform>
+            <numerusform>Импортированные последовательности %n из %1</numerusform>
+            <numerusform>Импортированные последовательности %n из %1</numerusform>
         </translation>
     </message>
     <message>
@@ -21388,9 +21546,9 @@ Take it over and edit it?</source>
     <message numerus="yes">
         <source>%n clip(s) copied</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n копированные клипы</numerusform>
+            <numerusform>%n копированные клипы</numerusform>
+            <numerusform>%n копированные клипы</numerusform>
         </translation>
     </message>
     <message>
@@ -21620,9 +21778,9 @@ Take it over and edit it?</source>
     <message numerus="yes">
         <source>Pulled %n shot(s) with a pull list into %1</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Выдвинул %n с листом в %1</numerusform>
+            <numerusform>Выдвинул %n с листом в %1</numerusform>
+            <numerusform>Выдвинул %n с листом в %1</numerusform>
         </translation>
     </message>
     <message>
@@ -21671,7 +21829,7 @@ Take it over and edit it?</source>
     </message>
     <message>
         <source>Add Chapter Marker</source>
-        <translation type="unfinished">Добавить раздел &amp;&amp;quot; Глава &amp;&amp;quot;</translation>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>No edit on the target video track</source>
@@ -21695,7 +21853,7 @@ Take it over and edit it?</source>
     </message>
     <message>
         <source>Dynamic trim at %1x: K keeps it, Esc puts it back</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Динамическая дифференциальная дифференция %1Х: K держит, Esc вернул его обратно</translation>
     </message>
     <message>
         <source>The trim can go no further: K keeps it, Esc puts it back</source>
@@ -21736,17 +21894,17 @@ Take it over and edit it?</source>
     <message numerus="yes">
         <source>Exported %n marker(s) to %1</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Экспортированные %n маркеры %1</numerusform>
+            <numerusform>Экспортированные %n маркеры %1</numerusform>
+            <numerusform>Экспортированные %n маркеры %1</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>%n marker(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n</numerusform>
+            <numerusform>%n</numerusform>
+            <numerusform>%n</numerusform>
         </translation>
     </message>
     <message>
@@ -21776,17 +21934,17 @@ Take it over and edit it?</source>
     <message numerus="yes">
         <source>Imported %n marker(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Импортированные маркеры %n</numerusform>
+            <numerusform>Импортированные маркеры %n</numerusform>
+            <numerusform>Импортированные маркеры %n</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>, brought %n up to date</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>, с учетом изменения %n</numerusform>
+            <numerusform>, с учетом изменения %n</numerusform>
+            <numerusform>, с учетом изменения %n</numerusform>
         </translation>
     </message>
     <message>
@@ -21796,17 +21954,17 @@ Take it over and edit it?</source>
     <message numerus="yes">
         <source>, %n CDL(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>, %n КДЛ</numerusform>
+            <numerusform>, %n КДЛ</numerusform>
+            <numerusform>, %n КДЛ</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>, %n clip(s) graded</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>, %n обоймы</numerusform>
+            <numerusform>, %n обоймы</numerusform>
+            <numerusform>, %n обоймы</numerusform>
         </translation>
     </message>
     <message>
@@ -21816,17 +21974,17 @@ Take it over and edit it?</source>
     <message numerus="yes">
         <source> and %n more</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform> и %n больше</numerusform>
+            <numerusform> и %n больше</numerusform>
+            <numerusform> и %n больше</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>Wrote film lists of %n event(s) to %1</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Автор списка событий %n в %1</numerusform>
+            <numerusform>Автор списка событий %n в %1</numerusform>
+            <numerusform>Автор списка событий %n в %1</numerusform>
         </translation>
     </message>
     <message>
@@ -21836,9 +21994,9 @@ Take it over and edit it?</source>
     <message numerus="yes">
         <source>Wrote %n media item(s) to %1</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Записали %n медиа-материалов в %1</numerusform>
+            <numerusform>Записали %n медиа-материалов в %1</numerusform>
+            <numerusform>Записали %n медиа-материалов в %1</numerusform>
         </translation>
     </message>
     <message>
@@ -21848,9 +22006,9 @@ Take it over and edit it?</source>
     <message numerus="yes">
         <source>Graded %n clip(s) with the CDL</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Классические %n клипы с CDL</numerusform>
+            <numerusform>Классические %n клипы с CDL</numerusform>
+            <numerusform>Классические %n клипы с CDL</numerusform>
         </translation>
     </message>
     <message>
@@ -21872,9 +22030,9 @@ Take it over and edit it?</source>
     <message numerus="yes">
         <source>Wrote %n CDL(s) to %1</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Записал %n CDL в %1</numerusform>
+            <numerusform>Записал %n CDL в %1</numerusform>
+            <numerusform>Записал %n CDL в %1</numerusform>
         </translation>
     </message>
     <message>
@@ -21888,9 +22046,9 @@ Take it over and edit it?</source>
     <message numerus="yes">
         <source>Gave %n clip(s) the ACES pipeline from %1</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Выдавать %n обоймы трубопровода ACES из %1</numerusform>
+            <numerusform>Выдавать %n обоймы трубопровода ACES из %1</numerusform>
+            <numerusform>Выдавать %n обоймы трубопровода ACES из %1</numerusform>
         </translation>
     </message>
     <message>
@@ -21900,9 +22058,9 @@ Take it over and edit it?</source>
     <message numerus="yes">
         <source>Wrote %n ACES Metadata File(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Автор %n метаданных ACES</numerusform>
+            <numerusform>Автор %n метаданных ACES</numerusform>
+            <numerusform>Автор %n метаданных ACES</numerusform>
         </translation>
     </message>
     <message>
@@ -21972,9 +22130,9 @@ Take it over and edit it?</source>
     <message numerus="yes">
         <source>%n chapter marker(s) added; Copy Chapters for YouTube lists them</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n добавлены маркеры глав; копировать главы для YouTube</numerusform>
+            <numerusform>%n добавлены маркеры глав; копировать главы для YouTube</numerusform>
+            <numerusform>%n добавлены маркеры глав; копировать главы для YouTube</numerusform>
         </translation>
     </message>
     <message>
@@ -21992,9 +22150,9 @@ Take it over and edit it?</source>
     <message numerus="yes">
         <source>%n breath(s) turned down by %1 dB</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n Дыхание отклоняется %1 дБ</numerusform>
+            <numerusform>%n Дыхание отклоняется %1 дБ</numerusform>
+            <numerusform>%n Дыхание отклоняется %1 дБ</numerusform>
         </translation>
     </message>
     <message>
@@ -22008,9 +22166,9 @@ Take it over and edit it?</source>
     <message numerus="yes">
         <source>Copied %n chapter(s) for YouTube</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Копированные %n главы для YouTube</numerusform>
+            <numerusform>Копированные %n главы для YouTube</numerusform>
+            <numerusform>Копированные %n главы для YouTube</numerusform>
         </translation>
     </message>
     <message>
@@ -22032,9 +22190,9 @@ Take it over and edit it?</source>
     <message numerus="yes">
         <source>Cut the clip at %n scene change(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Вырезать клип при изменении %n</numerusform>
+            <numerusform>Вырезать клип при изменении %n</numerusform>
+            <numerusform>Вырезать клип при изменении %n</numerusform>
         </translation>
     </message>
     <message>
@@ -22072,9 +22230,9 @@ Take it over and edit it?</source>
     <message numerus="yes">
         <source>Normalized %n clip(s) to %1 LUFS</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Нормализованные %n клипы для %1 LUFS</numerusform>
+            <numerusform>Нормализованные %n клипы для %1 LUFS</numerusform>
+            <numerusform>Нормализованные %n клипы для %1 LUFS</numerusform>
         </translation>
     </message>
     <message>
@@ -22160,9 +22318,9 @@ Take it over and edit it?</source>
     <message numerus="yes">
         <source>Keyed %n clip(s): fine-tune the Keyer in the Inspector (View: Matte or Status shows the matte)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Клавиатуры%n: тонкая отметка ключа в инспекторе (вид: Мэтт или статус показывает мэтт)</numerusform>
+            <numerusform>Клавиатуры%n: тонкая отметка ключа в инспекторе (вид: Мэтт или статус показывает мэтт)</numerusform>
+            <numerusform>Клавиатуры%n: тонкая отметка ключа в инспекторе (вид: Мэтт или статус показывает мэтт)</numerusform>
         </translation>
     </message>
     <message>
@@ -22184,9 +22342,9 @@ Take it over and edit it?</source>
     <message numerus="yes">
         <source>Matched %n clip(s) to %1</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Совпадение %n с %1</numerusform>
+            <numerusform>Совпадение %n с %1</numerusform>
+            <numerusform>Совпадение %n с %1</numerusform>
         </translation>
     </message>
     <message>
@@ -22212,9 +22370,9 @@ Take it over and edit it?</source>
     <message numerus="yes">
         <source>Chart matched on %n clip(s): delta E %1 as shot, %2 now</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>График совпадает с %n обойм: дельта E %1, как снято, %2 сейчас</numerusform>
+            <numerusform>График совпадает с %n обойм: дельта E %1, как снято, %2 сейчас</numerusform>
+            <numerusform>График совпадает с %n обойм: дельта E %1, как снято, %2 сейчас</numerusform>
         </translation>
     </message>
     <message>
@@ -22256,17 +22414,17 @@ Take it over and edit it?</source>
     <message numerus="yes">
         <source>Cleared the role of %n audio clip(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Очистить роль %n аудиоклифов</numerusform>
+            <numerusform>Очистить роль %n аудиоклифов</numerusform>
+            <numerusform>Очистить роль %n аудиоклифов</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>%1 on %n audio clip(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%1 на %n аудиозаписи</numerusform>
+            <numerusform>%1 на %n аудиозаписи</numerusform>
+            <numerusform>%1 на %n аудиозаписи</numerusform>
         </translation>
     </message>
     <message>
@@ -22284,9 +22442,9 @@ Take it over and edit it?</source>
     <message numerus="yes">
         <source>Gave %n clip(s) a role</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Получил %n роли</numerusform>
+            <numerusform>Получил %n роли</numerusform>
+            <numerusform>Получил %n роли</numerusform>
         </translation>
     </message>
     <message>
@@ -22412,25 +22570,25 @@ Take it over and edit it?</source>
     <message numerus="yes">
         <source>Copied the project to %1: %n file(s) copied</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Скопировать проект в %1: %n файлы копированы</numerusform>
+            <numerusform>Скопировать проект в %1: %n файлы копированы</numerusform>
+            <numerusform>Скопировать проект в %1: %n файлы копированы</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>, %n consolidated</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>, %n</numerusform>
+            <numerusform>, %n</numerusform>
+            <numerusform>, %n</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>, %n missing</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>, %n отсутствует</numerusform>
+            <numerusform>, %n отсутствует</numerusform>
+            <numerusform>, %n отсутствует</numerusform>
         </translation>
     </message>
     <message>
@@ -22472,9 +22630,9 @@ Take it over and edit it?</source>
     <message numerus="yes">
         <source>Joined %n through edit(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Присоединился к %n через редактирование</numerusform>
+            <numerusform>Присоединился к %n через редактирование</numerusform>
+            <numerusform>Присоединился к %n через редактирование</numerusform>
         </translation>
     </message>
     <message>
@@ -22496,9 +22654,9 @@ Take it over and edit it?</source>
     <message numerus="yes">
         <source>Audition: %n take(s) — Ctrl+Alt+Right and Left try them in place</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Прослушивание: %n принимает — linkki+Alt+ Правый и левый пример</numerusform>
+            <numerusform>Прослушивание: %n принимает — linkki+Alt+ Правый и левый пример</numerusform>
+            <numerusform>Прослушивание: %n принимает — linkki+Alt+ Правый и левый пример</numerusform>
         </translation>
     </message>
     <message>
@@ -22592,9 +22750,9 @@ Take it over and edit it?</source>
     <message numerus="yes">
         <source>%n marker(s) at %1 BPM</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n маркеры при %1 РПБ</numerusform>
+            <numerusform>%n маркеры при %1 РПБ</numerusform>
+            <numerusform>%n маркеры при %1 РПБ</numerusform>
         </translation>
     </message>
     <message>
@@ -22616,9 +22774,9 @@ Take it over and edit it?</source>
     <message numerus="yes">
         <source>%n moment(s) in a new Highlights sequence</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n мгновений в новой последовательности</numerusform>
+            <numerusform>%n мгновений в новой последовательности</numerusform>
+            <numerusform>%n мгновений в новой последовательности</numerusform>
         </translation>
     </message>
     <message>
@@ -22628,9 +22786,9 @@ Take it over and edit it?</source>
     <message numerus="yes">
         <source>Dialogue intelligibility %1 on average; %n stretch(es) hard to follow (red in the ruler)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Диалог-разборка %1 в среднем; %n тянется трудно (красный в правителе)</numerusform>
+            <numerusform>Диалог-разборка %1 в среднем; %n тянется трудно (красный в правителе)</numerusform>
+            <numerusform>Диалог-разборка %1 в среднем; %n тянется трудно (красный в правителе)</numerusform>
         </translation>
     </message>
     <message>
@@ -22648,9 +22806,9 @@ Take it over and edit it?</source>
     <message numerus="yes">
         <source>Integrated %1 LUFS, range %2 LU, true peak %3 dBTP, Leq(M) %4; %n stretch(es) over a limit%5</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Сводный %1 LUFS, диапазон %2 LU, настоящий пик %3 dBTP, Leq(M) %4; %n длиннее предела %5</numerusform>
+            <numerusform>Сводный %1 LUFS, диапазон %2 LU, настоящий пик %3 dBTP, Leq(M) %4; %n длиннее предела %5</numerusform>
+            <numerusform>Сводный %1 LUFS, диапазон %2 LU, настоящий пик %3 dBTP, Leq(M) %4; %n длиннее предела %5</numerusform>
         </translation>
     </message>
     <message>
@@ -22668,9 +22826,9 @@ Take it over and edit it?</source>
     <message numerus="yes">
         <source>%n damaged frame(s) found and repaired (marked on the timeline)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n поврежденные рамы найдены и отремонтированы (маркированные в графике)</numerusform>
+            <numerusform>%n поврежденные рамы найдены и отремонтированы (маркированные в графике)</numerusform>
+            <numerusform>%n поврежденные рамы найдены и отремонтированы (маркированные в графике)</numerusform>
         </translation>
     </message>
     <message>
@@ -22700,17 +22858,17 @@ Take it over and edit it?</source>
     <message numerus="yes">
         <source>%n subtitle(s) read from their pictures</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n субтитры, читаемые на их фотографиях</numerusform>
+            <numerusform>%n субтитры, читаемые на их фотографиях</numerusform>
+            <numerusform>%n субтитры, читаемые на их фотографиях</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>%n subtitle(s) read from their pictures; %1 word(s) to check (underlined)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n субтитры, читаемые на их фотографиях; %1 слова для проверки (подчеркнуты)</numerusform>
+            <numerusform>%n субтитры, читаемые на их фотографиях; %1 слова для проверки (подчеркнуты)</numerusform>
+            <numerusform>%n субтитры, читаемые на их фотографиях; %1 слова для проверки (подчеркнуты)</numerusform>
         </translation>
     </message>
     <message>
@@ -22720,9 +22878,9 @@ Take it over and edit it?</source>
     <message numerus="yes">
         <source>%n closed caption(s) imported as a caption track</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n закрытые субтитры, импортированные в качестве субтитров</numerusform>
+            <numerusform>%n закрытые субтитры, импортированные в качестве субтитров</numerusform>
+            <numerusform>%n закрытые субтитры, импортированные в качестве субтитров</numerusform>
         </translation>
     </message>
     <message>
@@ -22780,9 +22938,9 @@ Take it over and edit it?</source>
     <message numerus="yes">
         <source>%n subtitle(s) read into a caption track</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n субтитры, считываемые в субтитры</numerusform>
+            <numerusform>%n субтитры, считываемые в субтитры</numerusform>
+            <numerusform>%n субтитры, считываемые в субтитры</numerusform>
         </translation>
     </message>
     <message>
@@ -22800,9 +22958,9 @@ Take it over and edit it?</source>
     <message numerus="yes">
         <source>Each mic dips while it is not its speaker&apos;s turn: %n clip(s), %1 stretch(es)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Каждый микрофон опускается, хотя он не является поворотом оратора: %n клипов, %1 растянут</numerusform>
+            <numerusform>Каждый микрофон опускается, хотя он не является поворотом оратора: %n клипов, %1 растянут</numerusform>
+            <numerusform>Каждый микрофон опускается, хотя он не является поворотом оратора: %n клипов, %1 растянут</numerusform>
         </translation>
     </message>
     <message>
@@ -22860,9 +23018,9 @@ Take it over and edit it?</source>
     <message numerus="yes">
         <source>Cropped the black bars off %n clip(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Скопил чёрные решётки с %n обойм</numerusform>
+            <numerusform>Скопил чёрные решётки с %n обойм</numerusform>
+            <numerusform>Скопил чёрные решётки с %n обойм</numerusform>
         </translation>
     </message>
     <message>
@@ -22892,17 +23050,17 @@ Take it over and edit it?</source>
     <message numerus="yes">
         <source>Grouped the shots into %n angle group(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Разбивка по группам углов %n</numerusform>
+            <numerusform>Разбивка по группам углов %n</numerusform>
+            <numerusform>Разбивка по группам углов %n</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source> in %n scene(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform> в %n сцены</numerusform>
+            <numerusform> в %n сцены</numerusform>
+            <numerusform> в %n сцены</numerusform>
         </translation>
     </message>
     <message>
@@ -22912,9 +23070,9 @@ Take it over and edit it?</source>
     <message numerus="yes">
         <source>%n trim pass(es) queued to render into %1</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n проходит через очереди для перевода в %1</numerusform>
+            <numerusform>%n проходит через очереди для перевода в %1</numerusform>
+            <numerusform>%n проходит через очереди для перевода в %1</numerusform>
         </translation>
     </message>
     <message>
@@ -22928,9 +23086,9 @@ Take it over and edit it?</source>
     <message numerus="yes">
         <source>%n version(s) queued to render into %1</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n Версии, выбранные для перевода в %1</numerusform>
+            <numerusform>%n Версии, выбранные для перевода в %1</numerusform>
+            <numerusform>%n Версии, выбранные для перевода в %1</numerusform>
         </translation>
     </message>
     <message>
@@ -23044,9 +23202,9 @@ Take it over and edit it?</source>
     <message numerus="yes">
         <source>Closed %n gap(s), %1 in all</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Закрытые проемы %n, %1 в целом</numerusform>
+            <numerusform>Закрытые проемы %n, %1 в целом</numerusform>
+            <numerusform>Закрытые проемы %n, %1 в целом</numerusform>
         </translation>
     </message>
     <message>
@@ -23172,9 +23330,9 @@ Take it over and edit it?</source>
     <message numerus="yes">
         <source> (and %n more)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform> (и %n (более)</numerusform>
+            <numerusform> (и %n (более)</numerusform>
+            <numerusform> (и %n (более)</numerusform>
         </translation>
     </message>
     <message>
@@ -23220,9 +23378,9 @@ Take it over and edit it?</source>
     <message numerus="yes">
         <source>Immersive master %1 written: a %2 bed and %n object(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Мастер с погружением %1 написал: %2 постель и %n</numerusform>
+            <numerusform>Мастер с погружением %1 написал: %2 постель и %n</numerusform>
+            <numerusform>Мастер с погружением %1 написал: %2 постель и %n</numerusform>
         </translation>
     </message>
     <message>
@@ -23262,9 +23420,9 @@ Export the stereo bed anyway?</source>
     <message numerus="yes">
         <source>IAMF %1 written: %2 in %n substream(s)%3</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>IAMF %1 написал: %2 в %n субстримов %3</numerusform>
+            <numerusform>IAMF %1 написал: %2 в %n субстримов %3</numerusform>
+            <numerusform>IAMF %1 написал: %2 в %n субстримов %3</numerusform>
         </translation>
     </message>
     <message>
@@ -23425,7 +23583,7 @@ Export the stereo bed anyway?</source>
     </message>
     <message>
         <source>Automatic (10-bit SDR, 12-bit HDR)</source>
-        <translation type="unfinished">Автоматическая (10-битная СДР, 12-битная &amp;&amp;lt; &amp;&amp;lt; ДРЧ &amp;&amp;gt; &amp;&amp;gt; )</translation>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>10-bit</source>
@@ -23770,9 +23928,9 @@ Export the stereo bed anyway?</source>
     <message numerus="yes">
         <source>Made %n KDM(s) in %1: send each to its cinema</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Сделано %n KDM в %1: отправить каждого в кино</numerusform>
+            <numerusform>Сделано %n KDM в %1: отправить каждого в кино</numerusform>
+            <numerusform>Сделано %n KDM в %1: отправить каждого в кино</numerusform>
         </translation>
     </message>
     <message>
@@ -23897,7 +24055,7 @@ Export the stereo bed anyway?</source>
     </message>
     <message>
         <source>Feedback: /montage/state/playing, /montage/state/timecode, /montage/state/loop, /montage/reply/&lt;tool&gt;, /montage/error</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Обратная связь:/монтирование/статус/играние,/монтирование/статус/временный код,/монтаж/статус/шоу/шоу/склад/монтирование/ремонт/ремонт/ремонт/&lt;tool&gt;, /монтаж/перевозка</translation>
     </message>
     <message>
         <source>Menu commands:</source>
@@ -24018,9 +24176,9 @@ Export the stereo bed anyway?</source>
     <message numerus="yes">
         <source>%n starting trim(s) from %1 shot(s) measured</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n начальный отдел из измеряемых выстрелов %1</numerusform>
+            <numerusform>%n начальный отдел из измеряемых выстрелов %1</numerusform>
+            <numerusform>%n начальный отдел из измеряемых выстрелов %1</numerusform>
         </translation>
     </message>
     <message>
@@ -24045,11 +24203,11 @@ Export the stereo bed anyway?</source>
     </message>
     <message>
         <source>MaxCLL %1 nits, MaxFALL %2 nits, %3 dynamic HDR metadata scenes</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">МакСLL %1 Говнюки, МаксФолл %2 Говнюки, %3 динамические метаданные ДРЧ</translation>
     </message>
     <message>
         <source>MaxCLL %1 nits, MaxFALL %2 nits</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">МакСLL %1 Говнюки, МаксФолл %2 Говнюки</translation>
     </message>
     <message>
         <source>HDR Light Levels</source>
@@ -24058,7 +24216,7 @@ Export the stereo bed anyway?</source>
     <message>
         <source>MaxCLL %1 nits, the brightest pixel (at %2)
 MaxFALL %3 nits, the brightest frame on average (at %4)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">МакСLL %1 Самый яркий пиксель (в %2) Максфолл %3 хребты, самая яркая рама в среднем (по %4)</translation>
     </message>
     <message>
         <source>Saved with the sequence: HDR10 exports state them (MP4 and MOV also measure what they render).</source>
@@ -24069,9 +24227,15 @@ MaxFALL %3 nits, the brightest frame on average (at %4)</source>
 
 Dynamic HDR metadata (ST 2094-40): %n scene(s) measured, used by exports with it while the cut still matches them.</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>
+
+Датированные метаданные по ДРЧ (ST 2094-40): %n сцен, измеряемые, используемые для экспорта, пока их срезают.</numerusform>
+            <numerusform>
+
+Датированные метаданные по ДРЧ (ST 2094-40): %n сцен, измеряемые, используемые для экспорта, пока их срезают.</numerusform>
+            <numerusform>
+
+Датированные метаданные по ДРЧ (ST 2094-40): %n сцен, измеряемые, используемые для экспорта, пока их срезают.</numerusform>
         </translation>
     </message>
     <message numerus="yes">
@@ -24079,9 +24243,15 @@ Dynamic HDR metadata (ST 2094-40): %n scene(s) measured, used by exports with it
 
 Adaptive HDR metadata (ST 2094-50): %n scene(s) fitted to their SDR renditions, used by exports with it and by the HDR viewer at the display&apos;s headroom while the cut still matches them.</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>
+
+Адаптивные метаданные ДРЧ (ST 2094-50): %n Сцены, которые были установлены для их выдачи в СДР, используются экспортируемыми с ними и зрителем ДРЧ в верхнем этаже, пока их срезают.</numerusform>
+            <numerusform>
+
+Адаптивные метаданные ДРЧ (ST 2094-50): %n Сцены, которые были установлены для их выдачи в СДР, используются экспортируемыми с ними и зрителем ДРЧ в верхнем этаже, пока их срезают.</numerusform>
+            <numerusform>
+
+Адаптивные метаданные ДРЧ (ST 2094-50): %n Сцены, которые были установлены для их выдачи в СДР, используются экспортируемыми с ними и зрителем ДРЧ в верхнем этаже, пока их срезают.</numerusform>
         </translation>
     </message>
     <message>
@@ -24135,17 +24305,17 @@ Adaptive HDR metadata (ST 2094-50): %n scene(s) fitted to their SDR renditions, 
     <message numerus="yes">
         <source>%n short(s) made and queued to render</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n Шорты сделаны и очерчены для передачи</numerusform>
+            <numerusform>%n Шорты сделаны и очерчены для передачи</numerusform>
+            <numerusform>%n Шорты сделаны и очерчены для передачи</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>%n short(s) made</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n Шорты</numerusform>
+            <numerusform>%n Шорты</numerusform>
+            <numerusform>%n Шорты</numerusform>
         </translation>
     </message>
     <message>
@@ -24263,9 +24433,9 @@ Adaptive HDR metadata (ST 2094-50): %n scene(s) fitted to their SDR renditions, 
     <message numerus="yes">
         <source>%n cutaway(s) added on V2</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n отрубов, добавленных на V2</numerusform>
+            <numerusform>%n отрубов, добавленных на V2</numerusform>
+            <numerusform>%n отрубов, добавленных на V2</numerusform>
         </translation>
     </message>
     <message>
@@ -24291,9 +24461,9 @@ Adaptive HDR metadata (ST 2094-50): %n scene(s) fitted to their SDR renditions, 
     <message numerus="yes">
         <source>%n clip(s) cut to the music at %1 BPM</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n клипов, отрезанных от музыки на %1 BPM</numerusform>
+            <numerusform>%n клипов, отрезанных от музыки на %1 BPM</numerusform>
+            <numerusform>%n клипов, отрезанных от музыки на %1 BPM</numerusform>
         </translation>
     </message>
     <message>
@@ -24307,9 +24477,9 @@ Adaptive HDR metadata (ST 2094-50): %n scene(s) fitted to their SDR renditions, 
     <message numerus="yes">
         <source>The music now lasts %1 s (%n join(s))</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Музыка теперь длится %1 с (%n coms)</numerusform>
+            <numerusform>Музыка теперь длится %1 с (%n coms)</numerusform>
+            <numerusform>Музыка теперь длится %1 с (%n coms)</numerusform>
         </translation>
     </message>
     <message>
@@ -24383,9 +24553,9 @@ Adaptive HDR metadata (ST 2094-50): %n scene(s) fitted to their SDR renditions, 
     <message numerus="yes">
         <source>Rendered %n frame(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Продажа %n</numerusform>
+            <numerusform>Продажа %n</numerusform>
+            <numerusform>Продажа %n</numerusform>
         </translation>
     </message>
     <message>
@@ -24443,9 +24613,9 @@ Adaptive HDR metadata (ST 2094-50): %n scene(s) fitted to their SDR renditions, 
     <message numerus="yes">
         <source>Reframed %n clip(s) into %1 x %2</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Пересмотр %n снимки %1 x %2</numerusform>
+            <numerusform>Пересмотр %n снимки %1 x %2</numerusform>
+            <numerusform>Пересмотр %n снимки %1 x %2</numerusform>
         </translation>
     </message>
     <message>
@@ -24499,9 +24669,9 @@ Adaptive HDR metadata (ST 2094-50): %n scene(s) fitted to their SDR renditions, 
     <message numerus="yes">
         <source>Reframed %n clip(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Переформулировать %n</numerusform>
+            <numerusform>Переформулировать %n</numerusform>
+            <numerusform>Переформулировать %n</numerusform>
         </translation>
     </message>
     <message>
@@ -24523,9 +24693,9 @@ Adaptive HDR metadata (ST 2094-50): %n scene(s) fitted to their SDR renditions, 
     <message numerus="yes">
         <source>Synchronized %n clip(s) to %1</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Синхронизированные %n клипы %1</numerusform>
+            <numerusform>Синхронизированные %n клипы %1</numerusform>
+            <numerusform>Синхронизированные %n клипы %1</numerusform>
         </translation>
     </message>
     <message>
@@ -24567,9 +24737,9 @@ Adaptive HDR metadata (ST 2094-50): %n scene(s) fitted to their SDR renditions, 
     <message numerus="yes">
         <source>%n moment(s) like this one</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n такие моменты, как этот</numerusform>
+            <numerusform>%n такие моменты, как этот</numerusform>
+            <numerusform>%n такие моменты, как этот</numerusform>
         </translation>
     </message>
     <message>
@@ -24647,25 +24817,25 @@ Adaptive HDR metadata (ST 2094-50): %n scene(s) fitted to their SDR renditions, 
     <message numerus="yes">
         <source>%n file(s) not found; their clips are offline:</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n файлов не найден; их клипы отключены:</numerusform>
+            <numerusform>%n файлов не найден; их клипы отключены:</numerusform>
+            <numerusform>%n файлов не найден; их клипы отключены:</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>Imported %n bin item(s) from %1</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Импортировано %n в корзину из %1</numerusform>
+            <numerusform>Импортировано %n в корзину из %1</numerusform>
+            <numerusform>Импортировано %n в корзину из %1</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>Imported %n clip(s) from %1</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Импортированные %n обложки из %1</numerusform>
+            <numerusform>Импортированные %n обложки из %1</numerusform>
+            <numerusform>Импортированные %n обложки из %1</numerusform>
         </translation>
     </message>
     <message>
@@ -24739,9 +24909,9 @@ Adaptive HDR metadata (ST 2094-50): %n scene(s) fitted to their SDR renditions, 
     <message numerus="yes">
         <source>%n audio plugin(s) failed to load and were blocked (Tools › Audio Plugins)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n звуковые подсказки не загружены и заблокированы (Tools β Audio Prolugins)</numerusform>
+            <numerusform>%n звуковые подсказки не загружены и заблокированы (Tools β Audio Prolugins)</numerusform>
+            <numerusform>%n звуковые подсказки не загружены и заблокированы (Tools β Audio Prolugins)</numerusform>
         </translation>
     </message>
     <message>
@@ -24774,282 +24944,282 @@ Adaptive HDR metadata (ST 2094-50): %n scene(s) fitted to their SDR renditions, 
     </message>
     <message>
         <source>&amp;Elastic Audio</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Эластичные звуки</translation>
     </message>
     <message>
         <source>&amp;Warp Selected Clips</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Варп Выбранные клипы</translation>
     </message>
     <message>
         <source>Add Warp Markers at &amp;Onsets</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Добавить варп-маркеры на выключателях</translation>
     </message>
     <message>
         <source>&amp;Speech Mode</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Режим речи</translation>
     </message>
     <message>
         <source>&amp;General Mode</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Общий режим</translation>
     </message>
     <message>
         <source>&amp;Varispeed Mode</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Режим изменения скорости</translation>
     </message>
     <message>
         <source>&amp;Remove Elastic Audio</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Удалить эластичные звуки</translation>
     </message>
     <message>
         <source>S&amp;hift Pitch…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Сменить Пич…</translation>
     </message>
     <message>
         <source>Shift Pitch</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Смена</translation>
     </message>
     <message>
         <source>Semitones (up is positive):</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Семитон (высоко плюс положительный):</translation>
     </message>
     <message>
         <source>&amp;Flatten Pitch</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Плоская куска</translation>
     </message>
     <message>
         <source>Flatten Pitch</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Плоская куска</translation>
     </message>
     <message>
         <source>Scale &amp;Inflection…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Масштабная инфлекция…</translation>
     </message>
     <message>
         <source>Scale Inflection</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Масштаб</translation>
     </message>
     <message>
         <source>Rise and fall of the pitch (% of as it was):</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Поднимись и опустись (% от того, что было):</translation>
     </message>
     <message>
         <source>&amp;Correct Pitch to Scale…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Правильный пятак в шкале…</translation>
     </message>
     <message>
         <source>Correct Pitch to Scale</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Правильный размер</translation>
     </message>
     <message>
         <source>Chromatic</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Хроматическая</translation>
     </message>
     <message>
         <source>Major</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Майор</translation>
     </message>
     <message>
         <source>Minor</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Маленький</translation>
     </message>
     <message>
         <source>Key:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ключ:</translation>
     </message>
     <message>
         <source>Scale:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Шкала:</translation>
     </message>
     <message>
         <source>Amount:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сумма:</translation>
     </message>
     <message>
         <source>Correct Pitch</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Правильный питч</translation>
     </message>
     <message>
         <source>Shift F&amp;ormants…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Смена формантов…</translation>
     </message>
     <message>
         <source>Shift Formants</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Смена составителей</translation>
     </message>
     <message>
         <source>Semitones (up sounds smaller, down larger):</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Семитон (вверху звучит меньше, вниз побольше):</translation>
     </message>
     <message>
         <source>C&amp;lear Pitch Edits</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Очистить от пятки</translation>
     </message>
     <message>
         <source>Show &amp;Pitch Curves</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Показать кривые кирпичей</translation>
     </message>
     <message>
         <source>Select the audio clips to warp</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Выберите аудиоклипы для варп</translation>
     </message>
     <message>
         <source>Warp Clips</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Варп-клипы</translation>
     </message>
     <message>
         <source>Alt-drag in the clip to move its sound; Alt-Shift-click a marker to take it off</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Альт-драга в клипе, чтобы пошевелить звуком; Альт-Шифт-скрутит маркер, чтобы снять его</translation>
     </message>
     <message>
         <source>Select the audio clip to mark</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Выберите аудиоклип для обозначения</translation>
     </message>
     <message>
         <source>Add Warp Markers</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Добавить варп-маркеры</translation>
     </message>
     <message numerus="yes">
         <source>%n warp marker(s) added</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n Варп-маркеры добавлены</numerusform>
+            <numerusform>%n Варп-маркеры добавлены</numerusform>
+            <numerusform>%n Варп-маркеры добавлены</numerusform>
         </translation>
     </message>
     <message>
         <source>No onsets found in the clip</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">В клипе не обнаружено ни одного момента</translation>
     </message>
     <message>
         <source>Select a clip with elastic audio</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Выберите клип с эластичным звуком</translation>
     </message>
     <message>
         <source>Elastic Audio Mode</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Электический аудио-режим</translation>
     </message>
     <message>
         <source>Select the audio clip</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Выберите аудиоклип</translation>
     </message>
     <message>
         <source>Remove Elastic Audio</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Удалить эластичные звуки</translation>
     </message>
     <message>
         <source>Select the audio clip whose pitch to edit</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Выберите аудиоклип, чей текст будет редактироваться</translation>
     </message>
     <message>
         <source>Clear Pitch Edits</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Очистить от пятки</translation>
     </message>
     <message>
         <source>VFX Shots…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">VFX выстрелы…</translation>
     </message>
     <message>
         <source>Next VFX Version</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Следующий VFX Версия</translation>
     </message>
     <message>
         <source>Previous VFX Version</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Предыдущая версия VFX</translation>
     </message>
     <message>
         <source>The clips&apos; names</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Имена клипов</translation>
     </message>
     <message>
         <source>{sequence}, {shot} (010, 020... in the cut&apos;s order), {clip} and {layer} (the clip&apos;s track), as {sequence}_{shot}</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">(010, 020... в порядке отруба), {отмель} и {отрубить} (отрезок), как {отрезок}</translation>
     </message>
     <message>
         <source>Shot names:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Название снимков:</translation>
     </message>
     <message>
         <source>Write a compositing script (Nuke) for each shot, writing its first version to the returns folder</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Напишите композиционный сценарий (Nuke) для каждого снимка, записав свою первую версию папки возвратов</translation>
     </message>
     <message>
         <source>Select VFX shots (clips pulled for visual effects) to step their versions</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Выберите VFX-снимки (скручивания для визуального эффекта), чтобы сделать их версии</translation>
     </message>
     <message>
         <source>Immersive sound as S-ADM (Metadata-Guided Audio)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Звуки, построенные на S-ADM (метаданные-руководящие звуки)</translation>
     </message>
     <message>
         <source>An MGASADMSignalSequence (SMPTE ST 2067-203): the sound with an S-ADM frame (ITU-R BS.2125) each frame</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">MGASADMSynquence (SMPTE ST 2067-203): звук с рамой S-ADM (ITU-R BS.2125)</translation>
     </message>
     <message>
         <source>Immersive sound as ADM audio</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Звук, подаваемый в виде звука ADM</translation>
     </message>
     <message>
         <source>An ADMAudioSequence (SMPTE ST 2067-204): the sound with its ADM description (ITU-R BS.2076), as a BW64 master holds it</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">ADMAudioSquence (SMPTE ST 2067-204): звук с описанием ADM (ITU-R BS.2076), поскольку его держит мастер BW64</translation>
     </message>
     <message>
         <source>There is no video clip to detect shot changes in</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Нет видеокамер, чтобы обнаружить изменения в съёмках</translation>
     </message>
     <message>
         <source>Detect Shot Changes</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Выявление изменений в выстрелах</translation>
     </message>
     <message>
         <source>Shot change</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Изменение в выстреле</translation>
     </message>
     <message numerus="yes">
         <source>Marked %n shot change(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Замеченные изменения %n</numerusform>
+            <numerusform>Замеченные изменения %n</numerusform>
+            <numerusform>Замеченные изменения %n</numerusform>
         </translation>
     </message>
     <message>
         <source>Finding onsets…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Найти начало…</translation>
     </message>
     <message>
         <source>Strip Si&amp;lence…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Стрип-тихоньку…</translation>
     </message>
     <message>
         <source>Select the audio clips to strip silence from</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Выберите аудиоклипы, чтобы снять молчание из</translation>
     </message>
     <message>
         <source>Finding silence…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Найти молчание…</translation>
     </message>
     <message>
         <source>Strip Silence works on clips of sound files at their own speed</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Srip Slance работает над клипами звуковых файлов на своей собственной скорости</translation>
     </message>
     <message>
         <source>Strip Silence</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Раздеваться</translation>
     </message>
     <message numerus="yes">
         <source>%n silent piece(s) removed</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n сняты тихие части</numerusform>
+            <numerusform>%n сняты тихие части</numerusform>
+            <numerusform>%n сняты тихие части</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source> (%n clip(s) left: not a sound file at its own speed)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform> (%n оставляются: не звуковой файл на собственной скорости)</numerusform>
+            <numerusform> (%n оставляются: не звуковой файл на собственной скорости)</numerusform>
+            <numerusform> (%n оставляются: не звуковой файл на собственной скорости)</numerusform>
         </translation>
     </message>
     <message>
@@ -25058,31 +25228,31 @@ Adaptive HDR metadata (ST 2094-50): %n scene(s) fitted to their SDR renditions, 
     </message>
     <message>
         <source>Linked video too</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Видео с привязкой тоже</translation>
     </message>
     <message>
         <source>Threshold:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Порог:</translation>
     </message>
     <message>
         <source>Shortest silence:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Самое короткое молчание:</translation>
     </message>
     <message>
         <source>Pad before:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Вставить перед:</translation>
     </message>
     <message>
         <source>Pad after:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Вставить после:</translation>
     </message>
     <message>
         <source>Import FDL (Framing Decision List)…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Импорт ФРЛ (Рамочный список решений)…</translation>
     </message>
     <message>
         <source>Import FDL</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Импорт FDL</translation>
     </message>
     <message>
         <source>ASC Framing Decision Lists (*.fdl *.json);;All files (*)</source>
@@ -25090,31 +25260,31 @@ Adaptive HDR metadata (ST 2094-50): %n scene(s) fitted to their SDR renditions, 
     </message>
     <message>
         <source>Export FDL…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Экспортировать FDL…</translation>
     </message>
     <message>
         <source>Export FDL</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Экспорт FDL</translation>
     </message>
     <message>
         <source>ASC Framing Decision Lists (*.fdl)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">АСК - составление перечней решений (*.fdl)</translation>
     </message>
     <message>
         <source>Frame with FDL Template…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Взаимная схема с шаблоном FDL…</translation>
     </message>
     <message>
         <source>Show Frame Lines</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Показать основные линии</translation>
     </message>
     <message>
         <source>Show the framing chosen for the footage (its Framing Decision List: File &gt; Import FDL) over the monitors</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Показать строку, выбранную для записи (его список решений: файл &gt; импорт ФРЛ) на мониторах</translation>
     </message>
     <message>
         <source>Write Framing Decision Lists (the plate&apos;s framing, and what the cut shows of it)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Напишите рамные списки решений (закладка таблички и что на ней видно отруб)</translation>
     </message>
     <message>
         <source>Open a sequence first</source>
@@ -25123,114 +25293,114 @@ Adaptive HDR metadata (ST 2094-50): %n scene(s) fitted to their SDR renditions, 
     <message numerus="yes">
         <source>FDL attached to %n media item(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>ФДЛ, прикрепленный к %n Пункты для средств массовой информации</numerusform>
+            <numerusform>ФДЛ, прикрепленный к %n Пункты для средств массовой информации</numerusform>
+            <numerusform>ФДЛ, прикрепленный к %n Пункты для средств массовой информации</numerusform>
         </translation>
     </message>
     <message>
         <source>Wrote the FDL %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Автор БДЛ %1</translation>
     </message>
     <message>
         <source>Frame with FDL</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Рамка с ФДЛ</translation>
     </message>
     <message numerus="yes">
         <source>Framed %n clip(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Закладка%n</numerusform>
+            <numerusform>Закладка%n</numerusform>
+            <numerusform>Закладка%n</numerusform>
         </translation>
     </message>
     <message>
         <source>; not %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">; не %1</translation>
     </message>
     <message>
         <source>Frame with FDL Template</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Рамка с шаблоном FDL</translation>
     </message>
     <message>
         <source>The footage&apos;s own FDL</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Собственный ФДЛ</translation>
     </message>
     <message>
         <source>Canvas templates from:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Цвета из:</translation>
     </message>
     <message>
         <source>Template:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Образец:</translation>
     </message>
     <message>
         <source>Make the sequence the template&apos;s canvas size</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Последовательность шаблона размера холста</translation>
     </message>
     <message>
         <source>Canvas Templates</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Стандарты для конструирования</translation>
     </message>
     <message>
         <source>No canvas templates: choose an FDL with some</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Нет шаблонов холст: выбрать FDL с некоторыми</translation>
     </message>
     <message>
         <source>Composite and grade on the GPU: the Program monitor, Render In to Out and exports; effects it has no GPU form for render on the CPU</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Состав и сортность ГПС: программный мониторинг, оценка на выходе и экспорт; эффекты, которые он не имеет для трансляции ГПУ</translation>
     </message>
     <message>
         <source>Stream the Program live to reviewers elsewhere, over SRT or to any web browser, with a passphrase; their notes come back as markers</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Программа работает с экспертами в других местах, через SRT или любой веб-браузер с парфюмерной фразой; их записи возвращаются как маркеры</translation>
     </message>
     <message>
         <source>Sampler</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Отборник</translation>
     </message>
     <message>
         <source>Export &amp;Streaming Package (HLS, DASH)…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Упаковка для складирования экспортных грузов (УВГ, ДШ)…</translation>
     </message>
     <message>
         <source>MIDI &amp;Learn</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Учись</translation>
     </message>
     <message>
         <source>MIDI &amp;Map…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Карта MIDI…</translation>
     </message>
     <message>
         <source>Sa&amp;mpler (Sound Effects to Picture)…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Образатель (последствия для картинки)…</translation>
     </message>
     <message>
         <source>Add A&amp;d Break Marker</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Добавить знак &amp; рассвета</translation>
     </message>
     <message>
         <source>Add Ad Break Marker</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Добавить знак &amp; рассвета</translation>
     </message>
     <message>
         <source>Export Streaming Package</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Пакет для складирования экспортных товаров</translation>
     </message>
     <message>
         <source>H.264</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">H.264</translation>
     </message>
     <message>
         <source>HEVC</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">ГЭВК</translation>
     </message>
     <message>
         <source>AV1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">AV1</translation>
     </message>
     <message>
         <source>%1 × %2, %3 Mb/s</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 × %2, %3 Mb/s</translation>
     </message>
     <message>
         <source>Ladder:</source>
@@ -25238,75 +25408,75 @@ Adaptive HDR metadata (ST 2094-50): %n scene(s) fitted to their SDR renditions, 
     </message>
     <message>
         <source>Segments:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сегменты:</translation>
     </message>
     <message>
         <source>End segments at cuts</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Концы отрубов</translation>
     </message>
     <message>
         <source>HLS</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">HLS</translation>
     </message>
     <message>
         <source>DASH</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Дэш</translation>
     </message>
     <message>
         <source>Formats:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Форматы:</translation>
     </message>
     <message>
         <source>AAC</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">ААК</translation>
     </message>
     <message>
         <source>Opus</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Опус</translation>
     </message>
     <message>
         <source>No sound</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Нет звука</translation>
     </message>
     <message>
         <source>splice_insert</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сплетение_</translation>
     </message>
     <message>
         <source>time_signal with segmentation descriptors</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Время_сигнал с дескрипторами сегментации</translation>
     </message>
     <message>
         <source>Ad-break cues:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сигнал:</translation>
     </message>
     <message>
         <source>Choose at least one rung and HLS or DASH</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Выберите по крайней мере один круг и HLS или DASH</translation>
     </message>
     <message>
         <source>Folder for the streaming package</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Папка для рулевого пакета</translation>
     </message>
     <message>
         <source>Packaging %1 for streaming…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Упаковка %1 для потокового потока…</translation>
     </message>
     <message>
         <source>JPEG XL for SDR screens, lossless (*.jxl)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">JPEG XL для экранов SDR, без потерь (*.jxl)</translation>
     </message>
     <message>
         <source>HDR JPEG XL, 16-bit lossless (*.jxl)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">ОДОДЧП JPEG XL, 16-битная потеря (*.jxl)</translation>
     </message>
     <message>
         <source>Images (*.png *.jpg *.tif *.avif *.heic *.jxl)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Фотографии (*.png *.jpg *.tif *.avif *.heic *.jxl)</translation>
     </message>
     <message>
         <source>&amp;Deck Control…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Контроль за палубой…</translation>
     </message>
     <message>
         <source>ProRes master (Application ProRes, RDD 45)</source>
@@ -25314,223 +25484,223 @@ Adaptive HDR metadata (ST 2094-50): %n scene(s) fitted to their SDR renditions, 
     </message>
     <message>
         <source>422 HQ (4:2:2)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">422 штаб-квартира (4:2:2)</translation>
     </message>
     <message>
         <source>422 (4:2:2)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">422 (4:2:2)</translation>
     </message>
     <message>
         <source>422 LT (4:2:2)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">422 LT (4:2:2)</translation>
     </message>
     <message>
         <source>4444 (4:4:4 RGB)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">4444 (4:4:4 РПГ)</translation>
     </message>
     <message>
         <source>4444 XQ (4:4:4 RGB)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">4444 XQ (4:4:4:4 RGB)</translation>
     </message>
     <message>
         <source>4:2:2 goes to 3840 x 2160 and 60 fps, in Rec.709, Rec.2020 PQ or HLG; 4:4:4 to 4096 x 3112 in any of the colours</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">4:2:2 идет на 3840 x 2160 и 60 fps, в Rec.709, Rec.2020 PQ или HLG; 4:4:4 - 4096 x 3112 в любом цвете</translation>
     </message>
     <message>
         <source>ProRes:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Прорек:</translation>
     </message>
     <message>
         <source>Plug-in &amp;Hosting…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Спускаемся…</translation>
     </message>
     <message>
         <source>Live Ad &amp;Break</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Живой перерыв</translation>
     </message>
     <message>
         <source>Live C&amp;hapter</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Живая глава</translation>
     </message>
     <message>
         <source>No live package is being made</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Не производится никаких посылка</translation>
     </message>
     <message>
         <source>Ad break placed</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Перерыв в привязке</translation>
     </message>
     <message>
         <source>Chapter placed</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Глава</translation>
     </message>
     <message>
         <source>&amp;Multiviewer…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Мультивидуальный…</translation>
     </message>
     <message>
         <source>Nest In to Out…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Гнезда в сторону…</translation>
     </message>
     <message>
         <source>Mark In and Out on the timeline first</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Отметить сначала время и время</translation>
     </message>
     <message>
         <source>Nest In to Out</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Гнезда в пояс</translation>
     </message>
     <message>
         <source>Replace Source of Selected…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Заменить Источник выбранного…</translation>
     </message>
     <message>
         <source>Extract Sound to Files…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Выдавать звук в файлы…</translation>
     </message>
     <message>
         <source>Select the clips whose sound to write out</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Выберите снимки, звук которых записывается</translation>
     </message>
     <message>
         <source>Extract Sound to Files</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Выдавать звук в файлы</translation>
     </message>
     <message>
         <source>Track &amp;Groups…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Трековые группы…</translation>
     </message>
     <message>
         <source>Suspend Track Groups</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Отложить группы дорожок</translation>
     </message>
     <message>
         <source>Resume Track Groups</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Повторить группы треков</translation>
     </message>
     <message>
         <source>Track groups suspended: each track acts alone (Ctrl+Shift+G again resumes them)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Группы треков приостановлены: каждый трек действует один (Ctrl+Shift+G снова возобновляет их)</translation>
     </message>
     <message>
         <source>Track groups resumed</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Возобновлено создание групп по тренировкам</translation>
     </message>
     <message>
         <source>Reselect Last Edit Points</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Перезадачу последних строк Правки</translation>
     </message>
     <message>
         <source>No multiviewer input %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Нет ввода мультивидеомера %1</translation>
     </message>
     <message>
         <source>Nothing is being recorded to watch: record with File › Capture (watched), or name a multiviewer input</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ничего не регистрируется для просмотра: запись с Файлом ▪ Захват (видео) или имя многовидетеля</translation>
     </message>
     <message>
         <source>The Source monitor is not showing a feed live</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Источник монитор не показывает прямой эфир</translation>
     </message>
     <message>
         <source>Not marked: the feed is watched, not recorded, or its recording is not in the bin yet</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Не помечен: лента смотрится, не регистрируется, или ее запись еще не в корзине</translation>
     </message>
     <message>
         <source>An edit is insert, overwrite, append or place_on_top</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Редактирование вставить, перезаписать, адапировать или место_on_top</translation>
     </message>
     <message>
         <source>Not edited in</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Не редактировался</translation>
     </message>
     <message>
         <source>The Source monitor shows no feed live</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Источниковый монитор не показывает, что трансляция не ведется в режиме реального времени</translation>
     </message>
     <message>
         <source>Watching %1 live</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Видеозаписи в прямом включении %1</translation>
     </message>
     <message>
         <source>Renders are in progress. Stop them and quit? They render again when Montage next starts.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Остановите их и уйдите.</translation>
     </message>
     <message>
         <source>No edit points to reselect</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Нет редактирующих точек для повторного отбора</translation>
     </message>
     <message>
         <source>The sequence rendered once and encoded as a ladder of renditions, packaged as CMAF (or MPEG-TS) for HLS and DASH: the mix and the other audio streams, each caption track, chapters, and ad-break markers as SCTE 35 cues. Live packages are made from a recording: File › Capture.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Последовательность, переданная один раз и закодированная как лестница передачи, упакованная как CMAF (или MPEG-TS) для HLS и DASH: смесь и другие аудио потоки, каждая подзаголовок, главы и ад-маркеры как CSTE 35 вычислений. Живые пакеты сделаны из записи: Файл __ Захват.</translation>
     </message>
     <message>
         <source>Set each rung&apos;s rate per shot</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Установить скорость каждого выстрела</translation>
     </message>
     <message>
         <source>Fill the rung&apos;s rate</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Заполните скорость сигнала</translation>
     </message>
     <message>
         <source>VMAF </source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">ВМАФ </translation>
     </message>
     <message>
         <source>Each shot gets the quality that reaches this VMAF for the fewest bits, the rung&apos;s rate its cap; at 0, the rung&apos;s rate spread over the shots for the most VMAF. The package gets ladder.csv, each shot&apos;s rate and score.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Каждый выстрел получает качество, которое достигает VMAF для самых маленьких бит, скорость движка падает на его верхнюю точку; при 0 скорость струи распространяется на наиболее бросок VMAF. Пакет получает лестницу.csv, скорость и баллы каждого броска.</translation>
     </message>
     <message>
         <source>Needs VMAF (libvmaf %1), and for HDR an HDR VMAF model</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Нужна VMAF (libvmaf %1) и модель ДРЧ VMAF</translation>
     </message>
     <message>
         <source>Rates:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Показатели:</translation>
     </message>
     <message>
         <source>CMAF</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">КМВ</translation>
     </message>
     <message>
         <source>MPEG-TS for HLS (CMAF for DASH)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">MPEG-TS для HLS (CMAF для DASH)</translation>
     </message>
     <message>
         <source>Transport stream segments for HLS players and CDNs that ask for them: H.264, with AAC, AC-3 or E-AC-3</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Отрезки транспортных потоков для игроков на базе HLS и CDN, которые просят их: H.264, с ААС, АС-3 или E-AC-3</translation>
     </message>
     <message>
         <source>Segment format:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сегментный формат:</translation>
     </message>
     <message>
         <source>AC-3 (to 5.1)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">АС-3 (к 5.1)</translation>
     </message>
     <message>
         <source>E-AC-3 (to 7.1)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">E-AC-3 (до 7.1)</translation>
     </message>
     <message>
         <source>AC-3 and E-AC-3 state the mix&apos;s loudness (dialnorm) and the sequence&apos;s downmix levels</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">AC-3 и E-AC-3 указывают громкость смеси (диальнорм) и уровни последовательности снижения уровня последовательности</translation>
     </message>
     <message>
         <source>MPEG-TS segments carry H.264, with AAC, AC-3 or E-AC-3</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Н.264 сегменты MPEG-TS имеют КАС, АС-3 или Е-АС-3</translation>
     </message>
     <message>
         <source>%1 %2 kb/s, VMAF %3</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 %2 кб/с, VMAF %3</translation>
     </message>
     <message>
         <source>; set per shot (ladder.csv): %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">; установлен на один выстрел (ladder.csv): %1</translation>
     </message>
     <message>
         <source>Streaming package written in %1: %2 renditions, %3 segments%4</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Пакет с пометкой, написанный в %1: %2 передачи, %3 сегменты %4</translation>
     </message>
     <message>
         <source>Programme</source>
@@ -25538,59 +25708,59 @@ Adaptive HDR metadata (ST 2094-50): %n scene(s) fitted to their SDR renditions, 
     </message>
     <message>
         <source>Commercial</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Товарные</translation>
     </message>
     <message>
         <source>Sponsorship</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Спонсорство</translation>
     </message>
     <message>
         <source>Infomercial</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Информационное</translation>
     </message>
     <message>
         <source>Presentation (continuity, announcements)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Представление (непрерывность, объявления)</translation>
     </message>
     <message>
         <source>Music video</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Музыкальное видео</translation>
     </message>
     <message>
         <source>Broadcast master (Application DPP (ProRes), RDD 59-1)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Мастер вещания (заявление ДПП (ProRes), ОРД 59-1)</translation>
     </message>
     <message>
         <source>ProRes 422 HQ at 1920 x 1080 or 3840 x 2160, progressive, in Rec.709, Rec.2020 PQ or HLG (4444 in Rec.2020 PQ or HLG), as UK and North American broadcasters&apos; IMF delivery specifications ask</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Проре 422 штаб-квартира по адресу 1920 x 1080 или 3840 x 2160, прогрессивная, в Рек.709, Рек.2020 PQ или HLG (4444 в Rec.2020 PQ или HLG), как запрашивают спецификации поставок в МВФ Великобритании и североамериканских вещательных компаний</translation>
     </message>
     <message>
         <source>ST 2067-21:2026</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">ST 2067-21:2026</translation>
     </message>
     <message>
         <source>ST 2067-21:2021 (as packages were before the 2026 edition)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">ST 2067-21:2021 (как и в случае упаковок, которые были до издания 2026 года)</translation>
     </message>
     <message>
         <source>The 2026 edition takes 8K pictures and carries the markers; a supplemental keeps the earlier package&apos;s edition</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">В 2026 году в издании были сделаны 8K картинки и маркеры; в дополнительном издании сохранилось ранее выпущенное издание пакета</translation>
     </message>
     <message>
         <source>Edition:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Выпуск:</translation>
     </message>
     <message>
         <source>Markers as timed events (their names, comments and colours)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Маркеры как события с указанием времени (их имена, комментарии и цвет)</translation>
     </message>
     <message>
         <source>Event-based metadata (SMPTE ST 2067-206) on a track of its own, read back as markers when the package is imported</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Метаданные на основе конкретных событий (SMPTE ST 2067-206) на своем собственном треке, считываются в качестве маркеров при импорте упаковки</translation>
     </message>
     <message>
         <source>Progressive</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Прогрессивные</translation>
     </message>
     <message>
         <source>Interlaced, top field first</source>
@@ -25598,91 +25768,91 @@ Adaptive HDR metadata (ST 2094-50): %n scene(s) fitted to their SDR renditions, 
     </message>
     <message>
         <source>Interlaced, bottom field first</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Связано, нижнее поле сначала</translation>
     </message>
     <message>
         <source>Each picture coded as two fields (4:2:2, to 1920 x 1080 at 25, 29.97 or 30 fps, Rec.709), as 1080i deliveries ask</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Каждая фотография кодируется как две поля (4:2:2, 1920 x 1080 at 25, 29,97 или 30 fps, Rec.709), как требует 1080i</translation>
     </message>
     <message>
         <source>Fields:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Поле:</translation>
     </message>
     <message>
         <source>4:4:4 as Y&apos;CbCr (to 1920 x 1080, Rec.709), not RGB</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">4:4:4 как Y&apos;CbCr (1920 x 1080, Рек. 709), а не RGB</translation>
     </message>
     <message>
         <source>Full range (QE.2: 0 to 1023, 4:4:4 RGB)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Полный диапазон (QE.2: 0-1023, 4:4:4 RGB)</translation>
     </message>
     <message>
         <source>8K (7680 x 4320)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">8K (7680 х 4320)</translation>
     </message>
     <message>
         <source>Keys for cinema servers to play an encrypted DCP, valid between the times given: one KDM for each screen ticked below and each server certificate given. Cinemas send their screens as Facility List Messages (FLMs) or as certificates; the DKDM is the file Montage kept when it made the DCP.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ключи для киносерверов для воспроизведения зашифрованного DCP, действительного между указанными сроками: один KDM для каждого экрана, помеченного внизу, и каждый сертификат сервера. Cinemas отправляют свои экраны как сообщения из списка объектов (FLM) или как сертификаты; DKDM является файлом Montage, который хранится при создании DCP.</translation>
     </message>
     <message>
         <source>The facility list cannot be read: %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Список объектов не может быть прочитан: %1</translation>
     </message>
     <message>
         <source>Cinema and screen</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Кинотеатр и экран</translation>
     </message>
     <message>
         <source>Server</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сервер</translation>
     </message>
     <message>
         <source>Devices in its KDMs</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Устройства в его KDM</translation>
     </message>
     <message>
         <source>Certificate ends</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Конец сертификата</translation>
     </message>
     <message>
         <source>its server only</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">только его сервер</translation>
     </message>
     <message>
         <source>any device</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">любое устройство</translation>
     </message>
     <message>
         <source>From: %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">От: %1</translation>
     </message>
     <message>
         <source>Time zone: %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Время: %1</translation>
     </message>
     <message>
         <source>Screen %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Скриншот %1</translation>
     </message>
     <message>
         <source>%1 (inactive)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 (неактивный)</translation>
     </message>
     <message>
         <source>A certificate sent alone: its chain was not checked</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Одиночество сертификата: его цепь не проверялась</translation>
     </message>
     <message>
         <source>The facility list cannot be saved: %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Список объекта не может быть сохранен: %1</translation>
     </message>
     <message>
         <source>Read FLMs…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Читать FLM…</translation>
     </message>
     <message>
         <source>Read Facility List Messages</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Читать сообщения с перечня объектов</translation>
     </message>
     <message>
         <source>FLMs (*.xml);;All files (*)</source>
@@ -25690,7 +25860,7 @@ Adaptive HDR metadata (ST 2094-50): %n scene(s) fitted to their SDR renditions, 
     </message>
     <message>
         <source>Read FLMs</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Читать FLM</translation>
     </message>
     <message>
         <source>The certificates of %1 come from roots Montage does not trust yet:
@@ -25698,61 +25868,61 @@ Adaptive HDR metadata (ST 2094-50): %n scene(s) fitted to their SDR renditions, 
 %2
 
 Trust a root only once the cinema or the device&apos;s maker has confirmed its thumbprint. KDMs are made for whoever holds these certificates.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сертификаты %1 из корней Монтаж еще не доверяют: %2 доверяют корню только после того, как кинотеатр или создатель устройства подтвердили отпечаток пальца. KDM сделаны для тех, кто имеет эти сертификаты.</translation>
     </message>
     <message>
         <source>Trust and Read</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Доверься и читай</translation>
     </message>
     <message>
         <source>%1: its roots are not trusted</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1: его корни не доверяются</translation>
     </message>
     <message numerus="yes">
         <source>Read %n FLM(s) with %1 screen(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Читать %n FLM с экранами %1</numerusform>
+            <numerusform>Читать %n FLM с экранами %1</numerusform>
+            <numerusform>Читать %n FLM с экранами %1</numerusform>
         </translation>
     </message>
     <message>
         <source>Changed since the cinemas&apos; last FLMs:
 %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Изменено с момента последних FLM в кинотеатрах: %1</translation>
     </message>
     <message>
         <source>Not read:
 %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Не пронумеровано: %1</translation>
     </message>
     <message>
         <source>Add Screen…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Добавить экран…</translation>
     </message>
     <message>
         <source>Add a Screen</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Добавить экран</translation>
     </message>
     <message>
         <source>Cinema:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Кино:</translation>
     </message>
     <message>
         <source>Screen:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Скриншот:</translation>
     </message>
     <message>
         <source>the server&apos;s certificate or chain (.pem, .crt)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сертификат или цепь сервера (.pem, .crt)</translation>
     </message>
     <message>
         <source>Server:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сервер:</translation>
     </message>
     <message>
         <source>Choose the Server&apos;s Certificate</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Выберите сертификат сервера</translation>
     </message>
     <message>
         <source>the projector&apos;s and other devices&apos; certificates, separated by ;</source>
@@ -25760,19 +25930,19 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Devices:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Устройства:</translation>
     </message>
     <message>
         <source>Choose the Devices&apos; Certificates</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Выберите сертификаты устройств</translation>
     </message>
     <message>
         <source>The screen was not added: %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Не был добавлен экран: %1</translation>
     </message>
     <message>
         <source>Screens:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Скринз:</translation>
     </message>
     <message>
         <source>other servers&apos; certificates (.pem, .crt), separated by ;</source>
@@ -25780,43 +25950,43 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Other servers:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Другие серверы:</translation>
     </message>
     <message>
         <source>A screen&apos;s KDM gives the window in its cinema&apos;s time zone when its FLM names one.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">В кинотеатре KDM дает окно, когда его FLM называет его.</translation>
     </message>
     <message numerus="yes">
         <source>Made %n KDM(s) in %1, a folder and a zip for each of %2 cinema(s): send each its zip</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Сделал %n KDM в %1, папка и zip для каждого из кинотеатров %2: отправить каждый значок</numerusform>
+            <numerusform>Сделал %n KDM в %1, папка и zip для каждого из кинотеатров %2: отправить каждый значок</numerusform>
+            <numerusform>Сделал %n KDM в %1, папка и zip для каждого из кинотеатров %2: отправить каждый значок</numerusform>
         </translation>
     </message>
     <message>
         <source>Select the clips to repoint</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Выберите клипы для повторения</translation>
     </message>
     <message>
         <source>Replace Source of Selected</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Заменить источник выбранных</translation>
     </message>
     <message numerus="yes">
         <source>Point the %n selected clip(s) at:</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Отправить %n выбранные клипы на:</numerusform>
+            <numerusform>Отправить %n выбранные клипы на:</numerusform>
+            <numerusform>Отправить %n выбранные клипы на:</numerusform>
         </translation>
     </message>
     <message>
         <source>Keep each clip&apos;s source times</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сохранить время источника каждого клипа</translation>
     </message>
     <message>
         <source>Match by timecode</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Совпадение по времени</translation>
     </message>
     <message>
         <source>Clip</source>
@@ -25824,71 +25994,71 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Extracting the sound failed: %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ошибка извлечения звука: %1</translation>
     </message>
     <message numerus="yes">
         <source>Wrote %n sound file(s) to %1</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Записать %n звукозаписи %1</numerusform>
+            <numerusform>Записать %n звукозаписи %1</numerusform>
+            <numerusform>Записать %n звукозаписи %1</numerusform>
         </translation>
     </message>
     <message>
         <source>Taking up again what Montage was doing when it stopped: %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Повторить, что делал Монтаж, когда он остановился: %1</translation>
     </message>
     <message>
         <source>Locked tracks keep their clips between In and Out where they are, outside the nested clip: %1.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Замеченные следы хранят свои клипы между входом и выходом, вне встроенного клипа: %1.</translation>
     </message>
     <message>
         <source>&amp;Find Command…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Найти команду…</translation>
     </message>
     <message numerus="yes">
         <source> %n events track(s) of the earlier package end before this one does and were left out.</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform> %n События, которые произошли в предыдущем пакете, заканчиваются раньше, чем это, и были оставлены.</numerusform>
+            <numerusform> %n События, которые произошли в предыдущем пакете, заканчиваются раньше, чем это, и были оставлены.</numerusform>
+            <numerusform> %n События, которые произошли в предыдущем пакете, заканчиваются раньше, чем это, и были оставлены.</numerusform>
         </translation>
     </message>
     <message>
         <source>Each shot (between cuts and marked shot changes, or scene changes where there are none; a second at the least) starts a segment and is first encoded at several qualities on each rung, then scored by VMAF at the size it is shown at: longer to make</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Каждый выстрел (между отрубами и помеченными снимками изменения или сцены, если их нет; по крайней мере, секунда) начинает сегмент и сначала кодируется по нескольким качествам на каждой ступени, а затем получается VMAF в размере, который показан</translation>
     </message>
     <message>
         <source>Scored at the largest rung&apos;s size</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Показан на самой большой трубе</translation>
     </message>
     <message>
         <source>Scored at %1 × %2</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Показан на %1 × %2</translation>
     </message>
     <message>
         <source>Every rung&apos;s pictures are scaled to this size and scored against the render at it, so one VMAF target is one quality on every rung</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Каждая картинка движка увеличена до такого размера и показана по шкале, так что одна цель VMAF - одно качество на каждой стручке</translation>
     </message>
     <message>
         <source>Lowest CRF </source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Самая низкая ОФД </translation>
     </message>
     <message>
         <source>The best quality a shot may be given (H.264 and HEVC; AV1&apos;s is two more): a shot that would need more stops there, and ladder.csv says so</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Лучший снимок может быть сделан (H.264 и HEVC; AV1 — еще два): выстрел, который потребует больше остановок, и лестница.csv говорит так</translation>
     </message>
     <message>
         <source>Markers document as JSON</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Маркеры, подписываемые как JSON</translation>
     </message>
     <message>
         <source>The events document as JSON instead of XML; a supplemental keeps the earlier package&apos;s form</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">События документируют как JSON, а не XML; в дополнение к этому сохраняется форма предыдущего пакета</translation>
     </message>
     <message>
         <source>Encode Folders…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Зашифровать папки…</translation>
     </message>
     <message>
         <source>FCPXML 1.15 (*.fcpxml);;FCPXML 1.10 (*.fcpxml)</source>
@@ -25896,46 +26066,46 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Pre&amp;ferences…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Преференции…</translation>
     </message>
     <message>
         <source>Scale the handles by each shot&apos;s speed</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Увеличить ручки на скорость каждого выстрела</translation>
     </message>
     <message>
         <source>A shot at 400 % with 8 handles pulls 32 source frames either side</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Стрельба 400% с 8 ручками тянет 32 истоков в обе стороны</translation>
     </message>
     <message>
         <source>Clip values below 0</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Значения проскальзывания ниже 0</translation>
     </message>
     <message>
         <source>Clip values over 1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Значения проскальзывания свыше 1</translation>
     </message>
     <message numerus="yes">
         <source> (%n frame(s) copied without coding again)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform> (%n кадровый блок, скопированный без кодирования снова)</numerusform>
+            <numerusform> (%n кадровый блок, скопированный без кодирования снова)</numerusform>
+            <numerusform> (%n кадровый блок, скопированный без кодирования снова)</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>, %n clip(s) baked</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>, %n обрезки выпеченные</numerusform>
+            <numerusform>, %n обрезки выпеченные</numerusform>
+            <numerusform>, %n обрезки выпеченные</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>, %n clip(s) nothing shows left out</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>, %n обоймы ничего не показывают</numerusform>
+            <numerusform>, %n обоймы ничего не показывают</numerusform>
+            <numerusform>, %n обоймы ничего не показывают</numerusform>
         </translation>
     </message>
     <message>
@@ -25945,66 +26115,66 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message numerus="yes">
         <source>%n clip(s) nothing shows were left out of the new project.</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n В новом проекте не было никаких сюжетов.</numerusform>
+            <numerusform>%n В новом проекте не было никаких сюжетов.</numerusform>
+            <numerusform>%n В новом проекте не было никаких сюжетов.</numerusform>
         </translation>
     </message>
     <message>
         <source>Save Grain Profile…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сохранить профиль злаков…</translation>
     </message>
     <message>
         <source>Grain as Decoded</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Зерно в виде закодированного</translation>
     </message>
     <message>
         <source>The Program monitor shows each shot cleaned of its grain with the grain put back from AV1 film grain parameters, as a player&apos;s decoder puts it back (paused frames at full resolution)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Программный монитор показывает каждый выстрел из своего зерна, с помощью зерна, помещаемого из параметров AV1, как декодер игрока возвращает его (запасные рамы с полным разрешением)</translation>
     </message>
     <message>
         <source>Grain as Decoded is off: the sequence changed</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Зерно как выключено: последовательность изменена</translation>
     </message>
     <message>
         <source>Save Grain Profile</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сохранить профиль зерна</translation>
     </message>
     <message>
         <source>This project</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Этот проект</translation>
     </message>
     <message>
         <source>This project and my library</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Этот проект и моя библиотека</translation>
     </message>
     <message>
         <source>Keep in:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Продолжайте:</translation>
     </message>
     <message>
         <source>Could not save the profile: %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Невозможно сохранить профиль: %1</translation>
     </message>
     <message>
         <source>Saved the grain of %1 as the profile %2, in this project and your library</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сохранил зёрное %1 как профиль %2 в этом проекте и вашей библиотеке</translation>
     </message>
     <message>
         <source>Saved the grain of %1 as the profile %2 in this project</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сохранить зерно %1 в качестве профиля %2 в этом проекте</translation>
     </message>
     <message>
         <source>Grain as Decoded needs a sequence with something in it</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Зерно как закодировано нужно последовательность с чем-то в нем</translation>
     </message>
     <message>
         <source>Measuring each shot&apos;s grain…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Измеряю зерно каждого выстрела…</translation>
     </message>
     <message>
         <source>Grain as Decoded: %1 of %2 shots carry grain as parameters</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Зерно как закодировано: %1 из %2 выбрасывает зерно как параметры</translation>
     </message>
     <message>
         <source>a media item is gone</source>
@@ -26012,47 +26182,47 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source> · cleaning up sound %1 %</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished"> · очистка звука %1%</translation>
     </message>
     <message>
         <source>Hardware &amp;Self-Test…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Самоиспытание с аппаратурой…</translation>
     </message>
     <message>
         <source>New Project from &amp;Template…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Новый проект из шаблона…</translation>
     </message>
     <message>
         <source>Save Project as Template…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сохранить проект в качестве шаблона…</translation>
     </message>
     <message>
         <source>Open the Sample Project</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Откройте образец проекта</translation>
     </message>
     <message>
         <source>New Sequence from Template…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Новая последовательность из шаблона…</translation>
     </message>
     <message>
         <source>Save Sequence as Template…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сохранить последовательность в качестве шаблона…</translation>
     </message>
     <message>
         <source>Start &amp;Window…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Запустить окно…</translation>
     </message>
     <message>
         <source>A new project from the template “%1”</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Новый проект из шаблона Δ %1</translation>
     </message>
     <message>
         <source>New Sequence from Template</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Новая последовательность из шаблона</translation>
     </message>
     <message>
         <source>The template has no sequence</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">В шаблоне нет последовательности</translation>
     </message>
     <message>
         <source>No sequence is open</source>
@@ -26060,311 +26230,311 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Save Sequence as Template</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сохранить последовательность в качестве шаблона</translation>
     </message>
     <message>
         <source>Save Project as Template</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сохранить проект в качестве шаблона</translation>
     </message>
     <message>
         <source>Name (media is left out; settings, tracks, bins and titles are kept):</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Имя (среда не используется; настройки, треки, корзины и названия сохраняются):</translation>
     </message>
     <message>
         <source>A template called “%1” exists. Replace it?</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Образец, называемый β%1▪ существует?</translation>
     </message>
     <message>
         <source>Saved the template “%1”</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сохранил шаблон Δ %1</translation>
     </message>
     <message>
         <source>Making the sample project from Montage&apos;s own generators and music…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Делаю образец проекта из собственных генераторов и музыки Монтейджа…</translation>
     </message>
     <message>
         <source>Sample Project</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Выборочный проект</translation>
     </message>
     <message>
         <source>%1 is not changed: %2</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 не изменяется: %2</translation>
     </message>
     <message>
         <source>OSC (button panels, control-surface apps, show-control software and lighting desks)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">ОК (кабинетные панели, приложения для контроля поверхности, программное обеспечение для контроля за показом и осветительные столы)</translation>
     </message>
     <message numerus="yes">
         <source>, %n note(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>, %n</numerusform>
+            <numerusform>, %n</numerusform>
+            <numerusform>, %n</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>%n thing(s) in the new project are not as they were.</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n В новом проекте все не так, как было.</numerusform>
+            <numerusform>%n В новом проекте все не так, как было.</numerusform>
+            <numerusform>%n В новом проекте все не так, как было.</numerusform>
         </translation>
     </message>
     <message>
         <source>The beats were found at %1 BPM, but the clip they were for is gone: no markers were added</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Биты были найдены на %1 BPM, но клип, который они искали, исчез: никаких маркеров не было добавлено</translation>
     </message>
     <message>
         <source>kept off because Montage closed while starting it, though %1 asks for it on</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">не снимался, потому что Монтаж закрылся, хотя %1 просит его</translation>
     </message>
     <message>
         <source>Match EQ and Level to Reference…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сопоставь уровень и уровень…</translation>
     </message>
     <message>
         <source>Select the clip that sounds right and choose Clip › Set Voice Reference first</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Выберите клип, который звучит правильно, и сначала выберите Clip ¶ Задавать ссылку на голос</translation>
     </message>
     <message>
         <source>Matching EQ and level...</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Совпадение EQ и уровня...</translation>
     </message>
     <message>
         <source>Match EQ and Level</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сопоставим уровень ОВ и уровень</translation>
     </message>
     <message>
         <source>Match EQ and Level to Reference</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сопоставь уровень ОВ и уровень для ссылок</translation>
     </message>
     <message>
         <source>Make the selected clips&apos; tone and loudness those of the reference clip, as a Parametric EQ you can edit:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сделать выбранные клипы тоном и громкостью, которые из клипа, как Параметрического EC вы можете редактировать:</translation>
     </message>
     <message>
         <source>Listen to the louder moments only (speech)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Слушай только громче (спип)</translation>
     </message>
     <message>
         <source>At most</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Не более</translation>
     </message>
     <message>
         <source>bands</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">диапазоны</translation>
     </message>
     <message numerus="yes">
         <source>Each trim target (%n pass(es); HDR as 10-bit HEVC when H.264 is chosen)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Каждая цель по обрезке (%n проходит; ДРЧ представляет собой 10-битную ГЭВГ, когда выбирается H.264)</numerusform>
+            <numerusform>Каждая цель по обрезке (%n проходит; ДРЧ представляет собой 10-битную ГЭВГ, когда выбирается H.264)</numerusform>
+            <numerusform>Каждая цель по обрезке (%n проходит; ДРЧ представляет собой 10-битную ГЭВГ, когда выбирается H.264)</numerusform>
         </translation>
     </message>
     <message>
         <source>3D Scene</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">3D-секция</translation>
     </message>
     <message>
         <source>Export Final Cut Pro &amp;7 XML…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Экспортировать окончательный отруб ПРО 7 XML…</translation>
     </message>
     <message>
         <source>Export &amp;FCPXML…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Экспортировать FCPXML…</translation>
     </message>
     <message>
         <source>Export &amp;AAF…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Экспортировать AAF…</translation>
     </message>
     <message>
         <source>Export AAF, Sound Only…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Экспорт AAF, звук только…</translation>
     </message>
     <message>
         <source>Export AAF with Media…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Экспорт AAF с СМИ…</translation>
     </message>
     <message>
         <source>The protocol the surface is set to (most offer both)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Протокол, в котором устанавливается поверхность (в большинстве из них оба варианта)</translation>
     </message>
     <message>
         <source>&amp;Tethered Capture…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Похищение…</translation>
     </message>
     <message>
         <source>Sort Clips</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сортировать скопировку</translation>
     </message>
     <message>
         <source>The selected clips (or the target video track&apos;s) in order, back to back; what follows moves up</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Выбранные клипы (или видеотреки) в порядке, в обратном направлении; что далее, движется вверх</translation>
     </message>
     <message>
         <source>By &amp;Name</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Имя</translation>
     </message>
     <message>
         <source>By &amp;Timecode</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;По временному коду</translation>
     </message>
     <message>
         <source>By &amp;Reel</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;По катушкам</translation>
     </message>
     <message>
         <source>By Scene and T&amp;ake</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Сцена и сцена</translation>
     </message>
     <message>
         <source>By Name, &amp;Descending</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Имя, упадок</translation>
     </message>
     <message>
         <source>Dynamic trim at %1x: the shuttle&apos;s middle keeps it</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Динамическая дифференциальная дифференция %1Х: шаттл держит его в центре</translation>
     </message>
     <message>
         <source>Export DAW Session…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Вывоз DAW сеанс…</translation>
     </message>
     <message>
         <source>Export DAW Session</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сеанс экспорта DAW</translation>
     </message>
     <message>
         <source>DAW sessions (*.dawproject)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Совещания по ОУПЖ (*.dawproject)</translation>
     </message>
     <message numerus="yes">
         <source>Exported %n clip(s) to %1</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Экспортировать %n клипов в %1</numerusform>
+            <numerusform>Экспортировать %n клипов в %1</numerusform>
+            <numerusform>Экспортировать %n клипов в %1</numerusform>
         </translation>
     </message>
     <message>
         <source>Update Sequence from DAW Session…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Обновление последовательности с сеанса DAW…</translation>
     </message>
     <message>
         <source>Update Sequence from DAW Session</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Обновление последовательности проведения сессии ОУПЖ</translation>
     </message>
     <message>
         <source>Update from DAW Session</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Обновленная информация о сессии ОУПЖ</translation>
     </message>
     <message>
         <source>Updated from %1: %2 moved, %3 trimmed, %4 gain(s), %5 pan(s), %6 fade(s), %7 added, %8 removed</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Обновленная из %1: %2 перешёл, %3 снят, %4 прибавки, %5 скоба(ов), %6 стерт(ов), %7 добавлено, %8 удалено</translation>
     </message>
     <message>
         <source>%1 has no changes for this sequence</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 не имеет изменений для этой последовательности</translation>
     </message>
     <message>
         <source> kb/s a channel</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished"> kb/s канал</translation>
     </message>
     <message>
         <source>Bitrate:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Укус:</translation>
     </message>
     <message>
         <source>Surrounds at full level</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Круглосуточные</translation>
     </message>
     <message>
         <source>Surrounds at -3 dB</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Круглосуточные -3 дБ</translation>
     </message>
     <message>
         <source>Surrounds at -1.25 dB</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Круглосуточные -1,25 дБ</translation>
     </message>
     <message>
         <source>Surrounds at full level, overhead weighted</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Круглосуточные, взвешенные накладные расходы</translation>
     </message>
     <message>
         <source>Surrounds at -3 dB, overhead weighted</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Обоймы при -3 дБ, взвешенные накладные расходы</translation>
     </message>
     <message>
         <source>Surrounds at -1.25 dB, overhead weighted</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Обоймы при -1,25 дБ, взвешенные накладные расходы</translation>
     </message>
     <message>
         <source>Layers below:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Нижеуказанные слои:</translation>
     </message>
     <message>
         <source>Downmix:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Даунмикс:</translation>
     </message>
     <message>
         <source>The picture in the same MP4</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Картинка в одном МР4</translation>
     </message>
     <message>
         <source>VP9</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">VP9</translation>
     </message>
     <message>
         <source>Picture codec:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Фотография кодека:</translation>
     </message>
     <message>
         <source>IAMF in MP4 (*.mp4)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">МКСМ в МР4 (*.mp4)</translation>
     </message>
     <message>
         <source>Lossy, High-Throughput (HTJ2K), %1 Mbit/s</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Неудачная, высокопроизводительная (HTJ2K), %1 Mbit/s</translation>
     </message>
     <message>
         <source>One</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Один</translation>
     </message>
     <message>
         <source>At the chapter markers (reels or acts)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">В маркерах глав (удары или действия)</translation>
     </message>
     <message>
         <source>Each chapter marker starts a segment named after it; a supplemental keeps the earlier package&apos;s segments</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Каждая глава маркера начинается сегмент, названный в честь него; дополнительная часть сохраняет сегменты ранее принятого пакета</translation>
     </message>
     <message>
         <source>The segment of the earlier package this one replaces (1 the first): the sequence holds the whole programme with the new version in its place; the other segments play the earlier package&apos;s files</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Часть предыдущего пакета, которая заменяется (1 первая): последовательность содержит всю программу с новой версией на ее месте; другие сегменты играют файлы предыдущего пакета</translation>
     </message>
     <message>
         <source>Replace segment:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Заменить сегмент:</translation>
     </message>
     <message>
         <source>Stereoscopic 3D (both eyes, at 2K or 4K)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Стереоскопический 3D (оба глаза, 2 К или 4К)</translation>
     </message>
     <message>
         <source>SMPTE</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">СМПТ</translation>
     </message>
     <message>
         <source>Interop (for older servers)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Interop (для старых серверов)</translation>
     </message>
     <message>
         <source>Interop is the packaging cinemas used before SMPTE: some older servers and festivals still ask for it. It plays at 24, 25 or 48 frames a second and is not encrypted here.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Interop — это упаковочные кинотеатры, которые использовались до SMPTE: некоторые старые серверы и фестивали все еще просят о нем. Он играет 24, 25 или 48 фреймов в секунду и не зашифрован здесь.</translation>
     </message>
     <message>
         <source>Standard:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Стандарт:</translation>
     </message>
     <message>
         <source>Timelines (*.xml *.fcpxml *.otio *.edl *.aaf *.avb *.dawproject);;Final Cut Pro 7 XML (*.xml);;FCPXML (*.fcpxml);;OpenTimelineIO (*.otio);;CMX 3600 EDL (*.edl);;AAF (*.aaf);;Media Composer bin (*.avb);;DAW session (*.dawproject);;IMF composition (CPL*.xml ASSETMAP.xml)</source>
@@ -26377,10 +26547,14 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message numerus="yes">
         <source>The package&apos;s immersive sound has %n programme(s). Bring in:</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Погружной звук пакета имеет %n программы:</numerusform>
+            <numerusform>Погружной звук пакета имеет %n программы:</numerusform>
+            <numerusform>Погружной звук пакета имеет %n программы:</numerusform>
         </translation>
+    </message>
+    <message>
+        <source>Project History…</source>
+        <translation type="unfinished">Проект &quot;История&quot;…</translation>
     </message>
 </context>
 <context>
@@ -26439,27 +26613,27 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Adjust Shape Path</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Изменить формат</translation>
     </message>
     <message>
         <source>Remove Shape Path Point</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Удалить точку направления</translation>
     </message>
     <message>
         <source>A closed path needs at least three points</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Закрытая дорога требует не менее трех пунктов</translation>
     </message>
     <message>
         <source>A path needs at least two points</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Путь требует не менее двух точек</translation>
     </message>
     <message>
         <source>Smooth Shape Path Point</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Путь к смострунированию</translation>
     </message>
     <message>
         <source>Add Shape Path Point</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Добавить пункт &amp; направления</translation>
     </message>
 </context>
 <context>
@@ -26491,9 +26665,9 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message numerus="yes">
         <source>Growing: still being written, its length re-read every %n s</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Растущая: все еще пишущая, ее длина перечитывает каждый %n с</numerusform>
+            <numerusform>Растущая: все еще пишущая, ее длина перечитывает каждый %n с</numerusform>
+            <numerusform>Растущая: все еще пишущая, ее длина перечитывает каждый %n с</numerusform>
         </translation>
     </message>
     <message>
@@ -26547,9 +26721,9 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message numerus="yes">
         <source>Transcript: %n word(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Перевод: %n</numerusform>
+            <numerusform>Перевод: %n</numerusform>
+            <numerusform>Перевод: %n</numerusform>
         </translation>
     </message>
 </context>
@@ -26634,9 +26808,9 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message numerus="yes">
         <source>Assembled %n clip(s) in storyboard order</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Собрал %n обложки в порядке сказки</numerusform>
+            <numerusform>Собрал %n обложки в порядке сказки</numerusform>
+            <numerusform>Собрал %n обложки в порядке сказки</numerusform>
         </translation>
     </message>
     <message>
@@ -26698,9 +26872,9 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message numerus="yes">
         <source>%n file(s) look like recordings that were interrupted before they were finished. Repair them?</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n Файлы выглядят как записи, которые были прерваны до того, как они были закончены?</numerusform>
+            <numerusform>%n Файлы выглядят как записи, которые были прерваны до того, как они были закончены?</numerusform>
+            <numerusform>%n Файлы выглядят как записи, которые были прерваны до того, как они были закончены?</numerusform>
         </translation>
     </message>
     <message>
@@ -26718,9 +26892,9 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message numerus="yes">
         <source>%n item(s); double-click to change its rules</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n; двойная щелчка для изменения правил</numerusform>
+            <numerusform>%n; двойная щелчка для изменения правил</numerusform>
+            <numerusform>%n; двойная щелчка для изменения правил</numerusform>
         </translation>
     </message>
     <message>
@@ -26790,9 +26964,9 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message numerus="yes">
         <source>Described the shots of %n item(s): Find What&apos;s Said searches them</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Опишите снимки %n предметов: Найдите, что сказано, ищите их</numerusform>
+            <numerusform>Опишите снимки %n предметов: Найдите, что сказано, ищите их</numerusform>
+            <numerusform>Опишите снимки %n предметов: Найдите, что сказано, ищите их</numerusform>
         </translation>
     </message>
     <message>
@@ -26806,9 +26980,9 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message numerus="yes">
         <source>Tagged %n item(s) with what they show</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Пометили %n в том, что они показывают</numerusform>
+            <numerusform>Пометили %n в том, что они показывают</numerusform>
+            <numerusform>Пометили %n в том, что они показывают</numerusform>
         </translation>
     </message>
     <message>
@@ -26990,9 +27164,9 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message numerus="yes">
         <source>Merged %n clip(s): %1</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Связанные %n обоймы: %1</numerusform>
+            <numerusform>Связанные %n обоймы: %1</numerusform>
+            <numerusform>Связанные %n обоймы: %1</numerusform>
         </translation>
     </message>
     <message>
@@ -27050,9 +27224,9 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message numerus="yes">
         <source>Logged scene, shot and take for %n clip(s) from their spoken slates</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Зарегистрированные сцены, снимки и снимки для%n из их разговорных сцен</numerusform>
+            <numerusform>Зарегистрированные сцены, снимки и снимки для%n из их разговорных сцен</numerusform>
+            <numerusform>Зарегистрированные сцены, снимки и снимки для%n из их разговорных сцен</numerusform>
         </translation>
     </message>
     <message>
@@ -27125,7 +27299,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>%1x Larger</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1x больше</translation>
     </message>
     <message>
         <source>Create Proxy Media…</source>
@@ -27201,7 +27375,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source> (Super Scale %1x)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished"> (Шкала Высшего %1x)</translation>
     </message>
     <message>
         <source>Super Scale...</source>
@@ -27214,9 +27388,9 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message numerus="yes">
         <source>Super Scale: %n copy/copies added to the bin</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Супершар: %n копий/копий, добавленных в корзину</numerusform>
+            <numerusform>Супершар: %n копий/копий, добавленных в корзину</numerusform>
+            <numerusform>Супершар: %n копий/копий, добавленных в корзину</numerusform>
         </translation>
     </message>
     <message>
@@ -27229,7 +27403,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>ProRes 422 Proxy (keeps HDR)</source>
-        <translation type="unfinished">ПРОРЕ 422 Пхи (ведется &amp;&amp;lt; &amp;&amp;lt; Докладом о развитии человеческого потенциала &amp;&amp;gt; &amp;&amp;gt; )</translation>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>DNxHR LB</source>
@@ -27237,7 +27411,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>HEVC 10-bit (smallest, keeps HDR)</source>
-        <translation type="unfinished">ГЭВК 10-бит (самый низкий, хранит &amp;&amp;lt; &amp;&amp;lt; ДРЧ &amp;&amp;gt; &amp;&amp;gt; )</translation>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>APV 10-bit (intra-frame, keeps HDR)</source>
@@ -27298,9 +27472,9 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message numerus="yes">
         <source>Attached %n proxy file(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Прикрепленные файлы прокси%n</numerusform>
+            <numerusform>Прикрепленные файлы прокси%n</numerusform>
+            <numerusform>Прикрепленные файлы прокси%n</numerusform>
         </translation>
     </message>
     <message>
@@ -27350,42 +27524,42 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message numerus="yes">
         <source>Logged scene, shot and take for %n clip(s) from their slates</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Зарегистрированная сцена, снимок и выбор %n обойм со сцены</numerusform>
+            <numerusform>Зарегистрированная сцена, снимок и выбор %n обойм со сцены</numerusform>
+            <numerusform>Зарегистрированная сцена, снимок и выбор %n обойм со сцены</numerusform>
         </translation>
     </message>
     <message>
         <source>Check Focus</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Проверить фокус</translation>
     </message>
     <message>
         <source>Find soft focus and motion blur in each clip, frame by frame, and against the other angles of its scene; shown in the Focus column and written in the ALE</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Найти мягкий фокус и движение в каждом клипе, раму и по отношению к другим углам сцены; показ в столбце Фокуса и запись в ALE</translation>
     </message>
     <message>
         <source>Checking focus…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Проверка фокуса…</translation>
     </message>
     <message numerus="yes">
         <source>Checked focus in %n clip(s): %1 with soft focus or motion blur (see the Focus column)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Свернутая фокусировка в %n клипов: %1 с мягким фокусом или смутностями движения (см. колонку Фокус)</numerusform>
+            <numerusform>Свернутая фокусировка в %n клипов: %1 с мягким фокусом или смутностями движения (см. колонку Фокус)</numerusform>
+            <numerusform>Свернутая фокусировка в %n клипов: %1 с мягким фокусом или смутностями движения (см. колонку Фокус)</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>Checked focus in %n clip(s): all sharp</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Проверенный фокус в %n обойм: все острые</numerusform>
+            <numerusform>Проверенный фокус в %n обойм: все острые</numerusform>
+            <numerusform>Проверенный фокус в %n обойм: все острые</numerusform>
         </translation>
     </message>
     <message>
         <source>Chroma siting</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Хрома, сидящая</translation>
     </message>
     <message>
         <source>As the file says</source>
@@ -27393,7 +27567,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Left (co-sited)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Слева (совместно)</translation>
     </message>
     <message>
         <source>Centre</source>
@@ -27405,7 +27579,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>The file&apos;s channels are an ambisonic field (AmbiX: ACN order, SN3D), to the highest order they hold: four for first order, nine for second, 16 for third, 25 for fourth, 36 for fifth</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Каналы файла — амбизонное поле (ACN ACN, SN3D), в самый высокий порядок, который они хранят: четыре для первого порядка, девять для второго, 16 для третьего, 25 для четвертого, 36 для пятого</translation>
     </message>
     <message>
         <source>Media (*.mp4 *.mov *.mkv *.avi *.webm *.m4v *.mxf *.apv *.mts *.m2ts *.ts *.mpg *.mpeg *.wmv *.flv *.gif *.wav *.mp3 *.aac *.m4a *.flac *.ogg *.opus *.aif *.aiff *.png *.jpg *.jpeg *.tif *.tiff *.bmp *.webp *.exr *.svg *.pdf *.json *.lottie *.mlv *.psd *.psb *.dng *.cr2 *.cr3 *.nef *.arw *.raf *.rw2 *.orf *.pef *.srw *.3fr *.iiq);;All files (*)</source>
@@ -27413,19 +27587,19 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Ambisonic format</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Амнизонный формат</translation>
     </message>
     <message>
         <source>AmbiX (ACN, SN3D)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Амбикс (ACN, SN3D)</translation>
     </message>
     <message>
         <source>FuMa (Furse-Malham, to third order)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Фума (судьба-Малхем, третий заказ)</translation>
     </message>
     <message>
         <source>N3D (ACN, N3D)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">N3D (ACN, N3D)</translation>
     </message>
 </context>
 <context>
@@ -27464,7 +27638,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>What</source>
-        <translation type="unfinished">Что?</translation>
+        <translation type="unfinished">Что</translation>
     </message>
     <message>
         <source>Field</source>
@@ -27521,17 +27695,17 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message numerus="yes">
         <source>Merged %1: %n change(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Слияние %1: изменения %n</numerusform>
+            <numerusform>Слияние %1: изменения %n</numerusform>
+            <numerusform>Слияние %1: изменения %n</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>, %n conflict(s) settled</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>, %n урегулирования конфликтов</numerusform>
+            <numerusform>, %n урегулирования конфликтов</numerusform>
+            <numerusform>, %n урегулирования конфликтов</numerusform>
         </translation>
     </message>
     <message>
@@ -27561,33 +27735,33 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message numerus="yes">
         <source>%n change(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n</numerusform>
+            <numerusform>%n</numerusform>
+            <numerusform>%n</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>%n conflict(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n конфликтов</numerusform>
+            <numerusform>%n конфликтов</numerusform>
+            <numerusform>%n конфликтов</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>%n of their id(s) renumbered</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n от их идентификаторов</numerusform>
+            <numerusform>%n от их идентификаторов</numerusform>
+            <numerusform>%n от их идентификаторов</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>%n new track(s) for their overlapping clips</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n новые треки для их совпадающих с ними клипов</numerusform>
+            <numerusform>%n новые треки для их совпадающих с ними клипов</numerusform>
+            <numerusform>%n новые треки для их совпадающих с ними клипов</numerusform>
         </translation>
     </message>
     <message>
@@ -27607,11 +27781,11 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <name>montage::MidiLearn</name>
     <message>
         <source>%1 is not plugged in</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 не включён</translation>
     </message>
     <message>
         <source>%1 unplugged: it is used again when it comes back</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 выключено: он используется снова, когда возвращается</translation>
     </message>
     <message>
         <source>%1 connected</source>
@@ -27619,27 +27793,27 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>MIDI Learn: move a control on %1, then click a parameter (or the other way round)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">MIDI Учитесь: переключить управление на %1, затем нажать параметр (или наоборот)</translation>
     </message>
     <message>
         <source>the controller</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">регулятора</translation>
     </message>
     <message>
         <source>MIDI Learn: %1 — now click the parameter it controls</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">MIDI Учитесь: %1 — теперь щелчок параметр, который он контролирует</translation>
     </message>
     <message>
         <source>MIDI Learn: %1 — now move the control for it</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">MIDI Учитесь: %1 — теперь переключайте управление для этого</translation>
     </message>
     <message>
         <source>MIDI Learn: %1 cannot be mapped</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">MIDI Учитесь: %1 не может быть картирован</translation>
     </message>
     <message>
         <source>MIDI Learn: %1 controls %2</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">MIDI Учитесь: %1 контролирует %2</translation>
     </message>
     <message>
         <source>volume</source>
@@ -27659,59 +27833,59 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>strip %1 %2</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">полоса %1 %2</translation>
     </message>
     <message>
         <source>master volume</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">главный объем</translation>
     </message>
     <message>
         <source>previous bank</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">предыдущий банк</translation>
     </message>
     <message>
         <source>next bank</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">следующий банк</translation>
     </message>
     <message>
         <source> (across)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished"> (крест)</translation>
     </message>
     <message>
         <source> (up and down)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished"> (вверх и вниз)</translation>
     </message>
     <message>
         <source>MIDI strips: tracks %1 to %2</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">полоски MIDI: дорожки %1 %2</translation>
     </message>
     <message>
         <source>MIDI map: %1 left out (%2)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Карта MIDI: %1 оставлена (%2)</translation>
     </message>
     <message>
         <source>MIDI map not read: %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Карта MIDI не прочитана: %1</translation>
     </message>
     <message>
         <source>MIDI map not saved: %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Не сохраненная карта MIDI: %1</translation>
     </message>
     <message>
         <source>MIDI Learn</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Учись</translation>
     </message>
     <message>
         <source>Any MIDI controller: turn Learn on, move a knob, fader, encoder or button, then click what it should control in the Inspector, the mixer, a colour wheel or a menu. Relative encoders and 14-bit faders are recognised; a fader takes over a parameter once it reaches its value.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Любой регулятор MIDI: учитесь, двигайте руль, дальний, энкодер или кнопку, затем нажмите на то, что он должен контролировать в инспекторе, миксере, цветном колесе или меню. Относительные кодеры и 14-битные утечки распознаются; утеха берется за параметр, как только он достигает своего значения.</translation>
     </message>
     <message>
         <source>MIDI input</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ввод MIDI</translation>
     </message>
     <message>
         <source>MIDI output</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Результаты МИДИ</translation>
     </message>
     <message>
         <source>None</source>
@@ -27723,11 +27897,11 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Lights (MIDI output):</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">1.2.4.5.8 Свет (выпуск MIDI):</translation>
     </message>
     <message>
         <source>Connected to %1; its map: %2</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Подсоединен к %1; его карта: %2</translation>
     </message>
     <message>
         <source>Not connected.</source>
@@ -27735,7 +27909,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>%1 is not connected (it is used when it is plugged in).</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 не подключен (он используется, когда он включён).</translation>
     </message>
     <message>
         <source>Connect</source>
@@ -27747,39 +27921,39 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>No MIDI input: plug the controller in and open this again.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Нет ввода MIDI: включите регулятор и снова откройте.</translation>
     </message>
     <message>
         <source>Learn</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Учись</translation>
     </message>
     <message>
         <source>Only while the panel clicked in has focus</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Только когда группа кликнула,</translation>
     </message>
     <message>
         <source>Strips in a bank</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Раздевалки в банке</translation>
     </message>
     <message>
         <source>Mixer strips in a bank:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Смесь в банке:</translation>
     </message>
     <message>
         <source>MIDI map</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Карта MIDI</translation>
     </message>
     <message>
         <source>Control</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Контроль</translation>
     </message>
     <message>
         <source>Controls</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Контроль</translation>
     </message>
     <message>
         <source>Panel</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Группа</translation>
     </message>
     <message>
         <source>From</source>
@@ -27791,7 +27965,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Curve</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Кривая</translation>
     </message>
     <message>
         <source>Invert</source>
@@ -27799,19 +27973,19 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Toggle</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Панель</translation>
     </message>
     <message>
         <source>Takeover</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Перенос</translation>
     </message>
     <message>
         <source>relative</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">относительно</translation>
     </message>
     <message>
         <source>Every panel</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Каждая панель</translation>
     </message>
     <message>
         <source>Remove</source>
@@ -27819,19 +27993,19 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Add to its targets</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Добавить к его целевым показателям</translation>
     </message>
     <message>
         <source>A control learnt again also drives the new parameter (one fader on several), each with its own range</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Контроль, который снова был выучен, также движет новым параметром (один на нескольких), каждый с собственным диапазоном</translation>
     </message>
     <message>
         <source>Shown on</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Включено</translation>
     </message>
     <message>
         <source>The MIDI output its value is sent to (motor faders, LED rings); empty: the controller&apos;s own</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Значение MIDI отправляется в (испускающие устройства двигателя, кольца СИД); пусто: собственный регулятор</translation>
     </message>
 </context>
 <context>
@@ -27994,7 +28168,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Bus Pan</source>
-        <translation type="unfinished">Автобус &amp;&amp;quot; Пан &amp;&amp;quot;</translation>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Mute Bus</source>
@@ -28286,7 +28460,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Not changed: %1 sets it</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Не изменяется: %1 устанавливает его</translation>
     </message>
 </context>
 <context>
@@ -28316,11 +28490,11 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <name>montage::ModelOfferDialog</name>
     <message>
         <source>Get more ideas</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Побольше идей</translation>
     </message>
     <message>
         <source>Ideas that need nothing more work now. These optional models add more ideas. They run on this computer, and nothing you make is uploaded.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Идеи, которые не нуждаются в большем количестве работы. Эти факультативные модели добавляют больше идей. Они работают на этом компьютере, и ничего из того, что вы делаете, не загружается.</translation>
     </message>
     <message>
         <source>&lt;b&gt;%1&lt;/b&gt; (%2, %3 licence): %4</source>
@@ -28328,27 +28502,27 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>The %1 is not offered: its licence (%2) is not one Montage accepts.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 не предлагается: его лицензия (%2) не принимается Монтажом.</translation>
     </message>
     <message>
         <source>not stated</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">не указывается</translation>
     </message>
     <message>
         <source>In all: a one-time download of %1. Each file is checked before it is used.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">В целом: одноразовая загрузка %1. Каждый файл проверяется до его использования.</translation>
     </message>
     <message>
         <source>Download progress</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Загрузить информацию о ходе работы</translation>
     </message>
     <message>
         <source>Not now</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Не сейчас</translation>
     </message>
     <message>
         <source>Download (%1)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Загрузка (%1)</translation>
     </message>
     <message>
         <source>Stop</source>
@@ -28356,7 +28530,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>The %1&apos;s licence is not one Montage accepts</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Лицензия %1 не та, которую принимает Монтаж</translation>
     </message>
     <message>
         <source>Downloading the %1…</source>
@@ -28368,15 +28542,15 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Try again</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Попробуй еще раз</translation>
     </message>
     <message>
         <source>Done: the new ideas appear as your media is looked through.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сделано: новые идеи появляются, когда ваши СМИ просматриваются.</translation>
     </message>
     <message>
         <source>Stopped. What was downloaded is kept.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">То, что было скачано, сохранено.</translation>
     </message>
 </context>
 <context>
@@ -28522,19 +28696,19 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Measure with a probe</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Измерение с помощью пробоотборника</translation>
     </message>
     <message>
         <source>Montage shows patches on the chosen screen and reads each through your measuring program (one that reads the probe once when run with -e -O and prints “Result is XYZ”), then makes a calibration LUT for Rec. 709, D65 and BT.1886 and sets it as the screen&apos;s.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Монтаж показывает пятна на выбранном экране и читает каждый из них по вашей программе измерений (который читает зонд один раз при прогоне -e -O и отпечатки .Reval - XYZ ), затем делает калибровку LUT для Rec. 709, D65 и BT.1886 и устанавливает его как экран.</translation>
     </message>
     <message>
         <source>The measuring program, installed separately</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Программа измерений, установленная отдельно</translation>
     </message>
     <message>
         <source>Measuring program</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Программа измерений</translation>
     </message>
     <message>
         <source>Program</source>
@@ -28542,11 +28716,11 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Your own arguments for it, put before Montage&apos;s (a display type, a correction file)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ваши аргументы, показанные перед Монтажем (тип дисплея, корректировочный файл)</translation>
     </message>
     <message>
         <source>Arguments</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Аргументы</translation>
     </message>
     <message>
         <source> s</source>
@@ -28554,43 +28728,43 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>How long a patch is shown before it is read, for the display to settle</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Как долго показана полоска перед чтением, чтобы дисплей был снят</translation>
     </message>
     <message>
         <source>Settle time</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Время</translation>
     </message>
     <message>
         <source>Measure</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Мера</translation>
     </message>
     <message>
         <source>Uses the screen chosen under Show on</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Использовать экран, выбранный в разделе Показать</translation>
     </message>
     <message>
         <source>Stopping…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Остановимся…</translation>
     </message>
     <message>
         <source>Choose the measuring program first.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сначала выбери программу измерений.</translation>
     </message>
     <message>
         <source>Choose a screen under Show on: the probe measures a screen.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Выберите экран под названием &quot;Включите&quot;: зонд измеряет экран.</translation>
     </message>
     <message>
         <source>Measuring…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Измеряю…</translation>
     </message>
     <message>
         <source>Measuring: %1 %</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Измерение: %1%</translation>
     </message>
     <message>
         <source>The LUT could not be saved: %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">LUT не удалось сохранить: %1</translation>
     </message>
     <message>
         <source>Stopped</source>
@@ -28598,7 +28772,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Calibrated: ΔE2000 %1 on average (at most %2), uncalibrated %3 (at most %4). Saved as %5.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Калибровка: ΔE2000 %1 в среднем (в максимальном %2), некалибровочные %3 (в максимальном объеме) %4), сохранено как %5.</translation>
     </message>
 </context>
 <context>
@@ -28797,11 +28971,11 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Focus peaking</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сосредоточься на пике</translation>
     </message>
     <message>
         <source>Focus peaking: the edges in focus marked in colour over the picture (its menu sets the colour, how sensitive it is, and whether edges are found at the monitor&apos;s size or in the picture&apos;s own pixels)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Определить пиковое значение: края в фокусе, помеченные цветом на картинке (в меню указаны цвет, насколько он чувствителен и найдены ли края по размеру монитора или в собственных пикселях рисунка)</translation>
     </message>
     <message>
         <source>Colour</source>
@@ -28813,7 +28987,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Low (the crispest edges only)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Низкая (только хрустящие края)</translation>
     </message>
     <message>
         <source>Medium</source>
@@ -28821,47 +28995,47 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>High</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Высокая</translation>
     </message>
     <message>
         <source>Found</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Найден</translation>
     </message>
     <message>
         <source>At the Monitor&apos;s Size</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">В размерах монитора</translation>
     </message>
     <message>
         <source>At 1:1 (the Picture&apos;s Own Pixels)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">В 1:1 (самые пиксели картинки)</translation>
     </message>
     <message>
         <source>LIVE</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">ЖЕСТ</translation>
     </message>
     <message>
         <source>Live: %1, %2</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">В прямом эфире: %1, %2</translation>
     </message>
     <message>
         <source>Watching %1 live (off: the recording so far)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Видео с помощью %1 (выключено: запись на данный момент)</translation>
     </message>
     <message>
         <source>The recording is in the Captures bin a moment after it starts: mark it then</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Запись в захвате через минуту после начала: отметьте ее тогда</translation>
     </message>
     <message>
         <source>%1 cannot be marked live: it is only watched, or its recording comes into the bin when it ends</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 не может быть помечен вживую: он просматривается, или его запись попадает в корзину, когда она заканчивается</translation>
     </message>
     <message>
         <source>Ended</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Завершено</translation>
     </message>
     <message>
         <source>%1 (ended)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 (запланировано)</translation>
     </message>
     <message>
         <source>Reference</source>
@@ -29132,55 +29306,55 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>System (Qt Multimedia)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Система (Qt Multimedia)</translation>
     </message>
     <message>
         <source>JACK</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">ЯК</translation>
     </message>
     <message>
         <source>ALSA</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">АЗС</translation>
     </message>
     <message>
         <source>Core Audio</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Основные звуки</translation>
     </message>
     <message>
         <source>WASAPI</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">ВАКАПИ</translation>
     </message>
     <message>
         <source>WASAPI (exclusive)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">ВАСИПИ (исключительно)</translation>
     </message>
     <message>
         <source>ASIO</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Азио</translation>
     </message>
     <message>
         <source>Loopback (a test device)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ступени (испытательное устройство)</translation>
     </message>
     <message>
         <source>Audio device</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Звуковое устройство</translation>
     </message>
     <message>
         <source>What playback and recording go through: the system&apos;s devices through Qt Multimedia, or a driver for professional interfaces with its latency reported and taken off every recording</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Через что проходят воспроизведение и запись: устройства системы через Qt Multimedia, или водитель для профессиональных интерфейсов с её латентностью, сообщаемой и снятой с каждой записи</translation>
     </message>
     <message>
         <source>Driver</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Водитель</translation>
     </message>
     <message>
         <source>Output device</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Устройство вывода</translation>
     </message>
     <message>
         <source>Input device</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Устройство ввода</translation>
     </message>
     <message>
         <source>The sequence&apos;s</source>
@@ -29192,55 +29366,55 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>%1 samples</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1</translation>
     </message>
     <message>
         <source>Rate and buffer</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ставка и буфер</translation>
     </message>
     <message>
         <source>Clock</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Время</translation>
     </message>
     <message>
         <source>Their names, apart by commas (In 1, In 2...)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Их имена, кроме запятых (в 1, 2,...)</translation>
     </message>
     <message>
         <source>Inputs</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ввод</translation>
     </message>
     <message>
         <source>Out </source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Выход </translation>
     </message>
     <message>
         <source>In </source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">В </translation>
     </message>
     <message>
         <source>Measure Loopback</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Измерить обход</translation>
     </message>
     <message>
         <source>With a cable from the output to the input, a click is played and listened for: the round trip it takes is then taken off recordings instead of the latencies the device reports</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">С помощью кабельного от выхода к входу, клик проигрывается и выслушивается: круглосуточная поездка, которую он получает, затем снимается с записей, а не с запоздалых записей устройства</translation>
     </message>
     <message>
         <source>Forget</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Забудь</translation>
     </message>
     <message>
         <source>Loopback</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Стоп</translation>
     </message>
     <message>
         <source>Reset Xruns</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Перезагрузить Хранения</translation>
     </message>
     <message>
         <source>Loopback not measured: %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Неизмеряемый объем: %1</translation>
     </message>
     <message>
         <source>Default</source>
@@ -29248,123 +29422,123 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>The device&apos;s own</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Устройство само по себе</translation>
     </message>
     <message>
         <source>First input</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Первый вклад</translation>
     </message>
     <message>
         <source>Through the system&apos;s devices (Qt Multimedia): their latency is not known</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">С помощью устройств системы (Qt Multimedia): их запоздалость не известна</translation>
     </message>
     <message>
         <source>Not open: %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Не открыта: %1</translation>
     </message>
     <message>
         <source>%1: %2 Hz, %3 samples; latency in %4 ms, out %5 ms; recordings moved %6 ms (%7); xruns %8</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1: %2 Гц, проба %3; латентность в %4 мс, из %5 мс; записи перенесли %6 мс (%7); xruns %8</translation>
     </message>
     <message>
         <source>measured</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">измеряемые</translation>
     </message>
     <message>
         <source>as reported</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">как сообщалось</translation>
     </message>
     <message numerus="yes">
         <source>; the rate changed %n time(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>; скорость изменилась в %n</numerusform>
+            <numerusform>; скорость изменилась в %n</numerusform>
+            <numerusform>; скорость изменилась в %n</numerusform>
         </translation>
     </message>
     <message>
         <source>%1 at %2 Hz, %3 samples, xruns %4</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 при %2 Гц, %3 пробы, xruns %4</translation>
     </message>
     <message>
         <source>Through the system&apos;s devices (Qt Multimedia)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Через устройства системы (Qt Multimedia)</translation>
     </message>
     <message>
         <source>devices needs a host (see &quot;get&quot;)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">устройствам нужен хост (см. &quot;отправитель&quot;)</translation>
     </message>
     <message numerus="yes">
         <source>%n device(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n</numerusform>
+            <numerusform>%n</numerusform>
+            <numerusform>%n</numerusform>
         </translation>
     </message>
     <message>
         <source>This build or computer has no %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Этот комп или это здание не имеет %1</translation>
     </message>
     <message>
         <source>The device could not be opened: %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Устройство не было открыто: %1</translation>
     </message>
     <message>
         <source>Audio device set</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Комплект аудиоприборов</translation>
     </message>
     <message>
         <source>Round trip %1 frames</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Путешествие в оба конца %1 рамы</translation>
     </message>
     <message>
         <source>Xruns reset</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Перезагрузить рентген</translation>
     </message>
     <message>
         <source>The audio device was lost (%1). Sound now goes through the system&apos;s output</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Звуковое устройство было потеряно (%1)</translation>
     </message>
     <message>
         <source>The audio device was lost (%1). Sound now goes through %2</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Звуковое устройство было потеряно (%1). Звук теперь проходит через %2</translation>
     </message>
     <message numerus="yes">
         <source>; ran out of sound %n time(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>; у него закончился звук, %n</numerusform>
+            <numerusform>; у него закончился звук, %n</numerusform>
+            <numerusform>; у него закончился звук, %n</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>; %n block(s) of input lost</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>; %n блоки ввода</numerusform>
+            <numerusform>; %n блоки ввода</numerusform>
+            <numerusform>; %n блоки ввода</numerusform>
         </translation>
     </message>
     <message>
         <source>The device chosen is not there (%1). Standing in: %2</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Выбранное устройство не находится (%1) Стоянка в: %2</translation>
     </message>
     <message>
         <source>Another device of the same driver, played and recorded with this one: its outputs and inputs come after this device&apos;s, its sound resampled to follow this device&apos;s clock</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Другое устройство того же водителя, которое было сыграно и записано с этим устройством: его выход и ввод данных происходят после этого устройства, его звук вновь отбирается, чтобы следовать за часами этого устройства</translation>
     </message>
     <message>
         <source>With</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">С</translation>
     </message>
     <message>
         <source>No other device</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Других устройств нет</translation>
     </message>
     <message>
         <source>; with %1 (out %2, in %3) at %4 ppm</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">; с %1 (из %2, %3) %4 ppm</translation>
     </message>
 </context>
 <context>
@@ -29444,9 +29618,9 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message numerus="yes">
         <source>%1 (%n speaker(s))</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%1 (%n)</numerusform>
+            <numerusform>%1 (%n)</numerusform>
+            <numerusform>%1 (%n)</numerusform>
         </translation>
     </message>
     <message>
@@ -29504,9 +29678,9 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message numerus="yes">
         <source>Auto Switch made %n cut(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Автомобильный переключатель, производимый в %n</numerusform>
+            <numerusform>Автомобильный переключатель, производимый в %n</numerusform>
+            <numerusform>Автомобильный переключатель, производимый в %n</numerusform>
         </translation>
     </message>
     <message>
@@ -29539,7 +29713,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Multicam %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Мульткамера %1</translation>
     </message>
     <message>
         <source>Name:</source>
@@ -29564,9 +29738,9 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message numerus="yes">
         <source>%n camera angle(s), in the media bin&apos;s order; every clip with sound gets an audio track.</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n Углы камеры, в соответствии с заказом СМИ, каждый клип с звуком получает аудио-путеводитель.</numerusform>
+            <numerusform>%n Углы камеры, в соответствии с заказом СМИ, каждый клип с звуком получает аудио-путеводитель.</numerusform>
+            <numerusform>%n Углы камеры, в соответствии с заказом СМИ, каждый клип с звуком получает аудио-путеводитель.</numerusform>
         </translation>
     </message>
     <message>
@@ -29575,19 +29749,19 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Keys 1–%1: angles %2–%3</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ключи 1 %1: углы %2 %3</translation>
     </message>
     <message>
         <source>Live: click an angle or press 1–%1 to cut to angles %2–%3.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Прямо: щелчок угла или нажмите 1 %1, чтобы разрезать углы %2 %3.</translation>
     </message>
     <message>
         <source>Click an angle or press 1–%1 to switch this shot to angles %2–%3; Shift cuts at the playhead.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Нажмите угол или нажмите 1 %1, чтобы переключать этот снимок на% %2 %3; смена отрубов в плей-хеде.</translation>
     </message>
     <message>
         <source>Alt+1–%1 picks the nine the keys reach.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Альт+1- %1 выбирает девять ключей.</translation>
     </message>
 </context>
 <context>
@@ -29598,11 +29772,11 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Rec</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Рек</translation>
     </message>
     <message>
         <source>Record this input while Record is on</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Запиши этот ввод, пока запись включена</translation>
     </message>
     <message>
         <source>Waiting for the feed…</source>
@@ -29610,11 +29784,11 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Multiviewer</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Мультивидуальный</translation>
     </message>
     <message>
         <source>Add Input…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Добавить ввод…</translation>
     </message>
     <message>
         <source>Record</source>
@@ -29622,7 +29796,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Record the inputs chosen (Rec on their tiles), each into the folder and the Captures bin</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Запишите выбранные входные данные (Rec на их плитке), каждая из которых заносится в папку и в корзину Захватов</translation>
     </message>
     <message>
         <source>Into:</source>
@@ -29638,7 +29812,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Add up to %1 inputs: double-click one to watch it on the Source monitor</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Добавить в файл %1: двойной щелчок для просмотра на мониторе источника</translation>
     </message>
     <message>
         <source>Options are name=value, apart by spaces</source>
@@ -29646,7 +29820,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Not recorded: choose a folder to record into</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Не зарегистрировано: выбрать папку для записи</translation>
     </message>
     <message>
         <source>Captures</source>
@@ -29654,19 +29828,19 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>A multiviewer shows up to %1 inputs</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Мультивидуальный просмотр показывает входные данные %1</translation>
     </message>
     <message>
         <source>Name the input&apos;s address or device</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Укажите адрес или устройство ввода</translation>
     </message>
     <message>
         <source>Off the Source Monitor</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">От источника</translation>
     </message>
     <message>
         <source>Watch on the Source Monitor</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Смотрите на источник</translation>
     </message>
     <message>
         <source>Remove</source>
@@ -29679,26 +29853,26 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message numerus="yes">
         <source>%n input(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n Вводимых ресурсов</numerusform>
+            <numerusform>%n Вводимых ресурсов</numerusform>
+            <numerusform>%n Вводимых ресурсов</numerusform>
         </translation>
     </message>
     <message>
         <source>%1 live</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 вживую</translation>
     </message>
     <message numerus="yes">
         <source>recording %n</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>регистрация %n</numerusform>
+            <numerusform>регистрация %n</numerusform>
+            <numerusform>регистрация %n</numerusform>
         </translation>
     </message>
     <message>
         <source>%1 on the Source monitor</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 на мониторе источника</translation>
     </message>
     <message>
         <source>Add Input</source>
@@ -29706,7 +29880,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Network stream (SRT, RIST, UDP...)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сеть (СРТ, РИСТ, UDP...)</translation>
     </message>
     <message>
         <source>Feed:</source>
@@ -29714,7 +29888,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>srt://0.0.0.0:9000?mode=listener, omt://host:6400, SDP files apart by ;</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">srt:0,00,0:9000? mode=listener, omt://host:640, SDP файлы отдельно от ;</translation>
     </message>
     <message>
         <source>Address or device:</source>
@@ -29722,7 +29896,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>name=value apart by spaces</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">имя = значение, разное по пробелам</translation>
     </message>
     <message>
         <source>Options:</source>
@@ -29730,7 +29904,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Camera 1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Камера 1</translation>
     </message>
     <message>
         <source>Label:</source>
@@ -29738,15 +29912,15 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Record it</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Запиши это</translation>
     </message>
     <message>
         <source>No input %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Нет ввода %1</translation>
     </message>
     <message>
         <source>This display does not show HDR</source>
-        <translation type="unfinished">Этот дисплей не показывает &amp;&amp;lt; &amp;&amp;lt; Доклада о развитии человеческого потенциала &amp;&amp;gt; &amp;&amp;gt;</translation>
+        <translation type="unfinished"></translation>
     </message>
 </context>
 <context>
@@ -29834,25 +30008,25 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message numerus="yes">
         <source>Offloaded %n file(s), %1, to %2 drive(s); every copy matches the card.</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Выгруженные %n файлы, %1, в %2 Ведущие, каждая копия совпадает с карточкой.</numerusform>
+            <numerusform>Выгруженные %n файлы, %1, в %2 Ведущие, каждая копия совпадает с карточкой.</numerusform>
+            <numerusform>Выгруженные %n файлы, %1, в %2 Ведущие, каждая копия совпадает с карточкой.</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>Offloaded %n file(s), %1, to %2 drive(s), with problems:</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Выгруженные %n файлы, %1, в %2 автомобили, с проблемами:</numerusform>
+            <numerusform>Выгруженные %n файлы, %1, в %2 автомобили, с проблемами:</numerusform>
+            <numerusform>Выгруженные %n файлы, %1, в %2 автомобили, с проблемами:</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>%n file(s) were already there, identical, and were kept.</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n файлов уже были идентичны и хранились.</numerusform>
+            <numerusform>%n файлов уже были идентичны и хранились.</numerusform>
+            <numerusform>%n файлов уже были идентичны и хранились.</numerusform>
         </translation>
     </message>
     <message>
@@ -29866,9 +30040,9 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message numerus="yes">
         <source>Imported %n clip(s) into the bin &quot;%1&quot;.</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Импортировал %n обоймы в корзину &quot;%1&quot;.</numerusform>
+            <numerusform>Импортировал %n обоймы в корзину &quot;%1&quot;.</numerusform>
+            <numerusform>Импортировал %n обоймы в корзину &quot;%1&quot;.</numerusform>
         </translation>
     </message>
 </context>
@@ -29876,7 +30050,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <name>montage::OfxOverlay</name>
     <message>
         <source>%1&apos;s on-screen controls stopped working</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Проверки на экране %1 прекратили работать</translation>
     </message>
     <message>
         <source>Change %1</source>
@@ -29884,15 +30058,15 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Adjust %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Отрегулировать %1</translation>
     </message>
     <message>
         <source>%1&apos;s on-screen controls stopped: it %2</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Контроль на экране %1 прекратился: %2</translation>
     </message>
     <message>
         <source>%1&apos;s on-screen controls are not responding</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1&quot;на экране не реагирует</translation>
     </message>
 </context>
 <context>
@@ -29919,7 +30093,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>over OSC, tools work on the open project: leave out &quot;project&quot;</source>
-        <translation type="unfinished">:: в рамках открытого проекта, а не в рамках ПСБ, работа с инструментами: не включать в проект &amp;&amp;quot; проект &amp;&amp;quot;</translation>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>OSC: %1</source>
@@ -29959,7 +30133,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>/montage/tool/&lt;name&gt; names one tool</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">/монтирование/инструмент/&lt;name&gt; имен: один инструмент</translation>
     </message>
     <message>
         <source>No audio track at %1</source>
@@ -29984,6 +30158,14 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message>
         <source>No Montage address %1</source>
         <translation type="unfinished">Нет адреса Монтаж %1</translation>
+    </message>
+    <message>
+        <source>No audio object %1 (a track is made one in its panner&apos;s menu)</source>
+        <translation type="unfinished">Нет аудиообъекта %1 (пути сделаны в меню паннера)</translation>
+    </message>
+    <message>
+        <source>Audio object %1 has no surround panner</source>
+        <translation type="unfinished">Аудиовизна %1 не имеет паннера</translation>
     </message>
 </context>
 <context>
@@ -30022,11 +30204,11 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Let Go of Vertex</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Отпусти Вертекс</translation>
     </message>
     <message>
         <source>Put Vertex</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Поставь Vertex</translation>
     </message>
 </context>
 <context>
@@ -30141,9 +30323,9 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message numerus="yes">
         <source>Connected to %1: %n patch(es), last R %2 G %3 B %4 (%5-bit)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Подсоединен к %1: %n патрубков, последний R %2 G %3 B %4 (%5- бит)</numerusform>
+            <numerusform>Подсоединен к %1: %n патрубков, последний R %2 G %3 B %4 (%5- бит)</numerusform>
+            <numerusform>Подсоединен к %1: %n патрубков, последний R %2 G %3 B %4 (%5- бит)</numerusform>
         </translation>
     </message>
 </context>
@@ -30214,7 +30396,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>%1 in %2 of %3 videos and stills.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 в %2 В процентах %3 видео и салфетки.</translation>
     </message>
     <message>
         <source>No faces found</source>
@@ -30223,9 +30405,9 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message numerus="yes">
         <source>%1: in %n clip(s). Double-click to name.</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%1: в %n обойм. Двойной щелчок в имя.</numerusform>
+            <numerusform>%1: в %n обойм. Двойной щелчок в имя.</numerusform>
+            <numerusform>%1: в %n обойм. Двойной щелчок в имя.</numerusform>
         </translation>
     </message>
     <message>
@@ -30293,26 +30475,26 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>The editor of %1 is open in a window of its own, as the plug-in runs in a plug-in host. Closing either window closes the editor.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Редактор %1 открыт в своем собственном окне, поскольку включённый в него включён в узел. Закрыв либо окно, либо окно закрывает редактор.</translation>
     </message>
 </context>
 <context>
     <name>montage::PluginFailureBar</name>
     <message>
         <source>Restart</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Повторить</translation>
     </message>
     <message>
         <source>Start the plug-in again in a new host, with its last settings</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Начать включённую в новый носитель, с его последними настройками</translation>
     </message>
     <message>
         <source>Disable</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Отключить</translation>
     </message>
     <message>
         <source>Keep the plug-in bypassed and turn it off in Tools › Audio Plugins (projects keep it)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Держите встроенный в обход и выключите его в Инструментах : Audio Proinins (проекты сохраняют его)</translation>
     </message>
     <message>
         <source>Close</source>
@@ -30320,50 +30502,50 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>%1 stopped responding</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 перестал отвечать</translation>
     </message>
     <message>
         <source>%1 used more memory than the limit</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 использовал больше памяти, чем предел</translation>
     </message>
     <message>
         <source>%1 crashed while loading and is blocked</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 разбился при загрузке и заблокирован</translation>
     </message>
     <message>
         <source>%1 crashed</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 разбился</translation>
     </message>
     <message>
         <source>Rescan it in Tools › Audio Plugins to try it again.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Пересканировать в Инструментах ~ Audio Progrugins, чтобы попробовать снова.</translation>
     </message>
     <message>
         <source>It is bypassed; playback carries on.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Он обходит, воспроизведение продолжается.</translation>
     </message>
     <message>
         <source>It was started again.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Это было снова.</translation>
     </message>
     <message>
         <source>%1 in its plug-in host at %2.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 в узле встроенного устройства на %2.</translation>
     </message>
     <message numerus="yes">
         <source>(%n time(s) this session)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>(%n время проведения сессии)</numerusform>
+            <numerusform>(%n время проведения сессии)</numerusform>
+            <numerusform>(%n время проведения сессии)</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>%n other plug-in(s) also failed (montage_plugins lists them).</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n другие вставки также не сработали (монтаж_плугинс перечисляет их).</numerusform>
+            <numerusform>%n другие вставки также не сработали (монтаж_плугинс перечисляет их).</numerusform>
+            <numerusform>%n другие вставки также не сработали (монтаж_плугинс перечисляет их).</numerusform>
         </translation>
     </message>
 </context>
@@ -30495,47 +30677,47 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Plug-in Hosting</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Прием</translation>
     </message>
     <message>
         <source>Plug-ins run in plug-in host processes of their own, so one that crashes, stops responding or uses too much memory is bypassed and started again instead of closing Montage. ARA plug-ins always run in Montage&apos;s own process.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Подача включённых в систему хостинговых процессов, так что, когда происходит авария, останавливается реакция или используется слишком много памяти, происходит обход и начинается снова, а не закрытие монтаж.</translation>
     </message>
     <message>
         <source>Each plug-in in a host of its own (recommended)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Каждый вход в свой собственный (рекомендуемый) узел</translation>
     </message>
     <message>
         <source>One host for each maker</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Один хост для каждого создателя</translation>
     </message>
     <message>
         <source>All plug-ins in one host</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Все встроенные в один хост</translation>
     </message>
     <message>
         <source>In Montage&apos;s own process (off)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">В процессе самого Монтажа (выход)</translation>
     </message>
     <message>
         <source>Run plug-ins:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Запустить встроенную внутреннюю вставку:</translation>
     </message>
     <message>
         <source> audio blocks</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished"> аудиоблоки</translation>
     </message>
     <message>
         <source>During playback, a plug-in that is late with this many blocks in a row is stopped and bypassed (each late block passes meanwhile).</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Во время воспроизведения, запоздалый блок блок блоки блокируются и обходятся (каждый запоздалое блокирование проходит в то время).</translation>
     </message>
     <message>
         <source>Stopped responding after:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Отключается после:</translation>
     </message>
     <message>
         <source>Its input (delayed by its latency)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Его вклад (задержка в его запоздалости)</translation>
     </message>
     <message>
         <source>Silence</source>
@@ -30543,19 +30725,19 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>A bypassed plug-in gives:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Объездный впуск дает:</translation>
     </message>
     <message>
         <source> MB</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished"> БМ</translation>
     </message>
     <message>
         <source>No limit</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Нет ограничений</translation>
     </message>
     <message>
         <source>Stop a host using more than:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Остановить хозяина с использованием более чем:</translation>
     </message>
     <message>
         <source> s</source>
@@ -30563,58 +30745,58 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>An export waits this long for a slow plug-in, then stops and names it.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Экспорт так долго ждет медленного подключения, а потом останавливается и называет его.</translation>
     </message>
     <message>
         <source>An export waits up to:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Экспорт подождет:</translation>
     </message>
     <message>
         <source>Times a session each plug-in is started again by itself after failing; after that it stays bypassed until you choose Restart.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Время сеанса, когда каждый ввод начинается снова сам по себе после отказа; после этого он остается в обход до тех пор, пока вы не выберете повторное запуск.</translation>
     </message>
     <message>
         <source>Start a failed plug-in again:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Начать неудавшуюся включённую вставку снова:</translation>
     </message>
     <message>
         <source>The plug-in host program is missing from this installation: plug-ins run in Montage&apos;s own process.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Программа ввода не работает: встроенная в процесс Монтаж.</translation>
     </message>
     <message>
         <source>Changes apply to plug-ins loaded from now on.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Изменения касаются заряженных штепселок.</translation>
     </message>
     <message>
         <source>Hosting…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Хозяйство…</translation>
     </message>
     <message>
         <source>How plug-ins run in host processes of their own, and what happens when one fails</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Как встроены в хост-процессы и что происходит, когда один из них не срабатывает</translation>
     </message>
     <message numerus="yes">
         <source>%n plugin(s) found, %1 ready to use, %2 blocked. Plugins are loaded in a separate process while scanning, so one that crashes is blocked instead of closing Montage, and run in plug-in hosts of their own while you work (Hosting…).</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n figins найден, %1 готов к использованию, %2 заблокирован. Провода загружаются в отдельный процесс при сканировании, так что, если они срабатывают, то они блокируются вместо закрытия Монтаж и работают в своих собственных встроенных хост-компаниях (Hosting...).</numerusform>
+            <numerusform>%n figins найден, %1 готов к использованию, %2 заблокирован. Провода загружаются в отдельный процесс при сканировании, так что, если они срабатывают, то они блокируются вместо закрытия Монтаж и работают в своих собственных встроенных хост-компаниях (Hosting...).</numerusform>
+            <numerusform>%n figins найден, %1 готов к использованию, %2 заблокирован. Провода загружаются в отдельный процесс при сканировании, так что, если они срабатывают, то они блокируются вместо закрытия Монтаж и работают в своих собственных встроенных хост-компаниях (Hosting...).</numerusform>
         </translation>
     </message>
     <message>
         <source>Each instance in a host of its own</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Каждый случай в своем собственном хозяине</translation>
     </message>
     <message>
         <source>With a host for each plug-in, its instances share it; with a host for each instance, a fault in one instance reaches no other, at the cost of more memory. Fewer hosts use less memory; a fault then reaches every plug-in in the same host, but one that crashes while loading is blocked alone.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">С носителем для каждого входа, его случаи делятся; с носителем для каждого случая ошибка в одном случае не достигает ни одного другого, за счет большего объема памяти. Меньше хостов используют меньше памяти; ошибка затем достигает каждого входа в один и тот же носитель, но при этом он не может погрузиться в один дом.</translation>
     </message>
 </context>
 <context>
     <name>montage::Preferences</name>
     <message>
         <source>General</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Общие сведения</translation>
     </message>
     <message>
         <source>Media</source>
@@ -30622,11 +30804,11 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Playback</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Воспроизведение</translation>
     </message>
     <message>
         <source>Sound</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Звук</translation>
     </message>
     <message>
         <source>Editing</source>
@@ -30634,19 +30816,19 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Programs</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Программы</translation>
     </message>
     <message>
         <source>Libraries</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Библиотеки</translation>
     </message>
     <message>
         <source>Models</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Модели</translation>
     </message>
     <message>
         <source>Network</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сеть</translation>
     </message>
     <message>
         <source>Language</source>
@@ -30654,63 +30836,63 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>The language Montage&apos;s menus and windows are in; the system&apos;s own unless one is chosen.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Язык меню и окон Монтажа, если только он не выбран.</translation>
     </message>
     <message>
         <source>High contrast</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Высокий контраст</translation>
     </message>
     <message>
         <source>Colours with more contrast between text, controls and their backgrounds.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Цвета с более контрастными между текстом, контрольными устройствами и их происхождением.</translation>
     </message>
     <message>
         <source>Text size</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Размер текста</translation>
     </message>
     <message>
         <source>How much larger than the system&apos;s own the text is drawn.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Насколько больше, чем текст самой системы.</translation>
     </message>
     <message>
         <source>times</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">время</translation>
     </message>
     <message>
         <source>Background jobs at once</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Фон работы сразу</translation>
     </message>
     <message>
         <source>How many background jobs (renders, analyses, transcriptions) run side by side.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сколько рабочих мест (работники, анализы, стенограммы) работают бок о бок.</translation>
     </message>
     <message>
         <source>Growing files looked at every</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Растущие файлы просмотрели каждый</translation>
     </message>
     <message>
         <source>How often media that is still being recorded is looked at again for what was added; 0 to look only when asked.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Как часто средства массовой информации, которые все еще записываются, вновь рассматриваются на предмет того, что было добавлено; 0 - смотреть только по запросу.</translation>
     </message>
     <message>
         <source>ms</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">мс</translation>
     </message>
     <message>
         <source>Numbered stills as one clip</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Номера по-прежнему как один клип</translation>
     </message>
     <message>
         <source>Imported stills numbered one after another come in as a single clip.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Импортированные смолы пронумерованы по одному за другим, и они приходят как один клип.</translation>
     </message>
     <message>
         <source>Layered still images</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сложные изображения</translation>
     </message>
     <message>
         <source>How a layered image file comes in: merged into one picture, as a layer on a track each, or as a sequence of its layers.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Как сложенный файл изображения появляется: сливается в одну картинку, как слой на треке, или как последовательность его слоев.</translation>
     </message>
     <message>
         <source>Merged</source>
@@ -30718,470 +30900,478 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>A track for each layer</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Путь для каждого слоя</translation>
     </message>
     <message>
         <source>A sequence of the layers</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Последовательность слоев</translation>
     </message>
     <message>
         <source>Copy library sounds into the project</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Копировать звуки библиотеки в проект</translation>
     </message>
     <message>
         <source>A sound added from the sound library is copied into a Sounds folder beside the saved project.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Звук, добавленный из звуковой библиотеки, копируется в папку звуков рядом с сохранённым проектом.</translation>
     </message>
     <message>
         <source>Depth analysis folder</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Папка анализа глубины</translation>
     </message>
     <message>
         <source>Where the depth of analysed video is kept; Montage&apos;s cache folder unless one is chosen.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Где хранится глубина проанализированного видео; папка кэша Монтейджа, если только не выбрана.</translation>
     </message>
     <message>
         <source>Depth analysis kept</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Проведен анализ глубины</translation>
     </message>
     <message>
         <source>How much depth analysis is kept: the analyses unchanged longest go first.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сколько глубинного анализа проводится: анализы, не имеющие изменений, являются наиболее продолжительными.</translation>
     </message>
     <message>
         <source>GB</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">ГБ</translation>
     </message>
     <message>
         <source>Browser graphics folder</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Папка графических просмотров</translation>
     </message>
     <message>
         <source>Where rendered browser graphics are kept; Montage&apos;s cache folder unless one is chosen.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Где хранятся графики браузера; папка кэша Монтаж, если только она не выбрана.</translation>
     </message>
     <message>
         <source>Browser graphics kept</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сохранена графическая схема просмотра</translation>
     </message>
     <message>
         <source>How much of the rendered browser graphics is kept: the oldest renders go first.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сколько из переведенных графических браузеров хранится: самые старые блюда идут первыми.</translation>
     </message>
     <message>
         <source>MB</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">БМ</translation>
     </message>
     <message>
         <source>Deep images held</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Глубокие изображения</translation>
     </message>
     <message>
         <source>How much memory deep images are held in while they are composited.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сколько глубоко воспоминаний хранится в них, пока они скомбинированы.</translation>
     </message>
     <message>
         <source>Render on the GPU</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Оформление ГПУ</translation>
     </message>
     <message>
         <source>Frames are composited on the graphics card when it can; otherwise on the processor.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Рамки составляются на графической карте, когда она может, а в остальном - на процессоре.</translation>
     </message>
     <message>
         <source>Texture budget</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Бюджет на текстур</translation>
     </message>
     <message>
         <source>The graphics card memory the GPU compositor keeps its textures in; 0 for half the card&apos;s memory.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Графическая карта памяти GPU-композитора сохраняет свои текстуры; 0 для половины памяти карточки.</translation>
     </message>
     <message>
         <source>Share the GPU with effects</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Разделить ГПС с эффектами</translation>
     </message>
     <message>
         <source>Plug-in effects that draw on the graphics card share its frames with the compositor instead of copying them.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Эффекты слива, которые рисуют на картах графики, делятся их рамами с композитором вместо копирования.</translation>
     </message>
     <message>
         <source>Pass frames to isolated effects on the GPU</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Границы пропуска для изолированного воздействия на GPU</translation>
     </message>
     <message>
         <source>A plug-in effect running in its own process is handed frames on the graphics card rather than copied through memory.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Включённая в действие система, действующая в рамках собственного процесса, вручается в графический лист, а не копируется через память.</translation>
     </message>
     <message>
         <source>Hardware decoding</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Декодирование аппаратных средств</translation>
     </message>
     <message>
         <source>Video is decoded by the graphics card where it can.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Видео расшифровывается на графической карте, где она может.</translation>
     </message>
     <message>
         <source>HDR viewer</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Просмотр ДРЧ</translation>
     </message>
     <message>
         <source>The viewer shows HDR pictures in HDR on a display that can show them.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Посмотрел картинки из «Доклада о развитии человеческого потенциала» на выставке, которая может показать их.</translation>
     </message>
     <message>
         <source>Latch writes from the start</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Лотч пишет с самого начала</translation>
     </message>
     <message>
         <source>In Latch, automation is written from where playback starts, not from the first touch.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">В Латче автоматизация написана с места, где начинается воспроизведение, а не с первого прикосновения.</translation>
     </message>
     <message>
         <source>Fold trim into the automation</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Построиться в автоматизацию</translation>
     </message>
     <message>
         <source>When a pass in Trim ends, its trim is folded into the automation under it.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Когда проход в Триме заканчивается, его обрезка складывается в автоматизацию под ним.</translation>
     </message>
     <message>
         <source>Plug-ins run</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Пропуск</translation>
     </message>
     <message>
         <source>Which plug-ins share a process: a fault in one stops only the plug-ins beside it.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Которые встроенные встроенные устройства имеют общий процесс: неисправность в одном блокирует только встроенные в них.</translation>
     </message>
     <message>
         <source>Each plug-in in its own process</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Каждый включённый в свой собственный процесс</translation>
     </message>
     <message>
         <source>Each instance in its own process</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Каждый случай в рамках своего собственного процесса</translation>
     </message>
     <message>
         <source>Each maker&apos;s in their own process</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Каждый создатель в своём процессе</translation>
     </message>
     <message>
         <source>All in one process</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Все в одном процессе</translation>
     </message>
     <message>
         <source>Inside Montage</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Внутри монтаж</translation>
     </message>
     <message>
         <source>Blocks a plug-in may miss</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Заблокировать встроенный вход может пропустить</translation>
     </message>
     <message>
         <source>How many blocks of sound in a row an isolated plug-in may be late with before it is restarted.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сколько блоков звука в ряде, изолированный вход может быть опоздал до того, как он будет вновь запущен.</translation>
     </message>
     <message>
         <source>Silence a stopped plug-in</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Молчать, заглушить</translation>
     </message>
     <message>
         <source>While an isolated plug-in restarts, its track is silent instead of passing its sound through.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">В то время как изолированный включённый элемент снова включается, его тихий путь, а не мимо звука.</translation>
     </message>
     <message>
         <source>Plug-in wait in exports</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Подождите, пока не будет экспорт</translation>
     </message>
     <message>
         <source>How long an export waits for an isolated plug-in&apos;s block before the export fails.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Как долго экспорт будет ждать изолированного блока, пока экспорт не провалится.</translation>
     </message>
     <message>
         <source>Plug-in memory limit</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ограничение памяти</translation>
     </message>
     <message>
         <source>The memory an isolated plug-in&apos;s process may use before it is stopped; 0 for no limit.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Запоминание, которое может быть использовано в процессе изолированного включения, до того как оно будет остановлено; 0 для нулевого предела.</translation>
     </message>
     <message>
         <source>Plug-in restarts</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Перезапуск</translation>
     </message>
     <message>
         <source>How often an isolated plug-in that stopped is started again before it is left off.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Как часто изолированный вход, который заглушается, начинается снова, прежде чем он отключается.</translation>
     </message>
     <message>
         <source>Sequences go in as one clip</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Последовательность вводится как один клип</translation>
     </message>
     <message>
         <source>A sequence dropped into another goes in as one clip rather than as its own clips.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Последовательность, попавшая в другую, попадает как один клип, а не как собственные клипы.</translation>
     </message>
     <message>
         <source>Image editor</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Редактор изображения</translation>
     </message>
     <message>
         <source>The program Edit in Another Application opens stills in; asked for the first time when none is chosen.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Программа Правка в другом приложении открывается, и она запрашивается в первый раз, когда не выбрано.</translation>
     </message>
     <message>
         <source>Python</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Питон</translation>
     </message>
     <message>
         <source>The Python 3 scripts run with; python3 on the path unless one is chosen.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сценарии Python 3 работают с ; Python3 на пути, если только не выбран.</translation>
     </message>
     <message>
         <source>Browser for graphics</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Просмотр графических материалов</translation>
     </message>
     <message>
         <source>The program browser graphics are drawn in; Chrome, Chromium or Edge where installed unless one is chosen.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Граграмма браузера программы нарисована; Хром, хром или эдж, если только не выбран.</translation>
     </message>
     <message>
         <source>Lens database</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">База данных по ленкам</translation>
     </message>
     <message>
         <source>The folder of lens profiles lenses are corrected from; the downloaded or installed one unless one is chosen.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Папка линз с профилей линз корректируется; скачанная или установленная, если только она не выбрана.</translation>
     </message>
     <message>
         <source>Your lenses</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Твои линзы</translation>
     </message>
     <message>
         <source>Where the lenses you calibrate are kept; Montage&apos;s data folder unless one is chosen.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Где хранятся линзы, которые вы калибруете; папка данных Монтаж, если только не выбрана.</translation>
     </message>
     <message>
         <source>Sound library</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Звуковая библиотека</translation>
     </message>
     <message>
         <source>The sound library&apos;s catalogue file; one in Montage&apos;s data folder unless one is chosen.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Файл каталога звуковой библиотеки, один в папке данных Монтаж, если только он не выбран.</translation>
     </message>
     <message>
         <source>Graphics templates</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Графики</translation>
     </message>
     <message>
         <source>The folder graphics templates are kept in.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">В них хранятся шаблоны каталогов.</translation>
     </message>
     <message>
         <source>Scripts</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Скрипты</translation>
     </message>
     <message>
         <source>The folder scripts are kept in.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сценарии папок хранятся в папках.</translation>
     </message>
     <message>
         <source>MIDI maps</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Карты МИДИ</translation>
     </message>
     <message>
         <source>The folder MIDI controller maps are kept in.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Карты, на которых хранится папка MIDI.</translation>
     </message>
     <message>
         <source>Grain profiles</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Характеристики зерна</translation>
     </message>
     <message>
         <source>The file film grain profiles are kept in.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Филфильм с зерном хранится в архиве.</translation>
     </message>
     <message>
         <source>Models folder</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Папка моделей</translation>
     </message>
     <message>
         <source>Where downloaded models are kept; Montage&apos;s data folder unless one is chosen.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Где хранятся скачанные модели; папка данных Монтаж, если только она не выбрана.</translation>
     </message>
     <message>
         <source>Speech models</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Речевые модели</translation>
     </message>
     <message>
         <source>Where the speech recognition models transcripts are made with are kept.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Где составляются протоколы для распознавания речи.</translation>
     </message>
     <message>
         <source>Speech models downloaded from</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Скачивающиеся модели речи</translation>
     </message>
     <message>
         <source>The address speech recognition models are downloaded from, for a copy kept nearer; empty for their own.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Модели распознавания адресов загружаются с одной копии, которая находится ближе; пусты для себя.</translation>
     </message>
     <message>
         <source>Quality models</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Модели качества</translation>
     </message>
     <message>
         <source>The folder the HDR picture quality model is looked for in; one beside Montage unless one is chosen.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Папка, в которой приводится модель качества ДРЧ, находится; одна из них находится рядом с Монтаж, если только она не выбрана.</translation>
     </message>
     <message>
         <source>Models run on</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Модели работают</translation>
     </message>
     <message>
         <source>Where models run: the fastest device, the one that uses least power, or the processor.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Где работают модели: самое быстрое устройство, которое использует наименьшую мощность, или процессор.</translation>
     </message>
     <message>
         <source>The fastest device</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Самое быстрое устройство</translation>
     </message>
     <message>
         <source>The most efficient device</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Самое эффективное устройство</translation>
     </message>
     <message>
         <source>The processor</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Процессор</translation>
     </message>
     <message>
         <source>Agent link</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Связь агента</translation>
     </message>
     <message>
         <source>Assistants on this computer may drive Montage through its agent link.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Помощники на этом компьютере могут проехать через его агентскую связь.</translation>
     </message>
     <message>
         <source>OSC control</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Контроль за использованием ПСВ</translation>
     </message>
     <message>
         <source>Montage listens for OSC messages.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Монтаж слушает сообщения об ОБС.</translation>
     </message>
     <message>
         <source>OSC port</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Порт ПСБ</translation>
     </message>
     <message>
         <source>The port OSC messages are listened for on.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сообщения о работе порта OSC слушаются.</translation>
     </message>
     <message>
         <source>OSC from other computers</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">ОКК из других компьютеров</translation>
     </message>
     <message>
         <source>OSC messages are taken from other computers, not only this one.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сообщения OSC извлекают из других компьютеров, а не только из этого.</translation>
     </message>
     <message>
         <source>OSC feedback port</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Порт обратной связи ПСВ</translation>
     </message>
     <message>
         <source>The port Montage&apos;s state is sent back to; 0 to send none.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Состояние порта Монтаж отправляется обратно; 0 для отправки нет.</translation>
     </message>
     <message>
         <source>OSC may run tools</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">ОКЦ может использовать инструменты</translation>
     </message>
     <message>
         <source>OSC messages may run the agent tools, which can change the project.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сообщения OSC могут использовать инструменты агента, что может изменить проект.</translation>
     </message>
     <message>
         <source>OMT discovery server</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">сервер обнаружения OMT</translation>
     </message>
     <message>
         <source>The server network video sources are found through; found on the local network unless one is named.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сетевые видеоисточники сервера находятся в местной сети, если только они не названы.</translation>
     </message>
     <message>
         <source>Project templates</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Типовые формы проекта</translation>
     </message>
     <message>
         <source>The folder your project and sequence templates are kept in; Montage&apos;s data folder unless one is chosen.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Папка вашего проекта и шаблонов последовательности хранится в папке данных Монтаж, если только она не выбрана.</translation>
     </message>
     <message>
         <source>Exact Y′CbCr conversion</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Точное преобразование Y-C-C-Cr</translation>
     </message>
     <message>
         <source>Video is converted from Y′CbCr by the matrix and range formulas in double precision at every size and quality (slower), rather than by the faster approximation used for draft and small pictures.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Видеообрабатывается из YECbCr по матрице и формулам дальности с двойной точностью при каждом размере и качестве (снизителе), а не по более быстрому приближению, используемому для составления и малых картин.</translation>
+    </message>
+    <message>
+        <source>Graphics devices</source>
+        <translation type="unfinished">Графические устройства</translation>
+    </message>
+    <message>
+        <source>How many graphics devices draw frames at once when rendering: each graphics card one, and further ones share the cards there are.</source>
+        <translation type="unfinished">Сколько графических устройств нарисуют рам, когда они произносят: каждая графическая карта одна, и другие — есть карты.</translation>
     </message>
 </context>
 <context>
     <name>montage::PreferencesDialog</name>
     <message>
         <source>Preferences</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Преференции</translation>
     </message>
     <message>
         <source>Search the settings</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Поиск настройок</translation>
     </message>
     <message>
         <source>No setting has those words in its name or description.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ни в одном из вариантов нет таких слов в его имени или описании.</translation>
     </message>
     <message>
         <source>Restore</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Возврат</translation>
     </message>
     <message>
         <source>Use the default again</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Использовать снова по умолчанию</translation>
     </message>
     <message>
         <source>Used from when Montage next starts.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Используется с начала следующего Монтаж.</translation>
     </message>
     <message>
         <source>Save to File…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сохранить в файл…</translation>
     </message>
     <message>
         <source>Read from File…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Читать из файла…</translation>
     </message>
     <message>
         <source>Restore All</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Возвращение всех</translation>
     </message>
     <message>
         <source>Save Settings</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сохранить параметры</translation>
     </message>
     <message>
         <source>Montage settings (*.json)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Монтажные настройки (*.json)</translation>
     </message>
     <message>
         <source>Read Settings</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Параметры чтения</translation>
     </message>
     <message>
         <source>Use every setting&apos;s default again?</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Опять использовать все параметры?</translation>
     </message>
     <message>
         <source>The system&apos;s</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Система</translation>
     </message>
     <message>
         <source>Montage&apos;s own</source>
@@ -31189,7 +31379,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>The one Montage finds</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Тот, что нашел Монтаж</translation>
     </message>
     <message>
         <source>Choose…</source>
@@ -31197,59 +31387,59 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Choose a Folder</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Выберите папку</translation>
     </message>
     <message>
         <source>Choose a File</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Выберите файл</translation>
     </message>
     <message>
         <source>the system&apos;s</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">системы</translation>
     </message>
     <message>
         <source>the one Montage finds</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">который Монтаж находит</translation>
     </message>
     <message>
         <source>Default: %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">По умолчанию: %1</translation>
     </message>
     <message>
         <source>Overridden by %1 in the environment: that is used, whatever is set here.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Отключено %1 в окружающей среде: это используется, что бы здесь ни было.</translation>
     </message>
     <message>
         <source>Locked by the facility&apos;s settings file %1, so it cannot be changed here.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Заблокирован файлом настройок объекта %1, поэтому здесь его не изменить.</translation>
     </message>
     <message>
         <source>Default: on</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Зарубежные</translation>
     </message>
     <message>
         <source>Default: off</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Незапланированная: выключена</translation>
     </message>
     <message>
         <source>Dismissed proposed edits</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Предлагаемые изменения</translation>
     </message>
     <message>
         <source>Forget</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Забудь</translation>
     </message>
     <message>
         <source>Forget All</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Забудь все</translation>
     </message>
     <message>
         <source>A proposed edit dismissed with Not this is never offered again; forget it to have it offered again.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Предлагаемая отредактированная с Нотом эта версия никогда не будет предложена снова; забудь о том, чтобы она была предложена снова.</translation>
     </message>
     <message>
         <source>A proposed edit</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Предлагаемый редактирование</translation>
     </message>
     <message>
         <source>%1 (%2)</source>
@@ -31261,27 +31451,27 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Nothing in this file changes your settings.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ничто в этом файле не меняет ваши настройки.</translation>
     </message>
     <message>
         <source>Nothing in this file changes your settings. These were passed over (locked here, or not Montage&apos;s settings): %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ничего в этом файле не изменяет настройки. Эти настройки были переданы (включены здесь или не в настройках Монтаж): %1</translation>
     </message>
     <message>
         <source>%1 changes these settings. Only those ticked are set.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 изменяет эти настройки. Выставлены только те, которые тикают.</translation>
     </message>
     <message>
         <source>Setting</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Порядок установки</translation>
     </message>
     <message>
         <source>Now</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сейчас</translation>
     </message>
     <message>
         <source>From the file</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Из файла</translation>
     </message>
     <message>
         <source>On</source>
@@ -31293,15 +31483,15 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Names a program Montage runs or an address it uses, or lets other programs drive Montage: tick it only if you trust where this file came from.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Имена программы Монтаж или адреса, которые она использует, или позволяет другим программам управлять Монтаж: отметьте ее только если вы доверяете этому файлу.</translation>
     </message>
     <message>
         <source>Settings in bold name a program Montage runs or an address it uses, or let other programs drive Montage. They are set only if you tick them.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Параметры на жирным именем программы Монтаж или адрес, который она использует, или другие программы, которые могут управлять Монтаж. Они устанавливаются только если вы их пометите.</translation>
     </message>
     <message>
         <source>Passed over (locked here, or not Montage&apos;s settings): %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Переведено (заблокировано здесь или нет настройки Монтаж): %1</translation>
     </message>
     <message>
         <source>Apply</source>
@@ -31369,6 +31559,157 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message>
         <source> — open here read-only</source>
         <translation type="unfinished"> - открываться здесь только для чтения</translation>
+    </message>
+</context>
+<context>
+    <name>montage::ProjectHistoryDialog</name>
+    <message>
+        <source>Sequence %1</source>
+        <translation type="unfinished">Последовательность %1</translation>
+    </message>
+    <message>
+        <source>Marker %1</source>
+        <translation type="unfinished">Отметка %1</translation>
+    </message>
+    <message>
+        <source>Media %1</source>
+        <translation type="unfinished">СМИ %1</translation>
+    </message>
+    <message>
+        <source>Other changes</source>
+        <translation type="unfinished">Прочие изменения</translation>
+    </message>
+    <message>
+        <source>Project History</source>
+        <translation type="unfinished">История проекта</translation>
+    </message>
+    <message>
+        <source>Versions of this project: each save, an auto-save every few minutes of editing, and versions kept under a name. Pick one to compare it with the project now, or two to compare them.</source>
+        <translation type="unfinished">Версии проекта: каждый из них сохраняет, автоматически оберегает каждые несколько минут редактирования, и версии хранятся под именем. Выберите один для сравнения с проектом сейчас, или два для сравнения.</translation>
+    </message>
+    <message>
+        <source>When</source>
+        <translation type="unfinished">Когда</translation>
+    </message>
+    <message>
+        <source>Kind</source>
+        <translation type="unfinished">Добрые</translation>
+    </message>
+    <message>
+        <source>Name</source>
+        <translation type="unfinished">Имя</translation>
+    </message>
+    <message>
+        <source>Sequences</source>
+        <translation type="unfinished">Последовательность</translation>
+    </message>
+    <message>
+        <source>Clips</source>
+        <translation type="unfinished">Клипы</translation>
+    </message>
+    <message>
+        <source>Change</source>
+        <translation type="unfinished">Изменение</translation>
+    </message>
+    <message>
+        <source>Sequence</source>
+        <translation type="unfinished">Последовательность</translation>
+    </message>
+    <message>
+        <source>Item</source>
+        <translation type="unfinished">Пункт</translation>
+    </message>
+    <message>
+        <source>Track</source>
+        <translation type="unfinished">Дорожка</translation>
+    </message>
+    <message>
+        <source>Timecode</source>
+        <translation type="unfinished">Код времени</translation>
+    </message>
+    <message>
+        <source>Details</source>
+        <translation type="unfinished">Подробности</translation>
+    </message>
+    <message>
+        <source>Compare</source>
+        <translation type="unfinished">Сравнить</translation>
+    </message>
+    <message>
+        <source>Compare the picked version with the project now, or two picked versions with each other</source>
+        <translation type="unfinished">Сравнить выбранную версию с проектом сейчас или две выбранные версии друг с другом</translation>
+    </message>
+    <message>
+        <source>Restore</source>
+        <translation type="unfinished">Возврат</translation>
+    </message>
+    <message>
+        <source>Bring the picked version back as the project, in one undo step; the project as it is now is kept in the history first</source>
+        <translation type="unfinished">Верните выбранную версию в качестве проекта, на один отсчёт; проект в том виде, в каком он сейчас хранится, сначала в истории</translation>
+    </message>
+    <message>
+        <source>Keep Version…</source>
+        <translation type="unfinished">Сохранить версию…</translation>
+    </message>
+    <message>
+        <source>Keep the project as it is now as a version with a name of its own</source>
+        <translation type="unfinished">Оставьте проект в том виде, в каком он сейчас, как его версия с собственным именем</translation>
+    </message>
+    <message>
+        <source>Restore Version</source>
+        <translation type="unfinished">Вернуть</translation>
+    </message>
+    <message>
+        <source>Keep Version</source>
+        <translation type="unfinished">Сохранить версию</translation>
+    </message>
+    <message>
+        <source>Name:</source>
+        <translation type="unfinished">Имя:</translation>
+    </message>
+    <message>
+        <source>Now</source>
+        <translation type="unfinished">Сейчас</translation>
+    </message>
+    <message>
+        <source>Current</source>
+        <translation type="unfinished">Текущая</translation>
+    </message>
+    <message>
+        <source>with unsaved changes</source>
+        <translation type="unfinished">с неосохранёнными изменениями</translation>
+    </message>
+    <message>
+        <source>before restoring the version of %1</source>
+        <translation type="unfinished">перед восстановлением версии %1</translation>
+    </message>
+    <message>
+        <source>Unreadable: %1</source>
+        <translation type="unfinished">Нечитаемый: %1</translation>
+    </message>
+    <message>
+        <source>Unreadable</source>
+        <translation type="unfinished">Нечитаемый</translation>
+    </message>
+    <message>
+        <source>Pick two different versions to compare</source>
+        <translation type="unfinished">Выберите две разные версии для сравнения</translation>
+    </message>
+    <message>
+        <source>now</source>
+        <translation type="unfinished">сейчас</translation>
+    </message>
+    <message>
+        <source>No differences between %1 and %2.</source>
+        <translation type="unfinished">Никаких различий между %1 и %2.</translation>
+    </message>
+    <message>
+        <source>From %1 to %2: %3.</source>
+        <translation type="unfinished">От %1 до %2: %3.</translation>
+    </message>
+    <message>
+        <source>Pick a saved version to restore</source>
+        <translation type="unfinished">Выберите сохранённую версию для восстановления</translation>
     </message>
 </context>
 <context>
@@ -31459,7 +31800,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Save Preset</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сохранить предварительный набор</translation>
     </message>
     <message>
         <source>Preset name:</source>
@@ -31467,31 +31808,31 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Save Consolidate Preset</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сохранить сводный предварительный набор</translation>
     </message>
     <message>
         <source>The project could not be changed</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Проект не может быть изменен</translation>
     </message>
     <message>
         <source>In the project</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">В рамках проекта</translation>
     </message>
     <message>
         <source>In my library</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">В моей библиотеке</translation>
     </message>
     <message>
         <source>Compare…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сравни…</translation>
     </message>
     <message>
         <source>What this preset sets differently from the presets of the same name it overrides</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Что это предопределение имеет отличный от предвыборных выступов того же имени, которое оно перекрывает</translation>
     </message>
     <message>
         <source>Compare Preset</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сравните предикат</translation>
     </message>
     <message>
         <source>Preset:</source>
@@ -31499,23 +31840,23 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>For finishing: the parts used, in their own formats</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Для завершения: использованные части в их собственных форматах</translation>
     </message>
     <message>
         <source>For finishing: the parts used, as image sequences</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Для завершения: используемые части в качестве последовательности изображений</translation>
     </message>
     <message>
         <source>Cut without coding again where the format allows; other formats are transcoded to ProRes 422 HQ</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Вырезать снова без кодирования там, где это позволяет формат; другие форматы транскодируются в PRRes 422 HQ</translation>
     </message>
     <message>
         <source>Seconds</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Секунды</translation>
     </message>
     <message>
         <source>Frames</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Рамки</translation>
     </message>
     <message>
         <source>Timecode</source>
@@ -31527,7 +31868,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>The whole file</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Весь файл</translation>
     </message>
     <message>
         <source> frames</source>
@@ -31535,27 +31876,27 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>DNxHR HQ (.mov)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">ДНхHR штаб-квартира (меш)</translation>
     </message>
     <message>
         <source>H.265 (.mp4)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">H.265 (mp4)</translation>
     </message>
     <message>
         <source>FFV1, lossless (.mkv)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">FFV1, без потерь (мкв)</translation>
     </message>
     <message>
         <source>Each file&apos;s own, where it is one of these</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Каждый файл, где он один из этих</translation>
     </message>
     <message>
         <source>OpenEXR (half float)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">OpenEXR (полуполовина)</translation>
     </message>
     <message>
         <source>DPX (10-bit)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">ДКП (10-бит)</translation>
     </message>
     <message>
         <source>TIFF (16-bit)</source>
@@ -31563,15 +31904,15 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Image sequences:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Последовательность изображений:</translation>
     </message>
     <message>
         <source>Each file&apos;s own</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Каждый файл</translation>
     </message>
     <message>
         <source>The working space</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Рабочее пространство</translation>
     </message>
     <message>
         <source>Colour space:</source>
@@ -31579,47 +31920,47 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Each source&apos;s own</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Каждый источник</translation>
     </message>
     <message>
         <source>A pattern of {sequence}, {shot}, {clip}, {reel}, {tape}, {scene}, {take} and, for image sequences, {frame}</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Рисунок {последовательности}, {выстрела}, {выстрела}, {отмель}, {отрывок}, {записи}, {записи}, {захват} и, для последовательности изображений, {фрейма}</translation>
     </message>
     <message>
         <source>Names:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Имена:</translation>
     </message>
     <message>
         <source>How many of each source&apos;s folders are kept above it in the new Media folder</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сколько папок каждого источника хранится над ним в новой папке Media</translation>
     </message>
     <message>
         <source>Source folders kept:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сохранены папки источников:</translation>
     </message>
     <message>
         <source>Leave out clips nothing shows (disabled, or hidden under clips above)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Не оставлять заголовков, не показываю ничего (отключённые или спрятанные под зажимами выше)</translation>
     </message>
     <message>
         <source>Bake in grades, effects and speed</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Пиво в классах, воздействие и скорость</translation>
     </message>
     <message>
         <source>Sound: only the parts used, as WAV</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Звуковой звук: только использованные части, как WAV</translation>
     </message>
     <message>
         <source>project</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">проект</translation>
     </message>
     <message>
         <source>library</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">библиотека</translation>
     </message>
     <message>
         <source>facility</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">объекта</translation>
     </message>
     <message>
         <source>%1 (%2)</source>
@@ -31627,11 +31968,11 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>There is no preset called %1.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Нет предварительного набора %1.</translation>
     </message>
     <message>
         <source>The %1 preset %2 sets nothing differently from the levels above it.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Предопределение %1 %2 не устанавливает ничего, что отличалось от уровней над ним.</translation>
     </message>
     <message>
         <source>The %1 preset %2 sets:</source>
@@ -31639,11 +31980,11 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>%1: %2 (the %3 gives %4)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1: %2 (%3 дает %4)</translation>
     </message>
     <message>
         <source>nothing</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ничего</translation>
     </message>
 </context>
 <context>
@@ -31654,75 +31995,75 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Play the proposed cut in the Program monitor; the project stays as it is</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Воспроизвести предлагаемый срез в программном мониторе; проект остается таким, как есть</translation>
     </message>
     <message>
         <source>Use this</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Используйте это</translation>
     </message>
     <message>
         <source>Make the proposed cut, in one step you can undo</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сделай предлагаемый разрез, и ты сможешь отменить</translation>
     </message>
     <message>
         <source>Not this</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Не это</translation>
     </message>
     <message>
         <source>Dismiss it for good: it will not be offered again (Edit › Preferences lists what you dismissed)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Отпустите его навсегда: он не будет предлагаться снова (Эдит : преференции перечисляют то, что вы отклонили)</translation>
     </message>
     <message>
         <source>Later</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Позже</translation>
     </message>
     <message>
         <source>Put it aside without using or dismissing it</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Отложите его, не используя его или не отменяя его</translation>
     </message>
     <message>
         <source>This plan was dismissed for good (Edit › Preferences can clear what was dismissed)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Этот план был отклонен навсегда (Эдиту преференции можно рассчитать, что было отклонено)</translation>
     </message>
     <message>
         <source>an agent</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">агента</translation>
     </message>
     <message>
         <source>A proposed edit</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Предлагаемый редактирование</translation>
     </message>
     <message numerus="yes">
         <source>%1, offered by %2: %n shot(s), %3 s</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%1, предлагаемый %2: %n снимков, %3 с</numerusform>
+            <numerusform>%1, предлагаемый %2: %n снимков, %3 с</numerusform>
+            <numerusform>%1, предлагаемый %2: %n снимков, %3 с</numerusform>
         </translation>
     </message>
     <message>
         <source>(replaces the cut of %1)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">(заменяет вырезку %1)</translation>
     </message>
     <message>
         <source>(a new version of %1)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">(новая версия %1)</translation>
     </message>
     <message numerus="yes">
         <source>%n more waiting.</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n Ещё больше ожидания.</numerusform>
+            <numerusform>%n Ещё больше ожидания.</numerusform>
+            <numerusform>%n Ещё больше ожидания.</numerusform>
         </translation>
     </message>
     <message>
         <source>Use Proposed Edit</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Использовать предлагаемую версию</translation>
     </message>
     <message>
         <source>The proposed edit could not be made</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Предлагаемый редактирование не может быть произведено</translation>
     </message>
 </context>
 <context>
@@ -31898,9 +32239,9 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message numerus="yes">
         <source>%n problem(s) found. Double-click one to go to it.</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n Двойной щелчок, чтобы пойти к нему.</numerusform>
+            <numerusform>%n Двойной щелчок, чтобы пойти к нему.</numerusform>
+            <numerusform>%n Двойной щелчок, чтобы пойти к нему.</numerusform>
         </translation>
     </message>
     <message>
@@ -31910,14 +32251,14 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message numerus="yes">
         <source>Marked %n problem(s) on the timeline</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Отмеченные проблемы в %n в сроках</numerusform>
+            <numerusform>Отмеченные проблемы в %n в сроках</numerusform>
+            <numerusform>Отмеченные проблемы в %n в сроках</numerusform>
         </translation>
     </message>
     <message>
         <source>A delivered file to compare with the sequence (optional)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Поставленный файл для сравнения с последовательностью (факультативно)</translation>
     </message>
     <message>
         <source>Browse…</source>
@@ -31925,7 +32266,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Compare Encode</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сравнить код</translation>
     </message>
     <message>
         <source>Video (*.mp4 *.mov *.mxf *.mkv *.m4v *.ts *.y4m *.webm);;All files (*)</source>
@@ -31933,15 +32274,15 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Set the encode against the sequence&apos;s own render, aligned and compared frame by frame: PSNR, SSIM, MS-SSIM and the colour difference ΔICtCp (ITU-R BT.2124)%1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Установить код с помощью собственной схемы, гармонизированного и сравниваемого рамы: PSNR, SSIM, MS-SSIM и разница в цвете (ITU-R BT.2124) %1</translation>
     </message>
     <message>
         <source>, and VMAF</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">, и VMAF</translation>
     </message>
     <message>
         <source>Encode:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Код:</translation>
     </message>
     <message>
         <source>off</source>
@@ -31949,23 +32290,23 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>No limits</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Никаких ограничений</translation>
     </message>
     <message>
         <source>Mezzanine: PSNR 45 dB, ΔICtCp 1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Мецзин: 45 дБ ПСПР, ΔICtCp 1</translation>
     </message>
     <message>
         <source>Broadcast: PSNR 38 dB, ΔICtCp 2</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Вещание: PSNR 38 дБ, ΔICtCp 2</translation>
     </message>
     <message>
         <source>Streaming: PSNR 33 dB, ΔICtCp 3, VMAF 80</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Складирование: PSNR 33 дБ, ΔICTCp 3, VMAF 80</translation>
     </message>
     <message>
         <source>PSNR ≥ </source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">PSNR ≥ </translation>
     </message>
     <message>
         <source> dB</source>
@@ -31973,75 +32314,75 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>ΔICtCp ≤ </source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">ΔICtCp ≤ </translation>
     </message>
     <message>
         <source>VMAF ≥ </source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">VMAF ≥ </translation>
     </message>
     <message>
         <source>VMAF</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">ВМАФ</translation>
     </message>
     <message>
         <source>This copy of Montage was built without libvmaf</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Эта копия Монтаж была построена без либвмафа</translation>
     </message>
     <message>
         <source>Limits:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ограничения:</translation>
     </message>
     <message>
         <source>Save Quality Report…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сохранить отчет о качестве…</translation>
     </message>
     <message>
         <source>Save Quality Report</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сохранить отчет о качестве</translation>
     </message>
     <message>
         <source>Quality report (*.pdf)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Доклад о качестве (*.pdf)</translation>
     </message>
     <message>
         <source>Encode (%1): PSNR %2 dB, worst %3 dB; SSIM %4; MS-SSIM %5; ΔICtCp %6</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Код (%1) PSNR %2 dB, худший %3 dB; SSIM %4; MS-SSIM %5; ΔICtCp %6</translation>
     </message>
     <message>
         <source>; VMAF %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">; VMAF %1</translation>
     </message>
     <message numerus="yes">
         <source>(the encode is %n frame(s) off the sequence)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>(код - %n рам с последовательности)</numerusform>
+            <numerusform>(код - %n рам с последовательности)</numerusform>
+            <numerusform>(код - %n рам с последовательности)</numerusform>
         </translation>
     </message>
     <message>
         <source>Wrote %1.pdf and .csv</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Автор %1.pdf и .csv</translation>
     </message>
     <message>
         <source>Soft focus and motion blur</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Мягкая фокусировка и стирание движения</translation>
     </message>
     <message>
         <source>Stretches of a shot well under its own best, shots well under the other angles of their scene (from Group Shots, else the media&apos;s scene and camera), and blur that ran one way. Each frame is measured at up to 960 pixels wide, so this takes longer than the other picture checks.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Стрелки от выстрела, которые были сделаны в лучшем виде, выстрелы вдоль других углов их сцены (от групповых снимков, а также от сцены и камеры СМИ) и размытые, что двигалось в одном направлении. Каждая рама измеряется до 960 пикселей в ширину, так что это занимает больше времени, чем другие проверки.</translation>
     </message>
     <message>
         <source>An H.264, HEVC or MPEG-2 file to check against its buffer model (optional)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Файл H.264, ГЭВХ или MPEG-2 для проверки с учетом его буферной модели (факультативно)</translation>
     </message>
     <message>
         <source>Runs the file&apos;s pictures through the buffer its stream states (the HRD of H.264 and HEVC, the VBV of MPEG-2), at a constant or a variable rate, and reports each frame where it would run dry or overflow, as broadcast ingest checks. A stream that states none is checked against its level&apos;s limits.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Прорабатывает фотографии файла через буфер его состояния (RDR H.264 и HEVC, VBV MPEG-2) с постоянной или переменной скоростью и сообщает каждый рам, где он будет сухим или переполненным, как тест на трансляцию. Речок, который не указывает ни на один уровень, не проверяется с учетом его пределов.</translation>
     </message>
     <message>
         <source>Buffer Model</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Модель Boffer</translation>
     </message>
     <message>
         <source>Video (*.mp4 *.mov *.mxf *.mkv *.m4v *.ts *.264 *.265 *.m2v);;All files (*)</source>
@@ -32049,43 +32390,43 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Buffer model:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Модель Buffer:</translation>
     </message>
     <message>
         <source>VMAF (libvmaf %1, its v1 model) as well; HDR encodes only where libvmaf has an HDR model</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">VMAF (libvmaf %1, его модель v1) также; DROD кодирует только в тех случаях, когда Libvmaf имеет модель ДРЧ</translation>
     </message>
     <message>
         <source>; VMAF not measured: no HDR VMAF model</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">; ВМАТ не измеряется: модель ВМПД для ДРЧ отсутствует</translation>
     </message>
     <message>
         <source>Buffer model: %1.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Модель: %1.</translation>
     </message>
     <message>
         <source>Quick</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Быстрее</translation>
     </message>
     <message>
         <source>VMAF scored on every fourth frame only, which takes less time; the frames between still count towards its motion, and the other measures are of every frame</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">VMAF забил только на каждый четвертый рам, что занимает меньше времени; рамки между тем, как она движется, и другие меры являются каждой рамкой</translation>
     </message>
     <message>
         <source>VMAF: about %1 s</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">VMAF: около %1 с</translation>
     </message>
     <message>
         <source>VMAF: about %1 min</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">VMAF: около %1 мин</translation>
     </message>
     <message>
         <source>Exact Y′CbCr</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Точно Y°CbCr</translation>
     </message>
     <message>
         <source>Make the sequence&apos;s render into the encode&apos;s Y′CbCr by the exact formula, as an export with Exact Y′CbCr conversion does, instead of by the export&apos;s scaler, so an encode made that way is measured against what it was made from</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Перемещение последовательности в код Y ECBCr по точной формуле, как экспорт с Преобразованием Exact Y KBCr делает, вместо того чтобы использовать масштабер экспорта, так что код, созданный таким образом, измеряется по тому, что было сделано из</translation>
     </message>
 </context>
 <context>
@@ -32093,6 +32434,42 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message>
         <source>There are no unsaved changes to recover.</source>
         <translation type="unfinished">Не существует необеспеченных изменений, которые можно было бы восстановить.</translation>
+    </message>
+    <message>
+        <source>Saved</source>
+        <translation type="unfinished">Спасён</translation>
+    </message>
+    <message>
+        <source>Named</source>
+        <translation type="unfinished">Название</translation>
+    </message>
+    <message>
+        <source>Before restoring</source>
+        <translation type="unfinished">Перед восстановлением</translation>
+    </message>
+    <message>
+        <source>Auto-save</source>
+        <translation type="unfinished">Автозащита</translation>
+    </message>
+    <message>
+        <source>Could not make the folder %1</source>
+        <translation type="unfinished">Невозможно сделать папку %1</translation>
+    </message>
+    <message>
+        <source>Could not write %1: %2</source>
+        <translation type="unfinished">Невозможно записать %1: %2</translation>
+    </message>
+    <message>
+        <source>The project is open read-only</source>
+        <translation type="unfinished">Проект открыт только для чтения</translation>
+    </message>
+    <message>
+        <source>Restore Version of %1</source>
+        <translation type="unfinished">Вернуть версию %1</translation>
+    </message>
+    <message>
+        <source>The version could not be restored</source>
+        <translation type="unfinished">Версия не может быть восстановлена</translation>
     </message>
 </context>
 <context>
@@ -32193,9 +32570,9 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message numerus="yes">
         <source>%n track(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n путей</numerusform>
+            <numerusform>%n путей</numerusform>
+            <numerusform>%n путей</numerusform>
         </translation>
     </message>
     <message>
@@ -32276,9 +32653,9 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message numerus="yes">
         <source>, %n receiver(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>, %n приемников</numerusform>
+            <numerusform>, %n приемников</numerusform>
+            <numerusform>, %n приемников</numerusform>
         </translation>
     </message>
     <message>
@@ -32300,9 +32677,9 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message numerus="yes">
         <source>%n mode(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n режимов</numerusform>
+            <numerusform>%n режимов</numerusform>
+            <numerusform>%n режимов</numerusform>
         </translation>
     </message>
     <message>
@@ -32319,31 +32696,31 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>NMOS: %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">NMOS: %1</translation>
     </message>
     <message>
         <source>, registered with %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">, зарегистрированный на %1</translation>
     </message>
     <message>
         <source>, offered over NMOS at %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">, предлагаемый по NMOS %1</translation>
     </message>
     <message>
         <source>No interface &quot;%1&quot; (DeckLink, NDI, OMT or ST 2110)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Нет интерфейса «%1 » (DeckLink, NDI, OMT или ST 2110)</translation>
     </message>
     <message>
         <source>st2110.%1 is an IPv4 address and port, such as 239.100.0.1:5004</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">st2110. %1 — адрес и порт IPv4, например 239.100,0.1:5004</translation>
     </message>
     <message>
         <source>st2110.jpeg_xs_bpp is 0.5 to 24 bits a pixel, or 0 for uncompressed video</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">st2110.jpeg_xs_bpp - 0,5-24 бит пикселя, или 0 для некорректированного видео</translation>
     </message>
     <message>
         <source>This build of Montage has no JPEG XS (SVT-JPEG-XS)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">В этом здании Монтаж нет JPEG XS (SVT-JPEG-XS)</translation>
     </message>
 </context>
 <context>
@@ -32378,7 +32755,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>The sequence&apos;s (HDR as HDR)</source>
-        <translation type="unfinished">Последовательность (ГДР как &amp;&amp;quot; Доклад о развитии человеческого потенциала &amp;&amp;quot; )</translation>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Rec. 709, as the viewer shows it</source>
@@ -32454,7 +32831,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>NDI® is a registered trademark of Vizrt NDI AB (&lt;a href=&quot;https://ndi.video&quot;&gt;ndi.video&lt;/a&gt;).</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">NDI - зарегистрированный товарный знак Virt NDI AB (AB)&lt;a href=&quot;https://ndi.video&quot;&gt;Нди. Видео&lt;/a&gt;).</translation>
     </message>
     <message>
         <source>Start</source>
@@ -32466,7 +32843,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>The %1 source&apos;s name (other computers see &quot;&lt;this computer&gt; (Montage)&quot;)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Название источника %1 (другие компьютеры см&lt;this computer&gt; (Место)</translation>
     </message>
     <message>
         <source>The sequence&apos;s</source>
@@ -32478,183 +32855,199 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>The Program sent to a broadcast monitor: SDI or HDMI through a Blackmagic DeckLink or UltraStudio, or over the network as an NDI® or Open Media Transport source or as SMPTE ST 2110 streams. 10-bit 4:2:2, HDR signalled, timecode and embedded sound.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Программа направила на радио- и радиостанцию SDI или HDMI через Blackmagic DeckLink или UltraStudio, или через сеть как источник NDI, или Open Media Transport, или как поток SMPTE ST 2110. 10-бит 4:2:2, ДРЧ был указан, временные коды и встроенный звук.</translation>
     </message>
     <message>
         <source>Send the captions (CEA-608 and 708) while playing</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Отправьте субтитры (CEA-608 и 708) во время игры</translation>
     </message>
     <message>
         <source>The video stream&apos;s address and port (multicast or unicast IPv4)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Адрес и порт видеоматериала (многокаст или одиникаст IPv4)</translation>
     </message>
     <message>
         <source>Video stream:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Видео поток:</translation>
     </message>
     <message>
         <source>The sound stream&apos;s address and port</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Адрес и порт звукового потока</translation>
     </message>
     <message>
         <source>Sound stream:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Звуковой поток:</translation>
     </message>
     <message>
         <source>The ancillary data stream&apos;s address and port: time code, captions and HDR metadata</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Адрес и порт вспомогательного потока данных: временные коды, субтитры и метаданные ДРЧ</translation>
     </message>
     <message>
         <source>Data stream:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Поток данных:</translation>
     </message>
     <message>
         <source>How many routers multicast packets may cross</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сколько маршрутизаторов многокастных пакетов может пересекать</translation>
     </message>
     <message>
         <source>Multicast TTL:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Мультикатор TTL:</translation>
     </message>
     <message>
         <source>The PTP clock the SDP files name (ts-refclk): &quot;ptp=IEEE1588-2008:traceable&quot;, or the grandmaster&apos;s &quot;ptp=IEEE1588-2008:&lt;id&gt;:&lt;domain&gt;&quot;. Montage reads PTP time from the system clock, which linuxptp (ptp4l and phc2sys) or the operating system keeps in step.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">PTP даёт имя SDP (t-refclk): &quot;ptp=IEEEE1588-2008:ttreaking&quot; или &quot;ptp=IEEE1588-2008&quot; (Grandmaster&apos;s ptp=IEEEE1588-2008):&lt;id&gt;:&lt;domain&gt;&quot;Монаж читает время PTP из системных часов, которые линоксптп (ptp4l и phc2sys) или операционная система держится в шаге.</translation>
     </message>
     <message>
         <source>PTP reference:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Справочная информация по PTP:</translation>
     </message>
     <message>
         <source>Offer to broadcast controllers (NMOS)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Предложение диспетчерам вещания (NMOS)</translation>
     </message>
     <message>
         <source>Registers the streams with the facility&apos;s NMOS registry (IS-04), so a broadcast controller lists them and can send them elsewhere (IS-05)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Регистрирует потоки с регистром NMOS объекта (IS-04), поэтому режиссёр вещания перечисляет их и может направить их в другое место (IS-05)</translation>
     </message>
     <message>
         <source>Found by DNS-SD</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Найден DNS-SD</translation>
     </message>
     <message>
         <source>The registry&apos;s address, such as http://registry.example:8010 (empty: the one the network&apos;s DNS offers)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Адрес регистра, например http://registry.aximle:8010 (попуститель: та, которую предлагает DNS сети)</translation>
     </message>
     <message>
         <source>NMOS registry:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Реестр ГМОС:</translation>
     </message>
     <message>
         <source>Save SDP Files…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сохранить файлы SDP…</translation>
     </message>
     <message>
         <source>Writes each stream&apos;s session description, which receivers and broadcast controllers read</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Записывает описание сеансов каждого потока, которые принимают и режиссёры</translation>
     </message>
     <message>
         <source>Save SDP Files</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сохранить файлы SDP</translation>
     </message>
     <message>
         <source>12-bit 4:2:2</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">12 бит 4:2:2</translation>
     </message>
     <message>
         <source>10-bit 4:4:4</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">10 бит 4:4:4</translation>
     </message>
     <message>
         <source>12-bit 4:4:4</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">12,2 % 4:4:4</translation>
     </message>
     <message>
         <source>10-bit RGB</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">10-битный RGB</translation>
     </message>
     <message>
         <source>12-bit RGB</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">12-битный RGB</translation>
     </message>
     <message>
         <source>Also send on a second path (ST 2022-7)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Отправьте также на второй путь (ST 2022-7)</translation>
     </message>
     <message>
         <source>Second path:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Второй путь:</translation>
     </message>
     <message>
         <source>As routing chooses</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Как маршрут выбора</translation>
     </message>
     <message>
         <source>The address of the network interface the second path goes from</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Адрес сетевого интерфейса, который идет по второму пути</translation>
     </message>
     <message>
         <source>Second path from:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Второй путь от:</translation>
     </message>
     <message>
         <source>Uncompressed (ST 2110-20)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Несжатый (ST 2110-20)</translation>
     </message>
     <message>
         <source>JPEG XS (ST 2110-22)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">JPEG XS (ST 2110-22)</translation>
     </message>
     <message>
         <source>JPEG XS sends each frame in a constant number of bytes, a fraction of the uncompressed picture&apos;s, with a few lines&apos; delay</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">JPEG XS отправляет каждый рам в постоянном количестве байтов, часть нескоро запечатанной картины, с несколькими строк &quot;</translation>
     </message>
     <message>
         <source>Video coding:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Видеокодирование:</translation>
     </message>
     <message>
         <source> bits a pixel</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished"> бит пикселя</translation>
     </message>
     <message>
         <source>JPEG XS&apos;s rate: 3 to 6 bits a pixel keep 4:2:2 10-bit pictures visually lossless</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Скорость JPEG XS: 3-6 бит пикселя держит 4:2:2 10-битные картинки</translation>
     </message>
     <message>
         <source>JPEG XS rate:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Скорость JPEG XS:</translation>
     </message>
     <message>
         <source>Packets a slice at a time (RFC 9134&apos;s slice mode)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Упаковывает кусочек в раз (RFC 9134 в режиме кусочков)</translation>
     </message>
     <message>
         <source>Each slice of 16 lines in packets of its own, so a receiver can decode as the slices come and a lost packet damages only its slice</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Каждый кусочек из 16 строк в пакетах, значит, приемник может расшифровать, когда появляются кусочки, и потерянный пакет повреждает только кусочек</translation>
     </message>
     <message>
         <source>Send each frame&apos;s number and time code as fast metadata (ST 2110-41)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Отправьте номер и временной код каждой рамы в качестве быстрых метаданных (ST 2110-41)</translation>
     </message>
     <message>
         <source>The fast metadata stream&apos;s address and port</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Адрес и порт потока быстрых метаданных</translation>
     </message>
     <message>
         <source>Metadata stream:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Метаданные:</translation>
     </message>
     <message>
         <source>The second path&apos;s video, sound, data and fast metadata addresses and ports, apart by spaces</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Видео, звук, данные и быстросоставные метаданные и порты, помимо промежутков</translation>
     </message>
     <message>
         <source>Send the sound as AES3 (ST 2110-31)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Отправить звук в качестве AES3 (ST 2110-31)</translation>
     </message>
     <message>
         <source>AES3 subframes with channel status, for equipment that takes AES3 over IP, in place of ST 2110-30&apos;s PCM</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">AES3 подрамы со статусом канала, для оборудования, которое принимает AES3 по отношению к IP, вместо PCM ST 2110-30</translation>
+    </message>
+    <message>
+        <source>Narrow pacing (ST 2110-21 narrow sender)</source>
+        <translation type="unfinished">Узкий отправитель (ST 2110-21)</translation>
+    </message>
+    <message>
+        <source>Each video packet in a slot of its own through the frame&apos;s active lines, for receivers with small buffers that ask for a narrow sender; otherwise sent as a wide sender</source>
+        <translation type="unfinished">Каждый пакет видео в слоте своего собственного сквозь активные линии рамы для приемников с маленькими буферами, которые требуют узкого отправителя; в противном случае отправлен как широкий отправитель</translation>
+    </message>
+    <message>
+        <source>Send past the system&apos;s network stack where allowed</source>
+        <translation type="unfinished">Отправить через стопку системы, где разрешено</translation>
+    </message>
+    <message>
+        <source>On Linux, with the network capability (CAP_NET_RAW), packets go straight onto the network card&apos;s queue (AF_XDP), which keeps narrow timing at high rates; elsewhere they go through the system&apos;s sockets as usual</source>
+        <translation type="unfinished">На Linux, с сетевой способностью (CAP_NET_RAW), пакеты идут прямо на очередь сетевой карты (AF_XDP), которая поддерживает узкий график при высоких ставках; в других местах они проходят через розетки системы, как обычно</translation>
     </message>
 </context>
 <context>
@@ -32686,25 +33079,25 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message numerus="yes">
         <source>%1 follows: %n change(s) sent</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%1: изменения, отправляемые в %n</numerusform>
+            <numerusform>%1: изменения, отправляемые в %n</numerusform>
+            <numerusform>%1: изменения, отправляемые в %n</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>, %n note(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>, %n</numerusform>
+            <numerusform>, %n</numerusform>
+            <numerusform>, %n</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>, sent whole again %n time(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>, отправлено целиком, %n</numerusform>
+            <numerusform>, отправлено целиком, %n</numerusform>
+            <numerusform>, отправлено целиком, %n</numerusform>
         </translation>
     </message>
     <message>
@@ -32714,17 +33107,17 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message numerus="yes">
         <source>Following the colourist: %n change(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Цветотипы: %n</numerusform>
+            <numerusform>Цветотипы: %n</numerusform>
+            <numerusform>Цветотипы: %n</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>, caught up again %n time(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>, снова набрала %n</numerusform>
+            <numerusform>, снова набрала %n</numerusform>
+            <numerusform>, снова набрала %n</numerusform>
         </translation>
     </message>
     <message>
@@ -32828,11 +33221,11 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>A note at the frame shown as you begin it</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Записка в раму показана, когда вы начинаете</translation>
     </message>
     <message>
         <source>at %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">в %1</translation>
     </message>
 </context>
 <context>
@@ -32868,9 +33261,9 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message numerus="yes">
         <source>, %n frame(s) skipped (encoding fell behind)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>, %n пропущенные рамки (кодировка отстала)</numerusform>
+            <numerusform>, %n пропущенные рамки (кодировка отстала)</numerusform>
+            <numerusform>, %n пропущенные рамки (кодировка отстала)</numerusform>
         </translation>
     </message>
     <message>
@@ -32884,9 +33277,9 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message numerus="yes">
         <source>; markers on port %1: %n received</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>; маркеры в порту %1: %n получены</numerusform>
+            <numerusform>; маркеры в порту %1: %n получены</numerusform>
+            <numerusform>; маркеры в порту %1: %n получены</numerusform>
         </translation>
     </message>
     <message>
@@ -32904,30 +33297,30 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message numerus="yes">
         <source>%n viewer(s) watching in a browser: %1 × %2</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n зрители смотрят в браузере: %1 × %2</numerusform>
+            <numerusform>%n зрители смотрят в браузере: %1 × %2</numerusform>
+            <numerusform>%n зрители смотрят в браузере: %1 × %2</numerusform>
         </translation>
     </message>
     <message>
         <source>Waiting for viewers at %1 (%2 × %3)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ожидание зрителей на %1 (%2 × %3)</translation>
     </message>
     <message numerus="yes">
         <source>; %n note(s) received</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>; %n поступившие примечания</numerusform>
+            <numerusform>; %n поступившие примечания</numerusform>
+            <numerusform>; %n поступившие примечания</numerusform>
         </translation>
     </message>
     <message>
         <source>, %1, up to %2 Mb/s each</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">, %1, до %2 Mb/s каждый</translation>
     </message>
     <message>
         <source>%1 at %2 × %3</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 %2 × %3</translation>
     </message>
     <message>
         <source> (%1)</source>
@@ -32935,27 +33328,27 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>, </source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">, </translation>
     </message>
     <message numerus="yes">
         <source>, %n in HDR</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>, %n в ДРЧ</numerusform>
+            <numerusform>, %n в ДРЧ</numerusform>
+            <numerusform>, %n в ДРЧ</numerusform>
         </translation>
     </message>
     <message>
         <source>; the link works until %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">; ссылка работает до %1</translation>
     </message>
     <message>
         <source>; the link&apos;s time is up: stop and start for a new one</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">; время связи подошло: остановиться и начать новую</translation>
     </message>
     <message>
         <source>expiry goes with a TURN relay&apos;s secret</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Срок действия зависит от секрета реле Турна</translation>
     </message>
     <message>
         <source>%1: %2</source>
@@ -32964,38 +33357,38 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message numerus="yes">
         <source>, %n answer(s) of the relay&apos;s not signed with the login and not used</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>, %n ответов реле не подписан с входом и не используется</numerusform>
+            <numerusform>, %n ответов реле не подписан с входом и не используется</numerusform>
+            <numerusform>, %n ответов реле не подписан с входом и не используется</numerusform>
         </translation>
     </message>
     <message>
         <source>; through the relay: %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">; через реле: %1</translation>
     </message>
     <message>
         <source>; </source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">; </translation>
     </message>
     <message numerus="yes">
         <source>, %n not following the live picture</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>, %n не следовать за картиной в прямом эфире</numerusform>
+            <numerusform>, %n не следовать за картиной в прямом эфире</numerusform>
+            <numerusform>, %n не следовать за картиной в прямом эфире</numerusform>
         </translation>
     </message>
     <message>
         <source>No browser review is running</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Нет просмотра браузера</translation>
     </message>
     <message>
         <source>No reviewer %1 is watching</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Нет просмотрера %1</translation>
     </message>
     <message>
         <source>action is status, start, stop or bring_back</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">действие - состояние, начало, остановка или возвращение_</translation>
     </message>
 </context>
 <context>
@@ -33074,7 +33467,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>The sequence&apos;s own (HDR as HDR)</source>
-        <translation type="unfinished">Собственная последовательность (ГДР как &amp;&amp;lt; &amp;&amp;lt; Доклад о развитии человеческого потенциала &amp;&amp;gt; &amp;&amp;gt; )</translation>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Colour:</source>
@@ -33150,79 +33543,79 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>The Program streamed live to reviewers elsewhere, with its sound and the timecode burnt in. They watch in Montage (File › Watch Remote Review…, which can send notes back as markers) or any player that reads SRT, such as FFmpeg&apos;s ffplay; or in any web browser, from a link to a page this computer serves, where they type notes and draw on the picture. Over SRT the stream is encrypted with the passphrase, and in a browser everything is (HTTPS and WebRTC). The passphrase is kept in Montage&apos;s settings on this computer.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Программа была прямой трансляцией для рецензентов, с её звуком и сжег код времени. Они смотрят в Монтаж (File β Weat Dileting Review..., который может отправить ноты обратно в качестве маркеров) или любой игрок, который читает SRT, например FFmpeg&apos;s sechplay; или в любом веб-браузере, от ссылки на страницу, которую обслуживает этот компьютер, где они печатают ноты и рисуют на картинке. По SRT поток зашифрован парфоллом, и в браузере все (HTTPS и WebRTC). Переговорка хранится в настройках Монтаж на этом компьютере.</translation>
     </message>
     <message>
         <source>In Montage or an SRT player</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">В Монтаже или игрок SRT</translation>
     </message>
     <message>
         <source>In any web browser</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">В любом веб-браузере</translation>
     </message>
     <message>
         <source>Viewers watch:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Видеосмотрители:</translation>
     </message>
     <message>
         <source>None: one Montage makes for this computer</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Нет: один Монтаж делает для этого компьютера</translation>
     </message>
     <message>
         <source>A certificate (PEM) for this computer&apos;s name, such as one from your own domain, so browsers trust the page without a warning. Without one, reviewers accept Montage&apos;s own once.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сертификат (PEM) для имени этого компьютера, например, сертификат от вашего собственного домена, поэтому браузеры доверяют странице без предупреждения.</translation>
     </message>
     <message>
         <source>Certificate:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Свидетельство:</translation>
     </message>
     <message>
         <source>The certificate&apos;s private key (PEM)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Частный ключ сертификата (PEM)</translation>
     </message>
     <message>
         <source>Private key:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Частный ключ:</translation>
     </message>
     <message>
         <source>None (viewers on this network, or reaching this computer&apos;s port)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Нет (видеозрители в этой сети или до порта компьютера)</translation>
     </message>
     <message>
         <source>STUN and TURN servers that help viewers on other networks reach this computer, separated by spaces: stun:host:3478, turn:user:password@host:3478. None is used unless named here.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Серверы STUN и TURN, которые помогают зрителям на других сетях, достигают этого компьютера, разделённого пространствами: оглушение: оглушение: приз:3478, поворот: пользователь: парсворд@host:3478.</translation>
     </message>
     <message>
         <source>ICE servers:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">серверы ICE:</translation>
     </message>
     <message>
         <source>Viewers at once:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Просмотры:</translation>
     </message>
     <message>
         <source>H.264 (every browser)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">H.264 (каждый браузер)</translation>
     </message>
     <message>
         <source>AV1, where the browser plays it</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">AV1, где браузер играет его</translation>
     </message>
     <message>
         <source>HEVC, where the browser plays it</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">ГЭВК, где браузер играет его</translation>
     </message>
     <message>
         <source>https://0.0.0.0:8443 serves the page on every network address of this computer; the picture goes out over UDP on the same port number</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">https://0,0.0,0:8443 обслуживает страницу на каждом сетевом адресе этого компьютера; фотография размещается по UDP на одном и том же номере порта</translation>
     </message>
     <message>
         <source>Reviewers open %1 in a web browser and give the passphrase %2. Notes and drawings they add come back as markers at the frame they saw.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Откройте %1 в веб-браузере и дайте пароль %2. Заметки и рисунки, которые они добавляют, возвращаются как маркеры в рамке, которую они видели.</translation>
     </message>
     <message>
         <source> The browser warns about Montage&apos;s own certificate the first time: they go on to the page.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished"> Брокер предупреждает о собственном сертификате Монтаж в первый раз: они идут на страницу.</translation>
     </message>
     <message>
         <source>None</source>
@@ -33230,43 +33623,43 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>TURN relay:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Электура турнирного типа:</translation>
     </message>
     <message>
         <source>User name</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Имя пользователя</translation>
     </message>
     <message>
         <source>Password</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Пароль</translation>
     </message>
     <message>
         <source>Relay login:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сброс:</translation>
     </message>
     <message>
         <source>Everything through the relay (never directly)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Все, что проходит через реле (никогда непосредственно)</translation>
     </message>
     <message>
         <source>Full, half and quarter size</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Полноразмерные, полу- и квартальные</translation>
     </message>
     <message>
         <source>Full and half size</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Полно и пополам</translation>
     </message>
     <message>
         <source>Full size only</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Только полный размер</translation>
     </message>
     <message>
         <source>The picture encoded at each size at once; each viewer is moved between them as their own connection allows</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Картинка закодирована в каждом размере одновременно; каждый зритель перемещается между ними, как это позволяет их собственное соединение</translation>
     </message>
     <message>
         <source>Sizes:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Размеры:</translation>
     </message>
     <message>
         <source>HDR to browsers that show it (SDR to the rest)</source>
@@ -33274,79 +33667,79 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>An HDR sequence (PQ or HLG) goes as 10-bit HDR to browsers that say they decode it, and tone mapped to Rec. 709 as the viewer shows it to the rest</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Последовательность ДРЧ (PQ или HLG) попадает в виде 10-битного ДРЧ-бюро браузера, который говорит, что они декодируют его, и тон, отображаемый на рек. 709, как зритель показывает его остальному</translation>
     </message>
     <message>
         <source>VP9, where the browser plays it</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">VP9, где браузер играет его</translation>
     </message>
     <message>
         <source> Their pictures go through the relay %1, never directly.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished"> Их фотографии проходят через реле %1, никогда напрямую.</translation>
     </message>
     <message>
         <source> Their browsers are given the relay %1 for when nothing gets through directly.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished"> Их браузеры получают реле %1, когда ничего не проходит напрямую.</translation>
     </message>
     <message>
         <source> From another network they need TCP and UDP port %1 forwarded here, or a TURN relay or ICE server named above.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished"> Из другой сети им нужны TCP и UDP порт %1, или TURN-реле или сервер ICE, названный выше.</translation>
     </message>
     <message>
         <source>In place of a login</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Вместо входа в систему</translation>
     </message>
     <message>
         <source>Link works for 1 hour</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ссылка работает в течение 1 часа</translation>
     </message>
     <message>
         <source>Link works for 8 hours</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Связь работает 8 часов</translation>
     </message>
     <message>
         <source>Link works for 1 day</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Связи работают в течение 1 дня</translation>
     </message>
     <message>
         <source>Link works for 1 week</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Связи работают в течение 1 недели</translation>
     </message>
     <message>
         <source>Link works for 30 days</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Связи работают 30 дней</translation>
     </message>
     <message numerus="yes">
         <source>Link works for %n second(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Ссылка работает в %n секунд</numerusform>
+            <numerusform>Ссылка работает в %n секунд</numerusform>
+            <numerusform>Ссылка работает в %n секунд</numerusform>
         </translation>
     </message>
     <message>
         <source>Relay secret:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Секрет релей:</translation>
     </message>
     <message>
         <source>The secret your relay shares with Montage, for a relay set to make its logins from a shared secret. Each review then has a login of its own, which reviewers&apos; pages are given instead of one that lasts, and the review link and that login end after the time chosen: nobody new gets in, and anyone still watching is told the link has expired.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Секрет, который вы делите с Монтажом, для реле, чтобы сделать его вход из общего секрета. Каждый обзор имеет свой собственный сайт, который даётся страницам рецензии, а не то, что длится, и ссылка для просмотра и что вход вход заканчивается после выбранного времени: никто не входит в новый сайт, и кто еще смотрит, сообщается, что ссылка истекла.</translation>
     </message>
     <message>
         <source>A TURN relay you run (turn:host:3478, turn:host:3478?transport=tcp over TCP, or turns:host:5349 over TLS; an IPv6 address goes in square brackets), for viewers whose networks let nothing through directly. Reviewers&apos; pages are given it, with its user name and password, once they give the passphrase.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Перевозка: приём: 3478? Перевозка = Tcp по TCP, или повороты: приём:5349 по TLS; адрес IPv6 заключен в квадратные скобки) для зрителей, чьи сети не пропускают ничего напрямую.</translation>
     </message>
     <message>
         <source>Checked against this computer&apos;s trusted certificates</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Проверили на основе доверенных сертификатов этого компьютера</translation>
     </message>
     <message>
         <source>For a relay reached over TLS (turns:) with a certificate of its own making: the certificate&apos;s SHA-256 fingerprint. Montage then takes that certificate and no other, whoever signed it.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Для реле, подаваемого через TLS (обратно:) с сертификатом, выданным самим сертификатом: отпечатки пальцев SHA-256.</translation>
     </message>
     <message>
         <source>Relay certificate:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сертификат об отставке:</translation>
     </message>
     <message>
         <source>Reviewer</source>
@@ -33354,7 +33747,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Watching</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Смотреть</translation>
     </message>
     <message>
         <source>Picture</source>
@@ -33362,47 +33755,47 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Bring Everyone Back</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Верните всех обратно</translation>
     </message>
     <message>
         <source>Every reviewer holding a frame, or away from the page, is shown the live picture again; a note they are writing stays on its frame</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Каждый просмотрер, имеющий рамку или вдали от страницы, снова показывает картинку в прямом эфире; записка, которую они пишут, остается на рамке</translation>
     </message>
     <message>
         <source>Another player</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Другой игрок</translation>
     </message>
     <message>
         <source>Following</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ниже</translation>
     </message>
     <message numerus="yes">
         <source> for %n s</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform> для %n с</numerusform>
+            <numerusform> для %n с</numerusform>
+            <numerusform> для %n с</numerusform>
         </translation>
     </message>
     <message>
         <source>Away: the page is hidden</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Отойти: страница спрятана</translation>
     </message>
     <message>
         <source>Away: the picture is scrolled out of view</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Отойти: картина прокручена вне поля зрения</translation>
     </message>
     <message>
         <source>Holding a frame</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Держать раму</translation>
     </message>
     <message>
         <source>Holding %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Держать %1</translation>
     </message>
     <message>
         <source>%1 × %2</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 × %2</translation>
     </message>
     <message>
         <source>HDR</source>
@@ -33410,11 +33803,11 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Bring Back</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Верните</translation>
     </message>
     <message>
         <source>Show this reviewer the live picture again</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Покажите снова этот обзорор живой картинке</translation>
     </message>
 </context>
 <context>
@@ -33485,7 +33878,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message>
         <source>A folder every computer reaches (a network share); start a render node on each with
 montage-cli node &lt;folder&gt;</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Папка, которую доходит каждый компьютер (сеть, разделяемая на одну); запуск model на каждой с монтажным узлом-кли &lt;folder&gt;</translation>
     </message>
     <message>
         <source>Farm Job</source>
@@ -33562,9 +33955,9 @@ montage-cli node &lt;folder&gt;</source>
     <message numerus="yes">
         <source>%n node(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n узлы</numerusform>
+            <numerusform>%n узлы</numerusform>
+            <numerusform>%n узлы</numerusform>
         </translation>
     </message>
     <message>
@@ -33581,54 +33974,54 @@ montage-cli node &lt;folder&gt;</source>
     </message>
     <message>
         <source>Whole</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Весь</translation>
     </message>
     <message>
         <source> segments</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished"> сегменты</translation>
     </message>
     <message>
         <source>Split a job sent to the farm into segments (at cuts near equal lengths) that several nodes
 render at once, then one joins: ProRes, DNxHR and FFV1 frame for frame, H.264, H.265 and AV1
 with rate control per segment, and image sequences. The sound is rendered once, by the node that joins.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Разделить работу, направленную ферме на сегменты (при близком расстоянии отрезков), которые несколько узлов произносят одновременно, затем один соединяется: ProRes, DNxHR и FFV1 для рамы, H.264, H.265 и AV1 с контрольным расходом на сегмент и последовательностями изображений. Звук передается один раз, узлом, который соединяет.</translation>
     </message>
     <message>
         <source>Cancel Job</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Отмена задания</translation>
     </message>
     <message>
         <source>Stop the picked job (the others go on), or set a waiting one aside</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Остановите выбранную работу (другие идите дальше) или отложите ожидание</translation>
     </message>
     <message>
         <source>Render </source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Редактор </translation>
     </message>
     <message>
         <source> at once</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished"> немедленно</translation>
     </message>
     <message>
         <source>How many jobs render side by side (each with its own progress and cancel); also how many
 background calls MCP runs at once</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сколько рабочих мест движутся бок о бок (каждый с собственным прогрессом и отменён); также сколько фоновых звонков MCP распространяется одновременно</translation>
     </message>
     <message>
         <source>Waiting (stopped part way: renders again)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ожидание (остановить частично: снова)</translation>
     </message>
     <message>
         <source>Background Task</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Справочная информация</translation>
     </message>
     <message>
         <source>Pause</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Приостановить</translation>
     </message>
     <message>
         <source>Hold the picked task where it is, or let it go on</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Держи выбранное задание где оно находится, или пусть оно продолжается</translation>
     </message>
     <message>
         <source>Move Up</source>
@@ -33636,23 +34029,23 @@ background calls MCP runs at once</source>
     </message>
     <message>
         <source>Run the picked waiting task before the one above it</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Займись выбором задачи ожидания, прежде чем она над ней</translation>
     </message>
     <message>
         <source>Stop Task</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Остановить задачу</translation>
     </message>
     <message>
         <source>Stop the picked task: nothing is changed</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Остановить выбранное задание: ничего не меняется</translation>
     </message>
     <message>
         <source>Apply Result</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Применить результат</translation>
     </message>
     <message>
         <source>A result kept because the project changed while its task ran: apply it now, as one undo step</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Результат остался, потому что проект изменился, пока его задача была выполнена: применять его сейчас, как шаг назад</translation>
     </message>
     <message>
         <source>Discard</source>
@@ -33660,27 +34053,56 @@ background calls MCP runs at once</source>
     </message>
     <message>
         <source>Set the picked result aside</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Отключить выбранный результат</translation>
     </message>
     <message>
         <source>The result could not be applied to the project as it is now</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Результаты не могут быть применены к проекту в его нынешнем виде</translation>
     </message>
     <message>
         <source>Result kept: %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Результат сохранен: %1</translation>
     </message>
     <message>
         <source>Paused at %1%</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Отложено на %1%</translation>
     </message>
     <message>
         <source>%1%</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1%</translation>
     </message>
     <message>
         <source>Resume</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Повторяю</translation>
+    </message>
+    <message>
+        <source>Farm Server…</source>
+        <translation type="unfinished">Фермер-сервер…</translation>
+    </message>
+    <message>
+        <source>A farm server&apos;s job database on the local network, started on one computer with
+montage-cli farm-server --database FILE, which prints its address with its key</source>
+        <translation type="unfinished">База данных о рабочих местах в сети, размещенной на фермах, была создана на одном компьютере с сервером монтаж-кли-фермер -- база данных ФИЛЕ, который печатает свой адрес с помощью ключа</translation>
+    </message>
+    <message>
+        <source>Render Farm Server</source>
+        <translation type="unfinished">Сервер фермы</translation>
+    </message>
+    <message>
+        <source>The farm server&apos;s address (montage-farm://KEY@host:port):</source>
+        <translation type="unfinished">Адрес сервера фермы (монтаж-фермерское хозяйство:</translation>
+    </message>
+    <message>
+        <source>A farm server&apos;s address starts with montage-farm://</source>
+        <translation type="unfinished">Адрес сервера фермы начинается с монтаж-фермера</translation>
+    </message>
+    <message>
+        <source>Farm server: %1</source>
+        <translation type="unfinished">Фермерский сервер: %1</translation>
+    </message>
+    <message>
+        <source>Waiting: %1</source>
+        <translation type="unfinished">Ожидание: %1</translation>
     </message>
 </context>
 <context>
@@ -33764,9 +34186,9 @@ background calls MCP runs at once</source>
     <message numerus="yes">
         <source>%n frame(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n</numerusform>
+            <numerusform>%n</numerusform>
+            <numerusform>%n</numerusform>
         </translation>
     </message>
     <message>
@@ -33877,11 +34299,11 @@ background calls MCP runs at once</source>
     <name>montage::SampleProject</name>
     <message>
         <source>Morning</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Доброе утро</translation>
     </message>
     <message>
         <source>Snowfall</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Снег</translation>
     </message>
     <message>
         <source>Sparks</source>
@@ -33889,19 +34311,19 @@ background calls MCP runs at once</source>
     </message>
     <message>
         <source>The shot %1 could not be made: %2</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Невозможно сделать снимок %1: %2</translation>
     </message>
     <message>
         <source>%1 could not be written</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 не может быть написан</translation>
     </message>
     <message>
         <source>%1 could not be made</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 не удалось сделать</translation>
     </message>
     <message>
         <source>The shot %1 could not be read back</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Снимок %1 не мог быть снят обратно</translation>
     </message>
     <message>
         <source>Stopped</source>
@@ -33909,15 +34331,15 @@ background calls MCP runs at once</source>
     </message>
     <message>
         <source>Music bed</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Музыкальная кровать</translation>
     </message>
     <message>
         <source>Sample cut</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Отрубы</translation>
     </message>
     <message>
         <source>A day in colour</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">День цвета</translation>
     </message>
 </context>
 <context>
@@ -33936,15 +34358,15 @@ background calls MCP runs at once</source>
     </message>
     <message>
         <source>Computer keys</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Компьютерные ключи</translation>
     </message>
     <message>
         <source>Z to M play C3 to B3 (S, D, G, H, J the sharps); Q to P play C4 to E5</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Z-M играет C3-B3 (S, D, G, H, J, пики); Q-P играет C4-E5</translation>
     </message>
     <message>
         <source>Velocity:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Скорость:</translation>
     </message>
     <message>
         <source>Key</source>
@@ -33956,7 +34378,7 @@ background calls MCP runs at once</source>
     </message>
     <message>
         <source>Sounds</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Звуки</translation>
     </message>
     <message>
         <source>Gain (dB)</source>
@@ -33964,15 +34386,15 @@ background calls MCP runs at once</source>
     </message>
     <message>
         <source>Attack (s)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Атака (s)</translation>
     </message>
     <message>
         <source>Release (s)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Выпуск (s)</translation>
     </message>
     <message>
         <source>One-shot</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Один выстрел</translation>
     </message>
     <message>
         <source>Choke</source>
@@ -33980,23 +34402,23 @@ background calls MCP runs at once</source>
     </message>
     <message>
         <source>Pitch ±</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Тушка ±</translation>
     </message>
     <message>
         <source>Level ±</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Уровень ±</translation>
     </message>
     <message>
         <source>Add Sounds…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Добавить звуки…</translation>
     </message>
     <message>
         <source>Split by Onsets…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Разделённый на Opsets…</translation>
     </message>
     <message>
         <source>Cut a recording of hits onto successive keys from the one selected</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Вырезать запись зажатий на последовательные ключи из выбранного ключа</translation>
     </message>
     <message>
         <source>Remove</source>
@@ -34008,15 +34430,15 @@ background calls MCP runs at once</source>
     </message>
     <message>
         <source>Voice Again</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Голос снова</translation>
     </message>
     <message>
         <source>Render the pass&apos;s notes again through the slots as they are now</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Опять же, отправь ноты пропуска через слоты, как сейчас</translation>
     </message>
     <message>
         <source>Add Sounds</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Добавить звуки</translation>
     </message>
     <message>
         <source>Sounds (*.wav *.aif *.aiff *.flac *.mp3 *.ogg *.m4a *.caf);;All files (*)</source>
@@ -34024,67 +34446,67 @@ background calls MCP runs at once</source>
     </message>
     <message>
         <source>Split by Onsets</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Разделенные на выключатели</translation>
     </message>
     <message>
         <source>Remove Sampler Slot</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Удалить слот выборки</translation>
     </message>
     <message>
         <source>Not found: %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Не найден: %1</translation>
     </message>
     <message>
         <source>%1 (%2 notes)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 (%2 ноты)</translation>
     </message>
     <message>
         <source>Sampler Slot</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Слот для отбора проб</translation>
     </message>
     <message>
         <source>Add Sampler Sounds</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Добавить звуки от выборки</translation>
     </message>
     <message>
         <source>Cannot read %1: %2</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Невозможно прочитать %1: %2</translation>
     </message>
     <message numerus="yes">
         <source>%n hit(s) on keys from %1</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n загрузок ключей из %1</numerusform>
+            <numerusform>%n загрузок ключей из %1</numerusform>
+            <numerusform>%n загрузок ключей из %1</numerusform>
         </translation>
     </message>
     <message>
         <source>Record Sampler Pass</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Пропуск для регистрации</translation>
     </message>
     <message numerus="yes">
         <source>%n note(s) recorded to %1</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n записей в %1</numerusform>
+            <numerusform>%n записей в %1</numerusform>
+            <numerusform>%n записей в %1</numerusform>
         </translation>
     </message>
     <message>
         <source>Voice Pass Again</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Голос снова проходит</translation>
     </message>
     <message>
         <source>No MIDI input %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Нет ввода MIDI %1</translation>
     </message>
     <message>
         <source>Cannot open %1: %2</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Невозможно открыть %1: %2</translation>
     </message>
     <message>
         <source>Velocity Curve</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Кривая скорости</translation>
     </message>
     <message>
         <source>Output</source>
@@ -34092,75 +34514,75 @@ background calls MCP runs at once</source>
     </message>
     <message>
         <source>One Clip a Hit</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Один удар</translation>
     </message>
     <message>
         <source>Place each pass recorded as a clip for each note, cut where the next note falls</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Установить каждый пропуск, записанный как клип для каждой ноты, срезать где следующая нотка падает</translation>
     </message>
     <message>
         <source>Sampler: One Clip a Hit</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Образец: один удар с проскальзыванием</translation>
     </message>
     <message>
         <source>As Played</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Как сыграно</translation>
     </message>
     <message>
         <source>Soft</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Мягкие</translation>
     </message>
     <message>
         <source>Hard</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Твердо</translation>
     </message>
     <message>
         <source>Drawn</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Рисовать</translation>
     </message>
     <message>
         <source>Drawn through %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Просмотр %1</translation>
     </message>
     <message>
         <source>This Track</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Этот путь</translation>
     </message>
     <message>
         <source>The selected slot&apos;s velocity curve: press to add a point, drag to move one, double-click to remove one</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Выбранная кривая скорости слота: нажмите для добавления точки, тяните для перемещения, двойной щелчок для удаления одной</translation>
     </message>
     <message>
         <source>Clock:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Часы:</translation>
     </message>
     <message>
         <source>Tempo</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Темпо</translation>
     </message>
     <message>
         <source>MIDI Clock</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Время</translation>
     </message>
     <message>
         <source>What slots set to play on the beat follow: a tempo from the sequence&apos;s start, or the MIDI input&apos;s clock</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Что же можно сделать для игры в бите: темп от начала последовательности, или часы ввода MIDI</translation>
     </message>
     <message>
         <source> BPM</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished"> РПБ</translation>
     </message>
     <message>
         <source>Device Out</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Устройство выключено</translation>
     </message>
     <message>
         <source>On the Beat</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">В битве</translation>
     </message>
     <message>
         <source>Sampler Clock</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">3.3.2.5 Часы отбора проб</translation>
     </message>
     <message>
         <source>Mix</source>
@@ -34168,11 +34590,11 @@ background calls MCP runs at once</source>
     </message>
     <message>
         <source>Out %1-%2</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Выходит %1 %2</translation>
     </message>
     <message>
         <source>1/16</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">1/16</translation>
     </message>
     <message>
         <source>1/8</source>
@@ -34180,89 +34602,89 @@ background calls MCP runs at once</source>
     </message>
     <message>
         <source>Beat</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Побить</translation>
     </message>
     <message>
         <source>2 Beats</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">2 бита</translation>
     </message>
     <message>
         <source>Bar of 4</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Коллегия адвокатов 4</translation>
     </message>
     <message>
         <source>%1 Beats</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1</translation>
     </message>
 </context>
 <context>
     <name>montage::SceneViewPanel</name>
     <message>
         <source>What is seen through the same kind of camera is in one scene: the scene&apos;s camera, a solve, or a file&apos;s camera</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">То, что видно с помощью одной и той же камеры, находится в одной сцене: камера сцены, решение или камера файла</translation>
     </message>
     <message>
         <source>Frame all</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Вся основа</translation>
     </message>
     <message>
         <source>Aim the view at everything in the scene (F)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Цельсь в все, что есть на месте преступления (F)</translation>
     </message>
     <message>
         <source>Drag to orbit, middle-drag or Alt-drag to pan, scroll to zoom; drag an item to move it (Shift: along the ground)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Перетащить на орбиту, средний драг или Альт-драг на сковородку, прокрутить до увеличения; перетащить предмет для перемещения (Шифт: вдоль земли)</translation>
     </message>
     <message>
         <source>The scene&apos;s camera</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Камера сцены</translation>
     </message>
     <message>
         <source>The solve on V%1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Решение на V %1</translation>
     </message>
     <message>
         <source>The camera in %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Камера в %1</translation>
     </message>
     <message>
         <source>Nothing in 3D here: add a 3D Layer, a 3D Model or a Camera, or solve a camera with the 3D Camera Tracker</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ничего в 3D здесь: добавить 3D слоя, 3D модель или камеру, или открыть камеру с 3D камеры Трекера</translation>
     </message>
     <message numerus="yes">
         <source>%n solved point(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n решённые точки</numerusform>
+            <numerusform>%n решённые точки</numerusform>
+            <numerusform>%n решённые точки</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>%n item(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n</numerusform>
+            <numerusform>%n</numerusform>
+            <numerusform>%n</numerusform>
         </translation>
     </message>
     <message>
         <source>Move in the 3D scene</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Двигайся в 3D-сцену</translation>
     </message>
     <message>
         <source>It cannot be moved there</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Его нельзя туда перенести</translation>
     </message>
 </context>
 <context>
     <name>montage::ScopeGrading</name>
     <message>
         <source>No clip at the playhead to grade</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Нет клипа в плей-хеде в класс</translation>
     </message>
     <message>
         <source>Grade on the Scopes</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Класс в пределах</translation>
     </message>
 </context>
 <context>
@@ -34390,7 +34812,7 @@ works on, in its working space; read when the playhead stops</source>
     </message>
     <message>
         <source>; %1 % outside Rec.709, %2 % outside P3</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">; %1 % вне зоны действия резолюции 709, %2 % вне С3</translation>
     </message>
     <message>
         <source>No signal</source>
@@ -34410,13 +34832,13 @@ works on, in its working space; read when the playhead stops</source>
     </message>
     <message>
         <source>Outside Rec.709 %1 % · P3 %2 %</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Наружная часть резолюции 709 %1 % · P3 %2 %</translation>
     </message>
     <message>
         <source>Drag a trace up or down to grade it: lift in the shadows, gamma in the mid-tones, gain in the highlights
 (the waveform moves all three channels, a parade panel its own); drag on the vectorscope to move the colour
 wheel of the colours pressed. Escape gives a drag up.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Перетащить след или вниз, чтобы оценить его: подниматься в тени, гамма в середине тона, получать в основных моментах (форма волны двигается по всем трем каналам, парадная панель - свой собственный); тянуть на векторный телескоп, чтобы двигать цветное колесо выжатых цветов. Побег вызывает притяжение.</translation>
     </message>
 </context>
 <context>
@@ -34515,7 +34937,7 @@ wheel of the colours pressed. Escape gives a drag up.</source>
     </message>
     <message>
         <source>a panel opening again runs no tools: call montage.panel before any</source>
-        <translation type="unfinished">- в начале панели нет инструментов: вызов монтирования</translation>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>the project the script was running on was closed</source>
@@ -34531,7 +34953,7 @@ wheel of the colours pressed. Escape gives a drag up.</source>
     </message>
     <message>
         <source>Install Packages</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Упаковки</translation>
     </message>
     <message>
         <source>%1 needs these Python packages, installed into an environment of its own (the computer&apos;s Python and other scripts are left as they are):
@@ -34539,7 +34961,7 @@ wheel of the colours pressed. Escape gives a drag up.</source>
 %2
 
 Install them now?</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 нуждается в этих пакетах Python, установленных в собственной среде (Python и другие сценарии компьютера остаются в том виде, в каком они есть): %2 Устанавливайте сейчас?</translation>
     </message>
 </context>
 <context>
@@ -34583,9 +35005,9 @@ Neither did I.</source>
     <message numerus="yes">
         <source>The %n clip(s) selected in the bin</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n обоймы, выбранные в корзине</numerusform>
+            <numerusform>%n обоймы, выбранные в корзине</numerusform>
+            <numerusform>%n обоймы, выбранные в корзине</numerusform>
         </translation>
     </message>
     <message>
@@ -34651,9 +35073,9 @@ Neither did I.</source>
     <message numerus="yes">
         <source>  (%n extra word(s))</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>  (%n дополнительные слова)</numerusform>
+            <numerusform>  (%n дополнительные слова)</numerusform>
+            <numerusform>  (%n дополнительные слова)</numerusform>
         </translation>
     </message>
     <message>
@@ -34667,9 +35089,9 @@ Neither did I.</source>
     <message numerus="yes">
         <source>Found %1 of %n line(s).</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Найден %1 из %n строк.</numerusform>
+            <numerusform>Найден %1 из %n строк.</numerusform>
+            <numerusform>Найден %1 из %n строк.</numerusform>
         </translation>
     </message>
 </context>
@@ -34677,7 +35099,7 @@ Neither did I.</source>
     <name>montage::ScriptTwoUpView</name>
     <message>
         <source>Two-Up</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Дважды вверх</translation>
     </message>
     <message>
         <source>Play</source>
@@ -34685,11 +35107,11 @@ Neither did I.</source>
     </message>
     <message>
         <source>Sound: Left</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Звуковой звук: левый</translation>
     </message>
     <message>
         <source>Which take is heard</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Что будет услышано</translation>
     </message>
     <message>
         <source>Close</source>
@@ -34697,7 +35119,7 @@ Neither did I.</source>
     </message>
     <message>
         <source>Sound: Right</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Звуковой звук: правый</translation>
     </message>
     <message>
         <source>Stop</source>
@@ -34708,11 +35130,11 @@ Neither did I.</source>
     <name>montage::SelfTestDialog</name>
     <message>
         <source>Hardware Self-Test</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Самоиспытание аппаратного обеспечения</translation>
     </message>
     <message>
         <source>Measures what this computer does with Montage: how fast each codec plays at the size chosen, what the HDR viewer shows on this display, the audio device&apos;s round trip and the control surfaces found. The report can be saved and attached to an issue.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Измеряйте, что этот компьютер делает с Монтаж: как быстро каждый кодек играет в выбранном размере, что зритель ДРЧ показывает на этом дисплее, круглосуточный ход аудиоприбора и найденные контрольные поверхности. Отчет можно сохранить и прикрепить к номеру.</translation>
     </message>
     <message>
         <source>UHD (3840 x 2160)</source>
@@ -34724,27 +35146,27 @@ Neither did I.</source>
     </message>
     <message>
         <source>Playback of each codec</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Воспроизведение каждого кодаc</translation>
     </message>
     <message>
         <source>Audio round trip</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Звуковая поездка в круглосуточную поездку</translation>
     </message>
     <message>
         <source>Send a click to measure it (connect output 1 to input 1 with a cable first)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Отправить щелчок для измерения (связь вывода 1 с входом 1 с кабельным устройством)</translation>
     </message>
     <message>
         <source>Control surfaces</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Контрольные поверхности</translation>
     </message>
     <message>
         <source>Picture size:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Размер картины:</translation>
     </message>
     <message>
         <source>Measure:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Мера:</translation>
     </message>
     <message>
         <source>Run</source>
@@ -34756,7 +35178,7 @@ Neither did I.</source>
     </message>
     <message>
         <source>Save Report…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сохранить отчет…</translation>
     </message>
     <message>
         <source>Copy</source>
@@ -34768,43 +35190,43 @@ Neither did I.</source>
     </message>
     <message>
         <source>Save Self-Test Report</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сохранить отчет о самоиспытании</translation>
     </message>
     <message>
         <source>Text files (*.txt)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Текстовые файлы (*.txt)</translation>
     </message>
     <message>
         <source>Report saved to %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сохранённый отчет в %1</translation>
     </message>
     <message>
         <source>Starting</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Начало работы</translation>
     </message>
     <message>
         <source>Stopping</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Остановить</translation>
     </message>
     <message>
         <source>Playing the %1 clip in a Program monitor</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Воспроизведение клипа %1 в программном мониторе</translation>
     </message>
     <message>
         <source>Measuring the audio round trip</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Измерение звука круговой поездки</translation>
     </message>
     <message>
         <source>Looking for control surfaces</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Поиск контрольных поверхностей</translation>
     </message>
     <message>
         <source>Asking the HDR viewer what it shows</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Спросить зрителя ДРЧ, что он показывает</translation>
     </message>
     <message>
         <source>Montage HDR check</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Проверка ДРЧ по Монтаж</translation>
     </message>
     <message>
         <source>Stopped</source>
@@ -35190,44 +35612,44 @@ View › Stereo 3D chooses what the viewer shows; exports are side by side unles
     </message>
     <message>
         <source>Centre %1 dB</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Центр %1 dB</translation>
     </message>
     <message>
         <source>Centre off</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Центр</translation>
     </message>
     <message>
         <source>Surrounds %1 dB</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Круглосуточные %1 dB</translation>
     </message>
     <message>
         <source>Surrounds off</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Окружающие</translation>
     </message>
     <message>
         <source>Downmix not stated</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Не указано</translation>
     </message>
     <message>
         <source>Lo/Ro preferred</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Lo/Ro предпочитает</translation>
     </message>
     <message>
         <source>Lt/Rt preferred</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Предпочтитель-ный показатель Lt/Rt</translation>
     </message>
     <message>
         <source>How a surround mix folds down to stereo: as Montage plays it in stereo, and as AC-3 and E-AC-3
 exports tell decoders to (with the downmix a decoder should prefer)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Как окружающий смесь складывается в стерео: как Монтаж играет в стерео, и как экспорт AC-3 и E-AC-3 говорит декодерам (с сбавкой декодер должен быть более предпочтительным)</translation>
     </message>
     <message>
         <source>Stereo downmix:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Стерео-депрессант:</translation>
     </message>
     <message>
         <source>Mix level not stated</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Уровень смеси не указан</translation>
     </message>
     <message>
         <source> dB SPL</source>
@@ -35235,40 +35657,40 @@ exports tell decoders to (with the downmix a decoder should prefer)</source>
     </message>
     <message>
         <source>Room not stated</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Комната не указана</translation>
     </message>
     <message>
         <source>Large room (dubbing stage)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Большая комната (сцена закупорки)</translation>
     </message>
     <message>
         <source>Small room (flat monitor)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Маленькая комната (плоский монитор)</translation>
     </message>
     <message>
         <source>Stated in AC-3 and E-AC-3 exports: the peak level the mix was monitored at, and the room it was mixed in</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Указанное в экспорте АС-3 и Е-АС-3: пиковый уровень, на котором осуществлялся мониторинг, и зал, в котором он был смешан,</translation>
     </message>
     <message>
         <source>Production:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Производство:</translation>
     </message>
     <message>
         <source>The shutter new transforms, Motion Blurs and titles&apos; letters are blurred through, in degrees
 of a frame (180° is open for half of it)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Новые затворы, пятна движения и буквы заголовков размыты в градусах рамы (180°)</translation>
     </message>
     <message>
         <source>Shutter angle:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Угол кишечника:</translation>
     </message>
     <message>
         <source>Ambisonics (fourth order, 25 channels)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Эмбриологическая техника (четвертый порядок, 25 каналов)</translation>
     </message>
     <message>
         <source>Ambisonics (fifth order, 36 channels)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Эмбизоны (пятый порядок, 36 каналов)</translation>
     </message>
 </context>
 <context>
@@ -35348,9 +35770,9 @@ of a frame (180° is open for half of it)</source>
     <message numerus="yes">
         <source>%1 of %n recording(s) transcribed.</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%1 от %n записей транскрибровано.</numerusform>
+            <numerusform>%1 от %n записей транскрибровано.</numerusform>
+            <numerusform>%1 от %n записей транскрибровано.</numerusform>
         </translation>
     </message>
     <message>
@@ -35364,9 +35786,9 @@ of a frame (180° is open for half of it)</source>
     <message numerus="yes">
         <source>%1 of %n recording(s) indexed for their sound.</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%1 от %n записей индексированы для их звука.</numerusform>
+            <numerusform>%1 от %n записей индексированы для их звука.</numerusform>
+            <numerusform>%1 от %n записей индексированы для их звука.</numerusform>
         </translation>
     </message>
     <message>
@@ -35380,9 +35802,9 @@ of a frame (180° is open for half of it)</source>
     <message numerus="yes">
         <source>%1 of %n video(s) indexed.</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%1 от %n видео индексированных.</numerusform>
+            <numerusform>%1 от %n видео индексированных.</numerusform>
+            <numerusform>%1 от %n видео индексированных.</numerusform>
         </translation>
     </message>
     <message>
@@ -35410,23 +35832,23 @@ of a frame (180° is open for half of it)</source>
     </message>
     <message>
         <source>Looking through media for ideas</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Поиск идей в средствах массовой информации</translation>
     </message>
     <message>
         <source>Turns what is said into words, for ideas that tell the story.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Преобразует то, что сказано, в слова, для идей, которые рассказывают историю.</translation>
     </message>
     <message>
         <source>Describes each shot in a sentence, for themes and titles.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Описывает каждый выстрел в предложении, для тем и названий.</translation>
     </message>
     <message>
         <source>Finds shots by what they show, for ideas on one theme.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Находит снимки по тому, что они показывают, для идей по одной теме.</translation>
     </message>
     <message>
         <source>Names ideas and suggests themes in words.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Имена идей и предложения тем в словах.</translation>
     </message>
 </context>
 <context>
@@ -35437,15 +35859,15 @@ of a frame (180° is open for half of it)</source>
     </message>
     <message>
         <source>Save the video as a file for a phone, a wide screen or a square frame</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сохранить видео как файл для телефона, широкого экрана или квадратной рамы</translation>
     </message>
     <message>
         <source>Phone (vertical)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Телефон (вертикальный)</translation>
     </message>
     <message>
         <source>Widescreen</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Широкий экран</translation>
     </message>
     <message>
         <source>Square</source>
@@ -35453,39 +35875,39 @@ of a frame (180° is open for half of it)</source>
     </message>
     <message>
         <source>A tall 9:16 video, framed round each shot&apos;s subject</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Высокий видео 9:16, скрепленный вокруг предмета каждого выстрела</translation>
     </message>
     <message>
         <source>A wide 16:9 video</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Широкий видео 16:9</translation>
     </message>
     <message>
         <source>A square 1:1 video, framed round each shot&apos;s subject</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Видео в квадрате 1:1, скрепленное вокруг предмета каждого выстрела</translation>
     </message>
     <message>
         <source>There is nothing in the story to export yet</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">В истории нет ничего, что можно было бы экспортировать</translation>
     </message>
     <message>
         <source>Save the video</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сохранить видео</translation>
     </message>
     <message>
         <source>Video (*.mp4)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Видео (*.mp4)</translation>
     </message>
     <message>
         <source>Saving the video...</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сохранить видео...</translation>
     </message>
     <message>
         <source>The video could not be saved</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Видео не удалось сохранить</translation>
     </message>
     <message>
         <source>The video could not be saved: %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Видео не удалось сохранить: %1</translation>
     </message>
     <message>
         <source>Saved %1</source>
@@ -35504,23 +35926,23 @@ of a frame (180° is open for half of it)</source>
     <name>montage::SimpleMode</name>
     <message>
         <source>&amp;View</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Вид</translation>
     </message>
     <message>
         <source>&amp;Simple Mode</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Простой режим</translation>
     </message>
     <message>
         <source>Simple: your media, a player, the story row and ideas. Full: every panel and command.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Просто: ваши СМИ, игрок, сюжет и идеи. Полно: каждая панель и команда.</translation>
     </message>
     <message>
         <source>Simple or Full mode</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Простой или полный режим</translation>
     </message>
     <message>
         <source>Simple</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Просто</translation>
     </message>
     <message>
         <source>Full</source>
@@ -35528,39 +35950,39 @@ of a frame (180° is open for half of it)</source>
     </message>
     <message>
         <source>Simple mode</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Простой режим</translation>
     </message>
     <message>
         <source>Full mode</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Полный режим</translation>
     </message>
     <message>
         <source>Your media, a player, the story row and ideas</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Твои СМИ, игрок, сюжет и идеи</translation>
     </message>
     <message>
         <source>Every panel and command</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Каждая панель и команда</translation>
     </message>
     <message>
         <source>How would you like to start? You can switch at any time at the top right.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Вы можете поменяться в любое время на верхнем углу справа.</translation>
     </message>
     <message>
         <source>Just want to make a video?</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Просто снимать видео?</translation>
     </message>
     <message>
         <source>Simple: your media, a player, the story row and ideas</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Просто: ваши СМИ, игрок, сюжет и идеи</translation>
     </message>
     <message>
         <source>I know editing</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Я знаю, как это редактировать</translation>
     </message>
     <message>
         <source>Full: every panel and command</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Полная: каждая панель и команда</translation>
     </message>
     <message>
         <source>&amp;File</source>
@@ -35576,34 +35998,34 @@ of a frame (180° is open for half of it)</source>
     </message>
     <message>
         <source>&amp;Getting Started</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Начинается</translation>
     </message>
 </context>
 <context>
     <name>montage::SimpleView</name>
     <message>
         <source>Your media</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Твои СМИ</translation>
     </message>
     <message>
         <source>Drag a tile to the story row, or press Enter to add it to the end of the story</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Перетащить плитку в сюжетный ряд или нажать Enter чтобы добавить ее в конец истории</translation>
     </message>
     <message>
         <source>Add photos, videos and music, or drag them here from your computer.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Добавьте фотографии, видео и музыку, или вытащите их из компьютера.</translation>
     </message>
     <message>
         <source>Add photos, videos and music</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Добавить фотографии, видео и музыку</translation>
     </message>
     <message>
         <source>Choose files to add (Ctrl+I); you can also drag them onto your media</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Выберите файлы для добавления (Ctrl+I); вы также можете затащить их в ваши медиа</translation>
     </message>
     <message>
         <source>Player</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Игрок</translation>
     </message>
     <message>
         <source>Position</source>
@@ -35611,35 +36033,35 @@ of a frame (180° is open for half of it)</source>
     </message>
     <message>
         <source>Drag to move through the video</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Перетащить видео</translation>
     </message>
     <message>
         <source>Full screen</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Полный экран</translation>
     </message>
     <message>
         <source>Play full screen (Esc to come back)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Играть полный экран (вернись)</translation>
     </message>
     <message>
         <source>Ideas</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Идеи</translation>
     </message>
     <message>
         <source>Story row</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сюжетный ряд</translation>
     </message>
     <message>
         <source>Play / Pause</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Воспроизвести/</translation>
     </message>
     <message>
         <source>Add Photos, Videos and Music…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Добавить фотографии, видео и музыку…</translation>
     </message>
     <message>
         <source>Pause</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Приостановить</translation>
     </message>
     <message>
         <source>Play</source>
@@ -35647,11 +36069,11 @@ of a frame (180° is open for half of it)</source>
     </message>
     <message>
         <source>Pause (Space)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Приостановить (космическое пространство)</translation>
     </message>
     <message>
         <source>Play (Space)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Игра (Космос)</translation>
     </message>
     <message>
         <source>%1 of %2</source>
@@ -35659,14 +36081,14 @@ of a frame (180° is open for half of it)</source>
     </message>
     <message>
         <source>Add Photos, Videos and Music</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Добавить фотографии, видео и музыку</translation>
     </message>
     <message numerus="yes">
         <source>Added %n file(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Добавленные %n</numerusform>
+            <numerusform>Добавленные %n</numerusform>
+            <numerusform>Добавленные %n</numerusform>
         </translation>
     </message>
     <message>
@@ -35675,31 +36097,31 @@ of a frame (180° is open for half of it)</source>
     </message>
     <message>
         <source>Starter pack</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Стартер</translation>
     </message>
     <message>
         <source>Free music, sounds and title styles to use in your video</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Бесплатная музыка, звуки и стиль заголовков для вашего видео</translation>
     </message>
     <message>
         <source>Download the optional models (what is said, what each shot shows, titles in words) for more ideas</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Загрузить факультативные модели (что сказано, что показывает каждый снимок, заголовки в слове) для большего числа идей</translation>
     </message>
     <message>
         <source>Forget My Idea Preferences</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Забудь о моих идеях</translation>
     </message>
     <message>
         <source>What Montage learned from your choices of ideas is forgotten</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">То, что Монтаж узнал из твоего выбора идей, забыто</translation>
     </message>
     <message>
         <source>Get more ideas (%1)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Побольше идей (%1)</translation>
     </message>
     <message>
         <source>Get more ideas: download %1 of models</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Загрузить %1 моделей</translation>
     </message>
 </context>
 <context>
@@ -35775,9 +36197,9 @@ of a frame (180° is open for half of it)</source>
     <message numerus="yes">
         <source>%n item(s) match</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n позиции совпадают</numerusform>
+            <numerusform>%n позиции совпадают</numerusform>
+            <numerusform>%n позиции совпадают</numerusform>
         </translation>
     </message>
 </context>
@@ -35911,22 +36333,22 @@ Sounds Like: what it sounds like (&quot;a heavy wooden door creaking&quot;), by 
     <message numerus="yes">
         <source>%n sound(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n звуков</numerusform>
+            <numerusform>%n звуков</numerusform>
+            <numerusform>%n звуков</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source> in %n folder(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform> в %n папок</numerusform>
+            <numerusform> в %n папок</numerusform>
+            <numerusform> в %n папок</numerusform>
         </translation>
     </message>
     <message>
         <source> · reading the folders…</source>
-        <translation type="unfinished"> - чтение папок…</translation>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source> · listening %1 of %2</source>
@@ -36317,35 +36739,35 @@ Sounds Like: what it sounds like (&quot;a heavy wooden door creaking&quot;), by 
     </message>
     <message>
         <source>No bank %1 of angles here</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Нет банка %1 углов здесь</translation>
     </message>
     <message>
         <source>No angle on that key at the playhead</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Нет угла к ключу в плей-хеде</translation>
     </message>
     <message>
         <source>Readouts in feet and frames</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Прочитанные в ступнях и рамах</translation>
     </message>
     <message>
         <source>Readouts in timecode</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Зачитать в хронологическом коде</translation>
     </message>
     <message>
         <source>The media bin cannot be put in that order</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Не могу поставить в таком порядке мусор для СМИ</translation>
     </message>
     <message>
         <source>Move by %1 (DUR ENTER)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Перейти на %1 (DUR ENTER)</translation>
     </message>
     <message>
         <source>Go to %1 (DUR ENTER)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Перейти к %1 (DUR ENTER)</translation>
     </message>
     <message>
         <source>Timecode entry put away</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Загрузить запись с кода времени</translation>
     </message>
     <message>
         <source>Not a timecode: %1</source>
@@ -36357,7 +36779,7 @@ Sounds Like: what it sounds like (&quot;a heavy wooden door creaking&quot;), by 
     </message>
     <message>
         <source>At %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">В %1</translation>
     </message>
 </context>
 <context>
@@ -36396,9 +36818,9 @@ Sounds Like: what it sounds like (&quot;a heavy wooden door creaking&quot;), by 
     <message numerus="yes">
         <source>%n clip(s) selected</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n выбранные клипы</numerusform>
+            <numerusform>%n выбранные клипы</numerusform>
+            <numerusform>%n выбранные клипы</numerusform>
         </translation>
     </message>
     <message>
@@ -36410,46 +36832,46 @@ Sounds Like: what it sounds like (&quot;a heavy wooden door creaking&quot;), by 
     <name>montage::StartWindow</name>
     <message>
         <source>Welcome to Montage</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Добро пожаловать в Монтаж</translation>
     </message>
     <message>
         <source>Open a recent project</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Откройте недавно созданный проект</translation>
     </message>
     <message>
         <source>None yet</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Пока нет</translation>
     </message>
     <message>
         <source>Start a new project from a template</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Запустить новый проект из шаблона</translation>
     </message>
     <message>
         <source>Open the Sample Project</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Откройте образец проекта</translation>
     </message>
     <message>
         <source>A short project Montage makes on this computer from its own generators, titles and music, free to use</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Короткий проект Монтаж делает на этом компьютере из своих собственных генераторов, титулов и музыки, свободно пользоваться</translation>
     </message>
     <message>
         <source>Open Another Project…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Откройте другой проект…</translation>
     </message>
     <message>
         <source>New Empty Project</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Новый пустой проект</translation>
     </message>
     <message>
         <source>Show this window when Montage starts</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Показать окно, когда начинается Монтаж</translation>
     </message>
 </context>
 <context>
     <name>montage::StarterPackMenu</name>
     <message>
         <source>Starter pack</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Стартер</translation>
     </message>
     <message>
         <source>Music</source>
@@ -36457,7 +36879,7 @@ Sounds Like: what it sounds like (&quot;a heavy wooden door creaking&quot;), by 
     </message>
     <message>
         <source>Sounds</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Звуки</translation>
     </message>
     <message>
         <source>Titles</source>
@@ -36465,7 +36887,7 @@ Sounds Like: what it sounds like (&quot;a heavy wooden door creaking&quot;), by 
     </message>
     <message>
         <source>By %1 (public domain, CC0)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">На %1 (публичный домен, CC0)</translation>
     </message>
 </context>
 <context>
@@ -36508,7 +36930,7 @@ Sounds Like: what it sounds like (&quot;a heavy wooden door creaking&quot;), by 
     </message>
     <message>
         <source>Two voices talking over each other (one track each)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Два голоса, говорящие друг о друге (по одному треку)</translation>
     </message>
     <message>
         <source>English</source>
@@ -36516,101 +36938,101 @@ Sounds Like: what it sounds like (&quot;a heavy wooden door creaking&quot;), by 
     </message>
     <message>
         <source>Many languages</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Многие языки</translation>
     </message>
     <message>
         <source>German</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">немецкий</translation>
     </message>
     <message>
         <source>French</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Французский</translation>
     </message>
     <message>
         <source>Spanish</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Испанский</translation>
     </message>
     <message>
         <source>Mandarin Chinese</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Китайский язык</translation>
     </message>
     <message>
         <source>Faroese</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Фарерские острова</translation>
     </message>
     <message>
         <source>Dialogue language:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Язык диалога:</translation>
     </message>
     <message>
         <source>Each stem goes on its own track (with the Dialogue, Music or Effects role), linked with the clip. Bandit v2 runs on this computer, slower than real time without a GPU; the model for the dialogue&apos;s language is downloaded the first time (447 MB each). Dialogue comes out cleanest: music and effects are less exact on real film mixes, so check an M&amp;E built from them. For a language not listed, the many-language model is the one to choose.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Каждый ствол работает по своему пути (с ролью Dialogue, Music или Fact), связанному с клипом. Бандит v2 работает на этом компьютере медленнее, чем в реальном времени без GPU; модель языка диалога загружается впервые (447 MB каждый). Диалог выходит наиболее чистым: музыка и эффекты менее точны на реальных миксе, поэтому проверяйте ME, построенный из них. Для языка, не перечисленного в списке, многоязычная модель является той, которую можно выбрать.</translation>
     </message>
     <message>
         <source>Each voice goes on its own track (with the Dialogue role), linked with the clip, heard as mono at 16 kHz. Conv-TasNet runs on this computer; the model is downloaded the first time (20 MB). It was trained on clean read speech: a voice that moves, music or a noisy room under the voices make it less exact.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Каждый голос идет по своему пути (с ролью диалога), увязанному с клипом, который слышно как мономонополный на 16 кГц. Конв-Таснет работает на этом компьютере; модель скачана впервые (20 МБ). Она была обучена чистой читающей речи: голос, который двигается, музыка или шумная комната под голосом делают его менее точным.</translation>
     </message>
 </context>
 <context>
     <name>montage::StillEditor</name>
     <message>
         <source>Only a still from a file can be edited in another application</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Только скотч из файла может быть отредактирован в другом приложении</translation>
     </message>
     <message>
         <source>Choose the application for stills first</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Выберите заявку для Steps</translation>
     </message>
     <message>
         <source>Could not make the folder %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Невозможно сделать папку %1</translation>
     </message>
     <message>
         <source>Could not copy %1 to edit it</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Невозможно скопировать %1 для редактирования</translation>
     </message>
     <message>
         <source>Could not start %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Невозможно запустить %1</translation>
     </message>
     <message>
         <source>Could not keep the saved still as %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Невозможно сохранить сохраненный файл как %1</translation>
     </message>
     <message>
         <source>Edit in Another Application</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Правка в другом приложении</translation>
     </message>
     <message>
         <source>Could not update the still: %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Невозможно обновить пояса: %1</translation>
     </message>
     <message>
         <source>Updated %1 from %2</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Обновление %1 от %2</translation>
     </message>
     <message>
         <source>Choose Application for Stills</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Выбрать приложение для Стиллз</translation>
     </message>
     <message>
         <source>Edit in Another Application…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Правка в другом приложении…</translation>
     </message>
     <message>
         <source>Could not edit the still: %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Невозможно отредактировать пояса: %1</translation>
     </message>
     <message>
         <source>Choose Application for Stills…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Выберите заявление для Стиллса…</translation>
     </message>
 </context>
 <context>
     <name>montage::StoryClipSettings</name>
     <message>
         <source>Edited in Full mode</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Редактировано в режиме полного режима</translation>
     </message>
     <message>
         <source>Volume</source>
@@ -36622,7 +37044,7 @@ Sounds Like: what it sounds like (&quot;a heavy wooden door creaking&quot;), by 
     </message>
     <message>
         <source>Half</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Половина</translation>
     </message>
     <message>
         <source>Normal</source>
@@ -36630,7 +37052,7 @@ Sounds Like: what it sounds like (&quot;a heavy wooden door creaking&quot;), by 
     </message>
     <message>
         <source>Double</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Двойной</translation>
     </message>
     <message>
         <source>Speed</source>
@@ -36646,7 +37068,7 @@ Sounds Like: what it sounds like (&quot;a heavy wooden door creaking&quot;), by 
     </message>
     <message>
         <source>Fit shows the whole picture; Fill fills the frame, cropping the edges</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Вставка показывает всю картину; наполняет раму, вырезая края</translation>
     </message>
     <message>
         <source>Picture</source>
@@ -36654,7 +37076,7 @@ Sounds Like: what it sounds like (&quot;a heavy wooden door creaking&quot;), by 
     </message>
     <message>
         <source>Fit or Fill</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Подстроить или заполнить</translation>
     </message>
     <message>
         <source>Text</source>
@@ -36670,23 +37092,23 @@ Sounds Like: what it sounds like (&quot;a heavy wooden door creaking&quot;), by 
     </message>
     <message>
         <source>Warm</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Тепло</translation>
     </message>
     <message>
         <source>Cool</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Круто</translation>
     </message>
     <message>
         <source>Vivid</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Вид</translation>
     </message>
     <message>
         <source>Faded</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сформированные</translation>
     </message>
     <message>
         <source>Black and white</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Черно-белый</translation>
     </message>
     <message>
         <source>Look</source>
@@ -36694,7 +37116,7 @@ Sounds Like: what it sounds like (&quot;a heavy wooden door creaking&quot;), by 
     </message>
     <message>
         <source>Fade in</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сломалась</translation>
     </message>
     <message>
         <source>Start</source>
@@ -36702,11 +37124,11 @@ Sounds Like: what it sounds like (&quot;a heavy wooden door creaking&quot;), by 
     </message>
     <message>
         <source>Fade In</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сломалась</translation>
     </message>
     <message>
         <source>Fade out</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Вырубить</translation>
     </message>
     <message>
         <source>End</source>
@@ -36714,7 +37136,7 @@ Sounds Like: what it sounds like (&quot;a heavy wooden door creaking&quot;), by 
     </message>
     <message>
         <source>Fade Out</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Выбросить</translation>
     </message>
     <message>
         <source>Cut</source>
@@ -36726,22 +37148,22 @@ Sounds Like: what it sounds like (&quot;a heavy wooden door creaking&quot;), by 
     </message>
     <message>
         <source>To the next clip</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Следующий клип</translation>
     </message>
     <message>
         <source>Pick a clip in the story row to change it</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Выбери клип в сюжетном ряду, чтобы изменить его</translation>
     </message>
     <message>
         <source>Made in Full mode and kept as it is: %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сделано в режиме полного режима и сохранено в следующем виде: %1</translation>
     </message>
 </context>
 <context>
     <name>montage::StoryRow</name>
     <message>
         <source>Story row</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сюжетный ряд</translation>
     </message>
     <message>
         <source>Titles</source>
@@ -36749,7 +37171,7 @@ Sounds Like: what it sounds like (&quot;a heavy wooden door creaking&quot;), by 
     </message>
     <message>
         <source>Story</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">История</translation>
     </message>
     <message>
         <source>Music</source>
@@ -36757,11 +37179,11 @@ Sounds Like: what it sounds like (&quot;a heavy wooden door creaking&quot;), by 
     </message>
     <message>
         <source>Voice</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Голос</translation>
     </message>
     <message>
         <source>Edited in Full mode</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Редактировано в режиме полного режима</translation>
     </message>
     <message>
         <source>Full</source>
@@ -36769,27 +37191,27 @@ Sounds Like: what it sounds like (&quot;a heavy wooden door creaking&quot;), by 
     </message>
     <message>
         <source>Edited in Full mode: %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Отредактировано в режиме полного режима: %1</translation>
     </message>
     <message>
         <source>Add Music</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Добавить музыку</translation>
     </message>
     <message>
         <source>Add Voice</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Добавить голос</translation>
     </message>
     <message>
         <source>Make a simple copy</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сделай простой экземпляр</translation>
     </message>
     <message>
         <source>Make a new version of this cut that Simple mode can edit; this one is left as it is</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Создать новую версию этого отруба, которую может редактировать простой режим; этот остаётся как есть</translation>
     </message>
     <message>
         <source>Open in Full mode</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Открыто в режиме полного режима</translation>
     </message>
     <message>
         <source>Split</source>
@@ -36797,7 +37219,7 @@ Sounds Like: what it sounds like (&quot;a heavy wooden door creaking&quot;), by 
     </message>
     <message>
         <source>Split the clip at the playhead</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Разделить клип на игровой головке</translation>
     </message>
     <message>
         <source>Delete</source>
@@ -36805,39 +37227,39 @@ Sounds Like: what it sounds like (&quot;a heavy wooden door creaking&quot;), by 
     </message>
     <message>
         <source>Delete the selected clip; the clips after it close the gap</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Удалить выбранный клип; клипы после того, как он закрывает зазор</translation>
     </message>
     <message>
         <source>Add title</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Добавить название</translation>
     </message>
     <message>
         <source>Add a title at the playhead</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Добавить название в игровой роли</translation>
     </message>
     <message>
         <source>This cut is too complex to show simply, so it is shown as it plays and cannot be changed here. %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Этот отруб слишком сложный, чтобы показать его просто, поэтому он показан как игра и не может быть изменен здесь. %1</translation>
     </message>
     <message>
         <source>Add to Story</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Добавить в историю</translation>
     </message>
     <message>
         <source>Nothing could be added to the story</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">В историю ничего не добавишь</translation>
     </message>
     <message>
         <source>Split Clip</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Разделить слип</translation>
     </message>
     <message>
         <source>Delete Clip</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Удалить слип</translation>
     </message>
     <message>
         <source>Add Title</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Добавить название</translation>
     </message>
     <message>
         <source>Title</source>
@@ -36845,27 +37267,27 @@ Sounds Like: what it sounds like (&quot;a heavy wooden door creaking&quot;), by 
     </message>
     <message>
         <source>Move Clip</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Скачок</translation>
     </message>
     <message>
         <source>Trim Clip</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Скрип</translation>
     </message>
     <message>
         <source>Make a Simple Copy</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сделать простой экземпляр</translation>
     </message>
     <message numerus="yes">
         <source>Made a simple copy; %n clip(s) Simple cannot show were left out of it</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Сделал простую копию; %n обоймётся без текста</numerusform>
+            <numerusform>Сделал простую копию; %n обоймётся без текста</numerusform>
+            <numerusform>Сделал простую копию; %n обоймётся без текста</numerusform>
         </translation>
     </message>
     <message>
         <source>Made a simple copy</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сделал простой экземпляр</translation>
     </message>
     <message>
         <source>The titles row holds titles: drop pictures and videos on the story row</source>
@@ -36873,7 +37295,7 @@ Sounds Like: what it sounds like (&quot;a heavy wooden door creaking&quot;), by 
     </message>
     <message>
         <source>Swap Clips</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Скачки</translation>
     </message>
 </context>
 <context>
@@ -36953,11 +37375,11 @@ Right-click: width, LFE, height and audio object.</source>
     </message>
     <message>
         <source>LFE Channel Only</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Только канал LFE</translation>
     </message>
     <message>
         <source>Feeds the LFE alone, at the level above, and no other speaker (a bed&apos;s LFE channel)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Покормить только LFE на верхнем уровне и не говорить на других языках (канал LFE)</translation>
     </message>
 </context>
 <context>
@@ -36980,97 +37402,97 @@ Right-click: width, LFE, height and audio object.</source>
     </message>
     <message>
         <source>Panel map %1 not used: %2</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Карта %1 не используется: %2</translation>
     </message>
 </context>
 <context>
     <name>montage::Templates</name>
     <message>
         <source>HD film, 24 fps</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Фильм HD, 24 фпс</translation>
     </message>
     <message>
         <source>1920 × 1080 at 24 frames a second: tracks for picture and titles, dialogue, effects and music, an opening title and an end title.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">1920 × 1080 на 24 фреймах в секунду: треки для картин и титулов, диалог, эффекты и музыка, вступительная и конечная площадка.</translation>
     </message>
     <message>
         <source>Interview, 25 fps</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Интервью, 25 ф</translation>
     </message>
     <message>
         <source>1920 × 1080 at 25 frames a second: tracks for the interview and cutaways, a sound track for each voice and the music, a name title to fill in.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">1920 × 1080 на 25 фреймов в секунду: треки для интервью и отрезанные, звуковая дорожка для каждого голоса и музыки, название для заполнения.</translation>
     </message>
     <message>
         <source>Vertical video, 30 fps</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Вертикальное видео, 30 фс</translation>
     </message>
     <message>
         <source>1080 × 1920 upright at 30 frames a second for phones, with a title at the start.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">1080 × 1920 в вертикальном положении на 30 фреймах в секунду для телефонов, с титулом в начале.</translation>
     </message>
     <message>
         <source>UHD HDR, 25 fps</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Доклад о развитии человеческого потенциала, 25 ф</translation>
     </message>
     <message>
         <source>3840 × 2160 at 25 frames a second in Rec. 2100 PQ, mastered at 1000 nits.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">3840 × 2160 на 25 фреймов в секунду в рек. 2100 PQ, мастерская на 1000 говяжьих.</translation>
     </message>
     <message>
         <source>%1 could not be read</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 не может быть снят</translation>
     </message>
     <message>
         <source>%1 is not a Montage template</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 не является шаблоном Монтаж</translation>
     </message>
     <message>
         <source>%1 could not be read: %2</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 не может быть снят: %2</translation>
     </message>
     <message>
         <source>A template needs a name</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Типовой шаблон требует имени</translation>
     </message>
     <message>
         <source>%1 could not be made</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 не удалось сделать</translation>
     </message>
     <message>
         <source>%1 could not be written</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 не может быть написан</translation>
     </message>
     <message>
         <source>Montage&apos;s own templates cannot be deleted</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Самы шаблоны Монтаж не могут быть удалены</translation>
     </message>
     <message>
         <source>%1 could not be deleted</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 не удалось удалить</translation>
     </message>
 </context>
 <context>
     <name>montage::TemplatesDialog</name>
     <message>
         <source>New Sequence from Template</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Новая последовательность из шаблона</translation>
     </message>
     <message>
         <source>New Project from Template</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Новый проект из шаблона</translation>
     </message>
     <message>
         <source>The template&apos;s sequence is added to this project, with its settings, tracks and titles.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Последовательность шаблона добавлена к этому проекту с его настройками, треками и заголовками.</translation>
     </message>
     <message>
         <source>A new project starts with the template&apos;s sequences, tracks, bins, titles and settings.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Новый проект начинается с последовательности, треков, ящиков, заголовков и настроек шаблона.</translation>
     </message>
     <message>
         <source>Your templates are kept in %1 (Edit › Preferences › Libraries).</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ваши шаблоны хранятся в %1 (Edit β Preliements ο Bibrary).</translation>
     </message>
     <message>
         <source>Create</source>
@@ -37082,11 +37504,11 @@ Right-click: width, LFE, height and audio object.</source>
     </message>
     <message>
         <source>%1 (yours)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 (твоя)</translation>
     </message>
     <message>
         <source>%1 × %2 at %3 fps, %4 video and %5 audio tracks</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 × %2 на %3, %4 видео и %5 аудиодорожок</translation>
     </message>
     <message>
         <source>Delete Template</source>
@@ -37094,30 +37516,30 @@ Right-click: width, LFE, height and audio object.</source>
     </message>
     <message>
         <source>Delete the template “%1”?</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Удалить шаблон Δ %1?</translation>
     </message>
 </context>
 <context>
     <name>montage::TetherDialog</name>
     <message>
         <source>Tethered Capture</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Похищение</translation>
     </message>
     <message>
         <source>gphoto2, installed separately: it talks to the camera</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Гфотографы, установленные отдельно: он говорит с камерой</translation>
     </message>
     <message>
         <source>Program:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Программа:</translation>
     </message>
     <message>
         <source>The first camera found</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Первая камера найдена</translation>
     </message>
     <message>
         <source>Detect</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Обнаружить</translation>
     </message>
     <message>
         <source>Camera:</source>
@@ -37129,31 +37551,31 @@ Right-click: width, LFE, height and audio object.</source>
     </message>
     <message>
         <source>Folder for the shots</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Папка для съёмок</translation>
     </message>
     <message>
         <source>Save to:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сохранить в:</translation>
     </message>
     <message>
         <source>Tethered</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Выполнено</translation>
     </message>
     <message>
         <source>Bin:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Бин:</translation>
     </message>
     <message>
         <source>Live view</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Вид вживую</translation>
     </message>
     <message>
         <source>The camera&apos;s live picture, where it gives one</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Видеокамера, где она дает</translation>
     </message>
     <message>
         <source>No live view</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Нет живого вида</translation>
     </message>
     <message>
         <source>Start</source>
@@ -37161,55 +37583,55 @@ Right-click: width, LFE, height and audio object.</source>
     </message>
     <message>
         <source>Take Shot</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Выстрел</translation>
     </message>
     <message>
         <source>Take a shot with the camera (its own shutter button works too)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сделай выстрел с камерой (его же затвор тоже работает)</translation>
     </message>
     <message>
         <source>No camera found: is it on, plugged in, and not mounted as a drive?</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Камера не найдена: включена, включена и не установлена как привод?</translation>
     </message>
     <message numerus="yes">
         <source>%n camera(s) found</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n камер</numerusform>
+            <numerusform>%n камер</numerusform>
+            <numerusform>%n камер</numerusform>
         </translation>
     </message>
     <message>
         <source>Tethered: shots taken on the camera or here land in the bin &quot;%1&quot;</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Выстрелы в камеру или здесь в корзине &quot;%1&quot;</translation>
     </message>
     <message>
         <source>Shot %1 could not be read: %2</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Выстрел %1 не мог быть зачитан: %2</translation>
     </message>
     <message>
         <source>Tethered Shot %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Выстрел %1</translation>
     </message>
     <message>
         <source>Shot %1 could not be added to the project</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Выстрел %1 не был добавлен в проект</translation>
     </message>
     <message>
         <source>Shot %1: %2</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Выстрел %1: %2</translation>
     </message>
     <message numerus="yes">
         <source>Stopped after %n shot(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Остановился после %n</numerusform>
+            <numerusform>Остановился после %n</numerusform>
+            <numerusform>Остановился после %n</numerusform>
         </translation>
     </message>
     <message>
         <source>Tethered capture ended: %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Захват с помощью стержня: %1</translation>
     </message>
     <message>
         <source>Stop</source>
@@ -37218,34 +37640,34 @@ Right-click: width, LFE, height and audio object.</source>
     <message numerus="yes">
         <source>%n shot(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n</numerusform>
+            <numerusform>%n</numerusform>
+            <numerusform>%n</numerusform>
         </translation>
     </message>
     <message>
         <source>No tethered session is running (see &quot;start&quot;)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Не проводится никаких заседаний с привязным калымом (см</translation>
     </message>
     <message>
         <source>Shot asked for</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Выстрел запросил</translation>
     </message>
     <message>
         <source>Live view on</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Вид вживую</translation>
     </message>
     <message>
         <source>Live view off</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Выключить вид</translation>
     </message>
     <message>
         <source>Unknown action &quot;%1&quot;</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Неизвестный акт «%1 »</translation>
     </message>
     <message>
         <source>The program run for tethered capture is chosen in File › Tethered Capture, not over the agent link</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Программа запуска для захвата с помощью тросов выбрана в файле β Захват, а не через ссылку агента</translation>
     </message>
 </context>
 <context>
@@ -37736,107 +38158,107 @@ Right-click: width, LFE, height and audio object.</source>
     </message>
     <message>
         <source>Remove Warp Marker</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Удалить знак варпа</translation>
     </message>
     <message>
         <source>Move Warp Marker</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Переместить варп-маркер</translation>
     </message>
     <message>
         <source>%1 % | %2 %</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1% Δ %2%</translation>
     </message>
     <message>
         <source>Pin Track</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Трубопроводная дорожка</translation>
     </message>
     <message>
         <source>Unpin Track</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Отключить дорожку</translation>
     </message>
     <message>
         <source>Pin to Top</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Спина на вершину</translation>
     </message>
     <message>
         <source>Keeps the track in a band under the ruler that stays put while the other tracks scroll</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Держит трек в группе под линейкой, которая остается в то время как другие треки скручивает</translation>
     </message>
     <message>
         <source> (suspended)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished"> (в отключённом виде)</translation>
     </message>
     <message>
         <source>Group</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Группа</translation>
     </message>
     <message>
         <source>New Group...</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Новая группа...</translation>
     </message>
     <message>
         <source>New Track Group</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Новая дорожка</translation>
     </message>
     <message>
         <source>Group name:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Название группы:</translation>
     </message>
     <message>
         <source>Group %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Группа %1</translation>
     </message>
     <message>
         <source>Add to %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Добавить в %1</translation>
     </message>
     <message>
         <source>Add Track to Group</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Добавить дорожку в группу</translation>
     </message>
     <message>
         <source>Remove from %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Удалить из %1</translation>
     </message>
     <message>
         <source>Remove Track from Group</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Удалить дорожку из группы</translation>
     </message>
     <message>
         <source>Suspend %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Отложить %1</translation>
     </message>
     <message>
         <source>Suspend Track Group</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Отложить группу дорожков</translation>
     </message>
     <message>
         <source>Resume Track Group</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Повторить группу треков</translation>
     </message>
     <message>
         <source>Track Groups...</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Трековые группы...</translation>
     </message>
     <message>
         <source>Track Colour</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Цвет дорожки</translation>
     </message>
     <message>
         <source>Custom...</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Другой...</translation>
     </message>
     <message>
         <source>Colour Its Clips</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Цвет его скальпель</translation>
     </message>
     <message>
         <source>Colour Track&apos;s Clips</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Цветовые клипы</translation>
     </message>
     <message>
         <source>Easing Curve</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Легкая кривая</translation>
     </message>
     <message>
         <source>In</source>
@@ -37848,35 +38270,35 @@ Right-click: width, LFE, height and audio object.</source>
     </message>
     <message>
         <source>In and Out</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Вход и выход</translation>
     </message>
     <message>
         <source>New Group of Folder...</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Новая группа папок...</translation>
     </message>
     <message>
         <source>Add Folder to %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Добавить папку в %1</translation>
     </message>
     <message>
         <source>Add Folder to Group</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Добавить папку в группу</translation>
     </message>
     <message>
         <source>Remove Folder from %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Удалить папку из %1</translation>
     </message>
     <message>
         <source>Remove Folder from Group</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Удалить папку из группы</translation>
     </message>
     <message>
         <source>This Track&apos;s Switches</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Выключатели этой тропинки</translation>
     </message>
     <message>
         <source>Selection and Editing</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Отбор и редактирование</translation>
     </message>
     <message>
         <source>Mute</source>
@@ -37900,126 +38322,126 @@ Right-click: width, LFE, height and audio object.</source>
     </message>
     <message>
         <source>Automation</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Автоматизация</translation>
     </message>
     <message>
         <source>Record Arming</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Записи</translation>
     </message>
     <message>
         <source>Comping</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Выработка</translation>
     </message>
     <message>
         <source>%1 (its own)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 (его собственное)</translation>
     </message>
     <message>
         <source>Track&apos;s Group Switch</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Группа</translation>
     </message>
 </context>
 <context>
     <name>montage::TrackGroupsDialog</name>
     <message>
         <source>Track Groups</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Группы дорожок</translation>
     </message>
     <message>
         <source>&amp;Groups:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Группы:</translation>
     </message>
     <message>
         <source>Track groups</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Группы путей</translation>
     </message>
     <message>
         <source>&amp;New…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Новый…</translation>
     </message>
     <message>
         <source>Make a group of the tracks ticked on the right, or of none to tick them after</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Заставить группу тикающих путей справа или не тикать их после</translation>
     </message>
     <message>
         <source>&amp;Rename…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Переименовать…</translation>
     </message>
     <message>
         <source>&amp;Delete</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Исключить</translation>
     </message>
     <message>
         <source>The group goes; its tracks stay</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Группа идет, ее пути остаются</translation>
     </message>
     <message>
         <source>A change on one track reaches the others for</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Изменения по одному направлению достигают остальных</translation>
     </message>
     <message>
         <source>&amp;Selection and editing (cut, trim, move, delete, fades)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Отбор и редактирование (отруб, обрезка, перемещение, удаление, затухание)</translation>
     </message>
     <message>
         <source>&amp;Volume (relative)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Объем (относительно)</translation>
     </message>
     <message>
         <source>&amp;Pan (relative)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Пан (относительно)</translation>
     </message>
     <message>
         <source>&amp;Automation modes and writes</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Режимы автоматизации и записи</translation>
     </message>
     <message>
         <source>Record &amp;arming</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Записи взводов</translation>
     </message>
     <message>
         <source>&amp;Comping, auditions, ratings and Best Take</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Сюжет, прослушивания, рейтинги и лучший прием</translation>
     </message>
     <message>
         <source>S&amp;uspended (each track acts alone)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Откладывается (только для каждого направления)</translation>
     </message>
     <message>
         <source>Sequence › Suspend Track Groups (Ctrl+Shift+G) suspends every group at once</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Последовательность : отскрыть группы дорожок (Ctrl+Shift+G) одновременно отключает каждую группу</translation>
     </message>
     <message>
         <source>Tracks in the group</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Дорожки в группе</translation>
     </message>
     <message>
         <source>Track c&amp;olour:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Цвет дорожки:</translation>
     </message>
     <message>
         <source>Colour its c&amp;lips</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Цвет его клипов</translation>
     </message>
     <message>
         <source>Clips without a label of their own are drawn in the track&apos;s colour</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Клипы без собственной этикетки рисуются в цвете трека</translation>
     </message>
     <message>
         <source>Colour Track&apos;s Clips</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Цветовые клипы</translation>
     </message>
     <message>
         <source>Plain Track Clips</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Простые щелчки дорожки</translation>
     </message>
     <message>
         <source> (suspended)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished"> (в отключённом виде)</translation>
     </message>
     <message>
         <source>  (in %1)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">  (в %1)</translation>
     </message>
     <message>
         <source>None</source>
@@ -38027,91 +38449,91 @@ Right-click: width, LFE, height and audio object.</source>
     </message>
     <message>
         <source>Custom (%1)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Обычная (%1)</translation>
     </message>
     <message>
         <source>Custom…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Другой…</translation>
     </message>
     <message>
         <source>New Track Group</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Новая дорожка</translation>
     </message>
     <message>
         <source>Group name:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Название группы:</translation>
     </message>
     <message>
         <source>Group %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Группа %1</translation>
     </message>
     <message>
         <source>Rename Track Group</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Переименовать группу дорожок</translation>
     </message>
     <message>
         <source>Delete Track Group</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Удалить группу дорожок</translation>
     </message>
     <message>
         <source>Track Group Switches</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Выключатели дорожочной группы</translation>
     </message>
     <message>
         <source>Add Track to Group</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Добавить дорожку в группу</translation>
     </message>
     <message>
         <source>Remove Track from Group</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Удалить дорожку из группы</translation>
     </message>
     <message>
         <source>Track Colour</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Цвет дорожки</translation>
     </message>
     <message>
         <source>&amp;Mute</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Выключить</translation>
     </message>
     <message>
         <source>Solo (&amp;heard alone)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Соло (слышу в одиночестве)</translation>
     </message>
     <message>
         <source>Loc&amp;k</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Заблокировать</translation>
     </message>
     <message>
         <source>Sho&amp;w (picture tracks&apos; output)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Показать (выпуск рисунков)</translation>
     </message>
     <message>
         <source>&amp;Tracks and folders in the group:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Дорожки и папки в группе:</translation>
     </message>
     <message>
         <source>  (by its folder)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">  (по папке)</translation>
     </message>
     <message>
         <source>Folder %1 (%2)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Папка %1 (%2)</translation>
     </message>
     <message>
         <source>video</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">видео</translation>
     </message>
     <message>
         <source>audio</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">звук</translation>
     </message>
     <message>
         <source>Add Folder to Group</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Добавить папку в группу</translation>
     </message>
     <message>
         <source>Remove Folder from Group</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Удалить папку из группы</translation>
     </message>
 </context>
 <context>
@@ -38123,9 +38545,9 @@ Right-click: width, LFE, height and audio object.</source>
     <message numerus="yes">
         <source>Turn the speech in %n clip(s) into a word-timed transcript, for captions and search. It runs on this computer; nothing is uploaded.</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Переведите речь в %n клипов в стенограмму, для заголовков и поиска. Она работает на этом компьютере; ничего не загружается.</numerusform>
+            <numerusform>Переведите речь в %n клипов в стенограмму, для заголовков и поиска. Она работает на этом компьютере; ничего не загружается.</numerusform>
+            <numerusform>Переведите речь в %n клипов в стенограмму, для заголовков и поиска. Она работает на этом компьютере; ничего не загружается.</numerusform>
         </translation>
     </message>
     <message>
@@ -38163,9 +38585,9 @@ Right-click: width, LFE, height and audio object.</source>
     <message numerus="yes">
         <source>%n person(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n человек</numerusform>
+            <numerusform>%n человек</numerusform>
+            <numerusform>%n человек</numerusform>
         </translation>
     </message>
     <message>
@@ -38278,9 +38700,9 @@ Right-click: width, LFE, height and audio object.</source>
     <message numerus="yes">
         <source>Bleep Profanity (%n word(s))</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Профессия в клочья (%n слов)</numerusform>
+            <numerusform>Профессия в клочья (%n слов)</numerusform>
+            <numerusform>Профессия в клочья (%n слов)</numerusform>
         </translation>
     </message>
     <message>
@@ -38326,9 +38748,9 @@ Right-click: width, LFE, height and audio object.</source>
     <message numerus="yes">
         <source>Replaced %n time(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Заменено %n</numerusform>
+            <numerusform>Заменено %n</numerusform>
+            <numerusform>Заменено %n</numerusform>
         </translation>
     </message>
     <message>
@@ -38355,9 +38777,9 @@ Right-click: width, LFE, height and audio object.</source>
     <message numerus="yes">
         <source>Corrected %n near miss(es)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Поправленные %n</numerusform>
+            <numerusform>Поправленные %n</numerusform>
+            <numerusform>Поправленные %n</numerusform>
         </translation>
     </message>
     <message>
@@ -38468,30 +38890,30 @@ so the jump in the picture morphs across instead of cutting</source>
     <message numerus="yes">
         <source>%n word(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n слова</numerusform>
+            <numerusform>%n слова</numerusform>
+            <numerusform>%n слова</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>, %n filler word(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>, %n слов для заполнения</numerusform>
+            <numerusform>, %n слов для заполнения</numerusform>
+            <numerusform>, %n слов для заполнения</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>, %n uncertain (dotted)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>, %n неопределенно (столка)</numerusform>
+            <numerusform>, %n неопределенно (столка)</numerusform>
+            <numerusform>, %n неопределенно (столка)</numerusform>
         </translation>
     </message>
     <message>
         <source>. Click a word to go there; select words and press Delete to cut them.</source>
-        <translation type="unfinished">. Кликните слово, чтобы пойти туда; выделите слова и нажмите:</translation>
+        <translation type="unfinished">. Кликните слово, чтобы пойти туда; выделите слова и нажмите.</translation>
     </message>
     <message>
         <source>Select words, then Insert or Overwrite them into the timeline.</source>
@@ -38500,9 +38922,9 @@ so the jump in the picture morphs across instead of cutting</source>
     <message numerus="yes">
         <source>%n match(es)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n совпадения</numerusform>
+            <numerusform>%n совпадения</numerusform>
+            <numerusform>%n совпадения</numerusform>
         </translation>
     </message>
     <message>
@@ -38524,9 +38946,9 @@ so the jump in the picture morphs across instead of cutting</source>
     <message numerus="yes">
         <source>Cut %n word(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Снято %n слова</numerusform>
+            <numerusform>Снято %n слова</numerusform>
+            <numerusform>Снято %n слова</numerusform>
         </translation>
     </message>
     <message>
@@ -38536,9 +38958,9 @@ so the jump in the picture morphs across instead of cutting</source>
     <message numerus="yes">
         <source>Bleeped %n word(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Кровотечение %n слова</numerusform>
+            <numerusform>Кровотечение %n слова</numerusform>
+            <numerusform>Кровотечение %n слова</numerusform>
         </translation>
     </message>
     <message>
@@ -38576,9 +38998,9 @@ so the jump in the picture morphs across instead of cutting</source>
     <message numerus="yes">
         <source>Removed %n filler word(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Удалить слова%n</numerusform>
+            <numerusform>Удалить слова%n</numerusform>
+            <numerusform>Удалить слова%n</numerusform>
         </translation>
     </message>
     <message>
@@ -38588,9 +39010,9 @@ so the jump in the picture morphs across instead of cutting</source>
     <message numerus="yes">
         <source>Removed %n broken-off take(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Удалить %n</numerusform>
+            <numerusform>Удалить %n</numerusform>
+            <numerusform>Удалить %n</numerusform>
         </translation>
     </message>
     <message>
@@ -38600,9 +39022,9 @@ so the jump in the picture morphs across instead of cutting</source>
     <message numerus="yes">
         <source>Shortened %n pause(s), %1 s shorter</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Сокращение %n паузы, %1 с короче</numerusform>
+            <numerusform>Сокращение %n паузы, %1 с короче</numerusform>
+            <numerusform>Сокращение %n паузы, %1 с короче</numerusform>
         </translation>
     </message>
     <message>
@@ -38612,9 +39034,9 @@ so the jump in the picture morphs across instead of cutting</source>
     <message numerus="yes">
         <source>Paper Edit: %n line(s). Drag to reorder, then Assemble.</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Бумага Правка: %n строки. Двигайтесь на изменение заказа, затем Assemble.</numerusform>
+            <numerusform>Бумага Правка: %n строки. Двигайтесь на изменение заказа, затем Assemble.</numerusform>
+            <numerusform>Бумага Правка: %n строки. Двигайтесь на изменение заказа, затем Assemble.</numerusform>
         </translation>
     </message>
     <message>
@@ -38632,14 +39054,14 @@ so the jump in the picture morphs across instead of cutting</source>
     <message numerus="yes">
         <source>Assembled %n line(s) into a new sequence</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Собрала %n строк в новую последовательность</numerusform>
+            <numerusform>Собрала %n строк в новую последовательность</numerusform>
+            <numerusform>Собрала %n строк в новую последовательность</numerusform>
         </translation>
     </message>
     <message>
         <source>Translate Transcript…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Перевод транкрипта…</translation>
     </message>
     <message>
         <source>There is no translation from %1</source>
@@ -38647,11 +39069,11 @@ so the jump in the picture morphs across instead of cutting</source>
     </message>
     <message>
         <source>Translate Transcript</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Перевод транскрипции</translation>
     </message>
     <message>
         <source>Translate what is said (%1) into:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Перевести сказанное (%1) в:</translation>
     </message>
     <message>
         <source>Translation runs on this computer with Opus-MT (University of Helsinki, CC-BY-4.0), one model per language pair.</source>
@@ -38659,7 +39081,7 @@ so the jump in the picture morphs across instead of cutting</source>
     </message>
     <message>
         <source>Nothing in the sequence is transcribed</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ничего в последовательности не транскрибируется</translation>
     </message>
     <message>
         <source>There is no translation from %1 to %2</source>
@@ -38667,7 +39089,7 @@ so the jump in the picture morphs across instead of cutting</source>
     </message>
     <message>
         <source>Translating the transcript…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Перевод стенограммы…</translation>
     </message>
 </context>
 <context>
@@ -38750,7 +39172,7 @@ so the jump in the picture morphs across instead of cutting</source>
     </message>
     <message>
         <source>Render every target into a folder (the render queue): HDR ones as 10-bit HEVC with dynamic HDR metadata (ST 2094-40), SDR as H.264</source>
-        <translation type="unfinished">Оформить каждую цель в папку (передача очереди): &amp;&amp;lt; &amp;&amp;lt; ДРЧ &amp;&amp;gt; &amp;&amp;gt; -- как 10-битные ГЭВЦ с динамическими метаданными &amp;&amp;lt; &amp;&amp;lt; ДРЧ &amp;&amp;gt; &amp;&amp;gt; (ST 2094 - 40), &amp;&amp;lt; &amp;&amp;lt; СДР &amp;&amp;gt; &amp;&amp;gt;</translation>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Tone Mapping</source>
@@ -38810,14 +39232,14 @@ so the jump in the picture morphs across instead of cutting</source>
     </message>
     <message>
         <source>Master Beside as two whole pictures, the master on the left and the target on the right, rather than split by a divider</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Мастер как два целых изображения, мастер слева и цель справа, а не разделяемый разделителем</translation>
     </message>
 </context>
 <context>
     <name>montage::VfxShotsDialog</name>
     <message>
         <source>For Review</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Для пересмотра</translation>
     </message>
     <message>
         <source>Approved</source>
@@ -38825,35 +39247,35 @@ so the jump in the picture morphs across instead of cutting</source>
     </message>
     <message>
         <source>Final</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Окончательные</translation>
     </message>
     <message>
         <source>In Progress</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ход выполнения</translation>
     </message>
     <message>
         <source>VFX Shots</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">VFX выстрелы</translation>
     </message>
     <message>
         <source>Returns Folder…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Возвращает папку…</translation>
     </message>
     <message>
         <source>How versions are named</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Как называются версии</translation>
     </message>
     <message>
         <source>How the vendor names a version: {shot} for the shot&apos;s name, #&apos;s for the version&apos;s number</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Как поставщик называет версию: &quot;Пименование снимка&quot;, # для номера версии</translation>
     </message>
     <message>
         <source>Named:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Название:</translation>
     </message>
     <message>
         <source>VFX shots</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">VFX выстрелы</translation>
     </message>
     <message>
         <source>Shot</source>
@@ -38865,11 +39287,11 @@ so the jump in the picture morphs across instead of cutting</source>
     </message>
     <message>
         <source>Shows</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Показать</translation>
     </message>
     <message>
         <source>Versions</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Варианты</translation>
     </message>
     <message>
         <source>Note</source>
@@ -38877,15 +39299,15 @@ so the jump in the picture morphs across instead of cutting</source>
     </message>
     <message>
         <source>Problems</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Проблемы</translation>
     </message>
     <message>
         <source>Look for New Versions</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Поиск новых вариантов</translation>
     </message>
     <message>
         <source>Plate</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Номер</translation>
     </message>
     <message>
         <source>Previous Version</source>
@@ -38897,11 +39319,11 @@ so the jump in the picture morphs across instead of cutting</source>
     </message>
     <message>
         <source>Latest</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Последние</translation>
     </message>
     <message>
         <source>Set</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Выполнить</translation>
     </message>
     <message>
         <source>Status:</source>
@@ -38909,35 +39331,35 @@ so the jump in the picture morphs across instead of cutting</source>
     </message>
     <message>
         <source>Export Shot List…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Список выписок…</translation>
     </message>
     <message>
         <source>Write Compositing Scripts</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Записать скрипты</translation>
     </message>
     <message>
         <source>Returns Folder</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Возвращает папку</translation>
     </message>
     <message>
         <source>VFX Version Names</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">VFX Версия и названия</translation>
     </message>
     <message>
         <source>Choose the folder the versions come back to first</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Выберите папку, в которую версии вернутся</translation>
     </message>
     <message>
         <source>No new versions</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Новые версии отсутствуют</translation>
     </message>
     <message>
         <source>New: %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Новый: %1</translation>
     </message>
     <message>
         <source>Export Shot List</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Список выписок</translation>
     </message>
     <message>
         <source>CSV (*.csv);;OpenTimelineIO (*.otio)</source>
@@ -38949,35 +39371,35 @@ so the jump in the picture morphs across instead of cutting</source>
     </message>
     <message>
         <source>Returns: %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Возвращение: %1</translation>
     </message>
     <message>
         <source>No returns folder</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Папка возврата</translation>
     </message>
     <message>
         <source>Its clip is no longer in the cut</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Его клип больше не в стрижке</translation>
     </message>
     <message>
         <source>Next VFX Version</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Следующий VFX Версия</translation>
     </message>
     <message>
         <source>Previous VFX Version</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Предыдущая версия VFX</translation>
     </message>
     <message>
         <source>Show VFX Version</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Показать версию VFX</translation>
     </message>
     <message>
         <source>Pick the shots in the list</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Выбери снимки из списка</translation>
     </message>
     <message>
         <source>VFX Status</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">VFX Статус</translation>
     </message>
     <message>
         <source>Could not write %1</source>
@@ -38985,19 +39407,19 @@ so the jump in the picture morphs across instead of cutting</source>
     </message>
     <message>
         <source>VFX Scripts</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">VFX Скрипты</translation>
     </message>
     <message numerus="yes">
         <source>Wrote %n script(s), each writing the version after the shot&apos;s latest</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Писать скрипты в %n, каждая из которых пишет версию после последнего снимка</numerusform>
+            <numerusform>Писать скрипты в %n, каждая из которых пишет версию после последнего снимка</numerusform>
+            <numerusform>Писать скрипты в %n, каждая из которых пишет версию после последнего снимка</numerusform>
         </translation>
     </message>
     <message>
         <source>VFX Returns Folder</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">VFX возврат папки</translation>
     </message>
 </context>
 <context>
@@ -39012,19 +39434,19 @@ so the jump in the picture morphs across instead of cutting</source>
     </message>
     <message>
         <source>This display does not show HDR</source>
-        <translation type="unfinished">Этот дисплей не показывает &amp;&amp;lt; &amp;&amp;lt; Доклада о развитии человеческого потенциала &amp;&amp;gt; &amp;&amp;gt;</translation>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>HLG</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">ГВУ</translation>
     </message>
     <message>
         <source>PQ (converted from HLG)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">PQ (переведена из ГВУ)</translation>
     </message>
     <message>
         <source>PQ</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">РВ</translation>
     </message>
     <message>
         <source>HDR</source>
@@ -39032,7 +39454,7 @@ so the jump in the picture morphs across instead of cutting</source>
     </message>
     <message>
         <source>SDR</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">СДР</translation>
     </message>
     <message>
         <source>SDR: this display does not take HDR</source>
@@ -39040,7 +39462,7 @@ so the jump in the picture morphs across instead of cutting</source>
     </message>
     <message>
         <source>SDR: %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">СДР: %1</translation>
     </message>
 </context>
 <context>
@@ -39225,31 +39647,31 @@ so the jump in the picture morphs across instead of cutting</source>
     </message>
     <message>
         <source>The audio input could not be opened: %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Звуковой вход не был открыт: %1</translation>
     </message>
     <message>
         <source>The grouped take could not be split by track (is the disk full?): it is kept in %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сгруппированный вывод не может быть разделен по треку (полный диск?): он хранится в %1</translation>
     </message>
     <message>
         <source>Some tracks of the grouped take could not be imported</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Некоторые маршруты группового отбора не могли быть импортированы</translation>
     </message>
     <message numerus="yes">
         <source>The input has %n channel(s): only that many of the group&apos;s tracks record</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Вход имеет %n каналов: только то, что многие треки группы рекордируют</numerusform>
+            <numerusform>Вход имеет %n каналов: только то, что многие треки группы рекордируют</numerusform>
+            <numerusform>Вход имеет %n каналов: только то, что многие треки группы рекордируют</numerusform>
         </translation>
     </message>
     <message>
         <source>The audio device was lost (%1): nothing had been recorded</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Звуковое устройство было потеряно (%1): ничего не было зарегистрировано</translation>
     </message>
     <message>
         <source>The audio device was lost (%1): the take was kept up to there, as %2</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Звуковое устройство было потеряно (%1): прием был оставлен там, как %2</translation>
     </message>
 </context>
 <context>
@@ -39355,7 +39777,7 @@ so the jump in the picture morphs across instead of cutting</source>
     </message>
     <message>
         <source>%1 (%2 % checked, %3 % machine drafts)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 (%2 Проверенные %, %3 % машинных черновиков)</translation>
     </message>
 </context>
 </TS>

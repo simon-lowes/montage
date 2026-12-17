@@ -22,8 +22,8 @@
     <message numerus="yes">
         <source>%n effect(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n effetti</numerusform>
+            <numerusform>%n effetti</numerusform>
         </translation>
     </message>
     <message>
@@ -37,8 +37,8 @@
     <message numerus="yes">
         <source>%n keyframe(s) on %1 parameters</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n fotogrammi chiave sui parametri %1</numerusform>
+            <numerusform>%n fotogrammi chiave sui parametri %1</numerusform>
         </translation>
     </message>
     <message>
@@ -56,15 +56,15 @@
     <message numerus="yes">
         <source> with %n other(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform> con %n altri</numerusform>
+            <numerusform> con %n altri</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>, %n clip(s) selected</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>, %n clip selezionate</numerusform>
+            <numerusform>, %n clip selezionate</numerusform>
         </translation>
     </message>
 </context>
@@ -5334,39 +5334,39 @@
     </message>
     <message>
         <source>APV 10-bit 4:2:2 in MP4, AAC sound</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">APV 10-bit 4:2:2 in MP4, AAC suono</translation>
     </message>
     <message>
         <source>APV 12-bit 4:4:4 with transparency, for graphics and finishing</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">APV 12-bit 4:4:4 con trasparenza, per la grafica e la finitura</translation>
     </message>
     <message>
         <source>APV 422 10-bit</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">APV 422 10-bit</translation>
     </message>
     <message>
         <source>APV 422 10-bit (MP4)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">APV 422 10-bit (MP4)</translation>
     </message>
     <message>
         <source>APV 4444 12-bit (alpha)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">APV 4444 12 bit (alfa)</translation>
     </message>
     <message>
         <source>Elastic Audio</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Audio elastico</translation>
     </message>
     <message>
         <source>General</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Generale</translation>
     </message>
     <message>
         <source>Open intra-frame intermediate, 10-bit 4:2:2</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Intermedio aperto a cornice, 10-bit 4:2:2</translation>
     </message>
     <message>
         <source>Pitch Edits</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Modifica passo</translation>
     </message>
     <message>
         <source>Varispeed</source>
@@ -5374,11 +5374,11 @@
     </message>
     <message>
         <source>A Picture on the Surface</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Un&apos;immagine sulla superficie</translation>
     </message>
     <message>
         <source>Nothing (Only the Track)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Niente (Solo la traccia)</translation>
     </message>
     <message>
         <source>Picture</source>
@@ -5386,19 +5386,19 @@
     </message>
     <message>
         <source>Picture Opacity</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Opacità immagine</translation>
     </message>
     <message>
         <source>Picture Width</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Larghezza immagine</translation>
     </message>
     <message>
         <source>Picture X</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Immagine X</translation>
     </message>
     <message>
         <source>Picture Y</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Immagine Y</translation>
     </message>
     <message>
         <source>Show</source>
@@ -5406,155 +5406,155 @@
     </message>
     <message>
         <source>Strokes Follow the Surface Track</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Colpi Seguire la traccia di superficie</translation>
     </message>
     <message>
         <source>Surface Tracker</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Tracciatore superficie</translation>
     </message>
     <message>
         <source>The Mesh</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">La rete</translation>
     </message>
     <message>
         <source>The Surface Held Still</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">La superficie tenuta ancora</translation>
     </message>
     <message>
         <source>The Surface Put Back</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">La superficie messa indietro</translation>
     </message>
     <message>
         <source>3D Layer</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Livello 3D</translation>
     </message>
     <message>
         <source>Aim X</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Obiettivo X</translation>
     </message>
     <message>
         <source>Aim Y (up)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Mira Y (up)</translation>
     </message>
     <message>
         <source>Aim Z</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Aim Z</translation>
     </message>
     <message>
         <source>Aim at a Point</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Mira a un punto</translation>
     </message>
     <message>
         <source>As It Is</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Così com&apos;è</translation>
     </message>
     <message>
         <source>Cylinder</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Cilindro</translation>
     </message>
     <message>
         <source>Hide the Picture&apos;s Track</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Nascondi la traccia dell&apos;immagine</translation>
     </message>
     <message>
         <source>Lens (own camera, field of view °)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Obiettivo (autocamera, campo di vista °)</translation>
     </message>
     <message>
         <source>Lit by the Scene</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Lit dalla scena</translation>
     </message>
     <message>
         <source>On Material (0: all)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Sul materiale (0: tutti)</translation>
     </message>
     <message>
         <source>Pan (Y°)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Pan (Y°)</translation>
     </message>
     <message>
         <source>Picture From Track (0: none)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Immagine dalla traccia (0: nessuno)</translation>
     </message>
     <message>
         <source>Pivot X (from the middle)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Pivot X (dal centro)</translation>
     </message>
     <message>
         <source>Pivot Y (up, from the middle)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Pivot Y (in alto, dal centro)</translation>
     </message>
     <message>
         <source>Plane</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Aereo</translation>
     </message>
     <message>
         <source>Position Z (back from where the frame fills the view)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Posizione Z (indietro da dove il quadro riempie la vista)</translation>
     </message>
     <message>
         <source>Shape Colour</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Colore della forma</translation>
     </message>
     <message>
         <source>Shape Metalness</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Forma Metallo</translation>
     </message>
     <message>
         <source>Shape Roughness</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Forma Resistenza</translation>
     </message>
     <message>
         <source>Solved Footage or Camera Track (0: nearest below, or the highest)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Foto o traccia della fotocamera Risolta (0: più vicino sotto o più alto)</translation>
     </message>
     <message>
         <source>Take The Camera From (USD, glTF)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Prendere la fotocamera da (USD, gITF)</translation>
     </message>
     <message>
         <source>The File</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Il file</translation>
     </message>
     <message>
         <source>The Picture</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Il quadro</translation>
     </message>
     <message>
         <source>The Scene&apos;s Camera</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">La fotocamera della scena</translation>
     </message>
     <message>
         <source>Width (solved or file camera, the scene&apos;s units)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Larghezza (risolta o fotocamera di file, unità della scena)</translation>
     </message>
     <message>
         <source>Above</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Sopra</translation>
     </message>
     <message>
         <source>Combine Paths</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Combina i percorsi</translation>
     </message>
     <message>
         <source>Copies</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Copie</translation>
     </message>
     <message>
         <source>Copies Go</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Copie Vai</translation>
     </message>
     <message>
         <source>Corner</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Angolo</translation>
     </message>
     <message>
         <source>Corners</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Angoli</translation>
     </message>
     <message>
         <source>Dash Offset (px)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Offset di dash (px)</translation>
     </message>
     <message>
         <source>End</source>
@@ -5562,119 +5562,119 @@
     </message>
     <message>
         <source>Ends</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Fine</translation>
     </message>
     <message>
         <source>Even-Odd</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Perdi-Odd</translation>
     </message>
     <message>
         <source>Exclude Overlaps</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Escludi Sovrapposte</translation>
     </message>
     <message>
         <source>Fill Rule</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Riempi regola</translation>
     </message>
     <message>
         <source>First Copy&apos;s Opacity</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Opacità della prima copia</translation>
     </message>
     <message>
         <source>Gradient End X (radial: its edge)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Gradiente X (radiale: il suo bordo)</translation>
     </message>
     <message>
         <source>Gradient End Y</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Gradiente fine Y</translation>
     </message>
     <message>
         <source>Gradient Start X</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Gradiente Start X</translation>
     </message>
     <message>
         <source>Gradient Start Y</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Inizio gradiente Y</translation>
     </message>
     <message>
         <source>Group</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Gruppo</translation>
     </message>
     <message>
         <source>Inner Radius (px)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Raggio interno (px)</translation>
     </message>
     <message>
         <source>Intersect</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Interseca</translation>
     </message>
     <message>
         <source>Keep Each</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Mantieni ciascuna</translation>
     </message>
     <message>
         <source>Last Copy&apos;s Opacity</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Opacità dell&apos;ultima copia</translation>
     </message>
     <message>
         <source>Non-Zero</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Non Zero</translation>
     </message>
     <message>
         <source>Offset Paths</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Sposta i percorsi</translation>
     </message>
     <message>
         <source>One After Another</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Uno dopo l&apos;altro</translation>
     </message>
     <message>
         <source>Outer Radius (px)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Raggio esterno (px)</translation>
     </message>
     <message>
         <source>Path</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Percorso</translation>
     </message>
     <message>
         <source>Paths</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Percorsi</translation>
     </message>
     <message>
         <source>Pinch (-) or Bulge (+)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Pinch (-) o Bulge (+)</translation>
     </message>
     <message>
         <source>Pinch and Bulge</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Pinch e Bulge</translation>
     </message>
     <message>
         <source>Points</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Punti</translation>
     </message>
     <message>
         <source>Points Every (px)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Punti Ogni (px)</translation>
     </message>
     <message>
         <source>Points Moving Together</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Punti in movimento insieme</translation>
     </message>
     <message>
         <source>Repeater</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ripetitore</translation>
     </message>
     <message>
         <source>Ridges a Segment</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ridges a segment</translation>
     </message>
     <message>
         <source>Round Corners</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Angoli arrotondati</translation>
     </message>
     <message>
         <source>Sharp Corner Limit</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Limite angolare affilato</translation>
     </message>
     <message>
         <source>Start</source>
@@ -5682,11 +5682,11 @@
     </message>
     <message>
         <source>Stroke</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Delinea</translation>
     </message>
     <message>
         <source>Together</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Insieme</translation>
     </message>
     <message>
         <source>Trim</source>
@@ -5694,75 +5694,75 @@
     </message>
     <message>
         <source>Twist</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Gira</translation>
     </message>
     <message>
         <source>Union</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Unione</translation>
     </message>
     <message>
         <source>Wiggle</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Parola</translation>
     </message>
     <message>
         <source>Wiggles a Second</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Si muove un secondo</translation>
     </message>
     <message>
         <source>Zig Zag</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Zig Zag</translation>
     </message>
     <message>
         <source>Azimuth</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Azimut</translation>
     </message>
     <message>
         <source>Fix Polarity</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Fissare la polarità</translation>
     </message>
     <message>
         <source>Flutter (over 4 Hz)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Flutter (oltre 4 Hz)</translation>
     </message>
     <message>
         <source>Follow Over Time</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Segui il tempo</translation>
     </message>
     <message>
         <source>Pilot Tone (Hz, 0 = find)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Pilota Tone (Hz, 0 = find)</translation>
     </message>
     <message>
         <source>Wow (under 4 Hz)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Wow (sotto i 4 Hz)</translation>
     </message>
     <message>
         <source>Wow and Flutter</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Wow e Flutter</translation>
     </message>
     <message>
         <source>Blue Hue (° towards Red)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Tonalità blu (° verso il rosso)</translation>
     </message>
     <message>
         <source>Blue Strength</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Forza blu</translation>
     </message>
     <message>
         <source>Boundary</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Confine</translation>
     </message>
     <message>
         <source>Colour Correlation</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Correlazione dei colori</translation>
     </message>
     <message>
         <source>Compression Starts</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Compressione iniziale</translation>
     </message>
     <message>
         <source>Crosstalk</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Crosstalk</translation>
     </message>
     <message>
         <source>Custom</source>
@@ -5770,95 +5770,95 @@
     </message>
     <message>
         <source>Custom Blue x</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Blu personalizzato x</translation>
     </message>
     <message>
         <source>Custom Blue y</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Blu personalizzato y</translation>
     </message>
     <message>
         <source>Custom Green x</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Verde personalizzato x</translation>
     </message>
     <message>
         <source>Custom Green y</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Verde personalizzato y</translation>
     </message>
     <message>
         <source>Custom Red x</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Rosso personalizzato x</translation>
     </message>
     <message>
         <source>Custom Red y</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Rosso personalizzato y</translation>
     </message>
     <message>
         <source>Detail Kept (Replace)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Dettaglio tenuto (Sostituisci)</translation>
     </message>
     <message>
         <source>Exposure Fall-off (Stops)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Esposizione all&apos;esposizione (Fogli)</translation>
     </message>
     <message>
         <source>Fitted Matrix</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Matrice montata</translation>
     </message>
     <message>
         <source>Green Hue (° towards Blue)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Tonalità verde (° verso il blu)</translation>
     </message>
     <message>
         <source>Green Strength</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Dosaggio verde</translation>
     </message>
     <message>
         <source>Highest Exposure (Stops from Grey)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Esposizione più alta (Fogli da grigio)</translation>
     </message>
     <message>
         <source>Lowest Exposure (Stops from Grey)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Esposizione più bassa (Fogli da grigio)</translation>
     </message>
     <message>
         <source>Model</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Modello</translation>
     </message>
     <message>
         <source>Model: Carried to the Next Frame</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Modello: Portato al riquadro successivo</translation>
     </message>
     <message>
         <source>Model: Cluster Size (px at 1920 Wide)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Modello: Dimensione del cluster (px a 1920 Wide)</translation>
     </message>
     <message>
         <source>Model: Clusters</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Modello: Cluster</translation>
     </message>
     <message>
         <source>Model: Colour Correlation</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Modello: Correlazione dei colori</translation>
     </message>
     <message>
         <source>Model: Fine Grain Size (px at 1920 Wide)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Modello: Grano fine (px a 1920 largo)</translation>
     </message>
     <message>
         <source>Model: Kurtosis (3 Gaussian)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Modello: Kurtosis (3 Gaussian)</translation>
     </message>
     <message>
         <source>Model: Strength at Mid Grey (%)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Modello: Forza al grigio medio (%)</translation>
     </message>
     <message>
         <source>Model: Tonal Response (0.5 Sensor, 1 Negative)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Modello: Risposta tonale (0.5 Sensore, 1 Negativo)</translation>
     </message>
     <message>
         <source>Model: Towards Yellow-Blue</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Modello: Verso il blu giallo</translation>
     </message>
     <message>
         <source>P3</source>
@@ -5874,1127 +5874,1127 @@
     </message>
     <message>
         <source>Red Hue (° towards Green)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Tonalità rossa (° verso Verde)</translation>
     </message>
     <message>
         <source>Red Strength</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Rosso</translation>
     </message>
     <message>
         <source>Clean Plate</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Piastra pulita</translation>
     </message>
     <message>
         <source>Corrected Screen</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Schermo corretto</translation>
     </message>
     <message>
         <source>Edge Extend</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Estensione bordo</translation>
     </message>
     <message>
         <source>Frame Spacing</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Spaziatura frame</translation>
     </message>
     <message>
         <source>Frames (median)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Cornici (mediana)</translation>
     </message>
     <message>
         <source>Hide the Plate Track</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Nascondi la traccia della piastra</translation>
     </message>
     <message>
         <source>Made from the Picture</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Realizzato con la foto</translation>
     </message>
     <message>
         <source>Plate</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Piastra</translation>
     </message>
     <message>
         <source>Plate Blur (px)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Sfocatura della piastra (px)</translation>
     </message>
     <message>
         <source>Plate Frame Spacing</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Spaziatura del telaio della piastra</translation>
     </message>
     <message>
         <source>Plate Frames (median)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Telaio per piastre (mediana)</translation>
     </message>
     <message>
         <source>Plate Screen Threshold</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Soglia dello schermo della piastra</translation>
     </message>
     <message>
         <source>Plate Shrink (px)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Rimpicciolimento della piastra (px)</translation>
     </message>
     <message>
         <source>Plate Track (V number, 0: the one above)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Traccia della targa (numero V, 0: quella sopra)</translation>
     </message>
     <message>
         <source>Screen Found</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Trovato schermo</translation>
     </message>
     <message>
         <source>Screen Threshold</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Soglia dello schermo</translation>
     </message>
     <message>
         <source>Shrink (px)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Riduci (px)</translation>
     </message>
     <message>
         <source>Solid From (alpha)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Solido da (alfa)</translation>
     </message>
     <message>
         <source>A Camera of Its Own</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Una macchina fotografica di sua proprietÃ</translation>
     </message>
     <message>
         <source>A File&apos;s Camera</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Fotocamera di un file</translation>
     </message>
     <message>
         <source>ADX10 (film scan, 10-bit printing density)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">ADX10 (scansione pellicola, densità di stampa a 10 bit)</translation>
     </message>
     <message>
         <source>ADX16 (film scan, 16-bit printing density)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">ADX16 (scansione della pellicola, densità di stampa a 16 bit)</translation>
     </message>
     <message>
         <source>Adobe RGB (1998)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Adobe RGB (1998)</translation>
     </message>
     <message>
         <source>Canon Log 2 / Cinema Gamut</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Log 2 / Gamut cinema</translation>
     </message>
     <message>
         <source>Cast Shadows (on other cards and the ground)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ombre di getto (su altre carte e sul terreno)</translation>
     </message>
     <message>
         <source>Depth of Field</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Profondità del campo</translation>
     </message>
     <message>
         <source>Frame Held (sequence frame)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Cornice tenuta (cornice di sequenza)</translation>
     </message>
     <message>
         <source>Ground Height (y)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Altezza del suolo (y)</translation>
     </message>
     <message>
         <source>Hide the Projected Picture&apos;s Track</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Nascondi la traccia dell&apos;immagine proiettata</translation>
     </message>
     <message>
         <source>Light Distance (card widths)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Distanza della luce (larghezze della scheda)</translation>
     </message>
     <message>
         <source>Lit by a Light</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Lit by a Light</translation>
     </message>
     <message>
         <source>Project On Material (0: all)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Progetto sul materiale (0: tutti)</translation>
     </message>
     <message>
         <source>Project One Frame Held</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Progetto un frame tenuto</translation>
     </message>
     <message>
         <source>Project Picture From Track (0: none)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Immagine del progetto dalla traccia (0: nessuno)</translation>
     </message>
     <message>
         <source>Project Through</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Progetto attraverso</translation>
     </message>
     <message>
         <source>Projection Mix</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Mix di proiezione</translation>
     </message>
     <message>
         <source>Projector Lens (field of view °)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Obiettivo proiettore (campo di vista °)</translation>
     </message>
     <message>
         <source>Projector&apos;s Solved Footage or Camera Track (0: nearest below, or the highest)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Video o traccia della fotocamera Risolta del proiettore (0: più vicino sotto, o più alto)</translation>
     </message>
     <message>
         <source>Projector: Take The Camera From (USD, glTF)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Proiettore: prendere la fotocamera da (USD, gITF)</translation>
     </message>
     <message>
         <source>Projector: The File&apos;s Camera Number</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Proiettore: il numero della fotocamera del file</translation>
     </message>
     <message>
         <source>Roughness</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Resistenza</translation>
     </message>
     <message>
         <source>Scene Units a Metre (0: 1000 for its own or the scene&apos;s camera, else 1)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Unità di scena a Metro (0: 1000 per la propria o la fotocamera della scena, altrimenti 1)</translation>
     </message>
     <message>
         <source>Shadows on a Ground</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ombre su un terreno</translation>
     </message>
     <message>
         <source>Sony S-Log3 / S-Gamut3 (VENICE)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Sony S-Log3 / S-Gamut3 (VENEZIA)</translation>
     </message>
     <message>
         <source>Sony S-Log3 / S-Gamut3.Cine (VENICE)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Sony S-Log3 / S-Gamut3.Cine (VENEZIA)</translation>
     </message>
     <message>
         <source>The Camera Solved by the 3D Camera Tracker</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">La fotocamera Risolta dal 3D Camera Tracker</translation>
     </message>
     <message>
         <source>The Projected Picture</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Il quadro proiettato</translation>
     </message>
     <message>
         <source>JPEG XL Sequence (lossless)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Sequenza JPEG XL (senza perdita)</translation>
     </message>
     <message>
         <source>One numbered lossless JPEG XL a frame, 16-bit (half float in linear light), with transparency</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Un JPEG XL senza perdita numerato a telaio, 16 bit (mezzo galleggiante in luce lineare), con trasparenza</translation>
     </message>
     <message>
         <source>Bicubic</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Bicubic</translation>
     </message>
     <message>
         <source>Bilinear</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Bilineare</translation>
     </message>
     <message>
         <source>Blur the Map (px)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Sfoca la mappa (px)</translation>
     </message>
     <message>
         <source>Clamp</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Morsetto</translation>
     </message>
     <message>
         <source>Colour Levels (0: off)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Livelli di colore (0: spegnimento)</translation>
     </message>
     <message>
         <source>Contour Smear</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Smorza contorno</translation>
     </message>
     <message>
         <source>Displace by Layer</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Sposta per livello</translation>
     </message>
     <message>
         <source>Edges</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Bordo</translation>
     </message>
     <message>
         <source>Hard mix</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Miscela dura</translation>
     </message>
     <message>
         <source>Hide the Map Track</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Nascondi la traccia della mappa</translation>
     </message>
     <message>
         <source>Horizontal Amount (px)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Importo orizzontale (px)</translation>
     </message>
     <message>
         <source>Horizontal From</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Orizzontale da</translation>
     </message>
     <message>
         <source>Map</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Mappa</translation>
     </message>
     <message>
         <source>Map Track (V number, 0: the one above)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Traccia della mappa (numero V, 0: quello sopra)</translation>
     </message>
     <message>
         <source>Oil Paint</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Vernice ad olio</translation>
     </message>
     <message>
         <source>Painterly</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Pittoresco</translation>
     </message>
     <message>
         <source>Roundness</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Arrotondità</translation>
     </message>
     <message>
         <source>Sampling</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Campionamento</translation>
     </message>
     <message>
         <source>Sharpness</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Decimazza</translation>
     </message>
     <message>
         <source>Smear Length (px)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Lunghezza del lampo (px)</translation>
     </message>
     <message>
         <source>Structure Smoothing (px)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Struttura liscia (px)</translation>
     </message>
     <message>
         <source>The Clip Itself</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Il clip da solo</translation>
     </message>
     <message>
         <source>Transparent</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Trasparente</translation>
     </message>
     <message>
         <source>Vertical Amount (px)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Importo verticale (px)</translation>
     </message>
     <message>
         <source>Vertical From</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Verticale da</translation>
     </message>
     <message>
         <source>Wrap</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Avvolgi</translation>
     </message>
     <message>
         <source>12 dB/oct</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">12 dB/ott</translation>
     </message>
     <message>
         <source>24 dB/oct</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">24 dB/ott</translation>
     </message>
     <message>
         <source>36 dB/oct</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">36 dB/ott</translation>
     </message>
     <message>
         <source>48 dB/oct</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">48 dB/ott</translation>
     </message>
     <message>
         <source>Band-Pass</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Passo a banda</translation>
     </message>
     <message>
         <source>Bell</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Campana</translation>
     </message>
     <message>
         <source>High Cut</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Taglio alto</translation>
     </message>
     <message>
         <source>High Shelf</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Alta mensola</translation>
     </message>
     <message>
         <source>Low Cut</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Taglio basso</translation>
     </message>
     <message>
         <source>Low Shelf</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ripiano basso</translation>
     </message>
     <message>
         <source>Notch</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Natch</translation>
     </message>
     <message>
         <source>Tilt</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Inclinazione</translation>
     </message>
     <message>
         <source>Band %1 (Hz)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Banda %1 (Hz)</translation>
     </message>
     <message>
         <source>Band %1 (dB)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Banda %1 (dB)</translation>
     </message>
     <message>
         <source>Band %1 On</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Banda %1 su</translation>
     </message>
     <message>
         <source>Band %1 Q</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Banda %1 Q</translation>
     </message>
     <message>
         <source>Band %1 Slope</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Banda %1 in pendenza</translation>
     </message>
     <message>
         <source>Band %1 Type</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Banda %1 tipo</translation>
     </message>
     <message>
         <source>High Band (Hz)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Banda alta (Hz)</translation>
     </message>
     <message>
         <source>High Band (dB)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Banda alta (dB)</translation>
     </message>
     <message>
         <source>High Band On</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Alta banda su</translation>
     </message>
     <message>
         <source>High Band Q</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Alta fascia Q</translation>
     </message>
     <message>
         <source>High Band Slope</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Piega alta banda</translation>
     </message>
     <message>
         <source>High Band Type</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Tipo di banda alta</translation>
     </message>
     <message>
         <source>Low Band (Hz)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Banda bassa (Hz)</translation>
     </message>
     <message>
         <source>Low Band (dB)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Banda bassa (dB)</translation>
     </message>
     <message>
         <source>Low Band On</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Banda bassa accesa</translation>
     </message>
     <message>
         <source>Low Band Q</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Banda bassa Q</translation>
     </message>
     <message>
         <source>Low Band Slope</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Piega a banda bassa</translation>
     </message>
     <message>
         <source>Low Band Type</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Tipo di banda bassa</translation>
     </message>
     <message>
         <source>12-bit 4:4:4, keeps transparency for graphics</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">12-bit 4:4:4, mantiene la trasparenza per la grafica</translation>
     </message>
     <message>
         <source>A Mask on the Clip</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Una maschera sul clip</translation>
     </message>
     <message>
         <source>A Shape Layer&apos;s Path</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Percorso di un livello di forma</translation>
     </message>
     <message>
         <source>AV2 (AVM, draft MP4 binding)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">AV2 (AVM, progetto di rilegatura MP4)</translation>
     </message>
     <message>
         <source>AV2 through its reference encoder (slow); its MP4 binding is a working draft, IVF or OBU by the file&apos;s extension</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">AV2 tramite il suo codificatore di riferimento (slow); il suo legame MP4 è un progetto di lavoro, FIV o OBU dall&apos;estensione del file</translation>
     </message>
     <message>
         <source>Along the Path</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Lungo il Percorso</translation>
     </message>
     <message>
         <source>As the Text Is Aligned</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Come il testo è allineato</translation>
     </message>
     <message>
         <source>From the Start</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Dall&apos;inizio</translation>
     </message>
     <message>
         <source>H.264 + AC-3 (MPEG-TS)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">H.264 + AC-3 (MPEG-TS)</translation>
     </message>
     <message>
         <source>H.264 + E-AC-3 (MP4)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">H.264 + E-AC-3 (MP4)</translation>
     </message>
     <message>
         <source>H.264 with E-AC-3 sound to 7.1, its dialogue level measured</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">H.264 con suono E-AC-3 a 7.1, il suo livello di dialogo misurato</translation>
     </message>
     <message>
         <source>In the Middle</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Nel mezzo</translation>
     </message>
     <message>
         <source>Mask Number</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Numero maschera</translation>
     </message>
     <message>
         <source>Mask or Shape Path From Clip</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Maschera o traccia di forma dal clip</translation>
     </message>
     <message>
         <source>Motion Blur Samples</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Campioni di sfocatura del movimento</translation>
     </message>
     <message>
         <source>On the Feather</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Sulla piuma</translation>
     </message>
     <message>
         <source>Radial Blur</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Sfocatura radiale</translation>
     </message>
     <message>
         <source>Shape Path</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Percorso di forma</translation>
     </message>
     <message>
         <source>Shape Track (0 the Nearest Below)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Traccia di forma (0 la traccia più vicina)</translation>
     </message>
     <message>
         <source>Spin (°)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Gira (°)</translation>
     </message>
     <message>
         <source>Spread From End to End</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Diffondere da fine a fine</translation>
     </message>
     <message>
         <source>The highest-quality ProRes, 12-bit 4:4:4 with transparency</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">La ProRes di alta qualità, 12-bit 4:4:4 con trasparenza</translation>
     </message>
     <message>
         <source>To the End</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Fino alla fine</translation>
     </message>
     <message>
         <source>Transport stream for broadcast: H.264 with AC-3 sound to 5.1, its dialogue level measured</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Flusso di trasporto per la trasmissione: H.264 con suono AC-3 a 5.1, il suo livello di dialogo misurato</translation>
     </message>
     <message>
         <source>Aperture Blades (0: round)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Lame di apertura (0: round)</translation>
     </message>
     <message>
         <source>Blade Rotation (°)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Rotazione della lama (°)</translation>
     </message>
     <message>
         <source>Depth of Field (through the scene&apos;s camera: the Camera clip&apos;s)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Profondità del campo (attraverso la fotocamera della scena: il clip della fotocamera)</translation>
     </message>
     <message>
         <source>Focal Length (mm on a 36 mm sensor; 0: from the field of view)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Lunghezza focale (mm su un sensore 36 mm; 0: dal campo visivo)</translation>
     </message>
     <message>
         <source>Focus Distance (0: what is at the middle)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Focus Distanza (0: ciò che si trova al centro)</translation>
     </message>
     <message>
         <source>Scene Units a Metre</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Unità di scena a metro</translation>
     </message>
     <message>
         <source>JPEG XS 4:2:2 10-bit (MXF)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">JPEG XS 4:2:2 10-bit (MXF)</translation>
     </message>
     <message>
         <source>JPEG XS 4:4:4 12-bit (MXF)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">JPEG XS 4:4:4 12-bit (MXF)</translation>
     </message>
     <message>
         <source>JPEG XS at 8 bits a pixel, 12-bit 4:4:4, for finishing and graphics</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">JPEG XS a 8 bits un pixel, 12-bit 4:4:4, per la finitura e la grafica</translation>
     </message>
     <message>
         <source>Light intra-frame mezzanine at 5 bits a pixel, for live production and contribution</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Mezzanino a 5 bit a fotogramma leggero per la produzione e il contributo in diretta</translation>
     </message>
     <message>
         <source>A Quarter of the Splats</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Un quartiere delle Piste</translation>
     </message>
     <message>
         <source>A Track&apos;s Picture</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Immagine di una traccia</translation>
     </message>
     <message>
         <source>An Eighth of the Splats</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Un ottavo degli Splats</translation>
     </message>
     <message>
         <source>As the Face</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Come il volto</translation>
     </message>
     <message>
         <source>Back</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Indietro</translation>
     </message>
     <message>
         <source>Back Fill</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Riempimento posteriore</translation>
     </message>
     <message>
         <source>Back Gradient&apos;s Bottom</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Indietro In basso gradiente</translation>
     </message>
     <message>
         <source>Back Picture&apos;s Track (V number)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Traccia dell&apos;immagine posteriore (numero V)</translation>
     </message>
     <message>
         <source>Colour Range</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Gamma di colori</translation>
     </message>
     <message>
         <source>Colour Range Middle</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Gamma di colori Medio</translation>
     </message>
     <message>
         <source>Colour Range Width (each channel)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ampiezza dell&apos;intervallo di colori (ogni canale)</translation>
     </message>
     <message>
         <source>Drop Splats Fainter Than (opacity)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Spiatti di goccia Fainter Than (opacità)</translation>
     </message>
     <message>
         <source>Drop Splats Farther From Their Neighbours Than (0: none)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Spiatte più lontane dai loro vicini di (0: nessuno)</translation>
     </message>
     <message>
         <source>Drop Splats Larger Than (the file&apos;s units, 0: none)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Spiagge di goccia più grande di (unità del file, 0: nessuno)</translation>
     </message>
     <message>
         <source>Drop the Splats in It</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Getta le schiene in esso</translation>
     </message>
     <message>
         <source>Edge Bevel</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Bordo</translation>
     </message>
     <message>
         <source>Every Splat</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ogni schizzo</translation>
     </message>
     <message>
         <source>Face Fill</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Riempimento faccia</translation>
     </message>
     <message>
         <source>Face Gradient&apos;s Bottom</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">In basso del volto del gradiente</translation>
     </message>
     <message>
         <source>Face Picture&apos;s Track (V number)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Traccia dell&apos;immagine della faccia (numero V)</translation>
     </message>
     <message>
         <source>Half the Splats</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Meta&apos; delle schiere</translation>
     </message>
     <message>
         <source>Highlight Blend</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Evidenzia miscela</translation>
     </message>
     <message>
         <source>Highlight Color</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Colore evidenzia</translation>
     </message>
     <message>
         <source>Highlight Opacity</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Evidenziare l&apos;opacità</translation>
     </message>
     <message>
         <source>Inner Bevel</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Bisellatura interna</translation>
     </message>
     <message>
         <source>Keep Only the Splats in It</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Mantieni solo le schiere in esso</translation>
     </message>
     <message>
         <source>Keep the Splats Inside It</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Tieni le schiere dentro di esso</translation>
     </message>
     <message>
         <source>Keep the Splats Outside It</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Tieni le schiere fuori da esso</translation>
     </message>
     <message>
         <source>Layer Bevel</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Smussatura livello</translation>
     </message>
     <message>
         <source>Light Altitude (°)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Altitudine leggera (°)</translation>
     </message>
     <message>
         <source>Light Angle</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Angolo luce</translation>
     </message>
     <message>
         <source>Model (glTF, GLB, OBJ, USD) or Splats (PLY, SPZ, glTF)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Modello (glTF, GLB, OBJ, USD) o Splat (PLY, SPZ, gITF)</translation>
     </message>
     <message>
         <source>Neighbours a Splat Needs Within That Distance</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Vicino a una piattaforma necessita entro quella distanza</translation>
     </message>
     <message>
         <source>Outer Bevel</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Smusso esterno</translation>
     </message>
     <message>
         <source>Pillow Emboss</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Goffra di cuscini</translation>
     </message>
     <message>
         <source>Shadow Blend</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Miscela ombra</translation>
     </message>
     <message>
         <source>Shadow Color</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Colore ombra</translation>
     </message>
     <message>
         <source>Sides&apos; Fill</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Riempimento laterale</translation>
     </message>
     <message>
         <source>Sides&apos; Gradient&apos;s Bottom</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Lati del gradiente inferiore</translation>
     </message>
     <message>
         <source>Sides&apos; Picture&apos;s Track (V number)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Traccia della foto laterale (numero V)</translation>
     </message>
     <message>
         <source>Sphere Centre X</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Centro sfera X</translation>
     </message>
     <message>
         <source>Sphere Centre Y</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Centro di sfera Y</translation>
     </message>
     <message>
         <source>Sphere Centre Z</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Centro di sfera Z</translation>
     </message>
     <message>
         <source>Sphere Radius (distance from its centre)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Raggio di sfera (distanza dal centro)</translation>
     </message>
     <message>
         <source>Splats Removed by Hand (their numbers in the file)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Splats rimossi a mano (i loro numeri nel file)</translation>
     </message>
     <message>
         <source>The Crop Box Keeps</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">La casella di ritaglio mantiene</translation>
     </message>
     <message>
         <source>The Splats Inside It</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Gli schizzi dentro di esso</translation>
     </message>
     <message>
         <source>The Splats Outside It</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Gli Splat fuori di esso</translation>
     </message>
     <message>
         <source>Their Centres as Points</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">I loro centri come punti</translation>
     </message>
     <message>
         <source>Thickness (px)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Spessore (px)</translation>
     </message>
     <message>
         <source>While Editing, Draw</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Durante la modifica, disegna</translation>
     </message>
     <message>
         <source>Cast Shadows (in the 3D layers&apos; scene)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ombre di fusione (nella scena dei livelli 3D)</translation>
     </message>
     <message>
         <source>Focus Distance (0: the scene&apos;s middle depth)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Distanza di messa a fuoco (0: profondità media della scena)</translation>
     </message>
     <message>
         <source>Focus Distance 0 Focuses on the Scene</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Focus Distanza 0 Focus sulla scena</translation>
     </message>
     <message>
         <source>Follow Speed Changes and Time Remapping</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Seguire le modifiche di velocità e il tempo di rimopping</translation>
     </message>
     <message>
         <source>Shutter Phase (°)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Fase di sfiato (°)</translation>
     </message>
     <message>
         <source>Stand in the 3D Layers&apos; Scene</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Restate nella scena dei livelli 3D</translation>
     </message>
     <message>
         <source>Samples (0: Auto)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Campioni (0: Auto)</translation>
     </message>
     <message>
         <source>Lit as Drawn Alone (in the 3D layers&apos; scene)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Lit come disegnato da solo (nella scena dei livelli 3D)</translation>
     </message>
     <message>
         <source>Above Threshold</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Soglia superiore</translation>
     </message>
     <message>
         <source>Band %1 Attack (ms)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Banda %1 Attacco (ms)</translation>
     </message>
     <message>
         <source>Band %1 Dynamics</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Banda %1 Dinamica</translation>
     </message>
     <message>
         <source>Band %1 Range (dB)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Banda %1 Range (dB)</translation>
     </message>
     <message>
         <source>Band %1 Ratio</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Rapporto banda %1</translation>
     </message>
     <message>
         <source>Band %1 Release (ms)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Banda %1 Rilascia (ms)</translation>
     </message>
     <message>
         <source>Band %1 Threshold (dB)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Banda %1 Soglia (dB)</translation>
     </message>
     <message>
         <source>Below Threshold</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Soglia inferiore</translation>
     </message>
     <message>
         <source>Each Side Its Own</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ogni lato è proprio</translation>
     </message>
     <message>
         <source>Every Channel</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ogni canale</translation>
     </message>
     <message>
         <source>Find in Speech</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Trova in linguaggio</translation>
     </message>
     <message>
         <source>High Band Attack (ms)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Attacco ad alta banda (ms)</translation>
     </message>
     <message>
         <source>High Band Dynamics</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Dinamica di banda alta</translation>
     </message>
     <message>
         <source>High Band Range (dB)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Alta banda (dB)</translation>
     </message>
     <message>
         <source>High Band Ratio</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Rapporto di banda alta</translation>
     </message>
     <message>
         <source>High Band Release (ms)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Rilascio di banda alta (ms)</translation>
     </message>
     <message>
         <source>High Band Threshold (dB)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Soglia di banda alta (dB)</translation>
     </message>
     <message>
         <source>Low Band Attack (ms)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Attacco a banda bassa (ms)</translation>
     </message>
     <message>
         <source>Low Band Dynamics</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Dinamica a banda bassa</translation>
     </message>
     <message>
         <source>Low Band Range (dB)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Bassa banda (dB)</translation>
     </message>
     <message>
         <source>Low Band Ratio</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Rapporto basso di banda</translation>
     </message>
     <message>
         <source>Low Band Release (ms)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Low Band Release (ms)</translation>
     </message>
     <message>
         <source>Low Band Threshold (dB)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Soglia a banda bassa (dB)</translation>
     </message>
     <message>
         <source>Right Decay at 1 kHz (s)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Decadimento a destra a 1 kHz (s)</translation>
     </message>
     <message>
         <source>Right Decay at 125 Hz (s)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Decadimento a destra a 125 Hz (s)</translation>
     </message>
     <message>
         <source>Right Decay at 2 kHz (s)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Decadimento a destra a 2 kHz (s)</translation>
     </message>
     <message>
         <source>Right Decay at 250 Hz (s)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Decadimento a destra a 250 Hz (s)</translation>
     </message>
     <message>
         <source>Right Decay at 4 kHz (s)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Decadimento a destra a 4 kHz (s)</translation>
     </message>
     <message>
         <source>Right Decay at 500 Hz (s)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Decadimento a destra a 500 Hz</translation>
     </message>
     <message>
         <source>Right Decay at 8 kHz (s)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Decadimento a destra a 8 kHz (s)</translation>
     </message>
     <message>
         <source>Right Room Level (dB)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Livello della stanza destra (dB)</translation>
     </message>
     <message>
         <source>Ring On Past the Clip&apos;s End</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Anello sul passato fine del clip</translation>
     </message>
     <message>
         <source>Static</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Statico</translation>
     </message>
     <message>
         <source>True Stereo</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Stereo vero</translation>
     </message>
     <message>
         <source>Works In</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Lavori in</translation>
     </message>
     <message>
         <source>Wow Rate in Speech (Hz, 0 = find)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Tasso di wow in linguaggio (Hz, 0 = find)</translation>
     </message>
     <message>
         <source>A Set Line</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Una riga di set</translation>
     </message>
     <message>
         <source>As the First Face</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Come primo volto</translation>
     </message>
     <message>
         <source>Base colour</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Colore base</translation>
     </message>
     <message>
         <source>Base colour (times the title&apos;s colours)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Colore base (orari del titolo)</translation>
     </message>
     <message>
         <source>Base colour from</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Colore base da</translation>
     </message>
     <message>
         <source>Base weight</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Peso base</translation>
     </message>
     <message>
         <source>Base weight from</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Peso base da</translation>
     </message>
     <message>
         <source>Coat</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Cappotto</translation>
     </message>
     <message>
         <source>Coat colour</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Colore del mantello</translation>
     </message>
     <message>
         <source>Coat colour from</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Colore del rivestimento da</translation>
     </message>
     <message>
         <source>Coat from</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Cappotto da</translation>
     </message>
     <message>
         <source>Coat index of refraction</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Indice di rifrazione del mantello</translation>
     </message>
     <message>
         <source>Coat roughness</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Rugosità del rivestimento</translation>
     </message>
     <message>
         <source>Coat roughness from</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Rugosità del rivestimento da</translation>
     </message>
     <message>
         <source>Emission (nits)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Emissioni (maglie)</translation>
     </message>
     <message>
         <source>Emission colour</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Colore delle emissioni</translation>
     </message>
     <message>
         <source>Emission colour from</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Colore delle emissioni da</translation>
     </message>
     <message>
         <source>Emission from</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Emissioni di</translation>
     </message>
     <message>
         <source>Every Face, From the Left</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ogni volto, da sinistra</translation>
     </message>
     <message>
         <source>Faces</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Volti</translation>
     </message>
     <message>
         <source>Follow the Planar Track</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Seguire la traccia planare</translation>
     </message>
     <message>
         <source>Fourth Face&apos;s Sound</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Suono della quarta faccia</translation>
     </message>
     <message>
         <source>Keep Only What They Cover</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Mantieni solo quello che coprono</translation>
     </message>
     <message>
         <source>Keep Water Detail</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Mantieni il dettaglio dell&apos;acqua</translation>
     </message>
     <message>
         <source>Leave Out What They Cover</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Lasciare fuori ciò che coprono</translation>
     </message>
     <message>
         <source>Lit as drawn</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Lit come disegnato</translation>
     </message>
     <message>
         <source>Matte From</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Matte da</translation>
     </message>
     <message>
         <source>Matte Track (0: none)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Traccia Matte (0: nessuno)</translation>
     </message>
     <message>
         <source>Metalness</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Metallicità</translation>
     </message>
     <message>
         <source>Metalness from</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Metallicità da</translation>
     </message>
     <message>
         <source>Mirror About</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Specchio su</translation>
     </message>
     <message>
         <source>Mirror Line (% of height)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Linea dello specchio (% dell&apos;altezza)</translation>
     </message>
     <message>
         <source>Normal map from</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Mappa normale da</translation>
     </message>
     <message>
         <source>Normal map strength</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Forza normale della mappa</translation>
     </message>
     <message>
         <source>Open physically based</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Aperto fisicamente</translation>
     </message>
     <message>
         <source>Open surface on material (0: all)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Superficie aperta su materiale (0: tutti)</translation>
     </message>
     <message>
         <source>Planar Track&apos;s Reference Frame</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Cornice di riferimento della traccia planare</translation>
     </message>
     <message>
         <source>Plane Bottom Left X</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Piano inferiore a sinistra X</translation>
     </message>
     <message>
         <source>Plane Bottom Left Y</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Piano inferiore a sinistra Y</translation>
     </message>
     <message>
         <source>Plane Bottom Right X</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Piano inferiore destro X</translation>
     </message>
     <message>
         <source>Plane Bottom Right Y</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Piano in basso a destra Y</translation>
     </message>
     <message>
         <source>Plane Top Left X</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Piano in alto a sinistra X</translation>
     </message>
     <message>
         <source>Plane Top Left Y</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Piano in alto a sinistra Y</translation>
     </message>
     <message>
         <source>Plane Top Right X</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Piano in alto a destra X</translation>
     </message>
     <message>
         <source>Plane Top Right Y</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Piano in alto a destra Y</translation>
     </message>
     <message>
         <source>Program</source>
@@ -7002,143 +7002,143 @@
     </message>
     <message>
         <source>Reflect in Water</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Riflettere in acqua</translation>
     </message>
     <message>
         <source>Reflection Blur (px)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Sfocatura a riflessione (px)</translation>
     </message>
     <message>
         <source>Reflection Darkening</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Riflessione oscura</translation>
     </message>
     <message>
         <source>Reflection Fade Toward Camera</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Riflessione dissolvenza verso la fotocamera</translation>
     </message>
     <message>
         <source>Reflection Strength</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Forza di riflessione</translation>
     </message>
     <message>
         <source>Second Face&apos;s Sound</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Suono della seconda faccia</translation>
     </message>
     <message>
         <source>Shader</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Shader</translation>
     </message>
     <message>
         <source>Smoothing (frames either side)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Liscia (i quadri sono entrambi laterali)</translation>
     </message>
     <message>
         <source>Specular colour</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Colore speculare</translation>
     </message>
     <message>
         <source>Specular colour from</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Colore speculare da</translation>
     </message>
     <message>
         <source>Specular index of refraction</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Indice speculare di rifrazione</translation>
     </message>
     <message>
         <source>Specular roughness</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Rugosità speculare</translation>
     </message>
     <message>
         <source>Specular roughness from</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Rugosità speculare da</translation>
     </message>
     <message>
         <source>Specular weight</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Peso speculare</translation>
     </message>
     <message>
         <source>Specular weight from</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Peso speculare da</translation>
     </message>
     <message>
         <source>Splats lit by the scene</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Splats illuminati dalla scena</translation>
     </message>
     <message>
         <source>Surface</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Superficie</translation>
     </message>
     <message>
         <source>Surface Track</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Circuito superficie</translation>
     </message>
     <message>
         <source>Surface opacity</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Opacità superficiale</translation>
     </message>
     <message>
         <source>Surface opacity from</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Opacità della superficie da</translation>
     </message>
     <message>
         <source>The Largest Face</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">La faccia più grande</translation>
     </message>
     <message>
         <source>The Mask and Matte</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">La maschera e il Matteo</translation>
     </message>
     <message>
         <source>The Water&apos;s Top Edge</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Il bordo superiore dell&apos;acqua</translation>
     </message>
     <message>
         <source>The file&apos;s materials</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Materiali del file</translation>
     </message>
     <message>
         <source>Third Face&apos;s Sound</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Suono della Terza Faccia</translation>
     </message>
     <message>
         <source>Transmission</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Trasmissione</translation>
     </message>
     <message>
         <source>Transmission colour</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Colore di trasmissione</translation>
     </message>
     <message>
         <source>Transmission colour from</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Colore di trasmissione da</translation>
     </message>
     <message>
         <source>Transmission from</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Trasmissione da</translation>
     </message>
     <message>
         <source>Water Bottom (% of height)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Basso dell&apos;acqua (% di altezza)</translation>
     </message>
     <message>
         <source>Water Edge Softness (px)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Bordo dell&apos;acqua Morbidità (px)</translation>
     </message>
     <message>
         <source>Water Left (% of width)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Acqua a sinistra (% della larghezza)</translation>
     </message>
     <message>
         <source>Water Right (% of width)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Acqua destra (% della larghezza)</translation>
     </message>
     <message>
         <source>Water Top (% of height)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Acqua in cima (% di altezza)</translation>
     </message>
     <message>
         <source>Zoom Lens (focal length solved for every frame)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Lenti zoom (lunghezza focale risolta per ogni fotogramma)</translation>
     </message>
     <message>
         <source>DNxHR HQ in MXF OP1a, each channel a mono track</source>
@@ -7146,11 +7146,11 @@
     </message>
     <message>
         <source>Kept</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Kept</translation>
     </message>
     <message>
         <source>Lens Distortion (Camera Gyro)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Distorsione lente (Camera Gyro)</translation>
     </message>
     <message>
         <source>Removed</source>
@@ -7158,23 +7158,23 @@
     </message>
     <message>
         <source>Fujifilm F-Log / F-Gamut</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Fujifilm F-Log / F-Gamut</translation>
     </message>
     <message>
         <source>Insta360 I-Log / Rec.2020</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Insta360 I-Log / Rec.2020</translation>
     </message>
     <message>
         <source>Sony S-Log2 / S-Gamut</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Sony S-Log2 / S-Gamut</translation>
     </message>
     <message>
         <source>VVC / H.266 10-bit</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">VVC / H.266 10-bit</translation>
     </message>
     <message>
         <source>VVC through VVenC: smaller than HEVC at the same quality, slow to encode</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">VVC attraverso VVenC: più piccolo di HEVC alla stessa qualità, lento a codificare</translation>
     </message>
 </context>
 <context>
@@ -7248,7 +7248,30 @@
     </message>
     <message>
         <source>White</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Bianco</translation>
+    </message>
+</context>
+<context>
+    <name>ProjectHistoryDialog</name>
+    <message>
+        <source>Added</source>
+        <translation type="unfinished">Aggiunto</translation>
+    </message>
+    <message>
+        <source>Removed</source>
+        <translation type="unfinished">Rimosso</translation>
+    </message>
+    <message>
+        <source>Trimmed</source>
+        <translation type="unfinished">Trimmed</translation>
+    </message>
+    <message>
+        <source>Moved</source>
+        <translation type="unfinished">Spostato</translation>
+    </message>
+    <message>
+        <source>Changed</source>
+        <translation type="unfinished">Modificato</translation>
     </message>
 </context>
 <context>
@@ -7304,8 +7327,8 @@
     <message numerus="yes">
         <source>Saved &quot;%1&quot; with %n field(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Salvato &quot; %1 &quot; con %n campi</numerusform>
+            <numerusform>Salvato &quot; %1 &quot; con %n campi</numerusform>
         </translation>
     </message>
     <message>
@@ -7335,8 +7358,8 @@
     <message numerus="yes">
         <source>Filled %n graphic(s) from the table</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Riempito %n grafica dalla tabella</numerusform>
+            <numerusform>Riempito %n grafica dalla tabella</numerusform>
         </translation>
     </message>
     <message>
@@ -7370,15 +7393,15 @@
     <message numerus="yes">
         <source>%1 saved and corrected on %n clip(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%1 salvato e corretto su %n clip</numerusform>
+            <numerusform>%1 salvato e corretto su %n clip</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>%1 corrected on %n clip(s), not saved: %2</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%1 corretto su %n clip, non salvato: %2</numerusform>
+            <numerusform>%1 corretto su %n clip, non salvato: %2</numerusform>
         </translation>
     </message>
     <message>
@@ -7392,8 +7415,8 @@
     <message numerus="yes">
         <source>%1 corrected on %n clip(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%1 corretto su %n clip</numerusform>
+            <numerusform>%1 corretto su %n clip</numerusform>
         </translation>
     </message>
     <message>
@@ -7681,22 +7704,22 @@ Download it now?</source>
     <message numerus="yes">
         <source>All %n file(s) the hash list records are there and match.</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Tutti i file %n i record dell&apos;hash list sono lì e corrispondono.</numerusform>
+            <numerusform>Tutti i file %n i record dell&apos;hash list sono lì e corrispondono.</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>%n file(s) match; problems found:</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>I file %n corrispondono; i problemi trovati:</numerusform>
+            <numerusform>I file %n corrispondono; i problemi trovati:</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>and %n more</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>e %n di più</numerusform>
+            <numerusform>e %n di più</numerusform>
         </translation>
     </message>
     <message>
@@ -7830,8 +7853,8 @@ Download it now?</source>
     <message numerus="yes">
         <source>Separated %n clip(s) into %1 stems each</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Separato %n clip in %1 steli ciascuno</numerusform>
+            <numerusform>Separato %n clip in %1 steli ciascuno</numerusform>
         </translation>
     </message>
     <message>
@@ -7861,8 +7884,8 @@ Download it now?</source>
     <message numerus="yes">
         <source>Transcribed %n clip(s): %1 words</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Trascritto %n clip: %1 parole</numerusform>
+            <numerusform>Trascritto %n clip: %1 parole</numerusform>
         </translation>
     </message>
     <message>
@@ -8026,8 +8049,8 @@ Download it now?</source>
     <message numerus="yes">
         <source>The reference clip has %n more picture or sound track(s); only the first of each is rebuilt</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Il clip di riferimento ha %n più tracce di immagine o audio; solo il primo di ciascuno è ricostruito</numerusform>
+            <numerusform>Il clip di riferimento ha %n più tracce di immagine o audio; solo il primo di ciascuno è ricostruito</numerusform>
         </translation>
     </message>
     <message>
@@ -8104,46 +8127,46 @@ Download it now?</source>
     </message>
     <message>
         <source>SMPTE ST 2110 streams (from their SDP files)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">SMPTE ST 2110 streams (dai loro file SDP)</translation>
     </message>
     <message>
         <source>Cannot add %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Impossibile aggiungere %1</translation>
     </message>
     <message>
         <source>Separation is into 2, 3, 4 or 5 stems or two speakers</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">La separazione è in 2, 3, 4 o 5 gambi o due altoparlanti</translation>
     </message>
     <message>
         <source>Separating dialogue, music and effects uses Bandit v2 (Watcharasupat, Wu and Orife; the model is licensed CC BY-SA 4.0), which runs on this computer.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Separare il dialogo, la musica e gli effetti utilizza Bandit v2 (Watcharasupat, Wu e Orife; il modello è concesso in licenza CC BY-SA 4.0), che viene eseguito su questo computer.</translation>
     </message>
     <message>
         <source>Separating speakers uses Conv-TasNet (Luo and Mesgarani) as trained by Joris Cosentino on LibriSpeech&apos;s voices (the model is licensed CC BY-SA 4.0), which runs on this computer.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Separare gli altoparlanti utilizza Conv-TasNet (Luo e Mesgarani) come allenato da Joris Cosentino sulle voci di LibriSpeech (il modello è rilasciato in licenza CC BY-SA 4.0), che gira su questo computer.</translation>
     </message>
     <message numerus="yes">
         <source>Separated %n clip(s) into two speakers each</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n separato clip in due altoparlanti ciascuno</numerusform>
+            <numerusform>%n separato clip in due altoparlanti ciascuno</numerusform>
         </translation>
     </message>
     <message>
         <source>The MXF file&apos;s sound is wrapped as one clip, and its sample size is not given</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Il suono del file MXF è avvolto come un clip, e la sua dimensione di campione non è dato</translation>
     </message>
     <message>
         <source>The MXF file&apos;s sound clip has no room for its length</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Il clip sonoro del file MXF non ha spazio per la sua lunghezza</translation>
     </message>
     <message>
         <source>The MXF file&apos;s sound clip is longer than its length field can say</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Il clip sonoro del file MXF è più lungo del suo campo di lunghezza può dire</translation>
     </message>
     <message>
         <source>The reference clip&apos;s index gives a track no time scale; choose a clip that plays</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">L&apos;indice del clip di riferimento non dà una scala temporale alla traccia; scegli un clip che riproduca</translation>
     </message>
 </context>
 <context>
@@ -8162,27 +8185,27 @@ Download it now?</source>
     </message>
     <message>
         <source>Next Mode</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Modalità successiva</translation>
     </message>
     <message>
         <source>Previous Mode</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Modalità precedente</translation>
     </message>
     <message>
         <source>Primaries Mode</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Modalità primaria</translation>
     </message>
     <message>
         <source>HDR Palette Mode</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Modalità tavolozza HDR</translation>
     </message>
     <message>
         <source>Curves Mode</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Modalità curve</translation>
     </message>
     <message>
         <source>Colour Warper Mode</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Modalità a colori Warper</translation>
     </message>
 </context>
 <context>
@@ -8462,8 +8485,8 @@ Download it now?</source>
     <message numerus="yes">
         <source>Added %n ADR cue(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Aggiunto %n Scuole ADR</numerusform>
+            <numerusform>Aggiunto %n Scuole ADR</numerusform>
         </translation>
     </message>
     <message>
@@ -8485,8 +8508,8 @@ Download it now?</source>
     <message numerus="yes">
         <source>Read %n ADR cue(s) from %1</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Leggi %n menu ADR da %1</numerusform>
+            <numerusform>Leggi %n menu ADR da %1</numerusform>
         </translation>
     </message>
     <message>
@@ -8559,7 +8582,7 @@ Download it now?</source>
     </message>
     <message>
         <source>Aligned to the guide: %1 anchors, stretched %2–%3 %</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Allineato alla guida: %1 Ancoraggi, allungati %2–%3 %</translation>
     </message>
     <message>
         <source>Pick Take</source>
@@ -8574,11 +8597,11 @@ Download it now?</source>
     </message>
     <message>
         <source>Angle %1: %2 (key %3 in bank %4, picked with Alt+%4; Shift-click cuts at the playhead)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Angolo %1: %2 (chiave %3 in banca %4, selezionato con Alt+%4; Maiusc-click tagli alla playhead)</translation>
     </message>
     <message>
         <source>Angle %1: %2 (Shift-click cuts at the playhead)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Angolo %1: %2 (tagli a tasto Maiusc alla playhead)</translation>
     </message>
 </context>
 <context>
@@ -8667,6 +8690,88 @@ Download it now?</source>
         <source>New conversation with %1</source>
         <translation type="unfinished">Nuova conversazione con %1</translation>
     </message>
+    <message>
+        <source>Plan First</source>
+        <translation type="unfinished">Piano primo</translation>
+    </message>
+    <message>
+        <source>Show the Assistant&apos;s plan before anything changes: approve each step, then carry them out. Each step is one undo step, and Revert Plan takes them all back.</source>
+        <translation type="unfinished">Mostra il piano dell&apos;Assistente prima che cambi qualcosa: approva ogni passo, poi effettualo. Ogni passo è un passo di annullamento e Revert Plan li riporta indietro.</translation>
+    </message>
+    <message>
+        <source>Plan</source>
+        <translation type="unfinished">Piano</translation>
+    </message>
+    <message>
+        <source>Tick the steps to carry out; the others are skipped</source>
+        <translation type="unfinished">Seleziona i passi da eseguire; gli altri vengono saltati</translation>
+    </message>
+    <message>
+        <source>Carry Out Approved Steps</source>
+        <translation type="unfinished">Eseguire le fasi approvate</translation>
+    </message>
+    <message>
+        <source>Revert Plan</source>
+        <translation type="unfinished">Inverti piano</translation>
+    </message>
+    <message>
+        <source>Put the project back as it was before the plan, in one undo step</source>
+        <translation type="unfinished">Rimetti il progetto come prima del piano, in un solo passo di annullamento</translation>
+    </message>
+    <message>
+        <source>Discard Plan</source>
+        <translation type="unfinished">Piano di scarto</translation>
+    </message>
+    <message>
+        <source>Plan discarded</source>
+        <translation type="unfinished">Piano scartato</translation>
+    </message>
+    <message numerus="yes">
+        <source>Plan reverted; %n change(s) the plan and you both made keep yours</source>
+        <translation type="unfinished">
+            <numerusform>Il piano è stato ripristinato; %n cambia il piano e entrambi avete fatto mantenere il vostro</numerusform>
+            <numerusform>Il piano è stato ripristinato; %n cambia il piano e entrambi avete fatto mantenere il vostro</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Plan reverted</source>
+        <translation type="unfinished">Piano ripristinato</translation>
+    </message>
+    <message numerus="yes">
+        <source>The Assistant proposes a plan of %n step(s): tick the ones to carry out.</source>
+        <translation type="unfinished">
+            <numerusform>L&apos;Assistente propone un piano di %n passi: spuntare quelli da eseguire.</numerusform>
+            <numerusform>L&apos;Assistente propone un piano di %n passi: spuntare quelli da eseguire.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>approved</source>
+        <translation type="unfinished">approvato</translation>
+    </message>
+    <message>
+        <source>carrying out…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>done</source>
+        <translation type="unfinished">Fatto</translation>
+    </message>
+    <message>
+        <source>done, nothing changed</source>
+        <translation type="unfinished">fatto, non è cambiato nulla</translation>
+    </message>
+    <message>
+        <source>failed</source>
+        <translation type="unfinished">non riuscito</translation>
+    </message>
+    <message>
+        <source>reverted</source>
+        <translation type="unfinished">ritornato</translation>
+    </message>
+    <message>
+        <source>%1. %2</source>
+        <translation type="unfinished">%1. %2</translation>
+    </message>
 </context>
 <context>
     <name>montage::AssistantSession</name>
@@ -8689,6 +8794,50 @@ Download it now?</source>
     <message>
         <source>The agent link is gone</source>
         <translation type="unfinished">Il collegamento con l&apos;agente e&apos; andato</translation>
+    </message>
+    <message>
+        <source>Propose a Plan</source>
+        <translation type="unfinished">Proporre un piano</translation>
+    </message>
+    <message>
+        <source>The Assistant is busy: wait for it, or stop it</source>
+        <translation type="unfinished">L&apos;assistente è occupato: aspettalo, o fermalo</translation>
+    </message>
+    <message>
+        <source>There is no plan: turn on Plan First and ask</source>
+        <translation type="unfinished">Non c&apos;è un piano: accendere il piano prima e chiedere</translation>
+    </message>
+    <message>
+        <source>The plan was begun in another project</source>
+        <translation type="unfinished">Il piano è stato avviato in un altro progetto</translation>
+    </message>
+    <message>
+        <source>The project is open read-only</source>
+        <translation type="unfinished">Il progetto è aperto in sola lettura</translation>
+    </message>
+    <message>
+        <source>No approved step is left to carry out</source>
+        <translation type="unfinished">Non è rimasto alcun passo approvato da eseguire</translation>
+    </message>
+    <message>
+        <source>Assistant plan step %1: %2</source>
+        <translation type="unfinished">Passo del piano assistente %1: %2</translation>
+    </message>
+    <message>
+        <source>Nothing of the plan has been carried out</source>
+        <translation type="unfinished">Nulla del piano è stato realizzato</translation>
+    </message>
+    <message>
+        <source>The plan was carried out in another project</source>
+        <translation type="unfinished">Il piano è stato realizzato in un altro progetto</translation>
+    </message>
+    <message>
+        <source>Step %1 could not be taken out: %2</source>
+        <translation type="unfinished">Impossibile togliere il passaggio %1: %2</translation>
+    </message>
+    <message>
+        <source>Revert Assistant Plan</source>
+        <translation type="unfinished">Inverti piano assistente</translation>
     </message>
 </context>
 <context>
@@ -8843,8 +8992,8 @@ Download it now?</source>
     <message numerus="yes">
         <source>%n gap(s) of %1 s or more between the dialogue</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n dislivelli di %1 s o più tra il dialogo</numerusform>
+            <numerusform>%n dislivelli di %1 s o più tra il dialogo</numerusform>
         </translation>
     </message>
     <message>
@@ -8858,8 +9007,8 @@ Download it now?</source>
     <message numerus="yes">
         <source>Too long: cut %n word(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Troppo lungo: tagliare %n parole</numerusform>
+            <numerusform>Troppo lungo: tagliare %n parole</numerusform>
         </translation>
     </message>
     <message>
@@ -8869,8 +9018,8 @@ Download it now?</source>
     <message numerus="yes">
         <source>%n description(s), all fitting their gaps</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n descrizioni, tutte le risposte alle loro lacune</numerusform>
+            <numerusform>%n descrizioni, tutte le risposte alle loro lacune</numerusform>
         </translation>
     </message>
     <message>
@@ -8920,8 +9069,8 @@ Download it now?</source>
     <message numerus="yes">
         <source>Drafted %n description(s) from the pictures: read each one through and correct it</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Descrizioni di %n tratte dalle immagini: legga ciascuna attraverso e le corregga</numerusform>
+            <numerusform>Descrizioni di %n tratte dalle immagini: legga ciascuna attraverso e le corregga</numerusform>
         </translation>
     </message>
     <message>
@@ -8939,8 +9088,8 @@ Download it now?</source>
     <message numerus="yes">
         <source>Voiced %n description(s) on the AD track</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Descrizioni %n vocate sulla traccia AD</numerusform>
+            <numerusform>Descrizioni %n vocate sulla traccia AD</numerusform>
         </translation>
     </message>
     <message>
@@ -8954,8 +9103,8 @@ Download it now?</source>
     <message numerus="yes">
         <source>Ducked %n clip(s) under the descriptions</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n di clip sotto le descrizioni</numerusform>
+            <numerusform>%n di clip sotto le descrizioni</numerusform>
         </translation>
     </message>
     <message>
@@ -9003,8 +9152,8 @@ Download it now?</source>
     <message numerus="yes">
         <source>The %n selected clip(s) will dip wherever someone speaks on the tracks ticked below. The result is volume keyframes you can adjust on the timeline.</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Le clip selezionate %n si immergono ovunque qualcuno parli sulle tracce selezionate qui sotto. Il risultato è il volume dei keyframe che puoi regolare sulla timeline.</numerusform>
+            <numerusform>Le clip selezionate %n si immergono ovunque qualcuno parli sulle tracce selezionate qui sotto. Il risultato è il volume dei keyframe che puoi regolare sulla timeline.</numerusform>
         </translation>
     </message>
     <message>
@@ -9066,24 +9215,24 @@ Download it now?</source>
     <message numerus="yes">
         <source>Ducked %n clip(s) under %1 stretch(es) of dialogue</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n clip sotto %1 tratti di dialogo</numerusform>
+            <numerusform>%n clip sotto %1 tratti di dialogo</numerusform>
         </translation>
     </message>
     <message>
         <source>Keep up to date</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Tieniti aggiornato</translation>
     </message>
     <message>
         <source>The duck remembers its dialogue tracks and these settings. When dialogue under it is added, trimmed,
 moved or muted, its keyframes are made again as part of that edit. A keyframe you move by hand is kept.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">L&apos;anatra ricorda le tracce del dialogo e queste impostazioni. Quando il dialogo sotto di esso viene aggiunto, tagliato, spostato o muto, i suoi keyframe sono fatti di nuovo come parte di quella modifica. Un keyframe che si muove a mano è mantenuto.</translation>
     </message>
     <message numerus="yes">
         <source>(%n keyframe(s) moved by hand kept)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>(%n quadri chiave mossi da mano)</numerusform>
+            <numerusform>(%n quadri chiave mossi da mano)</numerusform>
         </translation>
     </message>
 </context>
@@ -9176,8 +9325,8 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     <message numerus="yes">
         <source>Mixed %n clip(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Misto %n clip</numerusform>
+            <numerusform>Misto %n clip</numerusform>
         </translation>
     </message>
 </context>
@@ -9229,7 +9378,7 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Dub into English...</source>
-        <translation type="unfinished">- Dub in inglese...</translation>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Style...</source>
@@ -9422,8 +9571,8 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     <message numerus="yes">
         <source>; %n with spelling mistakes</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>; %n con errori di ortografia</numerusform>
+            <numerusform>; %n con errori di ortografia</numerusform>
         </translation>
     </message>
     <message>
@@ -9576,7 +9725,7 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Subtitles</source>
-        <translation type="unfinished">Sottotitoli:</translation>
+        <translation type="unfinished">Sottotitoli</translation>
     </message>
     <message>
         <source>Subtitles %1</source>
@@ -9589,8 +9738,8 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     <message numerus="yes">
         <source>%n clip(s) in this sequence have not been transcribed yet. Transcribe them first? Click Generate again when it finishes.</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n clip in questa sequenza non sono ancora stati trascritti. Trascriverli prima? Fare clic su Genera quando finisce.</numerusform>
+            <numerusform>%n clip in questa sequenza non sono ancora stati trascritti. Trascriverli prima? Fare clic su Genera quando finisce.</numerusform>
         </translation>
     </message>
     <message>
@@ -9659,7 +9808,7 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Replaces the captions in &quot;%1&quot;.</source>
-        <translation type="unfinished">Sostituisce le didascalie in &quot; %1 .&quot;</translation>
+        <translation type="unfinished">Sostituisce le didascalie in &quot; %1 .&quot;.</translation>
     </message>
     <message>
         <source>Sounds are recognised by CLAP (LAION, Apache-2.0), which runs on this computer. Without it the captions describe no sounds.</source>
@@ -9668,8 +9817,8 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     <message numerus="yes">
         <source>Generated %n caption(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Generate %n didascalie</numerusform>
+            <numerusform>Generate %n didascalie</numerusform>
         </translation>
     </message>
     <message>
@@ -9691,8 +9840,8 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     <message numerus="yes">
         <source>%n SDH caption(s): </source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n Didascalie SDH: </numerusform>
+            <numerusform>%n Didascalie SDH: </numerusform>
         </translation>
     </message>
     <message>
@@ -9702,8 +9851,8 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     <message numerus="yes">
         <source>%n other caption track(s) hidden</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n altre tracce di didascalia nascoste</numerusform>
+            <numerusform>%n altre tracce di didascalia nascoste</numerusform>
         </translation>
     </message>
     <message>
@@ -9712,7 +9861,7 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>One sound a line, as its caption reads (&quot;Door slams&quot;), optionally followed by | and what it sounds like (&quot;Door slams|a door slamming shut&quot;). The project keeps its own list.</source>
-        <translation type="unfinished">Una linea sonora, come recita la didascalia (&quot;Porta sbattere&quot;), seguita opzionalmente da</translation>
+        <translation type="unfinished">Una linea sonora, come recita la didascalia (&quot;Porta sbattere&quot;), seguita opzionalmente da.</translation>
     </message>
     <message>
         <source>Cannot read %1</source>
@@ -9733,15 +9882,15 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     <message numerus="yes">
         <source>%n subtitle(s) read from their pictures; %1 word(s) to check (underlined)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n sottotitoli letti dalle loro immagini; %1 parole da controllare (sottolineato)</numerusform>
+            <numerusform>%n sottotitoli letti dalle loro immagini; %1 parole da controllare (sottolineato)</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>%n subtitle(s) read from their pictures</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n sottotitoli letti dalle loro foto</numerusform>
+            <numerusform>%n sottotitoli letti dalle loro foto</numerusform>
         </translation>
     </message>
     <message>
@@ -10118,11 +10267,11 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Detect Shot Changes</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Rileva le modifiche al colpo</translation>
     </message>
     <message>
         <source>EBU-TT-D (*.xml)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">EBU-TT-D (*.xml)</translation>
     </message>
     <message>
         <source>Off</source>
@@ -10130,38 +10279,38 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>No caption starts or ends this close to a shot change, except starting on it or ending the gap before it (Netflix: half a second)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Nessuna didascalia inizia o finisce questo vicino a un colpo di cambiamento, tranne iniziare su di esso o terminare il gap prima di esso (Netflix: mezzo secondo)</translation>
     </message>
     <message>
         <source>Clear of shot changes:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Clear of shot changes:</translation>
     </message>
     <message>
         <source>Translated into %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Tradotto in %1</translation>
     </message>
     <message numerus="yes">
         <source>; looking for shot changes in %n clip(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>; alla ricerca di variazioni di scatto in %n clip</numerusform>
+            <numerusform>; alla ricerca di variazioni di scatto in %n clip</numerusform>
         </translation>
     </message>
     <message>
         <source>TTML, IMSC 1.3 (*.ttml)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">TTML, IMSC 1.3 (*.ttml)</translation>
     </message>
     <message>
         <source>Looking for shot changes inside the clips...</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Alla ricerca di colpi cambia all&apos;interno delle clip...</translation>
     </message>
     <message>
         <source>Skip</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Salta</translation>
     </message>
     <message>
         <source>Translate Transcript</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Traduci trascrizione</translation>
     </message>
 </context>
 <context>
@@ -10333,8 +10482,8 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     <message numerus="yes">
         <source>%n sound channel(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n canali sonori</numerusform>
+            <numerusform>%n canali sonori</numerusform>
         </translation>
     </message>
     <message>
@@ -10347,78 +10496,78 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>SDP Files</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">File SDP</translation>
     </message>
     <message>
         <source>SDP files (*.sdp);;All files (*)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">File SDP (*.sdp);;Tutti i file (*)</translation>
     </message>
     <message>
         <source>Offer to NMOS controllers (their connection becomes the feed)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Offrire ai controller NMOS (la loro connessione diventa il feed)</translation>
     </message>
     <message>
         <source>SDP files, apart by ;</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">file SDP, a parte ;</translation>
     </message>
     <message>
         <source>interface=address interface2=address (ST 2022-7&apos;s second path)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">interfaccia=interfaccia dell&apos;indirizzo2=indirizzo (il secondo percorso di ST 2022-7)</translation>
     </message>
     <message>
         <source>Montage capture</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Cattura del montaggio</translation>
     </message>
     <message>
         <source>NMOS: %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">NMOS: %1</translation>
     </message>
     <message>
         <source>registered with %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">registrato con %1</translation>
     </message>
     <message>
         <source>at %1, no registry yet</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">a %1, nessun registro ancora</translation>
     </message>
     <message>
         <source>Offered to NMOS controllers (%1): not connected</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Offerto ai controller NMOS (%1): non connesso</translation>
     </message>
     <message>
         <source>Connected by an NMOS controller (%1)%2</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Connesso da un controller NMOS (%1) %2</translation>
     </message>
     <message>
         <source>, for the next recording</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">, per la registrazione successiva</translation>
     </message>
     <message numerus="yes">
         <source>%n kind(s) of device</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n tipi di dispositivo</numerusform>
+            <numerusform>%n tipi di dispositivo</numerusform>
         </translation>
     </message>
     <message>
         <source>Already recording %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Già registrato %1</translation>
     </message>
     <message>
         <source>This build does not open &quot;%1&quot; (see &quot;kinds&quot;)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Questa generazione non apre &quot; %1 &quot; (vedere &quot; generi&quot;)</translation>
     </message>
     <message>
         <source>Recording to %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Registrazione a %1</translation>
     </message>
     <message>
         <source>Stopping</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Fermata</translation>
     </message>
     <message>
         <source>Not offered to NMOS controllers</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Non offerto ai controller NMOS</translation>
     </message>
     <message>
         <source>Unknown action %1</source>
@@ -10430,71 +10579,71 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>How late a sound device&apos;s sound arrives (its input latency): taken off, so it lines up with the pictures (a feed&apos;s own sound keeps its times)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Come arriva in ritardo il suono di un dispositivo sonoro (la latenza di ingresso): tolto, in modo che si allinea con le immagini (il suono di un feed mantiene i suoi tempi)</translation>
     </message>
     <message>
         <source>Sound latency:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Latenza sonora:</translation>
     </message>
     <message>
         <source>Watch it on the Source monitor (mark In and Out as it records)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Guardalo sul monitor sorgente (marcare In e fuori come registra)</translation>
     </message>
     <message>
         <source>Live package while recording</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Pacchetto live durante la registrazione</translation>
     </message>
     <message>
         <source>The package&apos;s folder (what it held is replaced)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">La cartella del pacchetto (quello che teneva è sostituito)</translation>
     </message>
     <message>
         <source>Live Package Folder</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Cartella dei pacchetti in diretta</translation>
     </message>
     <message>
         <source>HLS and DASH</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">HLS e DASA</translation>
     </message>
     <message>
         <source>HLS</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">HLS</translation>
     </message>
     <message>
         <source>DASH</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">DASH</translation>
     </message>
     <message>
         <source>For:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">anziché:</translation>
     </message>
     <message>
         <source>CMAF</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">CMAF</translation>
     </message>
     <message>
         <source>MPEG-TS for HLS (CMAF for DASH)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">MPEG-TS per HLS (CMAF per DASH)</translation>
     </message>
     <message>
         <source>Segments:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Segmenti:</translation>
     </message>
     <message>
         <source>AAC</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">AAC</translation>
     </message>
     <message>
         <source>Opus</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Opus</translation>
     </message>
     <message>
         <source>AC-3 (to 5.1)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">AC-3 (al 5.1)</translation>
     </message>
     <message>
         <source>E-AC-3 (to 7.1)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">E-AC-3 (a 7.1)</translation>
     </message>
     <message>
         <source>None</source>
@@ -10506,47 +10655,47 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Low latency (segments sent in parts as they are made)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Bassa latenza (segmenti inviati in parti come sono fatti)</translation>
     </message>
     <message>
         <source> segments of 2 s</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished"> segmenti di 2 s</translation>
     </message>
     <message>
         <source>Window:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Finestra:</translation>
     </message>
     <message>
         <source>Serve on port</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Servire sulla porta</translation>
     </message>
     <message>
         <source>Any free</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Qualsiasi</translation>
     </message>
     <message>
         <source>To the network</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Alla rete</translation>
     </message>
     <message>
         <source>Off: players on this computer only</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Spegni: solo i giocatori su questo computer</translation>
     </message>
     <message>
         <source>Every sound stream of the feed, each in its language</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ogni flusso sonoro del feed, ciascuno nella sua lingua</translation>
     </message>
     <message>
         <source>The recording keeps the main sound</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">La registrazione mantiene il suono principale</translation>
     </message>
     <message>
         <source>The feed&apos;s, when it has them</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Il cibo, quando li ha</translation>
     </message>
     <message>
         <source>Always listed</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Sempre listato</translation>
     </message>
     <message>
         <source>Captions:</source>
@@ -10554,15 +10703,15 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Ad Break</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ad break</translation>
     </message>
     <message>
         <source>An ad break from the next picture, on a keyframe: a cue to the players and to what they pass it to</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Una pausa pubblicitaria dalla foto successiva, su un keyframe: un segnale per i giocatori e a quello che passano a</translation>
     </message>
     <message>
         <source>Length not known</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Lunghezza non nota</translation>
     </message>
     <message>
         <source>Chapter</source>
@@ -10570,118 +10719,118 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>A chapter from the next picture, in the package&apos;s chapter list</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Un capitolo dalla foto successiva, nella lista dei capitoli del pacchetto</translation>
     </message>
     <message>
         <source>While recording:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Durante la registrazione:</translation>
     </message>
     <message>
         <source>No live package is being made</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Non è stato fatto alcun pacchetto dal vivo</translation>
     </message>
     <message>
         <source>Chapter %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Capitolo %1</translation>
     </message>
     <message>
         <source>Choose a folder for the live package</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Scegli una cartella per il pacchetto live</translation>
     </message>
     <message>
         <source>Live package: %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Pacchetto live: %1</translation>
     </message>
     <message>
         <source>A live package needs a folder</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Un pacchetto live ha bisogno di una cartella</translation>
     </message>
     <message>
         <source>The live package&apos;s captions are auto, always or none</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Le didascalie del pacchetto live sono auto, sempre o nessuno</translation>
     </message>
     <message>
         <source>The live package&apos;s window is 3 to 100, its segments cmaf or ts, its sound aac, libopus, ac3, eac3 or none</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">La finestra del pacchetto live è da 3 a 100, i suoi segmenti cmaf o ts, il suo suono aac, libopus, ac3, eac3 o no</translation>
     </message>
     <message>
         <source>Low latency needs CMAF segments (its parts are CMAF chunks)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Segmenti CMAF a bassa latenza (i suoi pezzi sono pezzi CMAF)</translation>
     </message>
     <message>
         <source>Packaged live into %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Imballaggio in diretta in %1</translation>
     </message>
     <message>
         <source>An ad break&apos;s duration is 0 (not known) to 3600 seconds</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">La durata di un annuncio è di 0 (non nota) a 3600 secondi</translation>
     </message>
     <message>
         <source>An ad break of %1 s from the next picture</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Un&apos; interruzione di annuncio di %1 s dalla foto successiva</translation>
     </message>
     <message>
         <source>An ad break from the next picture</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Una pausa pubblicitaria dalla foto successiva</translation>
     </message>
     <message>
         <source>A chapter from the next picture</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Un capitolo dalla foto successiva</translation>
     </message>
     <message numerus="yes">
         <source>Live: %n segment(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Live: %n segmenti</numerusform>
+            <numerusform>Live: %n segmenti</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>Live package ended: %n segment(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Pacchetto live terminato: %n segmenti</numerusform>
+            <numerusform>Pacchetto live terminato: %n segmenti</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>%n sound stream(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n flussi sonori</numerusform>
+            <numerusform>%n flussi sonori</numerusform>
         </translation>
     </message>
     <message>
         <source>captions</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">didascalie</translation>
     </message>
     <message numerus="yes">
         <source>%n ad cue(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n ad cues</numerusform>
+            <numerusform>%n ad cues</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>%n chapter(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n capitoli</numerusform>
+            <numerusform>%n capitoli</numerusform>
         </translation>
     </message>
     <message>
         <source>%1 pictures dropped (the encoders fell behind)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 immagini cadute (i codificatori sono caduti indietro)</translation>
     </message>
     <message>
         <source>(and at this computer&apos;s address on the network)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">(e all&apos;indirizzo di questo computer sulla rete)</translation>
     </message>
     <message>
         <source>This build does not record &quot;%1&quot; (see &quot;kinds&quot;)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Questa generazione non registra &quot; %1 &quot; (vedere &quot; generi&quot;)</translation>
     </message>
     <message>
         <source>jpeg_xs_bpp is 0.5 to 24 bits a pixel</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">jpeg_xs_bpp è da 0,5 a 24 bits un pixel</translation>
     </message>
 </context>
 <context>
@@ -10736,11 +10885,11 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>As Crosstalk (neutrals kept, no offset)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Come Crosstalk (neutri mantenuti, nessun offset)</translation>
     </message>
     <message>
         <source>Fit the camera&apos;s crosstalk, as under LED light, as a Crosstalk effect whose primaries can then be moved by hand</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Adatta alla crosta della fotocamera, come sotto luce LED, come un effetto Crostalk le cui primarie possono essere spostate a mano</translation>
     </message>
 </context>
 <context>
@@ -10850,8 +10999,8 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     <message numerus="yes">
         <source>%1  (%2, %n shot(s))</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%1 (%2, %n scatti)</numerusform>
+            <numerusform>%1 (%2, %n scatti)</numerusform>
         </translation>
     </message>
     <message>
@@ -10884,11 +11033,11 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Show only some of the clips</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Mostra solo alcuni dei clip</translation>
     </message>
     <message>
         <source>All clips</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Tutti i clip</translation>
     </message>
     <message>
         <source>Graded</source>
@@ -10896,31 +11045,31 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Not graded</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Non graduato</translation>
     </message>
     <message>
         <source>Flagged</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Contrassegnato</translation>
     </message>
     <message>
         <source>Label: %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Etichetta: %1</translation>
     </message>
     <message>
         <source>Group: %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Gruppo: %1</translation>
     </message>
     <message>
         <source>A clip moves along its own track: drop it before a clip on the same track</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Un clip si muove lungo la propria traccia: lasciarlo cadere prima di un clip sulla stessa traccia</translation>
     </message>
     <message>
         <source>Reorder Clip</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Riordina clip</translation>
     </message>
     <message>
         <source>%1 (graded)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 (graded)</translation>
     </message>
 </context>
 <context>
@@ -10941,15 +11090,15 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     <name>montage::CommandFinder</name>
     <message>
         <source>Find Command</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Trova comando</translation>
     </message>
     <message>
         <source>Type the name of a command, an effect or a preset</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Digita il nome di un comando, un effetto o un preset</translation>
     </message>
     <message>
         <source>Return runs the one chosen; the last used are listed first</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Il ritorno è eseguito come scelto; l&apos;ultimo usato è elencato per primo</translation>
     </message>
     <message>
         <source>Generator</source>
@@ -10961,7 +11110,7 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Audio effect</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Effetto audio</translation>
     </message>
     <message>
         <source>Effect</source>
@@ -11160,22 +11309,22 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     <message numerus="yes">
         <source>%n colour node(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n nodi di colore</numerusform>
+            <numerusform>%n nodi di colore</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>+ %n effect(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>+ %n effetti</numerusform>
+            <numerusform>+ %n effetti</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>%n effect(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n effetti</numerusform>
+            <numerusform>%n effetti</numerusform>
         </translation>
     </message>
     <message>
@@ -11400,26 +11549,26 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>does not compile (line %1)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">non compila (riga %1)</translation>
     </message>
     <message numerus="yes">
         <source>program + %n effect(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>programma + %n effetti</numerusform>
+            <numerusform>programma + %n effetti</numerusform>
         </translation>
     </message>
     <message>
         <source>program</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">programma</translation>
     </message>
     <message>
         <source>Shader</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Shader</translation>
     </message>
     <message>
         <source>Add a shader node after the picked node: a fragment program of your own, with up to 8 inputs</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Aggiungere un nodo shader dopo il nodo scelto: un programma frammento tuo, con fino a 8 ingressi</translation>
     </message>
 </context>
 <context>
@@ -11494,7 +11643,7 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>“%1” is not a timecode.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">“%1Il galattosio non è un timecode.</translation>
     </message>
     <message>
         <source>Comparing the shots with the reference…</source>
@@ -11511,8 +11660,8 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     <message numerus="yes">
         <source>All %n shot(s) match the reference.</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Tutti i colpi %n corrispondono al riferimento.</numerusform>
+            <numerusform>Tutti i colpi %n corrispondono al riferimento.</numerusform>
         </translation>
     </message>
     <message>
@@ -11537,19 +11686,19 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Checking in the background: the shots are listed here when it is done.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Controllare in background: i colpi sono elencati qui quando è fatto.</translation>
     </message>
     <message>
         <source>Match Transforms</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Corrispondenza traforma</translation>
     </message>
     <message>
         <source>Find the position, scale and rotation of the clips selected in the timeline (else every shot) from the reference, however little they differ</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Trova la posizione, la scala e la rotazione delle clip selezionate nella timeline (altrimenti ogni scatto) dal riferimento, per quanto poco differiscono</translation>
     </message>
     <message>
         <source>The project&apos;s takes nearest the reference&apos;s picture for the selected shot, best first: the one picked is put in by Apply Fix</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Il progetto prende la foto più vicina al riferimento per il colpo selezionato, meglio prima: quello scelto è messo in da Applica Fix</translation>
     </message>
     <message>
         <source>Take:</source>
@@ -11569,15 +11718,15 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>The reference in the Program monitor in step with this sequence, wiped beside it or as their difference</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Il riferimento nel monitor del programma in fase con questa sequenza, spazzato accanto o come la loro differenza</translation>
     </message>
     <message>
         <source>Reference in viewer:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Riferimento nel visualizzatore:</translation>
     </message>
     <message>
         <source>Matching the shots&apos; transforms to the reference…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Abbinare gli spari si trasforma al riferimento…</translation>
     </message>
     <message>
         <source>(gone)</source>
@@ -11585,7 +11734,7 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>, not checked frame by frame</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">, non controllato quadro per quadro</translation>
     </message>
 </context>
 <context>
@@ -11669,8 +11818,8 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     <message numerus="yes">
         <source>%n cue(s), %1 of music</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n mes, %1 di musica</numerusform>
+            <numerusform>%n mes, %1 di musica</numerusform>
         </translation>
     </message>
     <message>
@@ -11688,8 +11837,8 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     <message numerus="yes">
         <source>Vocal or instrumental suggested for %n piece(s) of music</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Vocale o strumentale suggerito per %n brani musicali</numerusform>
+            <numerusform>Vocale o strumentale suggerito per %n brani musicali</numerusform>
         </translation>
     </message>
     <message>
@@ -11712,19 +11861,19 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     <name>montage::DeckController</name>
     <message>
         <source>The deck is busy: %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Il mazzo è occupato: %1</translation>
     </message>
     <message>
         <source>No deck answered on %1 (%2)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Nessun mazzo ha risposto su %1 (%2)</translation>
     </message>
     <message>
         <source>No deck connected</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Nessun ponte collegato</translation>
     </message>
     <message>
         <source>No tape</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Nessun nastro</translation>
     </message>
     <message>
         <source>Record</source>
@@ -11736,27 +11885,27 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Fast forward</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Avanti veloce</translation>
     </message>
     <message>
         <source>Rewind</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Riavvolgi</translation>
     </message>
     <message>
         <source>Shuttle</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Navetta</translation>
     </message>
     <message>
         <source>Jog</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Jog</translation>
     </message>
     <message>
         <source>Variable</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Variabile</translation>
     </message>
     <message>
         <source>Standby</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">In attesa</translation>
     </message>
     <message>
         <source>Stop</source>
@@ -11764,67 +11913,67 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source> (local)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished"> (locale)</translation>
     </message>
     <message>
         <source>%1  %2</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 %2</translation>
     </message>
     <message>
         <source>The deck is busy</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Il ponte è occupato</translation>
     </message>
     <message>
         <source>Nothing to capture</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Niente da catturare</translation>
     </message>
     <message>
         <source>Batch capture: starting</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Cattura del lotto: inizio</translation>
     </message>
     <message>
         <source>Clip %1 of %2: %3</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Clip %1 di %2: %3</translation>
     </message>
     <message>
         <source>Captured</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Catturato</translation>
     </message>
     <message>
         <source>Batch Capture</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Cattura del lotto</translation>
     </message>
     <message>
         <source>Batch capture: %1 of %2 clips captured</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Cattura batch: %1 delle clip %2 catturate</translation>
     </message>
     <message>
         <source>The Program runs at %1 fps and the deck at %2: set the deck&apos;s rate to the Program&apos;s</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Il programma viene eseguito a %1 fps e il mazzo a %2: impostare la frequenza del mazzo a quella del programma</translation>
     </message>
     <message>
         <source>Edit to tape: setting up</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Modifica al nastro: impostazione</translation>
     </message>
     <message>
         <source>Edit to tape: rolling</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Modifica sul nastro: rotolare</translation>
     </message>
     <message>
         <source>Edit to tape: done</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Modifica su nastro: fatto</translation>
     </message>
     <message>
         <source>Edit to tape: %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Modifica sul nastro: %1</translation>
     </message>
     <message>
         <source>No sound input to read LTC from</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Nessun input audio da cui leggere LTC</translation>
     </message>
     <message>
         <source>%1 has no channel %2 to read LTC from</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 non ha un canale %2 da cui leggere LTC</translation>
     </message>
     <message>
         <source>Cannot open %1</source>
@@ -11832,128 +11981,128 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Not chasing</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Non inseguendo</translation>
     </message>
     <message>
         <source>Locked  %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Bloccato %1</translation>
     </message>
     <message>
         <source>Freewheeling  %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ruota libera %1</translation>
     </message>
     <message>
         <source>Locking…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Chiudere…</translation>
     </message>
     <message>
         <source>No LTC</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Nessun LTC</translation>
     </message>
     <message>
         <source>No serial ports</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Nessuna porta seriale</translation>
     </message>
     <message numerus="yes">
         <source>%n serial port(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n porte seriali</numerusform>
+            <numerusform>%n porte seriali</numerusform>
         </translation>
     </message>
     <message>
         <source>Disconnected</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Disconnessi</translation>
     </message>
     <message>
         <source>Stopping</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Fermata</translation>
     </message>
     <message>
         <source>Nothing running</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Niente di funzionante</translation>
     </message>
     <message>
         <source>Montage no longer answers as a deck</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Il montaggio non risponde più come un mazzo</translation>
     </message>
     <message>
         <source>program_start is not a timecode</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">program_start non è un timecode</translation>
     </message>
     <message>
         <source>Montage answers as a deck on %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Risposte al montaggio come un mazzo su %1</translation>
     </message>
     <message>
         <source>Chasing LTC</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Inseguire LTC</translation>
     </message>
     <message>
         <source>No deck connected: &quot;connect&quot; first</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Nessun ponte collegato: &quot;collegare&quot; prima</translation>
     </message>
     <message>
         <source>Unknown command</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Comando sconosciuto</translation>
     </message>
     <message>
         <source>timecode is not a timecode</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">timecode non è un timecode</translation>
     </message>
     <message>
         <source>Cueing to %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Arriva a %1</translation>
     </message>
     <message>
         <source>Clip %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Clip %1</translation>
     </message>
     <message>
         <source>An entry&apos;s in and out are not timecodes, In before Out</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Una voce è dentro e fuori non sono codici temporali, In prima di uscita</translation>
     </message>
     <message numerus="yes">
         <source>Capturing %n clip(s): &quot;status&quot; follows it</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Catturare %n clip: &quot;status&quot; segue</numerusform>
+            <numerusform>Catturare %n clip: &quot;status&quot; segue</numerusform>
         </translation>
     </message>
     <message>
         <source>in and out must be timecodes on the tape, In before Out</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">dentro e fuori devono essere i codici temporali sul nastro, In prima di uscita</translation>
     </message>
     <message>
         <source>No sequence open</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Nessuna sequenza aperta</translation>
     </message>
     <message>
         <source>program_in is not a timecode</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">program_in non è un timecode</translation>
     </message>
     <message>
         <source>Editing to tape from %1 to %2: &quot;status&quot; follows it</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Modifica su nastro da %1 a %2: segue &quot;status&quot;</translation>
     </message>
     <message>
         <source>Unknown action</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Azione sconosciuta</translation>
     </message>
     <message>
         <source>The audio device has no input %1 to read LTC from</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Il dispositivo audio non ha un input %1 da cui leggere LTC</translation>
     </message>
     <message>
         <source>The audio device is not open: %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Il dispositivo audio non è aperto: %1</translation>
     </message>
 </context>
 <context>
     <name>montage::DeckDialog</name>
     <message>
         <source>Deck Control</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Controllo del ponte</translation>
     </message>
     <message>
         <source>Connect</source>
@@ -11961,23 +12110,23 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Serial port:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Porta seriale:</translation>
     </message>
     <message>
         <source>No deck connected</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Nessun ponte collegato</translation>
     </message>
     <message>
         <source>Rewind</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Riavvolgi</translation>
     </message>
     <message>
         <source>Shuttle back at twice play speed</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Shuttle back a due velocità di gioco</translation>
     </message>
     <message>
         <source>Back a frame</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Indietro di un quadro</translation>
     </message>
     <message>
         <source>Stop</source>
@@ -11989,11 +12138,11 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>On a frame</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Su un fotogramma</translation>
     </message>
     <message>
         <source>Fast forward</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Avanti veloce</translation>
     </message>
     <message>
         <source>Cue</source>
@@ -12001,19 +12150,19 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>The deck is busy: %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Il mazzo è occupato: %1</translation>
     </message>
     <message>
         <source>Cue to:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">A causa di:</translation>
     </message>
     <message>
         <source>Deck</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ponte</translation>
     </message>
     <message>
         <source>An ALE or CSV log (empty: the Program&apos;s In to Out, as one clip)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Un registro ALE o CSV (vuoto: il programma è in uscita, come un clip)</translation>
     </message>
     <message>
         <source>Choose…</source>
@@ -12021,23 +12170,23 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Capture Log</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Cattura registro</translation>
     </message>
     <message>
         <source>Logs (*.ale *.csv *.txt)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Logs (*.ale *.csv *.txt)</translation>
     </message>
     <message>
         <source>Log:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Log:</translation>
     </message>
     <message>
         <source>Network stream</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Stream di rete</translation>
     </message>
     <message>
         <source>The deck&apos;s picture:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">La foto del ponte:</translation>
     </message>
     <message>
         <source>Address or device:</source>
@@ -12061,27 +12210,27 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>LTC</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">LTC</translation>
     </message>
     <message>
         <source>VITC</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">VITC</translation>
     </message>
     <message>
         <source>Timer</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Timer</translation>
     </message>
     <message>
         <source>LTC or VITC</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">LTC o VITC</translation>
     </message>
     <message>
         <source>The deck&apos;s timecode, read as it plays to place pictures that carry none of their own</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Il codice orario del mazzo, leggi come si gioca per posizionare immagini che non portano alcun loro</translation>
     </message>
     <message>
         <source>Deck timecode:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Codice orario del ponte:</translation>
     </message>
     <message>
         <source>Capture</source>
@@ -12089,11 +12238,11 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Batch Capture</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Cattura del lotto</translation>
     </message>
     <message>
         <source>Record In on the tape:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Registra sul nastro:</translation>
     </message>
     <message>
         <source>Assemble</source>
@@ -12101,7 +12250,7 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>V</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">V</translation>
     </message>
     <message>
         <source>A%1</source>
@@ -12109,43 +12258,43 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Channels:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Canali:</translation>
     </message>
     <message>
         <source>Edit the Program&apos;s In to Out onto Tape</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Modifica il programma in uscita sul nastro</translation>
     </message>
     <message>
         <source>The Program plays out through Reference Output while the deck records it</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Il programma si svolge attraverso Reference Output mentre il mazzo registra esso</translation>
     </message>
     <message>
         <source>Edit to Tape</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Modifica al nastro</translation>
     </message>
     <message>
         <source>Answer as a deck on:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Risposta come un mazzo su:</translation>
     </message>
     <message>
         <source>The Program starts at:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Il programma inizia da:</translation>
     </message>
     <message>
         <source>Answer as a Deck</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Risposta come un mazzo</translation>
     </message>
     <message>
         <source>Default input</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Input predefinito</translation>
     </message>
     <message>
         <source>LTC from:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">LTC da:</translation>
     </message>
     <message>
         <source>Channel:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Canale:</translation>
     </message>
     <message>
         <source> frames</source>
@@ -12153,15 +12302,15 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Offset:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Offset:</translation>
     </message>
     <message>
         <source>Chase LTC</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Chase LTC</translation>
     </message>
     <message>
         <source>Montage as a Deck</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Montaggio come un mazzo</translation>
     </message>
     <message>
         <source>Disconnect</source>
@@ -12169,51 +12318,51 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Mark the Program&apos;s In and Out first</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Segna prima il programma dentro e fuori</translation>
     </message>
     <message>
         <source>The tape&apos;s In is not a timecode</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Il nastro non è un timecode</translation>
     </message>
 </context>
 <context>
     <name>montage::DialogJobs</name>
     <message>
         <source>another project is open (it was begun on an untitled one)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">un altro progetto è aperto (è stato iniziato su uno senza titolo)</translation>
     </message>
     <message>
         <source>another project is open (it was begun on %1)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">un altro progetto è aperto (è stato iniziato su %1)</translation>
     </message>
     <message>
         <source>It was not applied: %1.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Non è stato applicato: %1.</translation>
     </message>
     <message>
         <source>Montage stopped while this ran</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Il montaggio si è fermato mentre questo funzionava</translation>
     </message>
     <message numerus="yes">
         <source>Montage stopped %n time(s) while this ran: it was not taken up again</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Montaggio interrotto %n volte durante il funzionamento: non è stato ripreso</numerusform>
+            <numerusform>Montaggio interrotto %n volte durante il funzionamento: non è stato ripreso</numerusform>
         </translation>
     </message>
     <message>
         <source>The project kept with it could not be read</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Il progetto mantenuto con esso non può essere letto</translation>
     </message>
     <message>
         <source>Taken up again after Montage stopped: the project was copied to %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Riprendere dopo che il montaggio si è fermato: il progetto è stato copiato a %1</translation>
     </message>
     <message numerus="yes">
         <source>, %n file(s) missing</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>, %n file mancanti</numerusform>
+            <numerusform>, %n file mancanti</numerusform>
         </translation>
     </message>
     <message>
@@ -12222,13 +12371,13 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Taken up again after Montage stopped, but it failed: %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Riprendere dopo che il montaggio si è fermato, ma non è riuscito: %1</translation>
     </message>
     <message numerus="yes">
         <source>, %n file(s) already whole left as they were</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>, %n file già interi lasciati come erano</numerusform>
+            <numerusform>, %n file già interi lasciati come erano</numerusform>
         </translation>
     </message>
     <message>
@@ -12237,11 +12386,11 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>its sequence is gone</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">la sua sequenza è andata</translation>
     </message>
     <message>
         <source>another sequence is open</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">un&apos;altra sequenza è aperta</translation>
     </message>
     <message>
         <source>“%1” is gone</source>
@@ -12249,35 +12398,35 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>“%1” was moved</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">{MM/ AAAA} %1 {MM/ AAAA} è stato spostato</translation>
     </message>
     <message>
         <source>no project is open</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">nessun progetto è aperto</translation>
     </message>
     <message>
         <source>it waits to be looked over</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">aspetta di essere guardato sopra</translation>
     </message>
     <message>
         <source>%1 has finished, but %2: its result was kept and not applied. Apply it from the Render Queue panel&apos;s task list.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 ha terminato, ma %2: il risultato è stato mantenuto e non applicato. Applicalo dall&apos; elenco delle attività del pannello Render Queue.</translation>
     </message>
     <message>
         <source>Finished: %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Finito: %1</translation>
     </message>
     <message>
         <source>Working</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Lavoro</translation>
     </message>
     <message>
         <source>Run in Background</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Esegui in background</translation>
     </message>
     <message>
         <source>Close this and carry on editing: the job goes on, is listed with the render queue, and its result is applied when it ends</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Chiudi questo e continua a modificare: il lavoro continua, è elencato con la coda di render, e il suo risultato viene applicato quando termina</translation>
     </message>
     <message>
         <source>Cancel</source>
@@ -12285,7 +12434,7 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>the project changed while it ran</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">il progetto è cambiato mentre è stato eseguito</translation>
     </message>
 </context>
 <context>
@@ -12349,15 +12498,15 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     <message numerus="yes">
         <source>Imported %n file(s) from a watch folder</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Importato %n file da una cartella di osservazione</numerusform>
+            <numerusform>Importato %n file da una cartella di osservazione</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>Import %n Files</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Importa file %n</numerusform>
+            <numerusform>Importa file %n</numerusform>
         </translation>
     </message>
     <message>
@@ -12498,17 +12647,17 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>New VFX versions: %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Nuove versioni VFX: %1</translation>
     </message>
     <message>
         <source>New VFX Versions</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Nuove versioni VFX</translation>
     </message>
     <message numerus="yes">
         <source>Auto Duck was made again and kept %n keyframe(s) moved by hand</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Auto Duck è stato fatto di nuovo e mantenuto %n keyframe spostato a mano</numerusform>
+            <numerusform>Auto Duck è stato fatto di nuovo e mantenuto %n keyframe spostato a mano</numerusform>
         </translation>
     </message>
 </context>
@@ -12604,34 +12753,34 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>transition</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">transizione</translation>
     </message>
     <message>
         <source>generator</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">generatore</translation>
     </message>
     <message>
         <source>on-screen controls</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Controlli a schermo</translation>
     </message>
     <message>
         <source>renders on the GPU</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">rende sulla GPU</translation>
     </message>
 </context>
 <context>
     <name>montage::EncodeFolderJobs</name>
     <message>
         <source>Encoding %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Codifica %1</translation>
     </message>
     <message>
         <source>Encode Folders</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Codifica cartelle</translation>
     </message>
     <message>
         <source>Each file that lands in one of these folders is encoded with its preset into its output folder once it has stopped growing, as a background job. Each file is encoded once, also after a restart.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ogni file che atterra in una di queste cartelle viene codificato con il suo preset nella sua cartella di output una volta che ha smesso di crescere, come un lavoro di background. Ogni file viene codificato una volta, anche dopo un riavvio.</translation>
     </message>
     <message>
         <source>Folder</source>
@@ -12643,7 +12792,7 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Output folder</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Cartella di output</translation>
     </message>
     <message>
         <source>Add Folder…</source>
@@ -12655,65 +12804,65 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Folder to Encode From</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Cartella da cui codificare</translation>
     </message>
     <message>
         <source>Folder to Encode Into</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Cartella da codificare in</translation>
     </message>
 </context>
 <context>
     <name>montage::EqDisplay</name>
     <message>
         <source>Bell</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Campana</translation>
     </message>
     <message>
         <source>Low Shelf</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ripiano basso</translation>
     </message>
     <message>
         <source>High Shelf</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Alta mensola</translation>
     </message>
     <message>
         <source>Low Cut</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Taglio basso</translation>
     </message>
     <message>
         <source>High Cut</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Taglio alto</translation>
     </message>
     <message>
         <source>Notch</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Natch</translation>
     </message>
     <message>
         <source>Band-Pass</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Passo a banda</translation>
     </message>
     <message>
         <source>Tilt</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Inclinazione</translation>
     </message>
     <message>
         <source>EQ display</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Visualizzazione EQ</translation>
     </message>
     <message>
         <source>Double-click to add a band; drag a dot to move it; scroll over a dot to change its Q; right-click a dot for more</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Fare doppio clic per aggiungere una banda; trascinare un punto per spostarlo; scorrere sopra un punto per cambiare il suo Q; fare clic destro su un punto per ulteriori informazioni</translation>
     </message>
     <message numerus="yes">
         <source>%n band(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n bande</numerusform>
+            <numerusform>%n bande</numerusform>
         </translation>
     </message>
     <message>
         <source>%1 kHz</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 kHz</translation>
     </message>
     <message>
         <source>%1 Hz</source>
@@ -12721,15 +12870,15 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Low band</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Banda bassa</translation>
     </message>
     <message>
         <source>High band</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Alta banda</translation>
     </message>
     <message>
         <source>Band %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Banda %1</translation>
     </message>
     <message>
         <source>%1 dB</source>
@@ -12737,11 +12886,11 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Q %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">D %1</translation>
     </message>
     <message>
         <source>%1 dB/oct</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 dB/ott</translation>
     </message>
     <message>
         <source>off</source>
@@ -12749,11 +12898,11 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>%1, %2 dB</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1, %2 dB</translation>
     </message>
     <message>
         <source>An EQ has at most %1 bands</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Un EQ ha al massimo %1 bande</translation>
     </message>
     <message>
         <source>Type</source>
@@ -12761,126 +12910,126 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Slope</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Piega</translation>
     </message>
     <message>
         <source>Band On</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Banda accesa</translation>
     </message>
     <message>
         <source>Delete Band</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Elimina banda</translation>
     </message>
 </context>
 <context>
     <name>montage::EqPanel</name>
     <message>
         <source>Add Band</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Aggiungi fascia</translation>
     </message>
     <message>
         <source>Add a bell at 1 kHz (or double-click the display where you want one)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Aggiungere una campana a 1 kHz (o fare doppio clic sul display dove si desidera uno)</translation>
     </message>
     <message>
         <source>Add EQ Band</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Aggiungi fascia EQ</translation>
     </message>
     <message>
         <source>Gain shown above and below 0 dB</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Guadagno mostrato sopra e sotto 0 dB</translation>
     </message>
     <message>
         <source>Display range</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ampiezza di visualizzazione</translation>
     </message>
     <message>
         <source>±%1 dB</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">±%1 dB</translation>
     </message>
     <message>
         <source>Spectrum</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Spectrum</translation>
     </message>
     <message>
         <source>Show the spectrum of what plays behind the curve</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Mostra lo spettro di ciò che gioca dietro la curva</translation>
     </message>
     <message>
         <source>Large Window</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Finestra grande</translation>
     </message>
     <message>
         <source>Open this EQ in a window of its own, as large as you like</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Apri questo EQ in una finestra, grande come vuoi</translation>
     </message>
     <message>
         <source>Show the tips</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Mostra i suggerimenti</translation>
     </message>
     <message>
         <source>Show tips</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Mostra suggerimenti</translation>
     </message>
     <message>
         <source>Move EQ Band</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Sposta banda EQ</translation>
     </message>
     <message>
         <source>Change EQ Band</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Cambia fascia EQ</translation>
     </message>
     <message>
         <source>Remove EQ Band</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Rimuovi fascia EQ</translation>
     </message>
     <message>
         <source>Change EQ Band Type</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Cambia tipo di banda EQ</translation>
     </message>
     <message>
         <source>Change EQ Band Slope</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Cambia la pendenza della banda EQ</translation>
     </message>
     <message>
         <source>Switch EQ Band On</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Accendi banda EQ</translation>
     </message>
     <message>
         <source>Switch EQ Band Off</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Spegni la fascia EQ</translation>
     </message>
     <message>
         <source>Bell</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Campana</translation>
     </message>
     <message>
         <source>Low Shelf</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ripiano basso</translation>
     </message>
     <message>
         <source>High Shelf</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Alta mensola</translation>
     </message>
     <message>
         <source>Low Cut</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Taglio basso</translation>
     </message>
     <message>
         <source>High Cut</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Taglio alto</translation>
     </message>
     <message>
         <source>Notch</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Natch</translation>
     </message>
     <message>
         <source>Band-Pass</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Passo a banda</translation>
     </message>
     <message>
         <source>Tilt</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Inclinazione</translation>
     </message>
     <message>
         <source>Type</source>
@@ -12892,7 +13041,7 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Freq</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Freq</translation>
     </message>
     <message>
         <source> dB</source>
@@ -12904,15 +13053,15 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Q</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Q</translation>
     </message>
     <message>
         <source>%1 dB/oct</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 dB/ott</translation>
     </message>
     <message>
         <source>Slope</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Piega</translation>
     </message>
     <message>
         <source>On</source>
@@ -12924,11 +13073,11 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Hold to hear only this band&apos;s part of the sound as it plays</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ascolta solo questa band che suona</translation>
     </message>
     <message>
         <source>Solo band (hold)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Fascia unica (hold)</translation>
     </message>
     <message>
         <source>Delete</source>
@@ -12936,83 +13085,83 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Delete this band</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Elimina questa fascia</translation>
     </message>
     <message>
         <source>Change EQ Band Frequency</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Cambia frequenza banda EQ</translation>
     </message>
     <message>
         <source>Change EQ Band Gain</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Cambia il guadagno della banda EQ</translation>
     </message>
     <message>
         <source>Change EQ Band Q</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Cambia la fascia Q EQ</translation>
     </message>
     <message>
         <source>Fold the tips</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Piegare le punte</translation>
     </message>
     <message>
         <source>Tips</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Consigli</translation>
     </message>
     <message>
         <source>Hide tips</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Nascondi suggerimenti</translation>
     </message>
     <message>
         <source>• Double-click an empty part of the display to add a band there (up to 16). Add Band puts one at 1 kHz.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">• Fare doppio clic su una parte vuota del display per aggiungere una banda (fino a 16). Add Band ne mette una a 1 kHz.</translation>
     </message>
     <message>
         <source>• Drag a band&apos;s dot sideways to change its frequency, up or down to change its gain. Hold Shift for finer steps; hold Ctrl (Cmd on a Mac) to move in one direction only.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Trascina il punto di una banda lateralmente per cambiare la frequenza, salire o scendere per cambiare il guadagno. Tieni premuto Shift per passi più fini; tieni premuto Ctrl (Cmd su un Mac) per muoverti in una sola direzione.</translation>
     </message>
     <message>
         <source>• Scroll over a dot to make its band narrower or wider (its Q).</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">• Scorrere sopra un punto per rendere la sua banda più stretta o più ampia (il suo Q).</translation>
     </message>
     <message>
         <source>• Right-click a dot to change its type (bell, shelf, cut, notch, band-pass or tilt), a cut&apos;s slope, or to switch it off or delete it. Double-click a dot to switch its band off or back on.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">• Fare clic destro su un punto per cambiare il suo tipo (campanello, ripiano, taglio, tacca, passabanda o inclinazione), un taglio di pendenza, o per spegnere o eliminare. Fare doppio clic su un punto per spegnere la sua banda o di nuovo su.</translation>
     </message>
     <message>
         <source>• Pick a band and press Delete to remove it.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">• Scegli una banda e premi Elimina per rimuoverla.</translation>
     </message>
     <message>
         <source>• Hold Solo, or hold Alt (Option on a Mac) while you drag a dot, to hear only that band&apos;s part of the sound as it plays. Let go and everything comes back.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">• Tieni premuto Solo o Alt (Opzione su Mac) mentre trascini un punto, per sentire solo che la band fa parte del suono mentre suona. Lascia andare e tutto torna.</translation>
     </message>
     <message>
         <source>• The strip under the display sets the picked band exactly. With the display focused, Tab moves between bands, the arrow keys move one and Page Up or Page Down change its Q.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">• La striscia sotto il display imposta esattamente la banda selezionata. Con il display focalizzato, Tab si muove tra bande, i tasti freccia spostare uno e Page Up o Page Down cambiare la sua Q.</translation>
     </message>
     <message>
         <source>• Large Window opens the EQ in a window you can make as big as you like; it stays in step with this one.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">• La finestra grande apre l&apos;EQ in una finestra che si può fare grande come si vuole; rimane al passo con questo.</translation>
     </message>
     <message>
         <source>No bands yet: double-click the display to add one</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Nessuna banda ancora: fare doppio clic sul display per aggiungerne una</translation>
     </message>
     <message>
         <source>No band picked</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Nessuna band scelta</translation>
     </message>
     <message>
         <source>Low band</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Banda bassa</translation>
     </message>
     <message>
         <source>High band</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Alta banda</translation>
     </message>
     <message>
         <source>Band %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Banda %1</translation>
     </message>
     <message>
         <source>Parametric EQ</source>
@@ -13020,19 +13169,19 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Static: the gain stays where it is set. Above or below threshold: the band&apos;s gain moves by up to the range while the sound in its band is louder (or quieter) than the threshold</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Statico: il guadagno rimane dove è impostato. Sopra o sotto soglia: il guadagno della band si muove fino alla gamma mentre il suono nella sua band è più forte (o più silenzioso) della soglia</translation>
     </message>
     <message>
         <source>Static</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Statico</translation>
     </message>
     <message>
         <source>Above Threshold</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Soglia superiore</translation>
     </message>
     <message>
         <source>Below Threshold</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Soglia inferiore</translation>
     </message>
     <message>
         <source>Dynamics</source>
@@ -13044,11 +13193,11 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>How far the gain moves: below 0 a cut, above 0 a boost</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Quanto dista la differenza: sotto 0 un taglio, sopra 0 un aumento</translation>
     </message>
     <message>
         <source>Range</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ampiezza</translation>
     </message>
     <message>
         <source>Ratio</source>
@@ -13060,43 +13209,43 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Attack</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Attacco</translation>
     </message>
     <message>
         <source>Release</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Rilascio</translation>
     </message>
     <message>
         <source>Make EQ Band Dynamic</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Rendi dinamica la banda EQ</translation>
     </message>
     <message>
         <source>Make EQ Band Static</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Rendi statica la banda EQ</translation>
     </message>
     <message>
         <source>Change EQ Band Threshold</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Cambia la soglia della banda EQ</translation>
     </message>
     <message>
         <source>Change EQ Band Range</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Cambia intervallo di banda EQ</translation>
     </message>
     <message>
         <source>Change EQ Band Ratio</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Cambia il rapporto di banda EQ</translation>
     </message>
     <message>
         <source>Change EQ Band Attack</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Attacco a banda EQ</translation>
     </message>
     <message>
         <source>Change EQ Band Release</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Cambia il rilascio della fascia EQ</translation>
     </message>
     <message>
         <source>• Dynamics makes the picked band&apos;s gain move with the sound in its band: by up to its range (a cut or a boost) while that sound is above the threshold (or below it), and not at all otherwise. On a track, the EQ&apos;s Sidechain lets its dynamic bands follow another track instead.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">• La dinamica fa muovere il guadagno della band scelta con il suono nella sua band: fino alla sua gamma (un taglio o un boost) mentre quel suono è al di sopra della soglia (o sotto di esso), e non per niente altrimenti. In una traccia, la Sidechain dell&apos;EQ lascia invece seguire un&apos;altra traccia.</translation>
     </message>
 </context>
 <context>
@@ -13513,8 +13662,8 @@ HDR output is 10-bit and tagged; PQ carries HDR10 metadata.</source>
     <message numerus="yes">
         <source>%1 (%n channels)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%1 (%n canali)</numerusform>
+            <numerusform>%1 (%n canali)</numerusform>
         </translation>
     </message>
     <message>
@@ -13540,7 +13689,7 @@ HDR output is 10-bit and tagged; PQ carries HDR10 metadata.</source>
     <message>
         <source>Stems for delivery: each track&apos;s, bus&apos;s or role&apos;s part of the mix, exactly as it plays in it,
 written beside the export as &quot;&lt;name&gt; - &lt;track&gt;.wav&quot;. Together they add up to the mix.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Steli per la consegna: ogni traccia, bus o ruolo parte del mix, esattamente come si gioca in esso, scritto accanto all&apos;esportazione come &quot;&lt;name&gt; - &lt;track&gt;Insieme sommano al mix.</translation>
     </message>
     <message>
         <source>Stems:</source>
@@ -13921,11 +14070,11 @@ Do you want to replace it?</source>
     </message>
     <message>
         <source>Frame lines</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Linee di cornice</translation>
     </message>
     <message>
         <source>The framing of the footage on screen, from its Framing Decision List (FDL)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">La cornice del filmato sullo schermo, dalla sua Framing Decision List (FDL)</translation>
     </message>
     <message>
         <source>Lossless</source>
@@ -13933,23 +14082,23 @@ Do you want to replace it?</source>
     </message>
     <message>
         <source>Visually lossless (distance 1)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Visualmente senza perdita di vista (distanza 1)</translation>
     </message>
     <message>
         <source>Smaller (distance 2)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Piu&apos; piccolo (distanza 2)</translation>
     </message>
     <message>
         <source>How JPEG XL frames are coded: lossless keeps every value; a distance trades a little for much smaller files</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Come i frame JPEG XL sono codificati: senza perdita di valore; una distanza scambia un po &apos;per file molto più piccoli</translation>
     </message>
     <message>
         <source>JPEG XL:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">JPEG XL:</translation>
     </message>
     <message>
         <source>The preset&apos;s (16-bit, or half floats in linear light)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Il preset (16 bit, o mezzo galleggia in luce lineare)</translation>
     </message>
     <message>
         <source>8-bit</source>
@@ -13961,263 +14110,263 @@ Do you want to replace it?</source>
     </message>
     <message>
         <source>Half float</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Mezzo galleggiante</translation>
     </message>
     <message>
         <source>Float</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Fluttua</translation>
     </message>
     <message>
         <source>JPEG XL frames&apos; samples: integers, or half floats and floats that keep light past white</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">I campioni di JPEG XL: interi, o metà galleggianti e galleggianti che mantengono la luce oltre il bianco</translation>
     </message>
     <message>
         <source>JPEG XL alpha premultiplied</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">JPEG XL alfa premultiplied</translation>
     </message>
     <message>
         <source>Colour written multiplied by alpha, as compositing programs keep it; else straight</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Colore scritto moltiplicato per alfa, come i programmi di composizione mantenere; altrimenti diritto</translation>
     </message>
     <message>
         <source>Needs libjxl 0.9 or later: alpha is written straight</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ha bisogno di libjxl 0.9 o successivo: alfa è scritto direttamente</translation>
     </message>
     <message>
         <source>JPEG XL depth:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Profondità JPEG XL:</translation>
     </message>
     <message>
         <source>Coded as two fields, the top first, each rendered at its own moment half a frame apart, as 1080i deliveries ask</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Codice come due campi, il primo superiore, ciascuno reso al suo momento mezzo un fotogramma a parte, come 1080i consegne chiedere</translation>
     </message>
     <message>
         <source>Both fields from one picture (PsF)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Entrambi i campi da una foto (PsF)</translation>
     </message>
     <message>
         <source>Each frame&apos;s two halves as its fields, as progressive pictures are carried in 1080i, instead of each field rendered at its own moment</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ogni fotogramma è diviso in due metà come campo, mentre le immagini progressive sono portate in 1080i, invece di ogni campo reso al suo momento</translation>
     </message>
     <message>
         <source> (in MP4 by AV2&apos;s draft binding, which may still change: name the file .ivf or .obu for a settled form, without sound)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished"> (in MP4 con il draft binding di AV2, che può ancora cambiare: nome del file .ivf o .obu per un modulo regolato, senza suono)</translation>
     </message>
     <message>
         <source>Exported %1, but it does not keep its buffer model (%2). A strict ingest check may refuse it; Quality Check&apos;s Buffer model lists the frames.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Esportazione %1, ma non mantiene il suo modello buffer (%2). Un controllo rigoroso dell&apos; ingestione può rifiutarlo; il modello Buffer di controllo qualità elenca i frame.</translation>
     </message>
     <message>
         <source>The preset&apos;s</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Il preset è</translation>
     </message>
     <message>
         <source>%1 bits a pixel</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 bits a pixel</translation>
     </message>
     <message>
         <source>JPEG XS:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">JPEG XS:</translation>
     </message>
     <message>
         <source>Not stated</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Non indicato</translation>
     </message>
     <message>
         <source>Constant bit rate (CBR)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Velocità costante (CBR)</translation>
     </message>
     <message>
         <source>Variable bit rate (VBR)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Velocità di bit variabile (VBR)</translation>
     </message>
     <message>
         <source> kbit/s</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished"> kbit/s</translation>
     </message>
     <message>
         <source>The rate the stream states: its bit rate when constant, its highest when variable</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">La velocità dello stream states: la sua bit rate quando costante, la sua massima quando variabile</translation>
     </message>
     <message>
         <source> kbit</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished"> kbit</translation>
     </message>
     <message>
         <source>A second&apos;s buffer</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Un secondo di buffer</translation>
     </message>
     <message>
         <source>The decoder buffer the stream states. The lowest setting is a second at the rate.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Il decoder buffer dello stream states. L&apos;impostazione più bassa è un secondo alla velocità.</translation>
     </message>
     <message>
         <source>Buffer model (HRD):</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Modello buffer (HRD):</translation>
     </message>
     <message>
         <source>Untouched footage already coded as this export is (H.264, HEVC, AV1, VP9 or XDCAM&apos;s MPEG-2 at this size, rate and sampling) is copied a GOP at a time; only the GOPs around edits, effects and titles are encoded again</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Le immagini non toccate già codificate in quanto questa esportazione è (H.264, HEVC, AV1, VP9 o MPEG-2 di XDCAM a questa dimensione, velocità e campionamento) è copiato un GOP alla volta; solo i GOP intorno alle modifiche, effetti e titoli sono codificati di nuovo</translation>
     </message>
     <message>
         <source>Smart rendering works with ProRes, DNxHR, H.264, HEVC, AV1, VP9 and XDCAM HD422</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Il rendering intelligente funziona con ProRes, DNxHR, H.264, HEVC, AV1, VP9 e XDCAM HD422</translation>
     </message>
     <message>
         <source>, a constant %1 kbit/s with its buffer model stated (%2 kbit)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">, una costante %1 kbit/s con il suo modello di buffer indicato (%2 kbit)</translation>
     </message>
     <message>
         <source>, no more than %1 kbit/s with its buffer model stated (%2 kbit)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">, non più di %1 kbit/s con il suo modello buffer indicato (%2 kbit)</translation>
     </message>
     <message>
         <source>12 bits a sample</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">12 bits a campione</translation>
     </message>
     <message>
         <source>10 bits a sample</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">10 bits a campione</translation>
     </message>
     <message>
         <source>ProRes 4444 and 4444 XQ hold 12 bits a sample; choose 10 for tools that read no more</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">ProRes 4444 e 4444 XQ tenere 12 bits un campione; scegliere 10 per gli strumenti che non leggere più</translation>
     </message>
     <message>
         <source>ProRes depth:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Profondità ProRes:</translation>
     </message>
     <message>
         <source>Carry grain as parameters (AV1)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Segnatamente, il valore di riferimento per il grano da trasportare (AV1)</translation>
     </message>
     <message>
         <source>Each shot&apos;s grain measured, as Measure Grain measures it, and taken out of the picture before it is encoded, then written beside it as AV1 film grain parameters, which the player&apos;s decoder puts back: the bits go to the picture instead of the grain</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ogni colpo di grano misurato, come misura il grano lo misura, e preso fuori dalla foto prima che sia codificato, poi scritto accanto a esso come AV1 pellicola di grano parametri, che il decoder del giocatore rimette: i bit vanno alla foto invece del grano</translation>
     </message>
     <message>
         <source>Fastest (largest files)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Più veloce (file più grandi)</translation>
     </message>
     <message>
         <source>Balanced</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Bilanciato</translation>
     </message>
     <message>
         <source>Smallest (slowest)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Il più piccolo (più lento)</translation>
     </message>
     <message>
         <source>None (not compressed)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Nessuno (non compresso)</translation>
     </message>
     <message>
         <source>How hard PNG frames are compressed: always lossless; a higher level takes longer and makes smaller files</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Quanto duro i frame PNG sono compressi: sempre senza perdita; un livello superiore richiede più tempo e rende i file più piccoli</translation>
     </message>
     <message>
         <source>PNG compression:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Compressione PNG:</translation>
     </message>
     <message>
         <source>8 bits a channel</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">8 bits un canale</translation>
     </message>
     <message>
         <source>16 bits a channel</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">16 bits un canale</translation>
     </message>
     <message>
         <source>PNG depth:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Profondità PNG:</translation>
     </message>
     <message>
         <source>XDCAM HD422&apos;s own</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">XDCAM HD422</translation>
     </message>
     <message>
         <source>XDCAM HD422&apos;s buffer</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Il buffer di XDCAM HD422</translation>
     </message>
     <message>
         <source>, a VBV buffer MPEG-2 cannot state at this rate (16 to %1 kbit)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">, un buffer VBV MPEG-2 non può essere stato a questa velocità (da 16 a %1 kbit)</translation>
     </message>
     <message>
         <source>, a constant %1 kbit/s with its VBV stated (%2 kbit)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">, una costante %1 kbit/s con il suo VBV dichiarato (%2 kbit)</translation>
     </message>
     <message>
         <source>, no more than %1 kbit/s with its VBV stated (%2 kbit)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">, non più di %1 kbit/s con il suo VBV dichiarato (%2 kbit)</translation>
     </message>
     <message>
         <source>States a buffer model (HRD) in H.264 or H.265 video, AV1&apos;s decoder model, or sets MPEG-2&apos;s (its VBV), as broadcast ingest checks it. Constant: exactly this rate, padded where the pictures need fewer bits. Variable: never more than this rate, at the quality set above. The export is checked against it when it is written.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">In questo caso, il modello di buffer (HRD) è il video H.264 o H.265, il modello di decoder AV1, o imposta il modello MPEG-2 (il suo VBV), come lo controlla l&apos;ingestione di broadcast. Costante: esattamente questa velocità, imbottita dove le immagini hanno bisogno di meno bit. Variabile: mai più di questa velocità, alla qualità impostata sopra. L&apos;esportazione viene controllata quando è scritta.</translation>
     </message>
     <message>
         <source>The grain carried: each shot&apos;s own, measured, or a profile saved by name for every shot</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Il grano trasportato: il proprio di ogni colpo, misurato, o un profilo salvato per nome per ogni colpo</translation>
     </message>
     <message>
         <source>Each shot&apos;s own, measured</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ogni colpo è stato misurato</translation>
     </message>
     <message>
         <source>%1 (this project)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 (questo progetto)</translation>
     </message>
     <message>
         <source>%1 (library)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 (biblioteca)</translation>
     </message>
     <message>
         <source>, a constant %1 kbit/s with its decoder model stated</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">, una costante %1 kbit/s con il suo modello di decoder dichiarato</translation>
     </message>
     <message>
         <source>, no more than %1 kbit/s with its decoder model stated</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">, non più di %1 kbit/s con il suo modello di decoder dichiarato</translation>
     </message>
     <message>
         <source>JPEG XS&apos;s rate: each picture the same number of bytes, its width times its height times this, over 8; or lossless, each picture as many bytes as it takes</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Velocità di JPEG XS: ogni immagine lo stesso numero di byte, la sua larghezza per la sua altezza per questo, oltre 8; o senza perdita, ogni immagine come molti byte come prende</translation>
     </message>
     <message>
         <source>Leave out the names of people in the sources&apos; credentials</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Non dare i nomi delle persone nelle credenziali delle fonti</translation>
     </message>
     <message>
         <source>The sources&apos; assertions that name their authors or signers are redacted from the new credentials</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Le affermazioni delle fonti che nominano i loro autori o firmatari sono state rese dalle nuove credenziali</translation>
     </message>
     <message>
         <source>Content Credentials cannot go in %1 exports</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Contenuto I poteri non possono andare in %1 esportazioni</translation>
     </message>
     <message>
         <source>Code regions finer</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Regioni di codice più fine</translation>
     </message>
     <message>
         <source>Parts of the picture given more of the bits than the rest, each frame&apos;s passed to the encoder: H.264, HEVC and VP9 (VP9 then codes in its real-time mode)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Parti dell&apos;immagine date più bit del resto, ogni fotogramma è passato al codificatore: H.264, HEVC e VP9 (VP9 quindi codici in modalità in tempo reale)</translation>
     </message>
     <message>
         <source>Faces</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Volti</translation>
     </message>
     <message>
         <source>Each face found in the picture, a little larger than the face</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ogni volto trovato nella foto, un po &apos;più grande del viso</translation>
     </message>
     <message>
         <source>Clip masks</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Maschere clip</translation>
     </message>
     <message>
         <source>The bounds of every clip&apos;s effect masks, as their keys and trackers move them</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">I limiti delle maschere effetto di ogni clip, come le loro chiavi e tracciatori li muovono</translation>
     </message>
     <message>
         <source>Box</source>
@@ -14225,52 +14374,52 @@ Do you want to replace it?</source>
     </message>
     <message>
         <source>A rectangle of the frame: its left, top, width and height in percent of the frame</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Un rettangolo del telaio: il suo lato, il piano, la larghezza e l&apos;altezza in percentuale del telaio</translation>
     </message>
     <message>
         <source>How much finer than the rest: at 100 %, a fifth of the encoder&apos;s quantiser range</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Quanto più fine del resto: al 100 %, un quinto della gamma quantistica del codificatore</translation>
     </message>
     <message>
         <source>Exact Y′CbCr conversion (slower)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Conversione esatta Y&apos;CbCr (più bassa)</translation>
     </message>
     <message>
         <source>Every Y′CbCr code worked out from the matrix and range formulas in double precision and rounded,
 rather than by the scaler&apos;s faster fixed-point arithmetic (planar Y′CbCr formats, 8 to 16 bits)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ogni codice Y&apos;CbCr elaborato dalla matrice e dalle formule di gamma in doppia precisione e arrotondato, piuttosto che dall&apos;aritmetica a punto fisso più veloce dello scalatore (formato Y&apos;CbCr planare, da 8 a 16 bit)</translation>
     </message>
     <message>
         <source>A signed record in the file of who made it, with what, and each AI model that generated or changed it, with the credentials its sources carried; checked at contentcredentials.org/verify.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Un record firmato nel file di chi l&apos;ha fatto, con cosa, e ogni modello AI che lo ha generato o cambiato, con le credenziali che le sue fonti hanno portato; controllato a contentcredence.org/verify.</translation>
     </message>
     <message>
         <source>%1 interlaced, 2:3:3:2 pulldown</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 interlacciato, estrazione 2:3:3:2</translation>
     </message>
     <message>
         <source>%1, 2:3:3:2 pulldown</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1, 2:3:3:2</translation>
     </message>
     <message>
         <source>25 interlaced, Euro pulldown</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">25 interlacciato, Euro pulldown</translation>
     </message>
     <message>
         <source>50, Euro pulldown</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">50, Euro pulldown</translation>
     </message>
     <message>
         <source>Bottom field first</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Campo inferiore prima</translation>
     </message>
     <message>
         <source>The lower field shown first and flagged so, as DV and some standard definition deliveries ask; it applies to interlaced exports and to pulldown at an interlaced rate</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Il campo inferiore indicato prima e segnalato in modo, come DV e alcune consegne di definizione standard richiedono; si applica alle esportazioni interlacciate e a tirare a un tasso interlacciato</translation>
     </message>
     <message>
         <source>VVC&apos;s quantiser (QP): lower values give higher quality and larger files</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Quantizzatore VVC (QP): valori inferiori danno una qualità superiore e file più grandi</translation>
     </message>
 </context>
 <context>
@@ -14415,8 +14564,8 @@ rather than by the scaler&apos;s faster fixed-point arithmetic (planar Y′CbCr 
 Grabbed %4
 %n grade effect(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%1 a %2 in %3 Afferrato %4 %n effetti di grado</numerusform>
+            <numerusform>%1 a %2 in %3 Afferrato %4 %n effetti di grado</numerusform>
         </translation>
     </message>
     <message>
@@ -14449,98 +14598,99 @@ Grabbed %4
     </message>
     <message>
         <source>Export Picture…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Esporta immagine…</translation>
     </message>
     <message>
         <source>PNG (*.png)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">PNG (*.png)</translation>
     </message>
     <message>
         <source>JPEG (*.jpg)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">JPEG (*.jpg)</translation>
     </message>
     <message>
         <source>TIFF (*.tif)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">TIFF (*.tif)</translation>
     </message>
     <message>
         <source>JPEG XL, lossless (*.jxl)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">JPEG XL, senza perdita (*.jxl)</translation>
     </message>
     <message>
         <source>Export Picture</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Esporta immagine</translation>
     </message>
     <message>
         <source>Saved the still to %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Salvato l&apos; ancora a %1</translation>
     </message>
     <message>
         <source>New Shared Album…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Nuovo album condiviso…</translation>
     </message>
     <message>
         <source>New Shared Album</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Nuovo album condiviso</translation>
     </message>
     <message>
         <source>Name (every project lists it):</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Nome (ogni progetto lo elenca):</translation>
     </message>
     <message>
         <source>Split Screen</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Schermo diviso</translation>
     </message>
     <message>
         <source>Show the selected stills at once in the Program monitor, each in its part of the frame (drag the divider to see the picture)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Mostra subito gli alambicchi selezionati nel monitor del programma, ciascuno nella sua parte della cornice (trascina il divisore per vedere l&apos;immagine)</translation>
     </message>
     <message>
         <source>Copy to Album</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Copia sull&apos; album</translation>
     </message>
     <message>
         <source>%1 (shared)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 (in condivisione)</translation>
     </message>
     <message>
         <source>JPEG XL, 16-bit HDR (*.jxl)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">JPEG XL, HDR a 16 bit (*.jxl)</translation>
     </message>
     <message>
         <source>OpenEXR, half float (*.exr)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">OpenEXR, mezzo galleggiante (*.exr)</translation>
     </message>
     <message>
         <source>OpenEXR, half float HDR (*.exr)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">OpenEXR, semifloat HDR (*.exr)</translation>
     </message>
     <message>
         <source>A shared album: every project&apos;s Gallery lists it</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Un album condiviso: la Galleria di ogni progetto</translation>
     </message>
     <message>
         <source>
 HDR kept as OpenEXR</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">
+HDR mantenuto come OpenEXR</translation>
     </message>
     <message>
         <source>Select two or more stills (up to %1) for a split screen</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Seleziona due o più alambicchi (fino a %1) per una schermata di divisione</translation>
     </message>
     <message>
         <source>Stills %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Stills %1</translation>
     </message>
     <message>
         <source>Pick the stills to copy</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Scegli le foto da copiare</translation>
     </message>
     <message numerus="yes">
         <source>Copied %n still(s) to %1</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Copiato %n alambicchi a %1</numerusform>
+            <numerusform>Copiato %n alambicchi a %1</numerusform>
         </translation>
     </message>
 </context>
@@ -14548,7 +14698,7 @@ HDR kept as OpenEXR</source>
     <name>montage::GettingStartedDialog</name>
     <message>
         <source>Getting started</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Per iniziare</translation>
     </message>
 </context>
 <context>
@@ -14576,15 +14726,15 @@ HDR kept as OpenEXR</source>
     <message numerus="yes">
         <source>shared · %n effect(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>condividere · %n effetti</numerusform>
+            <numerusform>condividere · %n effetti</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>%n effect(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n effetti</numerusform>
+            <numerusform>%n effetti</numerusform>
         </translation>
     </message>
     <message>
@@ -14765,7 +14915,7 @@ HDR kept as OpenEXR</source>
     </message>
     <message>
         <source>This grade&apos;s effects run as a list. Use Nodes to put its colour effects in nodes, one each.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Gli effetti di questo grado vengono eseguiti come una lista. Usa i nodi per mettere i suoi effetti di colore nei nodi, uno ciascuno.</translation>
     </message>
     <message>
         <source>In</source>
@@ -14773,7 +14923,7 @@ HDR kept as OpenEXR</source>
     </message>
     <message>
         <source>the compound&apos;s</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Il composto</translation>
     </message>
     <message>
         <source>Out</source>
@@ -14781,46 +14931,46 @@ HDR kept as OpenEXR</source>
     </message>
     <message>
         <source>alpha linked</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">alfa collegato</translation>
     </message>
     <message>
         <source> · own space</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished"> · spazio proprio</translation>
     </message>
     <message>
         <source>into Y′, Cb, Cr</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">verso Y′, Cb, Cr</translation>
     </message>
     <message>
         <source>into R, G, B</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">in R, G, B</translation>
     </message>
     <message>
         <source>joins Y′, Cb, Cr</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">si unisce a Y′, Cb, Cr</translation>
     </message>
     <message>
         <source>joins R, G, B</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">R, G, B</translation>
     </message>
     <message numerus="yes">
         <source>%n node(s) inside</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n nodi all&apos;interno</numerusform>
+            <numerusform>%n nodi all&apos;interno</numerusform>
         </translation>
     </message>
     <message>
         <source>matte: %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">matte: %1</translation>
     </message>
     <message>
         <source>matte: offline</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">matte: offline</translation>
     </message>
     <message>
         <source>Whose nodes are shown: the clip&apos;s own grade, or its colour group&apos;s before or after it</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">I cui nodi sono mostrati: il grado della clip o il suo gruppo di colori prima o dopo</translation>
     </message>
     <message>
         <source>Clip</source>
@@ -14828,11 +14978,11 @@ HDR kept as OpenEXR</source>
     </message>
     <message>
         <source>Group pre-clip</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Pre-clip di gruppo</translation>
     </message>
     <message>
         <source>Group post-clip</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Gruppo post-clip</translation>
     </message>
     <message>
         <source>Up</source>
@@ -14840,35 +14990,35 @@ HDR kept as OpenEXR</source>
     </message>
     <message>
         <source>Back out of the compound node shown</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Esci dal nodo composto mostrato</translation>
     </message>
     <message>
         <source>Put the colour effects in nodes, one each, in series</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Mettere gli effetti di colore nei nodi, uno ciascuno, in serie</translation>
     </message>
     <message>
         <source>Splitter</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Dividi</translation>
     </message>
     <message>
         <source>Add a splitter after the picked node, a node for each channel and a combiner</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Aggiungere uno splitter dopo il nodo scelto, un nodo per ogni canale e un mixer</translation>
     </message>
     <message>
         <source>Red, Green, Blue</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Rosso, verde, blu</translation>
     </message>
     <message>
         <source>Luma and Colour Differences (Y′CbCr)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Luma e differenze di colore (Y′CbCr)</translation>
     </message>
     <message>
         <source>Compound</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Composto</translation>
     </message>
     <message>
         <source>Keep the picked nodes (Ctrl+click to pick several) as one compound node; save or insert one</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Mantieni i nodi raccolti (Ctrl + clicca per selezionarne diversi) come un nodo composto; salva o inseriscine uno</translation>
     </message>
     <message>
         <source>Matte</source>
@@ -14876,11 +15026,11 @@ HDR kept as OpenEXR</source>
     </message>
     <message>
         <source>Key the picked node by a picture from the bin</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Chiave il nodo scelto da una foto dal bin</translation>
     </message>
     <message>
         <source>Make Compound</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Rendere composto</translation>
     </message>
     <message>
         <source>Open</source>
@@ -14892,11 +15042,11 @@ HDR kept as OpenEXR</source>
     </message>
     <message>
         <source>Save Compound…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Salva composto…</translation>
     </message>
     <message>
         <source>Save Compound Node</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Salva nodo composto</translation>
     </message>
     <message>
         <source>Name:</source>
@@ -14908,79 +15058,79 @@ HDR kept as OpenEXR</source>
     </message>
     <message>
         <source>No saved compound nodes yet</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Nessun nodo composto ancora salvato</translation>
     </message>
     <message>
         <source>Its Luma</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Il suo Luma</translation>
     </message>
     <message>
         <source>Its Alpha</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Il suo Alfa</translation>
     </message>
     <message>
         <source>No pictures in the bin</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Nessuna foto nel cestino</translation>
     </message>
     <message>
         <source>Add Splitter and Combiner</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Aggiungi divisore e combiner</translation>
     </message>
     <message>
         <source>Open Compound</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Composto aperto</translation>
     </message>
     <message>
         <source>Expand Compound</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Espandi composto</translation>
     </message>
     <message>
         <source>Use Key as Clip&apos;s Alpha</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Usa la chiave come Alfa del clip</translation>
     </message>
     <message>
         <source>Clip&apos;s Own Alpha</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Alfa propria del clip</translation>
     </message>
     <message>
         <source>Make Compound Node</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Rendi nodo composto</translation>
     </message>
     <message>
         <source>Expand Compound Node</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Espandi nodo composto</translation>
     </message>
     <message>
         <source>Pick a compound node to save</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Scegli un nodo composto da salvare</translation>
     </message>
     <message>
         <source>Could not save the compound node: %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Impossibile salvare il nodo composto: %1</translation>
     </message>
     <message>
         <source>Saved compound node &quot;%1&quot;</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Nodo composto salvato &quot; %1 &quot;</translation>
     </message>
     <message>
         <source>Not a compound node: %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Non è un nodo composto: %1</translation>
     </message>
     <message>
         <source>Insert Compound Node</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Inserisci nodo composto</translation>
     </message>
     <message>
         <source>Pick the corrector the matte keys</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Scegli il correttore dei tasti opachi</translation>
     </message>
     <message>
         <source>Add Matte</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Aggiungi Matte</translation>
     </message>
     <message>
         <source>Key as Alpha</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Chiave come Alfa</translation>
     </message>
 </context>
 <context>
@@ -15085,8 +15235,8 @@ Projects it was inserted into play its pictures from there, so they would need r
     <message numerus="yes">
         <source>%1  (%n field(s))</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%1 (%n campi)</numerusform>
+            <numerusform>%1 (%n campi)</numerusform>
         </translation>
     </message>
     <message>
@@ -15126,70 +15276,70 @@ Projects it was inserted into play its pictures from there, so they would need r
     </message>
     <message>
         <source>HDR viewing on Linux needs a Wayland session (this one is X11)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">La visualizzazione HDR su Linux ha bisogno di una sessione Wayland (questo è X11)</translation>
     </message>
     <message>
         <source>HDR viewing on Linux needs a Wayland session (this display is &quot;%1&quot;)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">La visualizzazione HDR su Linux richiede una sessione Wayland (questo display è &quot; %1&quot;)</translation>
     </message>
     <message>
         <source>This compositor does not take HDR pictures (it has no Wayland colour management)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Questo compositore non scatta foto HDR (non ha gestione del colore Wayland)</translation>
     </message>
     <message>
         <source>This compositor&apos;s colour management cannot describe HDR pictures (%1)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">La gestione dei colori di questo compositore non può descrivere le immagini HDR (%1)</translation>
     </message>
     <message>
         <source>This build cannot describe HDR pictures to Wayland (it needs wayland-protocols 1.41 or later, or Qt 6.10.2)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Questa costruzione non può descrivere immagini HDR a Wayland (ha bisogno di wayland-protocols 1.41 o successivo, o Qt 6.10.2)</translation>
     </message>
     <message>
         <source>HDR viewing is available on macOS (EDR displays), Windows (with HDR switched on) and Wayland on Linux</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">La visualizzazione HDR è disponibile su macOS (EDR), Windows (con HDR acceso) e Wayland su Linux</translation>
     </message>
     <message>
         <source>The graphics device cannot draw into half-float textures</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Il dispositivo grafico non può disegnare in texture semi-float</translation>
     </message>
     <message>
         <source>The graphics device could not make the HDR viewer&apos;s shaders</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Il dispositivo grafico non è riuscito a rendere gli shader del visualizzatore HDR</translation>
     </message>
     <message>
         <source>The connection to the Wayland compositor failed</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Il collegamento con il compositore Wayland non è riuscito</translation>
     </message>
     <message>
         <source>The compositor did not take the HDR picture&apos;s description (%1)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Il compositore non ha preso la descrizione della foto HDR (%1)</translation>
     </message>
     <message>
         <source>The Wayland compositor went away</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Il compositore Wayland se n&apos;è andato</translation>
     </message>
 </context>
 <context>
     <name>montage::IdeaCard</name>
     <message>
         <source>Previous idea</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Idea precedente</translation>
     </message>
     <message>
         <source>The idea shown here before (Left)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">L&apos;idea mostrata qui prima (Sinistra)</translation>
     </message>
     <message>
         <source>Next idea</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Prossima idea</translation>
     </message>
     <message>
         <source>The idea shown here after this one (Right)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">L&apos;idea qui mostrata dopo questo (Destra)</translation>
     </message>
     <message>
         <source>Shots in this idea</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Shots in questa idea</translation>
     </message>
     <message>
         <source>Play</source>
@@ -15197,87 +15347,87 @@ Projects it was inserted into play its pictures from there, so they would need r
     </message>
     <message>
         <source>Play this idea in the player; your video stays as it is</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Riproduci questa idea nel lettore; il tuo video rimane così com&apos;è</translation>
     </message>
     <message>
         <source>Use this</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Usa questo</translation>
     </message>
     <message>
         <source>Use this idea</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Usa questa idea</translation>
     </message>
     <message>
         <source>Make this idea a new version of your video, beside the one you have (you can undo it)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Fai questa idea una nuova versione del tuo video, accanto a quella che hai (puoi annullarlo)</translation>
     </message>
     <message>
         <source>Not this</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Non questo</translation>
     </message>
     <message>
         <source>Not this idea</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Non questa idea</translation>
     </message>
     <message>
         <source>Show another idea here; this one will not be suggested again</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Mostra qui un&apos;altra idea; questa non sarà più suggerita</translation>
     </message>
     <message>
         <source>Adjust</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Regola</translation>
     </message>
     <message>
         <source>Adjust this idea</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Regolare questa idea</translation>
     </message>
     <message>
         <source>Change the length, pace or music, then get a new idea with those settings</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Cambiare la lunghezza, il ritmo o la musica, quindi ottenere una nuova idea con quelle impostazioni</translation>
     </message>
     <message>
         <source>What was wrong with the last one?</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Cos&apos;ha che non va l&apos;ultima?</translation>
     </message>
     <message>
         <source>Too long</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Troppo lungo</translation>
     </message>
     <message>
         <source>Wrong music</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Musica sbagliata</translation>
     </message>
     <message>
         <source>Boring</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Noioso</translation>
     </message>
     <message>
         <source>Wrong people</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Persone sbagliate</translation>
     </message>
     <message>
         <source>&amp;Length</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Lunghezza</translation>
     </message>
     <message>
         <source>&amp;Pace</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Pace</translation>
     </message>
     <message>
         <source>&amp;Music</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Musica</translation>
     </message>
     <message>
         <source>Get a new idea</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Fatevi un&apos;idea nuova</translation>
     </message>
     <message>
         <source>Get a new idea with these settings</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ottenere una nuova idea con queste impostazioni</translation>
     </message>
     <message>
         <source>Change the length, pace or music first</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Cambia prima lunghezza, ritmo o musica</translation>
     </message>
     <message>
         <source>%1 of %2</source>
@@ -15285,11 +15435,11 @@ Projects it was inserted into play its pictures from there, so they would need r
     </message>
     <message>
         <source>Idea %1 of %2 shown here</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Idea %1 di %2 mostrata qui</translation>
     </message>
     <message>
         <source>Idea %1: %2</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Idea %1: %2</translation>
     </message>
     <message>
         <source>Stop</source>
@@ -15297,37 +15447,37 @@ Projects it was inserted into play its pictures from there, so they would need r
     </message>
     <message>
         <source>Stop playing this idea</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Smettila di giocare a questa idea</translation>
     </message>
     <message>
         <source>Play this idea</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Riproduci questa idea</translation>
     </message>
     <message>
         <source>You turned this one down. You can still use it.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Hai rifiutato questa, puoi ancora usarla.</translation>
     </message>
     <message>
         <source>Made as “%1”.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Fabbricati come%1”.</translation>
     </message>
     <message>
         <source>No music</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Niente musica</translation>
     </message>
     <message>
         <source>The music this idea uses</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">La musica che questa idea usa</translation>
     </message>
     <message>
         <source>A new idea with these settings</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Una nuova idea con queste impostazioni</translation>
     </message>
     <message numerus="yes">
         <source>%n shot(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n scatti</numerusform>
+            <numerusform>%n scatti</numerusform>
         </translation>
     </message>
     <message>
@@ -15340,60 +15490,60 @@ Projects it was inserted into play its pictures from there, so they would need r
     <message numerus="yes">
         <source>%n second(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n secondi</numerusform>
+            <numerusform>%n secondi</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>%n minute(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n minuti</numerusform>
+            <numerusform>%n minuti</numerusform>
         </translation>
     </message>
     <message>
         <source>Calm</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Calma</translation>
     </message>
     <message>
         <source>Lively</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Vivace</translation>
     </message>
     <message>
         <source>Steady</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ferma</translation>
     </message>
     <message>
         <source>Ideas</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Idee</translation>
     </message>
     <message>
         <source>Ideas for your video appear here once you add photos, videos or music.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Le idee per il tuo video appaiono qui una volta che si aggiungono foto, video o musica.</translation>
     </message>
     <message>
         <source>Use This Idea</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Usa questa idea</translation>
     </message>
     <message>
         <source>This idea could not be made</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Non si può fare questa idea</translation>
     </message>
     <message>
         <source>Your idea is now “%1”: Edit › Undo takes it back</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">La tua idea è ora%1• Modifica • Annullare riprenderla</translation>
     </message>
     <message>
         <source>No new idea right now: try Adjust, or add more photos, videos or music</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Nessuna nuova idea in questo momento: prova a Regolare, o aggiungere altre foto, video o musica</translation>
     </message>
     <message>
         <source>Thanks: later ideas will take that into account</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Grazie: le idee successive ne terranno conto</translation>
     </message>
     <message>
         <source>No idea with these settings yet: try another length, pace or music</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Non ho ancora idea di come queste impostazioni: provate un&apos;altra lunghezza, ritmo o musica</translation>
     </message>
     <message>
         <source>Finding ideas for your video…</source>
@@ -15637,7 +15787,7 @@ Put its Position on what it should follow first; Anchor then offsets it from tha
     </message>
     <message>
         <source>How long it lasts</source>
-        <translation type="unfinished">Quanto dura?</translation>
+        <translation type="unfinished">Quanto dura</translation>
     </message>
     <message>
         <source>Clip Animation</source>
@@ -15678,15 +15828,15 @@ Put its Position on what it should follow first; Anchor then offsets it from tha
     <message numerus="yes">
         <source>Runs on each of the group&apos;s %n clip(s) before its own effects, to match the shots.</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Esegui su ciascuno dei clip %n del gruppo prima dei suoi effetti, per abbinare i colpi.</numerusform>
+            <numerusform>Esegui su ciascuno dei clip %n del gruppo prima dei suoi effetti, per abbinare i colpi.</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>Runs on each of the group&apos;s %n clip(s) after its own effects: the group&apos;s look.</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Esegue su ciascuno dei clip %n del gruppo dopo i suoi effetti: l&apos;aspetto del gruppo.</numerusform>
+            <numerusform>Esegue su ciascuno dei clip %n del gruppo dopo i suoi effetti: l&apos;aspetto del gruppo.</numerusform>
         </translation>
     </message>
     <message>
@@ -15696,8 +15846,8 @@ Put its Position on what it should follow first; Anchor then offsets it from tha
     <message numerus="yes">
         <source>%n node(s). Pick one in the Nodes panel to see only its effects.</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n nodi. Scegline uno nel pannello Nodi per vedere solo i suoi effetti.</numerusform>
+            <numerusform>%n nodi. Scegline uno nel pannello Nodi per vedere solo i suoi effetti.</numerusform>
         </translation>
     </message>
     <message>
@@ -15711,8 +15861,8 @@ Put its Position on what it should follow first; Anchor then offsets it from tha
     <message numerus="yes">
         <source>Shared node &quot;%1&quot;: a change here is seen on all %n clip(s) using it.</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Nodo condiviso &quot; %1&quot;: una modifica viene visualizzata su tutti i clip %n che lo usano.</numerusform>
+            <numerusform>Nodo condiviso &quot; %1&quot;: una modifica viene visualizzata su tutti i clip %n che lo usano.</numerusform>
         </translation>
     </message>
     <message>
@@ -15758,8 +15908,8 @@ Put its Position on what it should follow first; Anchor then offsets it from tha
     <message numerus="yes">
         <source>%n compositing node(s) make this clip&apos;s picture. Pick one in the Composite panel to see its settings.</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n i nodi di composizione fanno l&apos;immagine di questo clip. Scegline uno nel pannello composito per visualizzarne le impostazioni.</numerusform>
+            <numerusform>%n i nodi di composizione fanno l&apos;immagine di questo clip. Scegline uno nel pannello composito per visualizzarne le impostazioni.</numerusform>
         </translation>
     </message>
     <message>
@@ -15773,8 +15923,8 @@ Put its Position on what it should follow first; Anchor then offsets it from tha
     <message numerus="yes">
         <source>Grades in its %n colour node(s), as copied from a clip.</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Gradi nei nodi di colore %n, copiati da un clip.</numerusform>
+            <numerusform>Gradi nei nodi di colore %n, copiati da un clip.</numerusform>
         </translation>
     </message>
     <message>
@@ -15804,8 +15954,8 @@ Put its Position on what it should follow first; Anchor then offsets it from tha
     <message numerus="yes">
         <source>%n effect(s), processed top to bottom before the fader.</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n effetti, elaborati dall&apos;alto in basso prima della fader.</numerusform>
+            <numerusform>%n effetti, elaborati dall&apos;alto in basso prima della fader.</numerusform>
         </translation>
     </message>
     <message>
@@ -15847,8 +15997,8 @@ Put its Position on what it should follow first; Anchor then offsets it from tha
     <message numerus="yes">
         <source>Holding the %n perforation(s) of the reference frame</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Tenendo premuto il %n perforazioni del quadro di riferimento</numerusform>
+            <numerusform>Tenendo premuto il %n perforazioni del quadro di riferimento</numerusform>
         </translation>
     </message>
     <message>
@@ -15882,8 +16032,8 @@ Put its Position on what it should follow first; Anchor then offsets it from tha
     <message numerus="yes">
         <source>Analysed: %n frame(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Analizzato: %n frame</numerusform>
+            <numerusform>Analizzato: %n frame</numerusform>
         </translation>
     </message>
     <message>
@@ -16061,15 +16211,15 @@ Put its Position on what it should follow first; Anchor then offsets it from tha
     <message numerus="yes">
         <source>%n spot(s) marked. Click dirt on the Program monitor to mark it on that frame; Ctrl-click a spot to remove it.</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n macchie segnate. Fare clic su sporcizia sul monitor del programma per contrassegnarlo su quel frame; Fare clic su Ctrl-click su un punto per rimuoverlo.</numerusform>
+            <numerusform>%n macchie segnate. Fare clic su sporcizia sul monitor del programma per contrassegnarlo su quel frame; Fare clic su Ctrl-click su un punto per rimuoverlo.</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>%n stroke(s). Alt-click the Program monitor where to copy from, then paint; Esc stops.</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n tratti. Alt-clicca sul monitor del programma da cui copiare, poi dipingere; Esc si ferma.</numerusform>
+            <numerusform>%n tratti. Alt-clicca sul monitor del programma da cui copiare, poi dipingere; Esc si ferma.</numerusform>
         </translation>
     </message>
     <message>
@@ -16107,8 +16257,8 @@ Put its Position on what it should follow first; Anchor then offsets it from tha
     <message numerus="yes">
         <source>Solved: %1° lens, %2 px error, %n point(s)%3</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Risolto: %1° obiettivo, %2 errore px, %n punti%3</numerusform>
+            <numerusform>Risolto: %1° obiettivo, %2 errore px, %n punti%3</numerusform>
         </translation>
     </message>
     <message>
@@ -16343,15 +16493,15 @@ Drag the corners onto it in the Program monitor first; the clip beneath this one
     <message numerus="yes">
         <source>%n frame(s) clicked</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n fotogrammi cliccati</numerusform>
+            <numerusform>%n fotogrammi cliccati</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>%n segmented</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n segmentato</numerusform>
+            <numerusform>%n segmentato</numerusform>
         </translation>
     </message>
     <message>
@@ -16588,7 +16738,7 @@ Drag the corners onto it in the Program monitor first; the clip beneath this one
     </message>
     <message>
         <source>A Lua formula for the value at each frame, such as &lt;code&gt;value + wiggle(2, 10)&lt;/code&gt;. It can use &lt;code&gt;value&lt;/code&gt; (the keyed value), &lt;code&gt;time&lt;/code&gt;, &lt;code&gt;frame&lt;/code&gt;, &lt;code&gt;wiggle(per second, amount)&lt;/code&gt;, &lt;code&gt;random(lo, hi)&lt;/code&gt;, &lt;code&gt;loopOut(&quot;cycle&quot;)&lt;/code&gt;, &lt;code&gt;param(&quot;clip&quot;, &quot;setting&quot;)&lt;/code&gt;, &lt;code&gt;audio(track)&lt;/code&gt;, &lt;code&gt;linear&lt;/code&gt;, &lt;code&gt;ease&lt;/code&gt; and Lua&apos;s maths (&lt;code&gt;sin&lt;/code&gt;, &lt;code&gt;abs&lt;/code&gt;, …).</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Una formula Lua per il valore in ogni fotogramma, come &lt;code&gt;valore + wiggle(2, 10)&lt;/code&gt;. Può usare &lt;code&gt;valore&lt;/code&gt; (il valore tasto), &lt;code&gt;tempo&lt;/code&gt;, &lt;code&gt;cornice&lt;/code&gt;, &lt;code&gt;wiggle(per secondo, importo)&lt;/code&gt;, &lt;code&gt;casuale(lo, hi)&lt;/code&gt;, &lt;code&gt;cicloOut(&quot;ciclo&quot;)&lt;/code&gt;, &lt;code&gt;param(&quot;clip,&quot; &quot;setting&quot;)&lt;/code&gt;, &lt;code&gt;audio(traccia)&lt;/code&gt;, &lt;code&gt;lineare&lt;/code&gt;, &lt;code&gt;facilità&lt;/code&gt; e la matematica di Lua (&lt;code&gt;peccato&lt;/code&gt;, &lt;code&gt;abs&lt;/code&gt;, …).</translation>
     </message>
     <message>
         <source>Bake to Keyframes</source>
@@ -16724,7 +16874,7 @@ Drag the corners onto it in the Program monitor first; the clip beneath this one
     </message>
     <message>
         <source>“%1”</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">“%1”</translation>
     </message>
     <message>
         <source>Font</source>
@@ -16941,8 +17091,8 @@ Drag the corners onto it in the Program monitor first; the clip beneath this one
     <message numerus="yes">
         <source>Tracked %n frame(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Tracciato %n quadri</numerusform>
+            <numerusform>Tracciato %n quadri</numerusform>
         </translation>
     </message>
     <message>
@@ -16964,8 +17114,8 @@ Drag the corners onto it in the Program monitor first; the clip beneath this one
     <message numerus="yes">
         <source>Followed for %n frame(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Seguirono per %n frame</numerusform>
+            <numerusform>Seguirono per %n frame</numerusform>
         </translation>
     </message>
     <message>
@@ -16983,8 +17133,8 @@ Drag the corners onto it in the Program monitor first; the clip beneath this one
     <message numerus="yes">
         <source>Tracked the object: %n frame(s) segmented</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Tracciato l&apos;oggetto: %n fotogrammi segmentati</numerusform>
+            <numerusform>Tracciato l&apos;oggetto: %n fotogrammi segmentati</numerusform>
         </translation>
     </message>
     <message>
@@ -17006,8 +17156,8 @@ Drag the corners onto it in the Program monitor first; the clip beneath this one
     <message numerus="yes">
         <source>Tracked %n pin(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Tracciato %n pin</numerusform>
+            <numerusform>Tracciato %n pin</numerusform>
         </translation>
     </message>
     <message>
@@ -17021,79 +17171,79 @@ Drag the corners onto it in the Program monitor first; the clip beneath this one
     <message numerus="yes">
         <source>Follow Focus: %n key(s) on Focus Depth</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Segui fuoco: %n chiavi sulla profondità di fuoco</numerusform>
+            <numerusform>Segui fuoco: %n chiavi sulla profondità di fuoco</numerusform>
         </translation>
     </message>
     <message>
         <source>Track Surface</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Superficie traccia</translation>
     </message>
     <message>
         <source>Lay a mesh inside the mask on this frame and follow the surface as it moves and bends, to both ends of the clip</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Lasciare una maglia all&apos;interno della maschera su questo telaio e seguire la superficie mentre si muove e si piega, ad entrambe le estremità della clip</translation>
     </message>
     <message>
         <source>Export ST Maps...</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Esporta mappe ST...</translation>
     </message>
     <message>
         <source>An OpenEXR for each frame with the ST map and the surface&apos;s motion vectors</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Un OpenEXR per ogni fotogramma con la mappa ST e i vettori di movimento della superficie</translation>
     </message>
     <message>
         <source>Export ST Maps</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Esporta mappe ST</translation>
     </message>
     <message numerus="yes">
         <source>Wrote %n ST map(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Scrittura mappe ST %n</numerusform>
+            <numerusform>Scrittura mappe ST %n</numerusform>
         </translation>
     </message>
     <message>
         <source>Tracked on %1 of %2 frames, %3 vertices</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Tracciato su %1 di %2 fotogrammi, %3 vertici</translation>
     </message>
     <message numerus="yes">
         <source>Tracked the surface on %n frame(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Tracciato la superficie su %n frame</numerusform>
+            <numerusform>Tracciato la superficie su %n frame</numerusform>
         </translation>
     </message>
     <message>
         <source>Vertices on the Monitor</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Vertici sul monitor</translation>
     </message>
     <message>
         <source>Drag a vertex on the Program monitor to where the surface is on that frame where the track has slipped; Ctrl-click one to let it go. Then Solve Again From Here. Esc stops.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Trascinare un vertice sul monitor del programma fino a dove la superficie è su quel telaio dove la traccia è scivolata; Ctrl-click uno per lasciarlo andare. Poi Risolvere di nuovo da qui. Esc si ferma.</translation>
     </message>
     <message>
         <source>Solve Again From Here</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Risolvi di nuovo da qui</translation>
     </message>
     <message>
         <source>Keep the track up to the playhead and track on from there, holding the vertices put by hand</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Tenere la traccia fino al playhead e la traccia in su da lì, tenendo i vertici messi a mano</translation>
     </message>
     <message>
         <source>Solve Surface Again</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Risolvi di nuovo la superficie</translation>
     </message>
     <message>
         <source>Shape Contents</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Contenuto della forma</translation>
     </message>
     <message>
         <source>What the layer holds, the first drawn on top; a group&apos;s items are indented under it</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ciò che il livello contiene, il primo disegnato in alto; gli elementi di un gruppo sono dentellati sotto di esso</translation>
     </message>
     <message>
         <source>Contents</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Contenuto</translation>
     </message>
     <message>
         <source>Add</source>
@@ -17101,206 +17251,206 @@ Drag the corners onto it in the Program monitor first; the clip beneath this one
     </message>
     <message>
         <source>Add a shape, a fill or stroke, an operator that changes the paths above it, a repeater or a group</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Aggiunge una forma, un riempimento o un tratto, un operatore che cambia i percorsi sopra di esso, un ripetitore o un gruppo</translation>
     </message>
     <message>
         <source>Remove the Picked Item</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Rimuovi l&apos;elemento selezionato</translation>
     </message>
     <message>
         <source>Move the Picked Item Up</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Sposta l&apos;elemento selezionato in alto</translation>
     </message>
     <message>
         <source>Move the Picked Item Down</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Sposta l&apos;elemento selezionato in basso</translation>
     </message>
     <message>
         <source>Remove Shape Item</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Rimuovi elemento di forma</translation>
     </message>
     <message>
         <source>Move Shape Item</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Sposta elemento forma</translation>
     </message>
     <message>
         <source>Import SVG…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Importa SVG…</translation>
     </message>
     <message>
         <source>Make an SVG drawing&apos;s paths, groups, fills, strokes and gradients this layer&apos;s contents, to edit and animate</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Realizza un disegno SVG per tracciare, raggruppare, riempire, tracciare e sfumare i contenuti di questo livello, per modificare e animare</translation>
     </message>
     <message>
         <source>Import SVG</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Importa SVG</translation>
     </message>
     <message>
         <source>SVG drawings (*.svg)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Disegni SVG (*.svg)</translation>
     </message>
     <message>
         <source>Could not import %1: %2</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Impossibile importare %1: %2</translation>
     </message>
     <message>
         <source>Not made into shapes: %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Non trasformato in forme: %1</translation>
     </message>
     <message>
         <source>Path From a Mask</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Percorso da una maschera</translation>
     </message>
     <message>
         <source>Item Name</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Nome dell&apos;elemento</translation>
     </message>
     <message>
         <source>Rename Shape Item</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Rinomina elemento di forma</translation>
     </message>
     <message>
         <source>Closed</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Chiuso</translation>
     </message>
     <message>
         <source>Points</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Punti</translation>
     </message>
     <message>
         <source>Copy the path drawn with the pen as a Bézier mask on one of this layer&apos;s effects into its contents</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Copiare il percorso disegnato con la penna come una maschera Bézier su uno degli effetti di questo livello nel suo contenuto</translation>
     </message>
     <message>
         <source>Draw a path with the pen as a Bézier mask on one of this layer&apos;s effects first</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Disegna un percorso con la penna come maschera di Bézier su uno degli effetti di questo strato prima</translation>
     </message>
     <message>
         <source>Writing ST maps...</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Scrittura di mappe ST...</translation>
     </message>
     <message>
         <source>Effect&apos;s Mask</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Maschera di effetto</translation>
     </message>
     <message>
         <source>Band Settings and Keyframes</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Impostazioni di banda e quadri chiave</translation>
     </message>
     <message>
         <source>Font Axis Tag</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Tag dell&apos; asse del carattere</translation>
     </message>
     <message>
         <source>Axis tag (wght, wdth, slnt…)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Tag Axis (peso, wdth, slnt...)</translation>
     </message>
     <message>
         <source>Add Font Axis</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Aggiungi asse carattere</translation>
     </message>
     <message>
         <source>Set a variable font axis for the whole title, to key like any setting (styled runs set their own)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Imposta un asse di carattere variabile per l&apos;intero titolo, a tasto come qualsiasi impostazione (le esecuzione in stile impostano le proprie)</translation>
     </message>
     <message>
         <source>A font axis tag is up to four letters or digits, such as wght or wdth</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Un tag per l&apos;asse del carattere è fino a quattro lettere o cifre, come wgh o wdth</translation>
     </message>
     <message>
         <source>Remove the Font Axes</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Rimuove gli assi del carattere</translation>
     </message>
     <message>
         <source>Font Axes</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Asse del carattere</translation>
     </message>
     <message>
         <source>Remove Font Axes</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Rimuovi assi di carattere</translation>
     </message>
     <message>
         <source>Extrude, move, turn, scale or recolour the letters in 3D a letter, word or line at a time</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Estrudere, spostare, girare, scalare o ricolorare le lettere in 3D una lettera, parola o linea alla volta</translation>
     </message>
     <message>
         <source>Gradient Stops</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ferma gradiente</translation>
     </message>
     <message>
         <source>Add Gradient Stop</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Aggiungi arresto gradiente</translation>
     </message>
     <message>
         <source>Add a stop between the gradient&apos;s last two, its place, colour and opacity to key</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Aggiunge un arresto tra gli ultimi due gradienti, il suo posto, colore e opacità alla chiave</translation>
     </message>
     <message>
         <source>Nuke camera (*.chan);;USD scene with the placed models (*.usda);;USD package with the placed models (*.usdz)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Nuke camera (*.chan);;USD scena con i modelli posizionati (*.usda);;USD pacchetto con i modelli posizionati (*.usdz)</translation>
     </message>
     <message>
         <source>The clip or its effect is gone: the analysis was not applied</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Il clip o il suo effetto è andato: l&apos;analisi non è stata applicata</translation>
     </message>
     <message>
         <source>%1 (Pre-Clip Node)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 (Nodo pre-clip)</translation>
     </message>
     <message>
         <source>%1 (Post-Clip Node)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 (Nodo di chiusura)</translation>
     </message>
     <message>
         <source>Pre-Clip, Outside the Nodes</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Pre-clip, fuori dai nodi</translation>
     </message>
     <message>
         <source>Post-Clip, Outside the Nodes</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Post-clip, fuori dai nodi</translation>
     </message>
     <message>
         <source>Gives the picture&apos;s luma and colour differences (Y′, Cb, Cr) as three grey pictures, to grade apart.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Fornisce il luma dell&apos;immagine e le differenze di colore (Y′, Cb, Cr) come tre immagini grigie, per la classificazione a parte.</translation>
     </message>
     <message>
         <source>Gives the picture&apos;s red, green and blue as three grey pictures, to grade apart.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Il disegno è rosso, verde e blu come tre foto grigie, per essere classificato a parte.</translation>
     </message>
     <message>
         <source>Joins Y′, Cb and Cr again, each from its input.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Raggiunge Y′, Cb e Cr di nuovo, ciascuno dal suo input.</translation>
     </message>
     <message>
         <source>Joins red, green and blue again, each from its input.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Rosso, verde e blu si uniscono di nuovo, ognuno dal suo input.</translation>
     </message>
     <message numerus="yes">
         <source>%n node(s) kept as one. Double-click it in the Nodes panel to open it.</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n nodi mantenuti come uno. Fai doppio clic nel pannello Nodi per aprirlo.</numerusform>
+            <numerusform>%n nodi mantenuti come uno. Fai doppio clic nel pannello Nodi per aprirlo.</numerusform>
         </translation>
     </message>
     <message>
         <source>A key from &quot;%1&quot; (its %2).</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Una chiave da &quot; %1 &quot; (il suo %2).</translation>
     </message>
     <message>
         <source>alpha</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">alfa</translation>
     </message>
     <message>
         <source>luma</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">luma</translation>
     </message>
     <message>
         <source>A key from a bin item that is no longer there: none.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Una chiave da un bin che non c&apos;è più: nessuno.</translation>
     </message>
     <message>
         <source>The words of the text layer &quot;%1&quot; in this clip (in %2)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Le parole del livello di testo &quot; %1 &quot; in questo clip (in %2)</translation>
     </message>
     <message>
         <source>Text</source>
@@ -17308,47 +17458,47 @@ Drag the corners onto it in the Program monitor first; the clip beneath this one
     </message>
     <message>
         <source>Text: %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Testo: %1</translation>
     </message>
     <message>
         <source>Edit Text</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Modifica testo</translation>
     </message>
     <message numerus="yes">
         <source>Solved: a zoom from %1° to %2°, %3 px error, %n point(s)%4</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Risolto: uno zoom da %1° a %2°, %3 px errore, %n punti%4</numerusform>
+            <numerusform>Risolto: uno zoom da %1° a %2°, %3 px errore, %n punti%4</numerusform>
         </translation>
     </message>
     <message>
         <source>Track the surface the patch is on backwards from the playhead</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Rintracciare la superficie del cerotto all&apos;indietro dalla playhead</translation>
     </message>
     <message>
         <source>Track the surface the patch is on from the playhead on, so the patch keeps to it in perspective.
 Draw the mask on this frame first; the surface round it is tracked, and its corners can then be dragged in the Program monitor and tracked again.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Rintracciare la superficie in cui il cerotto è acceso dal playhead, quindi il cerotto rimane in prospettiva. Disegnare la maschera su questo telaio prima; la superficie rotonda è tracciata, e i suoi angoli possono poi essere trascinati nel monitor del programma e tracciati di nuovo.</translation>
     </message>
     <message>
         <source>Dash Pattern</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Schema dash</translation>
     </message>
     <message>
         <source>Add Dash</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Aggiungi dash</translation>
     </message>
     <message>
         <source>Add a dash and gap to the end of the stroke&apos;s dash pattern</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Aggiunge un trattino e un gap alla fine del disegno del tratto</translation>
     </message>
     <message>
         <source>Remove Dash</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Rimuovi Dash</translation>
     </message>
     <message>
         <source>Take the last dash and gap off the stroke&apos;s dash pattern</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Prendere l&apos;ultimo trattino e lo spazio dal disegno del tratto</translation>
     </message>
     <message>
         <source>Apply</source>
@@ -17356,43 +17506,43 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Use the program as typed (also done on leaving the box)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Usa il programma come digitato (anche dopo aver lasciato la casella)</translation>
     </message>
     <message>
         <source>Does not compile: %1. Until it does, the node passes its first input on.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Non compila: %1. Fino a quando non lo fa, il nodo passa il suo primo input su.</translation>
     </message>
     <message>
         <source>Compiles. It reads no inputs.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Compila, non c&apos;è nessun input.</translation>
     </message>
     <message>
         <source>Compiles. Its inputs, in order: %1.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Compila. I suoi ingressi, in ordine: %1.</translation>
     </message>
     <message>
         <source>Key %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Chiave %1</translation>
     </message>
     <message>
         <source>Remove the key at the playhead</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Rimuove la chiave alla playhead</translation>
     </message>
     <message>
         <source>Key at the playhead</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Chiave al playhead</translation>
     </message>
     <message>
         <source>Key over the clip, starting at the playhead</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Chiave sopra il clip, a partire dalla playhead</translation>
     </message>
     <message>
         <source>; camera motion data: %1, %2° lens, its distortion known</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">; dati di movimento della fotocamera: %1, %2° obiettivo, la sua distorsione nota</translation>
     </message>
     <message>
         <source>Analyze a clip with camera motion data first (GoPro, Sony, DJI, Insta360, Canon or Blackmagic RAW files, a CAMM track, or a .gcsv log beside the clip)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Analizzare prima un clip con i dati di movimento della fotocamera (GoPro, Sony, DJI, Insta360, Canon o Blackmagic RAW file, una traccia CAMM, o un log .gcsv accanto al clip)</translation>
     </message>
 </context>
 <context>
@@ -17647,7 +17797,7 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Tint:</source>
-        <translation type="unfinished">- Ok:</translation>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Highlights:</source>
@@ -17655,31 +17805,31 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Apply the lens and sensor corrections recorded in the DNG</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Applicare le correzioni di obiettivo e sensore registrate nella DNG</translation>
     </message>
     <message>
         <source>The DNG&apos;s opcode lists: lens shading and vignetting, distortion and chromatic aberration, bad pixels</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Lista di opcode del DNG: ombreggiatura e vignettatura delle lenti, distorsione e aberrazione cromatica, pixel danneggiati</translation>
     </message>
     <message>
         <source>Remove pulldown: find the cadence</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Rimuovi il pulldown: trova la cadenza</translation>
     </message>
     <message>
         <source>Remove 2:3:3:2 pulldown: starts on A (A A)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Rimuovi 2:3:3:2 a discesa: inizia su A (A A)</translation>
     </message>
     <message>
         <source>Remove 2:2:2:4 pulldown: starts on A (A A)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Rimuovi 2:2:2:2:4 a discesa: inizia su A (A A)</translation>
     </message>
     <message>
         <source>Remove Euro pulldown: starts on its first picture</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Rimuovere Euro pulldown: inizia la sua prima immagine</translation>
     </message>
     <message>
         <source>Video made from 23.976 or 24 frame pictures: 29.97 or 30 frame video through 2:3, 2:3:3:2 or 2:2:2:4 pulldown, or 25 frame video through Euro pulldown (a field repeated twice a second). Its fields are woven back into those frames, so it plays at 23.976 or 24 with no combed or repeated frames. Finding the cadence reads the whole file, and starts again wherever an edit made after the pulldown broke it</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Video realizzato con foto foto da 23.976 o 24 cornici: 29.97 o 30 cornici video attraverso 2:3, 2:3:2 o 2:2:2:4 o 25 cornici video attraverso Euro pulldown (un campo ripetuto due volte al secondo). I suoi campi sono intrecciati in quelle cornici, in modo che suona a 23.976 o 24 senza cornici pettinate o ripetute. Trovare la cadenza legge l&apos;intero file, e ricomincia dove un montaggio fatto dopo il tiramento rotto esso</translation>
     </message>
 </context>
 <context>
@@ -17726,7 +17876,7 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>No keyframes on %1 yet. Animate a parameter with ◷ in the Inspector, or drag its line on the timeline.</source>
-        <translation type="unfinished">Non ci sono ancora fotogrammi di tasti su %1. Anima un parametro con</translation>
+        <translation type="unfinished">Non ci sono ancora fotogrammi di tasti su %1. Anima un parametro con.</translation>
     </message>
     <message>
         <source>Move Keyframe</source>
@@ -17807,8 +17957,8 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     <message numerus="yes">
         <source>Copied %n keyframe(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Corpi di tasti %n copiati</numerusform>
+            <numerusform>Corpi di tasti %n copiati</numerusform>
         </translation>
     </message>
     <message>
@@ -17821,19 +17971,19 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>%1 Path</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Percorso %1</translation>
     </message>
     <message>
         <source>Stretch Keyframes</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Allunga i fotogrammi dei tasti</translation>
     </message>
     <message>
         <source>Exponential</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Esponenziale</translation>
     </message>
     <message>
         <source>Logarithmic</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Logaritmico</translation>
     </message>
     <message>
         <source>Sine</source>
@@ -17841,15 +17991,15 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Circular</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Circolare</translation>
     </message>
     <message>
         <source>Back (Overshoot)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Indietro (Overshoot)</translation>
     </message>
     <message>
         <source>Elastic</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Elastico</translation>
     </message>
     <message>
         <source>Bounce</source>
@@ -17857,19 +18007,19 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>%1 In</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 dentro</translation>
     </message>
     <message>
         <source>%1 Out</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 fuori</translation>
     </message>
     <message>
         <source>%1 In and Out</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 dentro e fuori</translation>
     </message>
     <message>
         <source>Easing Curve</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Curve facilitate</translation>
     </message>
     <message>
         <source>In</source>
@@ -17881,7 +18031,7 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>In and Out</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ingresso ed uscita</translation>
     </message>
 </context>
 <context>
@@ -17961,15 +18111,15 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     <message numerus="yes">
         <source>Trained %n step(s) on %1 frame(s); the last error %2.</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Addestrata %n passi su %1 frame; l&apos; ultimo errore %2.</numerusform>
+            <numerusform>Addestrata %n passi su %1 frame; l&apos; ultimo errore %2.</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>%n example frame(s).</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n frame di esempio.</numerusform>
+            <numerusform>%n frame di esempio.</numerusform>
         </translation>
     </message>
     <message>
@@ -17995,8 +18145,8 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     <message numerus="yes">
         <source>Given to %n clip(s) as a Learned Effect.</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Dato a %n clip come effetto imparato.</numerusform>
+            <numerusform>Dato a %n clip come effetto imparato.</numerusform>
         </translation>
     </message>
 </context>
@@ -18105,22 +18255,22 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     <message numerus="yes">
         <source>%n line(s) drawn</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n righe tratte</numerusform>
+            <numerusform>%n righe tratte</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>%n line(s) straight within %1 px (rms %2)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n righe dritte in %1 px (rms %2)</numerusform>
+            <numerusform>%n righe dritte in %1 px (rms %2)</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>Corners from %n frame(s) within %1 px (rms %2)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Angoli da %n frame all&apos; interno di %1 px (rms %2)</numerusform>
+            <numerusform>Angoli da %n frame all&apos; interno di %1 px (rms %2)</numerusform>
         </translation>
     </message>
     <message>
@@ -18145,7 +18295,7 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Finding the board in the background: the fit is shown here when it is done.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Trovare la scheda in background: la vestibilità viene mostrata qui quando è fatta.</translation>
     </message>
 </context>
 <context>
@@ -18213,8 +18363,8 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     <message numerus="yes">
         <source>%n lens profile(s) fit this camera.</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n profili obiettivo adatta questa fotocamera.</numerusform>
+            <numerusform>%n profili obiettivo adatta questa fotocamera.</numerusform>
         </translation>
     </message>
     <message>
@@ -18250,7 +18400,7 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>&lt;h3&gt;Montage %1&lt;/h3&gt;&lt;p&gt;Montage is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.&lt;/p&gt;&lt;p&gt;Montage is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License (the next tab) for more details.&lt;/p&gt;&lt;p&gt;Its source code is at &lt;a href=&quot;https://github.com/simon-lowes/montage&quot;&gt;github.com/simon-lowes/montage&lt;/a&gt;, and the source for each release, including every library its packages bundle, is attached to the release.&lt;/p&gt;&lt;p&gt;This copy runs with FFmpeg %2 (%3) and Qt %4 (LGPL-3.0).&lt;/p&gt;&lt;p&gt;This product includes Gain Map technology under license by Adobe.&lt;/p&gt;</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&lt;h3&gt;Montaggio %1&lt;/h3&gt;&lt;p&gt;Montage è software libero: è possibile ridistribuirlo e/o modificarlo secondo i termini della GNU General Public License come pubblicato dalla Free Software Foundation, sia la versione 3 della licenza, o (a vostra scelta) qualsiasi versione successiva.&lt;/p&gt;&lt;p&gt;Il montaggio è distribuito nella speranza che sarà utile, ma SENZA GARANZIA; senza nemmeno la garanzia implicita di COMMERCIALIZZAZIONE o DI FISCALITÀ PER UN SCOPO PARTICOLARE. Per maggiori dettagli consultare la GNU General Public License (la successiva scheda).&lt;/p&gt;&lt;p&gt;Il codice sorgente è a &lt;a href=&quot;https://github.com/simon-lowes/montage&quot;&gt;Github.com/Simon-lowes/montaggio&lt;/a&gt;, e il sorgente per ogni release, comprese tutte le librerie il suo pacchetto di pacchetti, è collegato al rilascio.&lt;/p&gt;&lt;p&gt;Questa copia viene eseguita con FFmpeg %2 (%3) e Qt %4 (LGPL-3.0).&lt;/p&gt;&lt;p&gt;Questo prodotto include la tecnologia Gain Map sotto licenza di Adobe.&lt;/p&gt;</translation>
     </message>
     <message>
         <source>Montage</source>
@@ -18302,7 +18452,7 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Note %1: %2</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Nota %1: %2</translation>
     </message>
 </context>
 <context>
@@ -18382,8 +18532,8 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     <message numerus="yes">
         <source>Wrote %n page(s) to %1</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Scrittura delle pagine %n a %1</numerusform>
+            <numerusform>Scrittura delle pagine %n a %1</numerusform>
         </translation>
     </message>
     <message>
@@ -18400,95 +18550,95 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Type the script beside its pages, each line laid out as you type it</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Digita lo script accanto alle sue pagine, ogni riga impostata mentre lo scrivi</translation>
     </message>
     <message>
         <source>Look for each line again in every take</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Cerca di nuovo ogni linea in ogni presa</translation>
     </message>
     <message>
         <source>Two-Up</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Due-up</translation>
     </message>
     <message>
         <source>Play two takes of the line picked side by side, each from where it starts the line</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Gioca due prese della linea scelta fianco a fianco, ciascuna da dove inizia la linea</translation>
     </message>
     <message>
         <source>Revision</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Revisione</translation>
     </message>
     <message>
         <source>Script revisions: what changes is starred and its pages issued in the revision&apos;s colour</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Revisioni degli script: le modifiche sono state create e le pagine pubblicate nel colore della revisione</translation>
     </message>
     <message>
         <source>New Revision…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Nuova revisione…</translation>
     </message>
     <message>
         <source>Read Revised Draft…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Leggi la bozza rivista…</translation>
     </message>
     <message>
         <source>Read Revised Draft</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Leggi il progetto riveduto</translation>
     </message>
     <message>
         <source>Fountain: INT. or EXT. starts a scene, a name in capitals above each speech</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Fontana: INT. o EXT. inizia una scena, un nome in capitelli sopra ogni discorso</translation>
     </message>
     <message>
         <source>Click a line of the script first</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Fare clic su una riga dello script prima</translation>
     </message>
     <message>
         <source>; revision %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">; revisione %1</translation>
     </message>
     <message>
         <source>Revise Script</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ripristina script</translation>
     </message>
     <message>
         <source>New Script Revision</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Nuova revisione dello script</translation>
     </message>
     <message>
         <source>Revision %1: changes from now on are marked with it</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Revisione %1: le modifiche da ora in poi sono contrassegnate con esso</translation>
     </message>
     <message>
         <source>Clear Script Note</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Pulisci nota script</translation>
     </message>
     <message>
         <source>Script Note</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Nota script</translation>
     </message>
     <message>
         <source>Two-Up needs two takes of the line</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Due volte in piu&apos; servono due prese della linea</translation>
     </message>
     <message>
         <source>(circled)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">(circondato)</translation>
     </message>
     <message>
         <source>The takes of this line cannot be shown</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Non è possibile visualizzare le prese di questa riga</translation>
     </message>
     <message>
         <source>Note…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Nota…</translation>
     </message>
     <message>
         <source>Clear Note</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Cancella nota</translation>
     </message>
     <message>
         <source>New Revision</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Nuova revisione</translation>
     </message>
     <message>
         <source>Name:</source>
@@ -18496,15 +18646,15 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Revision Colour</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Colore revisione</translation>
     </message>
     <message>
         <source>Pages:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Pagine:</translation>
     </message>
     <message>
         <source>Type Script</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Script di tipo</translation>
     </message>
 </context>
 <context>
@@ -18556,8 +18706,8 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     <message numerus="yes">
         <source>%n file(s) offline</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n file fuori rete</numerusform>
+            <numerusform>%n file fuori rete</numerusform>
         </translation>
     </message>
     <message>
@@ -18637,7 +18787,7 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Dialogue intelligibility at the playhead (0 to 1; under about 0.45 hard to follow), from the last Sequence › Dialogue Intelligibility… analysis</source>
-        <translation type="unfinished">Intelligibilità del dialogo alla playhead (0 a 1; sotto circa 0.45 difficile da seguire), dall&apos;ultima Sequenza • Intelligibilità del dialogo...</translation>
+        <translation type="unfinished">Intelligibilità del dialogo alla playhead (0 a 1; sotto circa 0.45 difficile da seguire), dall&apos;ultima Sequenza • Intelligibilità del dialogo</translation>
     </message>
     <message>
         <source>-23 (EBU R128)</source>
@@ -18673,11 +18823,11 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>DO</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">DO</translation>
     </message>
     <message>
         <source>Dropouts of the audio device since the last reset: times it ran out of sound or lost a block of its input, as a busy computer makes it. A larger buffer in Monitoring › Audio device helps</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Rimozione del dispositivo audio dall&apos;ultimo reset: volte che ha finito il suono o ha perso un blocco del suo ingresso, come lo rende un computer occupato. Un buffer più grande nel Monitoring ® Audio dispositivo aiuta</translation>
     </message>
 </context>
 <context>
@@ -19417,8 +19567,8 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     <message numerus="yes">
         <source>Split by speaker: %n people, each on their own track</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Dividi per altoparlante: %n persone, ognuna sulla propria traccia</numerusform>
+            <numerusform>Dividi per altoparlante: %n persone, ognuna sulla propria traccia</numerusform>
         </translation>
     </message>
     <message>
@@ -19875,7 +20025,7 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>S&amp;ynchronize by Audio</source>
-        <translation type="unfinished">&amp;Traduzione:</translation>
+        <translation type="unfinished">&amp;Traduzione</translation>
     </message>
     <message>
         <source>&amp;Insert from Source</source>
@@ -20884,8 +21034,8 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     <message numerus="yes">
         <source>%n model(s) went to the processor because the device would not take or run them: %1</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n modelli sono andati al processore perché il dispositivo non li avrebbe presi o eseguiti: %1</numerusform>
+            <numerusform>%n modelli sono andati al processore perché il dispositivo non li avrebbe presi o eseguiti: %1</numerusform>
         </translation>
     </message>
     <message>
@@ -21043,8 +21193,8 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     <message numerus="yes">
         <source>%n marker(s) from remote review</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n marcatori dalla revisione remota</numerusform>
+            <numerusform>%n marcatori dalla revisione remota</numerusform>
         </translation>
     </message>
     <message>
@@ -21126,8 +21276,8 @@ Take it over and edit it?</source>
     <message numerus="yes">
         <source>%n file(s) offline: playing from their proxies</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n file fuori rete: riproduzione dai loro proxy</numerusform>
+            <numerusform>%n file fuori rete: riproduzione dai loro proxy</numerusform>
         </translation>
     </message>
     <message>
@@ -21189,8 +21339,8 @@ Take it over and edit it?</source>
     <message numerus="yes">
         <source>Imported %n sequence(s) from %1</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Importato %n sequenze da %1</numerusform>
+            <numerusform>Importato %n sequenze da %1</numerusform>
         </translation>
     </message>
     <message>
@@ -21280,8 +21430,8 @@ Take it over and edit it?</source>
     <message numerus="yes">
         <source>%n clip(s) copied</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n clip copiati</numerusform>
+            <numerusform>%n clip copiati</numerusform>
         </translation>
     </message>
     <message>
@@ -21511,8 +21661,8 @@ Take it over and edit it?</source>
     <message numerus="yes">
         <source>Pulled %n shot(s) with a pull list into %1</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Tiro %n con un elenco di tiro in %1</numerusform>
+            <numerusform>Tiro %n con un elenco di tiro in %1</numerusform>
         </translation>
     </message>
     <message>
@@ -21626,15 +21776,15 @@ Take it over and edit it?</source>
     <message numerus="yes">
         <source>Exported %n marker(s) to %1</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Esportazione di %n in %1</numerusform>
+            <numerusform>Esportazione di %n in %1</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>%n marker(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n marcatori</numerusform>
+            <numerusform>%n marcatori</numerusform>
         </translation>
     </message>
     <message>
@@ -21664,15 +21814,15 @@ Take it over and edit it?</source>
     <message numerus="yes">
         <source>Imported %n marker(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Importato %n marcatori</numerusform>
+            <numerusform>Importato %n marcatori</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>, brought %n up to date</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>, aggiornato al %n</numerusform>
+            <numerusform>, aggiornato al %n</numerusform>
         </translation>
     </message>
     <message>
@@ -21682,15 +21832,15 @@ Take it over and edit it?</source>
     <message numerus="yes">
         <source>, %n CDL(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>, %n CDLs</numerusform>
+            <numerusform>, %n CDLs</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>, %n clip(s) graded</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>, %n clip graduati</numerusform>
+            <numerusform>, %n clip graduati</numerusform>
         </translation>
     </message>
     <message>
@@ -21700,15 +21850,15 @@ Take it over and edit it?</source>
     <message numerus="yes">
         <source> and %n more</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform> e %n di più</numerusform>
+            <numerusform> e %n di più</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>Wrote film lists of %n event(s) to %1</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Lista di film scritti degli eventi %n a %1</numerusform>
+            <numerusform>Lista di film scritti degli eventi %n a %1</numerusform>
         </translation>
     </message>
     <message>
@@ -21718,8 +21868,8 @@ Take it over and edit it?</source>
     <message numerus="yes">
         <source>Wrote %n media item(s) to %1</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Scrittura %n elementi multimediali a %1</numerusform>
+            <numerusform>Scrittura %n elementi multimediali a %1</numerusform>
         </translation>
     </message>
     <message>
@@ -21729,8 +21879,8 @@ Take it over and edit it?</source>
     <message numerus="yes">
         <source>Graded %n clip(s) with the CDL</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Graduate %n clip con CDL</numerusform>
+            <numerusform>Graduate %n clip con CDL</numerusform>
         </translation>
     </message>
     <message>
@@ -21752,8 +21902,8 @@ Take it over and edit it?</source>
     <message numerus="yes">
         <source>Wrote %n CDL(s) to %1</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Scrittura di %n CDL a %1</numerusform>
+            <numerusform>Scrittura di %n CDL a %1</numerusform>
         </translation>
     </message>
     <message>
@@ -21767,8 +21917,8 @@ Take it over and edit it?</source>
     <message numerus="yes">
         <source>Gave %n clip(s) the ACES pipeline from %1</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n dato clip della pipeline ACES da %1</numerusform>
+            <numerusform>%n dato clip della pipeline ACES da %1</numerusform>
         </translation>
     </message>
     <message>
@@ -21778,8 +21928,8 @@ Take it over and edit it?</source>
     <message numerus="yes">
         <source>Wrote %n ACES Metadata File(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Scrittura file ACES metadati %n</numerusform>
+            <numerusform>Scrittura file ACES metadati %n</numerusform>
         </translation>
     </message>
     <message>
@@ -21849,8 +21999,8 @@ Take it over and edit it?</source>
     <message numerus="yes">
         <source>%n chapter marker(s) added; Copy Chapters for YouTube lists them</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n aggiunto i marcatori del capitolo; Copia i capitoli per YouTube</numerusform>
+            <numerusform>%n aggiunto i marcatori del capitolo; Copia i capitoli per YouTube</numerusform>
         </translation>
     </message>
     <message>
@@ -21868,8 +22018,8 @@ Take it over and edit it?</source>
     <message numerus="yes">
         <source>%n breath(s) turned down by %1 dB</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n respiri disattivati di %1 dB</numerusform>
+            <numerusform>%n respiri disattivati di %1 dB</numerusform>
         </translation>
     </message>
     <message>
@@ -21883,8 +22033,8 @@ Take it over and edit it?</source>
     <message numerus="yes">
         <source>Copied %n chapter(s) for YouTube</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Copiato %n capitoli per YouTube</numerusform>
+            <numerusform>Copiato %n capitoli per YouTube</numerusform>
         </translation>
     </message>
     <message>
@@ -21906,8 +22056,8 @@ Take it over and edit it?</source>
     <message numerus="yes">
         <source>Cut the clip at %n scene change(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Taglia il clip alle modifiche di %n scena</numerusform>
+            <numerusform>Taglia il clip alle modifiche di %n scena</numerusform>
         </translation>
     </message>
     <message>
@@ -21945,8 +22095,8 @@ Take it over and edit it?</source>
     <message numerus="yes">
         <source>Normalized %n clip(s) to %1 LUFS</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n clip normalizzati su %1 LUFS</numerusform>
+            <numerusform>%n clip normalizzati su %1 LUFS</numerusform>
         </translation>
     </message>
     <message>
@@ -22032,8 +22182,8 @@ Take it over and edit it?</source>
     <message numerus="yes">
         <source>Keyed %n clip(s): fine-tune the Keyer in the Inspector (View: Matte or Status shows the matte)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n tasti: affina il Keyer nell&apos;Ispettore (Visualizza: Matt o Status mostra il matte)</numerusform>
+            <numerusform>%n tasti: affina il Keyer nell&apos;Ispettore (Visualizza: Matt o Status mostra il matte)</numerusform>
         </translation>
     </message>
     <message>
@@ -22055,8 +22205,8 @@ Take it over and edit it?</source>
     <message numerus="yes">
         <source>Matched %n clip(s) to %1</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Corrisponde a %n clip a %1</numerusform>
+            <numerusform>Corrisponde a %n clip a %1</numerusform>
         </translation>
     </message>
     <message>
@@ -22082,8 +22232,8 @@ Take it over and edit it?</source>
     <message numerus="yes">
         <source>Chart matched on %n clip(s): delta E %1 as shot, %2 now</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Grafico corrispondente sui clip %n: delta E %1 come scatto, %2 ora</numerusform>
+            <numerusform>Grafico corrispondente sui clip %n: delta E %1 come scatto, %2 ora</numerusform>
         </translation>
     </message>
     <message>
@@ -22125,15 +22275,15 @@ Take it over and edit it?</source>
     <message numerus="yes">
         <source>Cleared the role of %n audio clip(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Pulito il ruolo delle clip audio %n</numerusform>
+            <numerusform>Pulito il ruolo delle clip audio %n</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>%1 on %n audio clip(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%1 su %n clip audio</numerusform>
+            <numerusform>%1 su %n clip audio</numerusform>
         </translation>
     </message>
     <message>
@@ -22151,8 +22301,8 @@ Take it over and edit it?</source>
     <message numerus="yes">
         <source>Gave %n clip(s) a role</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n dato clip di un ruolo</numerusform>
+            <numerusform>%n dato clip di un ruolo</numerusform>
         </translation>
     </message>
     <message>
@@ -22278,22 +22428,22 @@ Take it over and edit it?</source>
     <message numerus="yes">
         <source>Copied the project to %1: %n file(s) copied</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Copiato il progetto in %1: %n file copiati</numerusform>
+            <numerusform>Copiato il progetto in %1: %n file copiati</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>, %n consolidated</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>, %n consolidato</numerusform>
+            <numerusform>, %n consolidato</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>, %n missing</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>, %n mancante</numerusform>
+            <numerusform>, %n mancante</numerusform>
         </translation>
     </message>
     <message>
@@ -22335,8 +22485,8 @@ Take it over and edit it?</source>
     <message numerus="yes">
         <source>Joined %n through edit(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n associato attraverso le modifiche</numerusform>
+            <numerusform>%n associato attraverso le modifiche</numerusform>
         </translation>
     </message>
     <message>
@@ -22358,8 +22508,8 @@ Take it over and edit it?</source>
     <message numerus="yes">
         <source>Audition: %n take(s) — Ctrl+Alt+Right and Left try them in place</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Audition: %n prende Ctrl+Alt+Destra e sinistra provateli al loro posto</numerusform>
+            <numerusform>Audition: %n prende Ctrl+Alt+Destra e sinistra provateli al loro posto</numerusform>
         </translation>
     </message>
     <message>
@@ -22453,8 +22603,8 @@ Take it over and edit it?</source>
     <message numerus="yes">
         <source>%n marker(s) at %1 BPM</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n marcatori a %1 BPM</numerusform>
+            <numerusform>%n marcatori a %1 BPM</numerusform>
         </translation>
     </message>
     <message>
@@ -22476,8 +22626,8 @@ Take it over and edit it?</source>
     <message numerus="yes">
         <source>%n moment(s) in a new Highlights sequence</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n momenti in una nuova sequenza di evidenziazioni</numerusform>
+            <numerusform>%n momenti in una nuova sequenza di evidenziazioni</numerusform>
         </translation>
     </message>
     <message>
@@ -22487,8 +22637,8 @@ Take it over and edit it?</source>
     <message numerus="yes">
         <source>Dialogue intelligibility %1 on average; %n stretch(es) hard to follow (red in the ruler)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Intelligibilità del dialogo %1 in media; %n si estende difficile da seguire (rosso nel righello)</numerusform>
+            <numerusform>Intelligibilità del dialogo %1 in media; %n si estende difficile da seguire (rosso nel righello)</numerusform>
         </translation>
     </message>
     <message>
@@ -22506,8 +22656,8 @@ Take it over and edit it?</source>
     <message numerus="yes">
         <source>Integrated %1 LUFS, range %2 LU, true peak %3 dBTP, Leq(M) %4; %n stretch(es) over a limit%5</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%1 LUFS integrato, intervallo %2 LU, picco reale %3 dBTP, Leq(M) %4; %n si estende su un limite%5</numerusform>
+            <numerusform>%1 LUFS integrato, intervallo %2 LU, picco reale %3 dBTP, Leq(M) %4; %n si estende su un limite%5</numerusform>
         </translation>
     </message>
     <message>
@@ -22525,8 +22675,8 @@ Take it over and edit it?</source>
     <message numerus="yes">
         <source>%n damaged frame(s) found and repaired (marked on the timeline)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n fotogrammi danneggiati trovati e riparati (marcati sulla timeline)</numerusform>
+            <numerusform>%n fotogrammi danneggiati trovati e riparati (marcati sulla timeline)</numerusform>
         </translation>
     </message>
     <message>
@@ -22556,15 +22706,15 @@ Take it over and edit it?</source>
     <message numerus="yes">
         <source>%n subtitle(s) read from their pictures</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n sottotitoli letti dalle loro foto</numerusform>
+            <numerusform>%n sottotitoli letti dalle loro foto</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>%n subtitle(s) read from their pictures; %1 word(s) to check (underlined)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n sottotitoli letti dalle loro immagini; %1 parole da controllare (sottolineato)</numerusform>
+            <numerusform>%n sottotitoli letti dalle loro immagini; %1 parole da controllare (sottolineato)</numerusform>
         </translation>
     </message>
     <message>
@@ -22574,8 +22724,8 @@ Take it over and edit it?</source>
     <message numerus="yes">
         <source>%n closed caption(s) imported as a caption track</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n didascalie chiuse importate come traccia didascalia</numerusform>
+            <numerusform>%n didascalie chiuse importate come traccia didascalia</numerusform>
         </translation>
     </message>
     <message>
@@ -22633,8 +22783,8 @@ Take it over and edit it?</source>
     <message numerus="yes">
         <source>%n subtitle(s) read into a caption track</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n sottotitoli letti in una traccia didascalia</numerusform>
+            <numerusform>%n sottotitoli letti in una traccia didascalia</numerusform>
         </translation>
     </message>
     <message>
@@ -22652,8 +22802,8 @@ Take it over and edit it?</source>
     <message numerus="yes">
         <source>Each mic dips while it is not its speaker&apos;s turn: %n clip(s), %1 stretch(es)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Ogni microfono si dipinge mentre non è il turno del suo altoparlante: %n clip, %1 si estende</numerusform>
+            <numerusform>Ogni microfono si dipinge mentre non è il turno del suo altoparlante: %n clip, %1 si estende</numerusform>
         </translation>
     </message>
     <message>
@@ -22711,8 +22861,8 @@ Take it over and edit it?</source>
     <message numerus="yes">
         <source>Cropped the black bars off %n clip(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Tagliato le barre nere fuori %n clip</numerusform>
+            <numerusform>Tagliato le barre nere fuori %n clip</numerusform>
         </translation>
     </message>
     <message>
@@ -22742,15 +22892,15 @@ Take it over and edit it?</source>
     <message numerus="yes">
         <source>Grouped the shots into %n angle group(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Raggruppato i tiri in gruppi di angolo %n</numerusform>
+            <numerusform>Raggruppato i tiri in gruppi di angolo %n</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source> in %n scene(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform> in %n scene</numerusform>
+            <numerusform> in %n scene</numerusform>
         </translation>
     </message>
     <message>
@@ -22760,8 +22910,8 @@ Take it over and edit it?</source>
     <message numerus="yes">
         <source>%n trim pass(es) queued to render into %1</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n trim passa in coda al render in %1</numerusform>
+            <numerusform>%n trim passa in coda al render in %1</numerusform>
         </translation>
     </message>
     <message>
@@ -22775,8 +22925,8 @@ Take it over and edit it?</source>
     <message numerus="yes">
         <source>%n version(s) queued to render into %1</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n versioni in coda da rendere in %1</numerusform>
+            <numerusform>%n versioni in coda da rendere in %1</numerusform>
         </translation>
     </message>
     <message>
@@ -22890,8 +23040,8 @@ Take it over and edit it?</source>
     <message numerus="yes">
         <source>Closed %n gap(s), %1 in all</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n disperse chiuse, %1 in tutti</numerusform>
+            <numerusform>%n disperse chiuse, %1 in tutti</numerusform>
         </translation>
     </message>
     <message>
@@ -23008,7 +23158,7 @@ Take it over and edit it?</source>
     </message>
     <message>
         <source> It is encrypted: make KDMs for the cinemas&apos; servers with File › Make KDMs (its keys are kept in %1).</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished"> È crittografato: rende KDM per i server del cinema con File ... %1).</translation>
     </message>
     <message>
         <source> Advice: %1</source>
@@ -23017,8 +23167,8 @@ Take it over and edit it?</source>
     <message numerus="yes">
         <source> (and %n more)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform> (e %n di più)</numerusform>
+            <numerusform> (e %n di più)</numerusform>
         </translation>
     </message>
     <message>
@@ -23064,8 +23214,8 @@ Take it over and edit it?</source>
     <message numerus="yes">
         <source>Immersive master %1 written: a %2 bed and %n object(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Master immersivo %1 scritto: un letto %2 e %n oggetti</numerusform>
+            <numerusform>Master immersivo %1 scritto: un letto %2 e %n oggetti</numerusform>
         </translation>
     </message>
     <message>
@@ -23105,8 +23255,8 @@ Export the stereo bed anyway?</source>
     <message numerus="yes">
         <source>IAMF %1 written: %2 in %n substream(s)%3</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>IAMF %1 scritto: %2 in %n sottostreams%3</numerusform>
+            <numerusform>IAMF %1 scritto: %2 in %n sottostreams%3</numerusform>
         </translation>
     </message>
     <message>
@@ -23363,7 +23513,7 @@ Export the stereo bed anyway?</source>
     </message>
     <message>
         <source>Subtitles</source>
-        <translation type="unfinished">Sottotitoli:</translation>
+        <translation type="unfinished">Sottotitoli</translation>
     </message>
     <message>
         <source>Captions (deaf and hard of hearing)</source>
@@ -23503,7 +23653,7 @@ Export the stereo bed anyway?</source>
     </message>
     <message>
         <source>Encrypt (cinemas need a KDM to play it: File › Make KDMs…)</source>
-        <translation type="unfinished">Cifra (i cinema hanno bisogno di un KDM per riprodurlo: File ...</translation>
+        <translation type="unfinished">Cifra (i cinema hanno bisogno di un KDM per riprodurlo: File</translation>
     </message>
     <message>
         <source>This build has no OpenSSL</source>
@@ -23612,8 +23762,8 @@ Export the stereo bed anyway?</source>
     <message numerus="yes">
         <source>Made %n KDM(s) in %1: send each to its cinema</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Made %n KDMs in %1: invia ciascuno al suo cinema</numerusform>
+            <numerusform>Made %n KDMs in %1: invia ciascuno al suo cinema</numerusform>
         </translation>
     </message>
     <message>
@@ -23738,7 +23888,7 @@ Export the stereo bed anyway?</source>
     </message>
     <message>
         <source>Feedback: /montage/state/playing, /montage/state/timecode, /montage/state/loop, /montage/reply/&lt;tool&gt;, /montage/error</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Commenti: /montaggio/stato/gioco, /montaggio/stato/codice tempo, /montaggio/stato/loop, /montaggio/rispondi/&lt;tool&gt;, /montaggio/errore</translation>
     </message>
     <message>
         <source>Menu commands:</source>
@@ -23859,8 +24009,8 @@ Export the stereo bed anyway?</source>
     <message numerus="yes">
         <source>%n starting trim(s) from %1 shot(s) measured</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n ritagli iniziali da %1 scatti misurati</numerusform>
+            <numerusform>%n ritagli iniziali da %1 scatti misurati</numerusform>
         </translation>
     </message>
     <message>
@@ -23909,8 +24059,12 @@ MaxFALL %3 nits, the brightest frame on average (at %4)</source>
 
 Dynamic HDR metadata (ST 2094-40): %n scene(s) measured, used by exports with it while the cut still matches them.</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>
+
+Metadata HDR dinamica (ST 2094-40): %n scene misurate, utilizzate dalle esportazioni con essa mentre il taglio è ancora corrispondente.</numerusform>
+            <numerusform>
+
+Metadata HDR dinamica (ST 2094-40): %n scene misurate, utilizzate dalle esportazioni con essa mentre il taglio è ancora corrispondente.</numerusform>
         </translation>
     </message>
     <message numerus="yes">
@@ -23918,8 +24072,12 @@ Dynamic HDR metadata (ST 2094-40): %n scene(s) measured, used by exports with it
 
 Adaptive HDR metadata (ST 2094-50): %n scene(s) fitted to their SDR renditions, used by exports with it and by the HDR viewer at the display&apos;s headroom while the cut still matches them.</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>
+
+metadati HDR adattivi (ST 2094-50): %n scene montate sulle loro consegne SDR, utilizzate dalle esportazioni con esso e dal visualizzatore HDR nella sala principale del display mentre il taglio è ancora in linea con loro.</numerusform>
+            <numerusform>
+
+metadati HDR adattivi (ST 2094-50): %n scene montate sulle loro consegne SDR, utilizzate dalle esportazioni con esso e dal visualizzatore HDR nella sala principale del display mentre il taglio è ancora in linea con loro.</numerusform>
         </translation>
     </message>
     <message>
@@ -23973,15 +24131,15 @@ Adaptive HDR metadata (ST 2094-50): %n scene(s) fitted to their SDR renditions, 
     <message numerus="yes">
         <source>%n short(s) made and queued to render</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n pantaloncini fatti e accodati per il rendering</numerusform>
+            <numerusform>%n pantaloncini fatti e accodati per il rendering</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>%n short(s) made</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n pantaloncini fatti</numerusform>
+            <numerusform>%n pantaloncini fatti</numerusform>
         </translation>
     </message>
     <message>
@@ -24099,8 +24257,8 @@ Adaptive HDR metadata (ST 2094-50): %n scene(s) fitted to their SDR renditions, 
     <message numerus="yes">
         <source>%n cutaway(s) added on V2</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n setaways aggiunto su V2</numerusform>
+            <numerusform>%n setaways aggiunto su V2</numerusform>
         </translation>
     </message>
     <message>
@@ -24126,8 +24284,8 @@ Adaptive HDR metadata (ST 2094-50): %n scene(s) fitted to their SDR renditions, 
     <message numerus="yes">
         <source>%n clip(s) cut to the music at %1 BPM</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n clip tagliati alla musica a %1 BPM</numerusform>
+            <numerusform>%n clip tagliati alla musica a %1 BPM</numerusform>
         </translation>
     </message>
     <message>
@@ -24141,8 +24299,8 @@ Adaptive HDR metadata (ST 2094-50): %n scene(s) fitted to their SDR renditions, 
     <message numerus="yes">
         <source>The music now lasts %1 s (%n join(s))</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>La musica dura ora %1 s (%n si unisce)</numerusform>
+            <numerusform>La musica dura ora %1 s (%n si unisce)</numerusform>
         </translation>
     </message>
     <message>
@@ -24216,8 +24374,8 @@ Adaptive HDR metadata (ST 2094-50): %n scene(s) fitted to their SDR renditions, 
     <message numerus="yes">
         <source>Rendered %n frame(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Rendering di %n quadri</numerusform>
+            <numerusform>Rendering di %n quadri</numerusform>
         </translation>
     </message>
     <message>
@@ -24275,8 +24433,8 @@ Adaptive HDR metadata (ST 2094-50): %n scene(s) fitted to their SDR renditions, 
     <message numerus="yes">
         <source>Reframed %n clip(s) into %1 x %2</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n clip rimeccati in %1 x %2</numerusform>
+            <numerusform>%n clip rimeccati in %1 x %2</numerusform>
         </translation>
     </message>
     <message>
@@ -24330,8 +24488,8 @@ Adaptive HDR metadata (ST 2094-50): %n scene(s) fitted to their SDR renditions, 
     <message numerus="yes">
         <source>Reframed %n clip(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Reincorniciato %n clip</numerusform>
+            <numerusform>Reincorniciato %n clip</numerusform>
         </translation>
     </message>
     <message>
@@ -24340,7 +24498,7 @@ Adaptive HDR metadata (ST 2094-50): %n scene(s) fitted to their SDR renditions, 
     </message>
     <message>
         <source>Synchronize by Audio</source>
-        <translation type="unfinished">Traduzione:</translation>
+        <translation type="unfinished">Traduzione</translation>
     </message>
     <message>
         <source>Synchronize</source>
@@ -24353,8 +24511,8 @@ Adaptive HDR metadata (ST 2094-50): %n scene(s) fitted to their SDR renditions, 
     <message numerus="yes">
         <source>Synchronized %n clip(s) to %1</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n clip sincronizzati a %1</numerusform>
+            <numerusform>%n clip sincronizzati a %1</numerusform>
         </translation>
     </message>
     <message>
@@ -24396,8 +24554,8 @@ Adaptive HDR metadata (ST 2094-50): %n scene(s) fitted to their SDR renditions, 
     <message numerus="yes">
         <source>%n moment(s) like this one</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n momenti come questo</numerusform>
+            <numerusform>%n momenti come questo</numerusform>
         </translation>
     </message>
     <message>
@@ -24475,22 +24633,22 @@ Adaptive HDR metadata (ST 2094-50): %n scene(s) fitted to their SDR renditions, 
     <message numerus="yes">
         <source>%n file(s) not found; their clips are offline:</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n file non trovati; i clip sono offline:</numerusform>
+            <numerusform>%n file non trovati; i clip sono offline:</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>Imported %n bin item(s) from %1</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Importato %n elementi bin da %1</numerusform>
+            <numerusform>Importato %n elementi bin da %1</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>Imported %n clip(s) from %1</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Importato %n clip da %1</numerusform>
+            <numerusform>Importato %n clip da %1</numerusform>
         </translation>
     </message>
     <message>
@@ -24564,8 +24722,8 @@ Adaptive HDR metadata (ST 2094-50): %n scene(s) fitted to their SDR renditions, 
     <message numerus="yes">
         <source>%n audio plugin(s) failed to load and were blocked (Tools › Audio Plugins)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n plugin audio non riuscito a caricare e sono stati bloccati (Strumenti Plugin audio κ)</numerusform>
+            <numerusform>%n plugin audio non riuscito a caricare e sono stati bloccati (Strumenti Plugin audio κ)</numerusform>
         </translation>
     </message>
     <message>
@@ -24594,282 +24752,282 @@ Adaptive HDR metadata (ST 2094-50): %n scene(s) fitted to their SDR renditions, 
     </message>
     <message>
         <source>&lt;h3&gt;Montage %1&lt;/h3&gt;&lt;p&gt;A professional non-linear video editor written in C++ with Qt and FFmpeg.&lt;/p&gt;&lt;p&gt;Multi-track editing with ripple, roll, slip and slide tools; keyframed effects and colour correction; titles, transitions, scopes, an audio mixer and export to H.264, HEVC, ProRes, DNxHR, VP9 and AV1.&lt;/p&gt;&lt;p&gt;Copyright © the Montage authors. Montage is free software under the GNU General Public License, version 3 or later, and comes with no warranty. &lt;a href=&quot;https://github.com/simon-lowes/montage&quot;&gt;Source code&lt;/a&gt;.&lt;/p&gt;&lt;p&gt;It uses Qt %2 (LGPL-3.0) and FFmpeg %3 (%4), and the libraries listed in Help › Licences….&lt;/p&gt;&lt;p&gt;Montage is an independent project, not affiliated with or endorsed by the makers of the products and formats it works with. NDI® is a registered trademark of Vizrt NDI AB (&lt;a href=&quot;https://ndi.video&quot;&gt;ndi.video&lt;/a&gt;). VST® is a registered trademark of Steinberg Media Technologies GmbH.&lt;/p&gt;</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&lt;h3&gt;Montaggio %1&lt;/h3&gt;&lt;p&gt;Un editor video professionale non lineare scritto in C++ con Qt e FFmpeg.&lt;/p&gt;&lt;p&gt;Editing multi-traccia con ripple, rotolo, slip e strumenti di diapositiva; effetti fotogrammi chiave e correzione colore; titoli, transizioni, scopi, un mixer audio ed esportazione in H.264, HEVC, ProRes, DNxHR, VP9 e AV1.&lt;/p&gt;&lt;p&gt;Copyright © gli autori del Montage. Montage è software libero con la GNU General Public License, versione 3 o successiva, e non è disponibile con alcuna garanzia. &lt;a href=&quot;https://github.com/simon-lowes/montage&quot;&gt;Codice sorgente&lt;/a&gt;.&lt;/p&gt;&lt;p&gt;Usa Qt %2 (LGPL-3.0) e FFmpeg %3 (%4) e le librerie elencate nelle licenze Help και....&lt;/p&gt;&lt;p&gt;Montage è un progetto indipendente, non affiliato o approvato dai produttori dei prodotti e formati con cui lavora. NDI® è un marchio registrato di Vizrt NDI AB (&lt;a href=&quot;https://ndi.video&quot;&gt;ndi.video&lt;/a&gt;VST® è un marchio registrato di Steinberg Media Technologies GmbH.&lt;/p&gt;</translation>
     </message>
     <message>
         <source>&amp;Elastic Audio</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Audio elastico</translation>
     </message>
     <message>
         <source>&amp;Warp Selected Clips</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Clip selezionati per la curvatura</translation>
     </message>
     <message>
         <source>Add Warp Markers at &amp;Onsets</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Aggiungi marcatori di curvatura a Onsets</translation>
     </message>
     <message>
         <source>&amp;Speech Mode</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Modalità vocale</translation>
     </message>
     <message>
         <source>&amp;General Mode</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Modalità generale</translation>
     </message>
     <message>
         <source>&amp;Varispeed Mode</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Modalità velocità</translation>
     </message>
     <message>
         <source>&amp;Remove Elastic Audio</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Rimuovi audio elastico</translation>
     </message>
     <message>
         <source>S&amp;hift Pitch…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Maiusc Pitch…</translation>
     </message>
     <message>
         <source>Shift Pitch</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Pitch a turni</translation>
     </message>
     <message>
         <source>Semitones (up is positive):</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Semitoni (in aumento positivo):</translation>
     </message>
     <message>
         <source>&amp;Flatten Pitch</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Piazzola appiattita</translation>
     </message>
     <message>
         <source>Flatten Pitch</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Piazzola appiattita</translation>
     </message>
     <message>
         <source>Scale &amp;Inflection…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Scala Inflessione…</translation>
     </message>
     <message>
         <source>Scale Inflection</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Scala inflessione</translation>
     </message>
     <message>
         <source>Rise and fall of the pitch (% of as it was):</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Alzarsi e cadere del passo (% di com&apos;era):</translation>
     </message>
     <message>
         <source>&amp;Correct Pitch to Scale…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Pitch corretto per scalare…</translation>
     </message>
     <message>
         <source>Correct Pitch to Scale</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Pitch corretto per scalare</translation>
     </message>
     <message>
         <source>Chromatic</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Cromatica</translation>
     </message>
     <message>
         <source>Major</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Maggiore</translation>
     </message>
     <message>
         <source>Minor</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Minore</translation>
     </message>
     <message>
         <source>Key:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Chiave:</translation>
     </message>
     <message>
         <source>Scale:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Scala:</translation>
     </message>
     <message>
         <source>Amount:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Importo:</translation>
     </message>
     <message>
         <source>Correct Pitch</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Pitch corretto</translation>
     </message>
     <message>
         <source>Shift F&amp;ormants…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Formanti a turni…</translation>
     </message>
     <message>
         <source>Shift Formants</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Formanti a turni</translation>
     </message>
     <message>
         <source>Semitones (up sounds smaller, down larger):</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Semitoni (suoni più piccoli, più in basso):</translation>
     </message>
     <message>
         <source>C&amp;lear Pitch Edits</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Pulisci le modifiche di passo</translation>
     </message>
     <message>
         <source>Show &amp;Pitch Curves</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Mostra le curve del passo</translation>
     </message>
     <message>
         <source>Select the audio clips to warp</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Selezionare le clip audio su warp</translation>
     </message>
     <message>
         <source>Warp Clips</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Clip a curvatura</translation>
     </message>
     <message>
         <source>Alt-drag in the clip to move its sound; Alt-Shift-click a marker to take it off</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Trascinare Alt nel clip per spostare il suono; Alt-Shift-cliccare su un marcatore per toglierlo</translation>
     </message>
     <message>
         <source>Select the audio clip to mark</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Selezionare la clip audio da segnare</translation>
     </message>
     <message>
         <source>Add Warp Markers</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Aggiungi marcatori di curvatura</translation>
     </message>
     <message numerus="yes">
         <source>%n warp marker(s) added</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n aggiunto marcatori di curvatura</numerusform>
+            <numerusform>%n aggiunto marcatori di curvatura</numerusform>
         </translation>
     </message>
     <message>
         <source>No onsets found in the clip</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Nessuna insorgenza trovata nella clip</translation>
     </message>
     <message>
         <source>Select a clip with elastic audio</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Selezionare una clip con audio elastico</translation>
     </message>
     <message>
         <source>Elastic Audio Mode</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Modalità audio elastica</translation>
     </message>
     <message>
         <source>Select the audio clip</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Seleziona la clip audio</translation>
     </message>
     <message>
         <source>Remove Elastic Audio</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Rimuovi audio elastico</translation>
     </message>
     <message>
         <source>Select the audio clip whose pitch to edit</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Selezionare il clip audio il cui passo da modificare</translation>
     </message>
     <message>
         <source>Clear Pitch Edits</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Pulisci le modifiche di passo</translation>
     </message>
     <message>
         <source>VFX Shots…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">VFX Shots…</translation>
     </message>
     <message>
         <source>Next VFX Version</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Versione VFX successiva</translation>
     </message>
     <message>
         <source>Previous VFX Version</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Versione precedente VFX</translation>
     </message>
     <message>
         <source>The clips&apos; names</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Nome delle clip</translation>
     </message>
     <message>
         <source>{sequence}, {shot} (010, 020... in the cut&apos;s order), {clip} and {layer} (the clip&apos;s track), as {sequence}_{shot}</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">{sequence}, {shot} (010, 020... nell&apos;ordine del taglio), {clip} e {layer} (la traccia del clip), come {sequence}_{shot}</translation>
     </message>
     <message>
         <source>Shot names:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Nome dello sparo:</translation>
     </message>
     <message>
         <source>Write a compositing script (Nuke) for each shot, writing its first version to the returns folder</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Scrivere uno script compositivo (Nuke) per ogni scatto, scrivendo la sua prima versione nella cartella restituisce</translation>
     </message>
     <message>
         <source>Select VFX shots (clips pulled for visual effects) to step their versions</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Seleziona i colpi VFX (clip tirati per gli effetti visivi) per passare le loro versioni</translation>
     </message>
     <message>
         <source>Immersive sound as S-ADM (Metadata-Guided Audio)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Sound immersivo come S-ADM (Metadata-Guidad Audio)</translation>
     </message>
     <message>
         <source>An MGASADMSignalSequence (SMPTE ST 2067-203): the sound with an S-ADM frame (ITU-R BS.2125) each frame</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Una MGASADMSignalSequence (SMPTE ST 2067-203): il suono con un frame S-ADM (ITU-R BS.2125) per ogni frame</translation>
     </message>
     <message>
         <source>Immersive sound as ADM audio</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Suono immersivo come audio ADM</translation>
     </message>
     <message>
         <source>An ADMAudioSequence (SMPTE ST 2067-204): the sound with its ADM description (ITU-R BS.2076), as a BW64 master holds it</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Una ADMAudioSequence (SMPTE ST 2067-204): il suono con la sua descrizione ADM (ITU-R BS.2076), come un maestro BW64 lo tiene</translation>
     </message>
     <message>
         <source>There is no video clip to detect shot changes in</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Non c&apos;è alcun video clip per rilevare le modifiche dello scatto in</translation>
     </message>
     <message>
         <source>Detect Shot Changes</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Rileva le modifiche al colpo</translation>
     </message>
     <message>
         <source>Shot change</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Cambio di colpo</translation>
     </message>
     <message numerus="yes">
         <source>Marked %n shot change(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Marcato %n cambiamenti di scatto</numerusform>
+            <numerusform>Marcato %n cambiamenti di scatto</numerusform>
         </translation>
     </message>
     <message>
         <source>Finding onsets…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Trovare i sintomi…</translation>
     </message>
     <message>
         <source>Strip Si&amp;lence…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Spoglia il silenzio…</translation>
     </message>
     <message>
         <source>Select the audio clips to strip silence from</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Selezionare le clip audio da cui rimuovere il silenzio</translation>
     </message>
     <message>
         <source>Finding silence…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Trovare il silenzio…</translation>
     </message>
     <message>
         <source>Strip Silence works on clips of sound files at their own speed</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Strip Silence lavora su clip di file audio alla loro velocità</translation>
     </message>
     <message>
         <source>Strip Silence</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Silenzio strip</translation>
     </message>
     <message numerus="yes">
         <source>%n silent piece(s) removed</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n pezzi silenziosi rimossi</numerusform>
+            <numerusform>%n pezzi silenziosi rimossi</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source> (%n clip(s) left: not a sound file at its own speed)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform> (%n clip a sinistra: non un file audio alla sua velocità)</numerusform>
+            <numerusform> (%n clip a sinistra: non un file audio alla sua velocità)</numerusform>
         </translation>
     </message>
     <message>
@@ -24878,63 +25036,63 @@ Adaptive HDR metadata (ST 2094-50): %n scene(s) fitted to their SDR renditions, 
     </message>
     <message>
         <source>Linked video too</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Anche il video collegato</translation>
     </message>
     <message>
         <source>Threshold:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Soglia:</translation>
     </message>
     <message>
         <source>Shortest silence:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Il silenzio più breve:</translation>
     </message>
     <message>
         <source>Pad before:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Pad prima:</translation>
     </message>
     <message>
         <source>Pad after:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Pad dopo:</translation>
     </message>
     <message>
         <source>Import FDL (Framing Decision List)…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Importa FDL (Framing Decision List)…</translation>
     </message>
     <message>
         <source>Import FDL</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Importa FDL</translation>
     </message>
     <message>
         <source>ASC Framing Decision Lists (*.fdl *.json);;All files (*)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">ASC Framing Decision Lists (*.fdl *.json);;Tutti i file (*)</translation>
     </message>
     <message>
         <source>Export FDL…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Esporta FDL…</translation>
     </message>
     <message>
         <source>Export FDL</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Esporta FDL</translation>
     </message>
     <message>
         <source>ASC Framing Decision Lists (*.fdl)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Elenchi delle decisioni di frammentazione ASC (*.fdl)</translation>
     </message>
     <message>
         <source>Frame with FDL Template…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Cornice con modello FDL…</translation>
     </message>
     <message>
         <source>Show Frame Lines</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Mostra linee di quadri</translation>
     </message>
     <message>
         <source>Show the framing chosen for the footage (its Framing Decision List: File &gt; Import FDL) over the monitors</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Mostra la cornice scelta per il filmato (il suo elenco delle decisioni di framing: File &gt; Importa FDL) sui monitor</translation>
     </message>
     <message>
         <source>Write Framing Decision Lists (the plate&apos;s framing, and what the cut shows of it)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Scrivi le liste delle decisioni di framing (il framing della piastra e quello che il taglio mostra di esso)</translation>
     </message>
     <message>
         <source>Open a sequence first</source>
@@ -24943,412 +25101,412 @@ Adaptive HDR metadata (ST 2094-50): %n scene(s) fitted to their SDR renditions, 
     <message numerus="yes">
         <source>FDL attached to %n media item(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>FDL collegato a %n elementi multimediali</numerusform>
+            <numerusform>FDL collegato a %n elementi multimediali</numerusform>
         </translation>
     </message>
     <message>
         <source>Wrote the FDL %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Scrittura FDL %1</translation>
     </message>
     <message>
         <source>Frame with FDL</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Cornice con FDL</translation>
     </message>
     <message numerus="yes">
         <source>Framed %n clip(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Clip %n incorniciati</numerusform>
+            <numerusform>Clip %n incorniciati</numerusform>
         </translation>
     </message>
     <message>
         <source>; not %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">; non %1</translation>
     </message>
     <message>
         <source>Frame with FDL Template</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Cornice con modello FDL</translation>
     </message>
     <message>
         <source>The footage&apos;s own FDL</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Il filmato della FDL</translation>
     </message>
     <message>
         <source>Canvas templates from:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Modelli di tela da:</translation>
     </message>
     <message>
         <source>Template:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Modello:</translation>
     </message>
     <message>
         <source>Make the sequence the template&apos;s canvas size</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Rendi la sequenza dimensione della tela del modello</translation>
     </message>
     <message>
         <source>Canvas Templates</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Modelli di tela</translation>
     </message>
     <message>
         <source>No canvas templates: choose an FDL with some</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Nessun modello di tela: scegliete un FDL con alcuni</translation>
     </message>
     <message>
         <source>Composite and grade on the GPU: the Program monitor, Render In to Out and exports; effects it has no GPU form for render on the CPU</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Composito e grado sulla GPU: il monitor del programma, Render In to Out ed esportazioni; effetti non ha forma GPU per il rendering sulla CPU</translation>
     </message>
     <message>
         <source>Stream the Program live to reviewers elsewhere, over SRT or to any web browser, with a passphrase; their notes come back as markers</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Stream il programma in diretta per i recensori altrove, su SRT o su qualsiasi browser web, con una passphrase; le loro note tornano come marcatori</translation>
     </message>
     <message>
         <source>Sampler</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Sampler</translation>
     </message>
     <message>
         <source>Export &amp;Streaming Package (HLS, DASH)…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Esporta pacchetto Streaming (HLS, DASH)…</translation>
     </message>
     <message>
         <source>MIDI &amp;Learn</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;MIDI Imparare</translation>
     </message>
     <message>
         <source>MIDI &amp;Map…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Mappa MIDI…</translation>
     </message>
     <message>
         <source>Sa&amp;mpler (Sound Effects to Picture)…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Sampler (Effetti sonori per immagine)…</translation>
     </message>
     <message>
         <source>Add A&amp;d Break Marker</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Aggiungi marcatore di interruzione dell&apos; annuncio</translation>
     </message>
     <message>
         <source>Add Ad Break Marker</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Aggiungi marcatore di interruzione dell&apos; annuncio</translation>
     </message>
     <message>
         <source>Export Streaming Package</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Esporta il pacchetto Streaming</translation>
     </message>
     <message>
         <source>H.264</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">H.264</translation>
     </message>
     <message>
         <source>HEVC</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">HEVC</translation>
     </message>
     <message>
         <source>AV1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">AV1</translation>
     </message>
     <message>
         <source>%1 × %2, %3 Mb/s</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 × %2, %3 Mb/s</translation>
     </message>
     <message>
         <source>Ladder:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Scala:</translation>
     </message>
     <message>
         <source>Segments:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Segmenti:</translation>
     </message>
     <message>
         <source>End segments at cuts</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Segmenti finali ai tagli</translation>
     </message>
     <message>
         <source>HLS</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">HLS</translation>
     </message>
     <message>
         <source>DASH</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">DASH</translation>
     </message>
     <message>
         <source>Formats:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Formati:</translation>
     </message>
     <message>
         <source>AAC</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">AAC</translation>
     </message>
     <message>
         <source>Opus</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Opus</translation>
     </message>
     <message>
         <source>No sound</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Nessun suono</translation>
     </message>
     <message>
         <source>splice_insert</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">splice_inserto</translation>
     </message>
     <message>
         <source>time_signal with segmentation descriptors</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">time_signal con descrittori di segmentazione</translation>
     </message>
     <message>
         <source>Ad-break cues:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ad-break cues:</translation>
     </message>
     <message>
         <source>Choose at least one rung and HLS or DASH</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Scegliere almeno un rung e HLS o DASH</translation>
     </message>
     <message>
         <source>Folder for the streaming package</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Cartella per il pacchetto di streaming</translation>
     </message>
     <message>
         <source>Packaging %1 for streaming…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Imballaggio %1 per lo streaming…</translation>
     </message>
     <message>
         <source>JPEG XL for SDR screens, lossless (*.jxl)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">JPEG XL per schermi DSP, senza perdita (*.jxl)</translation>
     </message>
     <message>
         <source>HDR JPEG XL, 16-bit lossless (*.jxl)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">HDR JPEG XL, 16 bit lossless (*.jxl)</translation>
     </message>
     <message>
         <source>Images (*.png *.jpg *.tif *.avif *.heic *.jxl)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Immagini (*.png *.jpg *.tif *.avif *.heic *.jxl)</translation>
     </message>
     <message>
         <source>&amp;Deck Control…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Controllo del ponte…</translation>
     </message>
     <message>
         <source>ProRes master (Application ProRes, RDD 45)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Master ProRes (Application ProRes, RDD 45)</translation>
     </message>
     <message>
         <source>422 HQ (4:2:2)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">422 HQ (4:2:2)</translation>
     </message>
     <message>
         <source>422 (4:2:2)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">422 (4:2:2)</translation>
     </message>
     <message>
         <source>422 LT (4:2:2)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">422 LT (4:2:2)</translation>
     </message>
     <message>
         <source>4444 (4:4:4 RGB)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">4444 (4:4:4 RGB)</translation>
     </message>
     <message>
         <source>4444 XQ (4:4:4 RGB)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">4444 XQ (4:4:4 RGB)</translation>
     </message>
     <message>
         <source>4:2:2 goes to 3840 x 2160 and 60 fps, in Rec.709, Rec.2020 PQ or HLG; 4:4:4 to 4096 x 3112 in any of the colours</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">4:2:2 va a 3840 x 2160 e 60 fps, in Rec.709, Rec.2020 PQ o HLG; 4:4:4 a 4096 x 3112 in uno qualsiasi dei colori</translation>
     </message>
     <message>
         <source>ProRes:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">ProRes:</translation>
     </message>
     <message>
         <source>Plug-in &amp;Hosting…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Plug-in Hosting…</translation>
     </message>
     <message>
         <source>Live Ad &amp;Break</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Live Ad Break</translation>
     </message>
     <message>
         <source>Live C&amp;hapter</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Capitolo vivo</translation>
     </message>
     <message>
         <source>No live package is being made</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Non è stato fatto alcun pacchetto dal vivo</translation>
     </message>
     <message>
         <source>Ad break placed</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ad break posizionato</translation>
     </message>
     <message>
         <source>Chapter placed</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Capitolo posto</translation>
     </message>
     <message>
         <source>&amp;Multiviewer…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Multivisore…</translation>
     </message>
     <message>
         <source>Nest In to Out…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Nido in uscita…</translation>
     </message>
     <message>
         <source>Mark In and Out on the timeline first</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Segnare in ed out sulla timeline prima</translation>
     </message>
     <message>
         <source>Nest In to Out</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Nido in uscita</translation>
     </message>
     <message>
         <source>Replace Source of Selected…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Sostituisci sorgente di selezione…</translation>
     </message>
     <message>
         <source>Extract Sound to Files…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Estrai il suono sui file…</translation>
     </message>
     <message>
         <source>Select the clips whose sound to write out</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Seleziona le clip il cui suono da scrivere</translation>
     </message>
     <message>
         <source>Extract Sound to Files</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Estrarre il suono sui file</translation>
     </message>
     <message>
         <source>Track &amp;Groups…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Gruppi di tracce…</translation>
     </message>
     <message>
         <source>Suspend Track Groups</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Sospendere gruppi di traccia</translation>
     </message>
     <message>
         <source>Resume Track Groups</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Riprendere gruppi di traccia</translation>
     </message>
     <message>
         <source>Track groups suspended: each track acts alone (Ctrl+Shift+G again resumes them)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Gruppi di traccia sospesi: ogni traccia agisce da sola (Ctrl+Shift+G li riprende di nuovo)</translation>
     </message>
     <message>
         <source>Track groups resumed</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">I gruppi di pista sono ripresi</translation>
     </message>
     <message>
         <source>Reselect Last Edit Points</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Riseleziona gli ultimi punti di modifica</translation>
     </message>
     <message>
         <source>No multiviewer input %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Nessun ingresso multiviewer %1</translation>
     </message>
     <message>
         <source>Nothing is being recorded to watch: record with File › Capture (watched), or name a multiviewer input</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Niente viene registrato per guardare: registrare con File ... Capture (guardato), o nominare un ingresso multiviewer</translation>
     </message>
     <message>
         <source>The Source monitor is not showing a feed live</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Il monitor sorgente non mostra un feed dal vivo</translation>
     </message>
     <message>
         <source>Not marked: the feed is watched, not recorded, or its recording is not in the bin yet</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Non marcato: il feed è osservato, non registrato, o la sua registrazione non è ancora nel cestino</translation>
     </message>
     <message>
         <source>An edit is insert, overwrite, append or place_on_top</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Un&apos;edit è inserto, sovrascrittura, appendice o place_on_top</translation>
     </message>
     <message>
         <source>Not edited in</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Non modificato in</translation>
     </message>
     <message>
         <source>The Source monitor shows no feed live</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Il monitor sorgente non mostra feed dal vivo</translation>
     </message>
     <message>
         <source>Watching %1 live</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Guardare %1 dal vivo</translation>
     </message>
     <message>
         <source>Renders are in progress. Stop them and quit? They render again when Montage next starts.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">I render sono in corso. Fermarli e smettere? Rendere di nuovo quando il prossimo Montage inizia.</translation>
     </message>
     <message>
         <source>No edit points to reselect</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Nessun punto di modifica da rielezionare</translation>
     </message>
     <message>
         <source>The sequence rendered once and encoded as a ladder of renditions, packaged as CMAF (or MPEG-TS) for HLS and DASH: the mix and the other audio streams, each caption track, chapters, and ad-break markers as SCTE 35 cues. Live packages are made from a recording: File › Capture.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">La sequenza è stata resa una volta e codificata come scala di download, confezionata come CMAF (o MPEG-TS) per HLS e DASH: il mix e gli altri flussi audio, ogni traccia di didascalia, capitoli e marcatori ad-break come SCTE 35 cues. I pacchetti in diretta sono realizzati da una registrazione: File .</translation>
     </message>
     <message>
         <source>Set each rung&apos;s rate per shot</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Imposta la frequenza di ogni rung per ogni scatto</translation>
     </message>
     <message>
         <source>Fill the rung&apos;s rate</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Riempire il tasso del rung</translation>
     </message>
     <message>
         <source>VMAF </source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">VMAF </translation>
     </message>
     <message>
         <source>Each shot gets the quality that reaches this VMAF for the fewest bits, the rung&apos;s rate its cap; at 0, the rung&apos;s rate spread over the shots for the most VMAF. The package gets ladder.csv, each shot&apos;s rate and score.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ogni colpo ottiene la qualità che raggiunge questo VMAF per i bit più piccoli, il tasso del rung il suo tappo; a 0, il tasso del rung si è sparso sui colpi per la maggior parte VMAF. Il pacchetto ottiene scaler.csv, ogni tasso di tiro e punteggio.</translation>
     </message>
     <message>
         <source>Needs VMAF (libvmaf %1), and for HDR an HDR VMAF model</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ha bisogno di VMAF (libvmaf %1) e per HDR un modello HDR VMAF</translation>
     </message>
     <message>
         <source>Rates:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Tariffe:</translation>
     </message>
     <message>
         <source>CMAF</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">CMAF</translation>
     </message>
     <message>
         <source>MPEG-TS for HLS (CMAF for DASH)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">MPEG-TS per HLS (CMAF per DASH)</translation>
     </message>
     <message>
         <source>Transport stream segments for HLS players and CDNs that ask for them: H.264, with AAC, AC-3 or E-AC-3</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Segmenti di flusso di trasporto per lettori HLS e CDN che li richiedono: H.264, con AAC, AC-3 o E-AC-3</translation>
     </message>
     <message>
         <source>Segment format:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Formato del segmento:</translation>
     </message>
     <message>
         <source>AC-3 (to 5.1)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">AC-3 (al 5.1)</translation>
     </message>
     <message>
         <source>E-AC-3 (to 7.1)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">E-AC-3 (a 7.1)</translation>
     </message>
     <message>
         <source>AC-3 and E-AC-3 state the mix&apos;s loudness (dialnorm) and the sequence&apos;s downmix levels</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">AC-3 e E-AC-3 indicano il volume della miscela (dialnorm) e i livelli di downmix della sequenza</translation>
     </message>
     <message>
         <source>MPEG-TS segments carry H.264, with AAC, AC-3 or E-AC-3</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Segmenti MPEG-TS con H.264, con AAC, AC-3 o E-AC-3</translation>
     </message>
     <message>
         <source>%1 %2 kb/s, VMAF %3</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 %2 kb/s, VMAF %3</translation>
     </message>
     <message>
         <source>; set per shot (ladder.csv): %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">; set per scatto (ladder.csv): %1</translation>
     </message>
     <message>
         <source>Streaming package written in %1: %2 renditions, %3 segments%4</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Pacchetto di streaming scritto in %1: %2 downlides, %3 segments%4</translation>
     </message>
     <message>
         <source>Programme</source>
@@ -25356,59 +25514,59 @@ Adaptive HDR metadata (ST 2094-50): %n scene(s) fitted to their SDR renditions, 
     </message>
     <message>
         <source>Commercial</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Commerciale</translation>
     </message>
     <message>
         <source>Sponsorship</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Sponsorizzazione</translation>
     </message>
     <message>
         <source>Infomercial</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Infomercial</translation>
     </message>
     <message>
         <source>Presentation (continuity, announcements)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Presentazione (continuità, annunci)</translation>
     </message>
     <message>
         <source>Music video</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Video musicale</translation>
     </message>
     <message>
         <source>Broadcast master (Application DPP (ProRes), RDD 59-1)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Master di trasmissione (Applicazione DPP (ProRes), RDD 59-1)</translation>
     </message>
     <message>
         <source>ProRes 422 HQ at 1920 x 1080 or 3840 x 2160, progressive, in Rec.709, Rec.2020 PQ or HLG (4444 in Rec.2020 PQ or HLG), as UK and North American broadcasters&apos; IMF delivery specifications ask</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">ProRes 422 HQ a 1920 x 1080 o 3840 x 2160, progressivo, in Rec.709, Rec.2020 PQ o HLG (4444 in Rec.2020 PQ o HLG), come le specifiche di consegna delle emittenti britanniche e nordamericane dell&apos;FMI chiedere</translation>
     </message>
     <message>
         <source>ST 2067-21:2026</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">ST 2067-21:2026</translation>
     </message>
     <message>
         <source>ST 2067-21:2021 (as packages were before the 2026 edition)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">ST 2067-21:2021 (come i pacchetti erano prima dell&apos;edizione 2026)</translation>
     </message>
     <message>
         <source>The 2026 edition takes 8K pictures and carries the markers; a supplemental keeps the earlier package&apos;s edition</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">L&apos;edizione 2026 scatta 8K foto e porta i marcatori; un supplemento mantiene l&apos;edizione del pacchetto precedente</translation>
     </message>
     <message>
         <source>Edition:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Edizione:</translation>
     </message>
     <message>
         <source>Markers as timed events (their names, comments and colours)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Marcatori come eventi cronologici (i loro nomi, commenti e colori)</translation>
     </message>
     <message>
         <source>Event-based metadata (SMPTE ST 2067-206) on a track of its own, read back as markers when the package is imported</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Metadati basati su eventi (SMPTE ST 2067-206) su una traccia di per sé, letti come marcatori quando il pacchetto viene importato</translation>
     </message>
     <message>
         <source>Progressive</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Progressive</translation>
     </message>
     <message>
         <source>Interlaced, top field first</source>
@@ -25416,99 +25574,99 @@ Adaptive HDR metadata (ST 2094-50): %n scene(s) fitted to their SDR renditions, 
     </message>
     <message>
         <source>Interlaced, bottom field first</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Interlacciato, campo inferiore prima</translation>
     </message>
     <message>
         <source>Each picture coded as two fields (4:2:2, to 1920 x 1080 at 25, 29.97 or 30 fps, Rec.709), as 1080i deliveries ask</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ogni immagine codificata come due campi (4:2:2, a 1920 x 1080 a 25, 29,97 o 30 fps, Rec.709), come 1080i consegne chiedere</translation>
     </message>
     <message>
         <source>Fields:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Campi:</translation>
     </message>
     <message>
         <source>4:4:4 as Y&apos;CbCr (to 1920 x 1080, Rec.709), not RGB</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">4:4:4 come Y&apos;CbCr (a 1920 x 1080, Rec.709), non RGB</translation>
     </message>
     <message>
         <source>Full range (QE.2: 0 to 1023, 4:4:4 RGB)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Full range (QE.2: da 0 a 1023, 4:4:4 RGB)</translation>
     </message>
     <message>
         <source>8K (7680 x 4320)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">8K (7680 x 4320)</translation>
     </message>
     <message>
         <source>Keys for cinema servers to play an encrypted DCP, valid between the times given: one KDM for each screen ticked below and each server certificate given. Cinemas send their screens as Facility List Messages (FLMs) or as certificates; the DKDM is the file Montage kept when it made the DCP.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Keys for cinema servers to play an cripted DCP, valid between the times given: a kdm for each screen ticked below and agby server certificate given. Cinemas inviò i loro schermi come Messaggi di lista delle strutture (FLM) o come certificati; il DKDM è il file Montage tenuto quando ha fatto il DCP.</translation>
     </message>
     <message>
         <source>The facility list cannot be read: %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">L&apos; elenco delle strutture non può essere letto: %1</translation>
     </message>
     <message>
         <source>Cinema and screen</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Cinema e schermo</translation>
     </message>
     <message>
         <source>Server</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Server</translation>
     </message>
     <message>
         <source>Devices in its KDMs</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Dispositivi nei suoi KDM</translation>
     </message>
     <message>
         <source>Certificate ends</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Termina il certificato</translation>
     </message>
     <message>
         <source>its server only</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">solo il suo server</translation>
     </message>
     <message>
         <source>any device</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">qualsiasi dispositivo</translation>
     </message>
     <message>
         <source>From: %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Da: %1</translation>
     </message>
     <message>
         <source>Time zone: %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Fuso orario: %1</translation>
     </message>
     <message>
         <source>Screen %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Schermo %1</translation>
     </message>
     <message>
         <source>%1 (inactive)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 (inattivo)</translation>
     </message>
     <message>
         <source>A certificate sent alone: its chain was not checked</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Un certificato inviato da solo: la catena non è stata controllata</translation>
     </message>
     <message>
         <source>The facility list cannot be saved: %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">L&apos; elenco delle funzionalità non può essere salvato: %1</translation>
     </message>
     <message>
         <source>Read FLMs…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Leggi FLM…</translation>
     </message>
     <message>
         <source>Read Facility List Messages</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Leggi i messaggi dell&apos;elenco delle strutture</translation>
     </message>
     <message>
         <source>FLMs (*.xml);;All files (*)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">FLM (*.xml);;Tutti i file (*)</translation>
     </message>
     <message>
         <source>Read FLMs</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Leggi le FLM</translation>
     </message>
     <message>
         <source>The certificates of %1 come from roots Montage does not trust yet:
@@ -25516,122 +25674,122 @@ Adaptive HDR metadata (ST 2094-50): %n scene(s) fitted to their SDR renditions, 
 %2
 
 Trust a root only once the cinema or the device&apos;s maker has confirmed its thumbprint. KDMs are made for whoever holds these certificates.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">I certificati di %1 provengono da radici Il montaggio non si fida ancora: %2 Fidati di una radice solo una volta che il cinema o il creatore del dispositivo ha confermato la sua impronta. I KDM sono fatti per chiunque abbia questi certificati.</translation>
     </message>
     <message>
         <source>Trust and Read</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Fiducia e lettura</translation>
     </message>
     <message>
         <source>%1: its roots are not trusted</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1: le sue radici non sono fidate</translation>
     </message>
     <message numerus="yes">
         <source>Read %n FLM(s) with %1 screen(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Lettura di %n FLM con %1 schermi</numerusform>
+            <numerusform>Lettura di %n FLM con %1 schermi</numerusform>
         </translation>
     </message>
     <message>
         <source>Changed since the cinemas&apos; last FLMs:
 %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Cambiato dall&apos; ultimo flm del cinema: %1</translation>
     </message>
     <message>
         <source>Not read:
 %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Non letto: %1</translation>
     </message>
     <message>
         <source>Add Screen…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Aggiungi schermo…</translation>
     </message>
     <message>
         <source>Add a Screen</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Aggiungi uno schermo</translation>
     </message>
     <message>
         <source>Cinema:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Cinema:</translation>
     </message>
     <message>
         <source>Screen:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Schermo:</translation>
     </message>
     <message>
         <source>the server&apos;s certificate or chain (.pem, .crt)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">certificato o catena del server (.pem, .crt)</translation>
     </message>
     <message>
         <source>Server:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Server:</translation>
     </message>
     <message>
         <source>Choose the Server&apos;s Certificate</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Scegli il certificato del server</translation>
     </message>
     <message>
         <source>the projector&apos;s and other devices&apos; certificates, separated by ;</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">i certificati del proiettore e degli altri dispositivi, separati da ;</translation>
     </message>
     <message>
         <source>Devices:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Dispositivi:</translation>
     </message>
     <message>
         <source>Choose the Devices&apos; Certificates</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Scegli i certificati dei dispositivi</translation>
     </message>
     <message>
         <source>The screen was not added: %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Lo schermo non è stato aggiunto: %1</translation>
     </message>
     <message>
         <source>Screens:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Schermi:</translation>
     </message>
     <message>
         <source>other servers&apos; certificates (.pem, .crt), separated by ;</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">altri certificati server (.pem, .ct), separati da ;</translation>
     </message>
     <message>
         <source>Other servers:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Altri server:</translation>
     </message>
     <message>
         <source>A screen&apos;s KDM gives the window in its cinema&apos;s time zone when its FLM names one.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Il KDM di uno schermo dà la finestra nel fuso orario del suo cinema quando il suo FLM ne nomina uno.</translation>
     </message>
     <message numerus="yes">
         <source>Made %n KDM(s) in %1, a folder and a zip for each of %2 cinema(s): send each its zip</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Realizzato %n KDM in %1, una cartella e una zip per ogni cinema %2: invia ciascuna la sua zip</numerusform>
+            <numerusform>Realizzato %n KDM in %1, una cartella e una zip per ogni cinema %2: invia ciascuna la sua zip</numerusform>
         </translation>
     </message>
     <message>
         <source>Select the clips to repoint</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Seleziona le clip per rimarcare</translation>
     </message>
     <message>
         <source>Replace Source of Selected</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Sostituisci sorgente della selezione</translation>
     </message>
     <message numerus="yes">
         <source>Point the %n selected clip(s) at:</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Puntare i clip %n selezionati a:</numerusform>
+            <numerusform>Puntare i clip %n selezionati a:</numerusform>
         </translation>
     </message>
     <message>
         <source>Keep each clip&apos;s source times</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Mantieni i tempi di origine di ogni clip</translation>
     </message>
     <message>
         <source>Match by timecode</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Corrispondenza per timecode</translation>
     </message>
     <message>
         <source>Clip</source>
@@ -25639,113 +25797,113 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Extracting the sound failed: %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Estrazione del suono non riuscita: %1</translation>
     </message>
     <message numerus="yes">
         <source>Wrote %n sound file(s) to %1</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Scrittura file audio %n a %1</numerusform>
+            <numerusform>Scrittura file audio %n a %1</numerusform>
         </translation>
     </message>
     <message>
         <source>Taking up again what Montage was doing when it stopped: %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Riprendere ciò che Montage stava facendo quando si è fermato: %1</translation>
     </message>
     <message>
         <source>Locked tracks keep their clips between In and Out where they are, outside the nested clip: %1.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Le tracce chiuse tengono i loro clip tra In e Out dove si trovano, al di fuori del clip annidato: %1.</translation>
     </message>
     <message>
         <source>&amp;Find Command…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Trova comando…</translation>
     </message>
     <message numerus="yes">
         <source> %n events track(s) of the earlier package end before this one does and were left out.</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform> %n eventi traccia del pacchetto precedente termina prima che questo lo faccia e che siano stati lasciati fuori.</numerusform>
+            <numerusform> %n eventi traccia del pacchetto precedente termina prima che questo lo faccia e che siano stati lasciati fuori.</numerusform>
         </translation>
     </message>
     <message>
         <source>Each shot (between cuts and marked shot changes, or scene changes where there are none; a second at the least) starts a segment and is first encoded at several qualities on each rung, then scored by VMAF at the size it is shown at: longer to make</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ogni scatto (tra tagli e variazioni segnate o cambiamenti di scena dove non ce ne sono; un secondo almeno) inizia un segmento ed è prima codificato a diverse qualità su ogni run, poi segnato da VMAF alla dimensione che è mostrato a: più lungo per fare</translation>
     </message>
     <message>
         <source>Scored at the largest rung&apos;s size</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Marcato alla dimensione del rungo più grande</translation>
     </message>
     <message>
         <source>Scored at %1 × %2</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Marcato a %1 × %2</translation>
     </message>
     <message>
         <source>Every rung&apos;s pictures are scaled to this size and scored against the render at it, so one VMAF target is one quality on every rung</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ogni foto del rung è scalata a questa dimensione e segnata contro il render in esso, quindi un obiettivo VMAF è una qualità su ogni rung</translation>
     </message>
     <message>
         <source>Lowest CRF </source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">CRF più basso </translation>
     </message>
     <message>
         <source>The best quality a shot may be given (H.264 and HEVC; AV1&apos;s is two more): a shot that would need more stops there, and ladder.csv says so</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">La migliore qualità di un colpo può essere dato (H.264 e HEVC; AV1 è di due più): un colpo che avrebbe bisogno di più fermate lì, e scaler.csv dice così</translation>
     </message>
     <message>
         <source>Markers document as JSON</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Il documento dei marcatori come JSON</translation>
     </message>
     <message>
         <source>The events document as JSON instead of XML; a supplemental keeps the earlier package&apos;s form</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Il documento degli eventi come JSON invece di XML; un supplemento mantiene il form del pacchetto precedente</translation>
     </message>
     <message>
         <source>Encode Folders…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Codifica cartelle…</translation>
     </message>
     <message>
         <source>FCPXML 1.15 (*.fcpxml);;FCPXML 1.10 (*.fcpxml)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">FCPXML 1.15 (*.fcpxml);;FCPXML 1.10 (*.fcpxml)</translation>
     </message>
     <message>
         <source>Pre&amp;ferences…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Preferenze…</translation>
     </message>
     <message>
         <source>Scale the handles by each shot&apos;s speed</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Scala le maniglie per ogni velocità di scatto</translation>
     </message>
     <message>
         <source>A shot at 400 % with 8 handles pulls 32 source frames either side</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Un tiro al 400 % con 8 maniglie tira 32 cornici sorgente da entrambi i lati</translation>
     </message>
     <message>
         <source>Clip values below 0</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Valori di clip inferiori a 0</translation>
     </message>
     <message>
         <source>Clip values over 1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Valori di clip su 1</translation>
     </message>
     <message numerus="yes">
         <source> (%n frame(s) copied without coding again)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform> (%n frame copiati senza codificare nuovamente)</numerusform>
+            <numerusform> (%n frame copiati senza codificare nuovamente)</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>, %n clip(s) baked</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>, %n clip al forno</numerusform>
+            <numerusform>, %n clip al forno</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>, %n clip(s) nothing shows left out</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>, %n clip non mostra nulla lasciato fuori</numerusform>
+            <numerusform>, %n clip non mostra nulla lasciato fuori</numerusform>
         </translation>
     </message>
     <message>
@@ -25755,113 +25913,113 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message numerus="yes">
         <source>%n clip(s) nothing shows were left out of the new project.</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n clip non è stato lasciato nulla di visibile dal nuovo progetto.</numerusform>
+            <numerusform>%n clip non è stato lasciato nulla di visibile dal nuovo progetto.</numerusform>
         </translation>
     </message>
     <message>
         <source>Save Grain Profile…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Salva profilo grano…</translation>
     </message>
     <message>
         <source>Grain as Decoded</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Grano come decodificato</translation>
     </message>
     <message>
         <source>The Program monitor shows each shot cleaned of its grain with the grain put back from AV1 film grain parameters, as a player&apos;s decoder puts it back (paused frames at full resolution)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Il monitor del programma mostra ogni colpo pulito del suo grano con il grano rimesso indietro dai parametri del grano della pellicola AV1, come il decoder del giocatore lo rimette (frame pausati a risoluzione completa)</translation>
     </message>
     <message>
         <source>Grain as Decoded is off: the sequence changed</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Il grano come decodificato è spento: la sequenza è cambiata</translation>
     </message>
     <message>
         <source>Save Grain Profile</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Salva profilo di grano</translation>
     </message>
     <message>
         <source>This project</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Questo progetto</translation>
     </message>
     <message>
         <source>This project and my library</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Questo progetto e la mia biblioteca</translation>
     </message>
     <message>
         <source>Keep in:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Tenere dentro:</translation>
     </message>
     <message>
         <source>Could not save the profile: %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Impossibile salvare il profilo: %1</translation>
     </message>
     <message>
         <source>Saved the grain of %1 as the profile %2, in this project and your library</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Salvato il grano di %1 come profilo %2, in questo progetto e nella tua libreria</translation>
     </message>
     <message>
         <source>Saved the grain of %1 as the profile %2 in this project</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Salvato il grano di %1 come profilo %2 in questo progetto</translation>
     </message>
     <message>
         <source>Grain as Decoded needs a sequence with something in it</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Il grano come Decodificato ha bisogno di una sequenza con qualcosa in esso</translation>
     </message>
     <message>
         <source>Measuring each shot&apos;s grain…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Misurare il grano di ogni colpo…</translation>
     </message>
     <message>
         <source>Grain as Decoded: %1 of %2 shots carry grain as parameters</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Grano come decodificato: %1 di %2 colpi portano il grano come parametri</translation>
     </message>
     <message>
         <source>a media item is gone</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">un oggetto multimediale è andato</translation>
     </message>
     <message>
         <source> · cleaning up sound %1 %</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished"> · Pulizia del suono %1 %</translation>
     </message>
     <message>
         <source>Hardware &amp;Self-Test…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Hardware Self-Test…</translation>
     </message>
     <message>
         <source>New Project from &amp;Template…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Nuovo progetto dal modello…</translation>
     </message>
     <message>
         <source>Save Project as Template…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Salva progetto come modello…</translation>
     </message>
     <message>
         <source>Open the Sample Project</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Apri il progetto campione</translation>
     </message>
     <message>
         <source>New Sequence from Template…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Nuova sequenza dal modello…</translation>
     </message>
     <message>
         <source>Save Sequence as Template…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Salva sequenza come modello…</translation>
     </message>
     <message>
         <source>Start &amp;Window…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Avvia finestra…</translation>
     </message>
     <message>
         <source>A new project from the template “%1”</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Un nuovo progetto del modello%1”</translation>
     </message>
     <message>
         <source>New Sequence from Template</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Nuova sequenza dal modello</translation>
     </message>
     <message>
         <source>The template has no sequence</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Il modello non ha sequenza</translation>
     </message>
     <message>
         <source>No sequence is open</source>
@@ -25869,311 +26027,311 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Save Sequence as Template</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Salva sequenza come modello</translation>
     </message>
     <message>
         <source>Save Project as Template</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Salva progetto come modello</translation>
     </message>
     <message>
         <source>Name (media is left out; settings, tracks, bins and titles are kept):</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Nome (media è lasciato fuori; impostazioni, tracce, bidoni e titoli sono tenuti):</translation>
     </message>
     <message>
         <source>A template called “%1” exists. Replace it?</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Modello denominato%1• La sostituzione?</translation>
     </message>
     <message>
         <source>Saved the template “%1”</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Salvato il modello%1”</translation>
     </message>
     <message>
         <source>Making the sample project from Montage&apos;s own generators and music…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Rendendo il progetto campione dai generatori e dalla musica di Montage…</translation>
     </message>
     <message>
         <source>Sample Project</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Progetto campione</translation>
     </message>
     <message>
         <source>%1 is not changed: %2</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 non è cambiato: %2</translation>
     </message>
     <message>
         <source>OSC (button panels, control-surface apps, show-control software and lighting desks)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">OSC (pannelli a pulsante, app di controllo, software di controllo e scrivanie di illuminazione)</translation>
     </message>
     <message numerus="yes">
         <source>, %n note(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>, %n note</numerusform>
+            <numerusform>, %n note</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>%n thing(s) in the new project are not as they were.</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n cose nel nuovo progetto non sono come erano.</numerusform>
+            <numerusform>%n cose nel nuovo progetto non sono come erano.</numerusform>
         </translation>
     </message>
     <message>
         <source>The beats were found at %1 BPM, but the clip they were for is gone: no markers were added</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Le battute sono state trovate a %1 BPM, ma il clip per cui erano state trovate è andato: nessun marcatore è stato aggiunto</translation>
     </message>
     <message>
         <source>kept off because Montage closed while starting it, though %1 asks for it on</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">mantenuto fuori perché Montage chiuso durante l&apos; avvio, anche se %1 lo chiede su</translation>
     </message>
     <message>
         <source>Match EQ and Level to Reference…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Corrispondenza EQ e livello a riferimento…</translation>
     </message>
     <message>
         <source>Select the clip that sounds right and choose Clip › Set Voice Reference first</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Selezionare il clip che suona bene e scegliere Clip</translation>
     </message>
     <message>
         <source>Matching EQ and level...</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Abbinamento EQ e livello...</translation>
     </message>
     <message>
         <source>Match EQ and Level</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Corrispondenza EQ e livello</translation>
     </message>
     <message>
         <source>Match EQ and Level to Reference</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Corrispondenza EQ e livello a riferimento</translation>
     </message>
     <message>
         <source>Make the selected clips&apos; tone and loudness those of the reference clip, as a Parametric EQ you can edit:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Rendere il tono e il volume delle clip selezionate come EQ parametrico, è possibile modificare:</translation>
     </message>
     <message>
         <source>Listen to the louder moments only (speech)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ascolta solo i momenti più forti (parla)</translation>
     </message>
     <message>
         <source>At most</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Al massimo</translation>
     </message>
     <message>
         <source>bands</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">bande</translation>
     </message>
     <message numerus="yes">
         <source>Each trim target (%n pass(es); HDR as 10-bit HEVC when H.264 is chosen)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Ogni obiettivo di trim (%n passa; HDR come HEVC a 10 bit quando viene scelto H.264)</numerusform>
+            <numerusform>Ogni obiettivo di trim (%n passa; HDR come HEVC a 10 bit quando viene scelto H.264)</numerusform>
         </translation>
     </message>
     <message>
         <source>3D Scene</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Scena 3D</translation>
     </message>
     <message>
         <source>Export Final Cut Pro &amp;7 XML…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Esporta il taglio finale Pro 7 XML…</translation>
     </message>
     <message>
         <source>Export &amp;FCPXML…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Esporta FCPXML…</translation>
     </message>
     <message>
         <source>Export &amp;AAF…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Esporta AAF…</translation>
     </message>
     <message>
         <source>Export AAF, Sound Only…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Esporta AAF, suoni solo…</translation>
     </message>
     <message>
         <source>Export AAF with Media…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Esporta AAF con i media…</translation>
     </message>
     <message>
         <source>The protocol the surface is set to (most offer both)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Il protocollo su cui la superficie è impostata (la maggior parte offre entrambe)</translation>
     </message>
     <message>
         <source>&amp;Tethered Capture…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Cattura intrecciata…</translation>
     </message>
     <message>
         <source>Sort Clips</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ordina clip</translation>
     </message>
     <message>
         <source>The selected clips (or the target video track&apos;s) in order, back to back; what follows moves up</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Le clip selezionate (o quelle della traccia video di destinazione) in ordine, torna indietro; cosa segue si muove in su</translation>
     </message>
     <message>
         <source>By &amp;Name</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Per nome</translation>
     </message>
     <message>
         <source>By &amp;Timecode</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Per codice temporale</translation>
     </message>
     <message>
         <source>By &amp;Reel</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Per bobina</translation>
     </message>
     <message>
         <source>By Scene and T&amp;ake</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Per scena e prendere</translation>
     </message>
     <message>
         <source>By Name, &amp;Descending</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Per nome, discendente</translation>
     </message>
     <message>
         <source>Dynamic trim at %1x: the shuttle&apos;s middle keeps it</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Taglio dinamico a %1x: il centro dello shuttle lo mantiene</translation>
     </message>
     <message>
         <source>Export DAW Session…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Esporta sessione DAW…</translation>
     </message>
     <message>
         <source>Export DAW Session</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Esporta sessione DAW</translation>
     </message>
     <message>
         <source>DAW sessions (*.dawproject)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Sessioni DAW (*.dawproject)</translation>
     </message>
     <message numerus="yes">
         <source>Exported %n clip(s) to %1</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Esportazione di %n clip in %1</numerusform>
+            <numerusform>Esportazione di %n clip in %1</numerusform>
         </translation>
     </message>
     <message>
         <source>Update Sequence from DAW Session…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Aggiorna sequenza dalla sessione DAW…</translation>
     </message>
     <message>
         <source>Update Sequence from DAW Session</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Aggiorna sequenza dalla sessione DAW</translation>
     </message>
     <message>
         <source>Update from DAW Session</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Aggiornamento dalla sessione DAW</translation>
     </message>
     <message>
         <source>Updated from %1: %2 moved, %3 trimmed, %4 gain(s), %5 pan(s), %6 fade(s), %7 added, %8 removed</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Aggiornato da %1: %2 spostato, %3 ritagliato, %4 guadagno(s), %5 pan(s), %6 fade(s), %7 aggiunto, %8 rimosso</translation>
     </message>
     <message>
         <source>%1 has no changes for this sequence</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 non ha modifiche per questa sequenza</translation>
     </message>
     <message>
         <source> kb/s a channel</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished"> kb/s un canale</translation>
     </message>
     <message>
         <source>Bitrate:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Bitrate:</translation>
     </message>
     <message>
         <source>Surrounds at full level</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Circondazioni a pieno livello</translation>
     </message>
     <message>
         <source>Surrounds at -3 dB</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Circonda a -3 dB</translation>
     </message>
     <message>
         <source>Surrounds at -1.25 dB</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Circonda a -1,25 dB</translation>
     </message>
     <message>
         <source>Surrounds at full level, overhead weighted</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Circondazioni a pieno livello, peso in alto</translation>
     </message>
     <message>
         <source>Surrounds at -3 dB, overhead weighted</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Dintorni a -3 dB, peso in alto</translation>
     </message>
     <message>
         <source>Surrounds at -1.25 dB, overhead weighted</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Dintorni a -1,25 dB, peso in alto</translation>
     </message>
     <message>
         <source>Layers below:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Livelli sotto:</translation>
     </message>
     <message>
         <source>Downmix:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Downmix:</translation>
     </message>
     <message>
         <source>The picture in the same MP4</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">L&apos;immagine nello stesso MP4</translation>
     </message>
     <message>
         <source>VP9</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">VP9</translation>
     </message>
     <message>
         <source>Picture codec:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Codec immagine:</translation>
     </message>
     <message>
         <source>IAMF in MP4 (*.mp4)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">IAMF in MP4 (*.mp4)</translation>
     </message>
     <message>
         <source>Lossy, High-Throughput (HTJ2K), %1 Mbit/s</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Perdita, alta velocità (HTJ2K), %1 Mbit/s</translation>
     </message>
     <message>
         <source>One</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Uno</translation>
     </message>
     <message>
         <source>At the chapter markers (reels or acts)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Al capitolo marcatori (rolli o atti)</translation>
     </message>
     <message>
         <source>Each chapter marker starts a segment named after it; a supplemental keeps the earlier package&apos;s segments</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ogni marcatore di capitolo inizia un segmento che prende il nome; un supplemento mantiene i segmenti del pacchetto precedente</translation>
     </message>
     <message>
         <source>The segment of the earlier package this one replaces (1 the first): the sequence holds the whole programme with the new version in its place; the other segments play the earlier package&apos;s files</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Il segmento del pacchetto precedente sostituisce questo (1 il primo): la sequenza tiene l&apos;intero programma con la nuova versione al suo posto; gli altri segmenti riproducono i file del pacchetto precedente</translation>
     </message>
     <message>
         <source>Replace segment:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Sostituisci il segmento:</translation>
     </message>
     <message>
         <source>Stereoscopic 3D (both eyes, at 2K or 4K)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Stereoscopico 3D (entrambi gli occhi, a 2K o 4K)</translation>
     </message>
     <message>
         <source>SMPTE</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">SMPTE</translation>
     </message>
     <message>
         <source>Interop (for older servers)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Interop (per i server più vecchi)</translation>
     </message>
     <message>
         <source>Interop is the packaging cinemas used before SMPTE: some older servers and festivals still ask for it. It plays at 24, 25 or 48 frames a second and is not encrypted here.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Interop è il cinema di packaging utilizzato prima di SMPTE: alcuni vecchi server e festival lo chiedono ancora. Suona a 24, 25 o 48 fotogrammi al secondo e non è criptato qui.</translation>
     </message>
     <message>
         <source>Standard:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Standard:</translation>
     </message>
     <message>
         <source>Timelines (*.xml *.fcpxml *.otio *.edl *.aaf *.avb *.dawproject);;Final Cut Pro 7 XML (*.xml);;FCPXML (*.fcpxml);;OpenTimelineIO (*.otio);;CMX 3600 EDL (*.edl);;AAF (*.aaf);;Media Composer bin (*.avb);;DAW session (*.dawproject);;IMF composition (CPL*.xml ASSETMAP.xml)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Timelines (*.xml *.fcpxml *.otio *.edl *.aaf *.avb *.dawproject);;Final Cut Pro 7 XML (*.xml);;FCPXML (*.fcpxml);;OpenTimelineIO (*.otio);;CMX 3600 EDL (*.edl);;AAF (*.aaf);;Media Composer bin (*.avb);;DAW session (*.dawproject);;IMF composition (CPL*.xml ASSETMAP.xml)</translation>
     </message>
     <message>
         <source>%1 (%2)</source>
@@ -26182,9 +26340,13 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message numerus="yes">
         <source>The package&apos;s immersive sound has %n programme(s). Bring in:</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Il suono immersivo del pacchetto ha %n programmi:</numerusform>
+            <numerusform>Il suono immersivo del pacchetto ha %n programmi:</numerusform>
         </translation>
+    </message>
+    <message>
+        <source>Project History…</source>
+        <translation type="unfinished">Storia del progetto…</translation>
     </message>
 </context>
 <context>
@@ -26243,27 +26405,27 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Adjust Shape Path</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Regola il tracciato della forma</translation>
     </message>
     <message>
         <source>Remove Shape Path Point</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Rimuovi il punto di percorso della forma</translation>
     </message>
     <message>
         <source>A closed path needs at least three points</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Un percorso chiuso richiede almeno tre punti</translation>
     </message>
     <message>
         <source>A path needs at least two points</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Un percorso ha bisogno di almeno due punti</translation>
     </message>
     <message>
         <source>Smooth Shape Path Point</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Punto percorso forma liscia</translation>
     </message>
     <message>
         <source>Add Shape Path Point</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Aggiungi punto percorso forma</translation>
     </message>
 </context>
 <context>
@@ -26295,8 +26457,8 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message numerus="yes">
         <source>Growing: still being written, its length re-read every %n s</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Crescendo: ancora in fase di scrittura, la sua lunghezza rilegge ogni %n s</numerusform>
+            <numerusform>Crescendo: ancora in fase di scrittura, la sua lunghezza rilegge ogni %n s</numerusform>
         </translation>
     </message>
     <message>
@@ -26350,8 +26512,8 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message numerus="yes">
         <source>Transcript: %n word(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Trascrizione: %n parole</numerusform>
+            <numerusform>Trascrizione: %n parole</numerusform>
         </translation>
     </message>
 </context>
@@ -26436,8 +26598,8 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message numerus="yes">
         <source>Assembled %n clip(s) in storyboard order</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Assemblato %n clip in ordine storyboard</numerusform>
+            <numerusform>Assemblato %n clip in ordine storyboard</numerusform>
         </translation>
     </message>
     <message>
@@ -26499,8 +26661,8 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message numerus="yes">
         <source>%n file(s) look like recordings that were interrupted before they were finished. Repair them?</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n file sembrano registrazioni che sono state sospese prima che fossero finite. Riparare?</numerusform>
+            <numerusform>%n file sembrano registrazioni che sono state sospese prima che fossero finite. Riparare?</numerusform>
         </translation>
     </message>
     <message>
@@ -26518,8 +26680,8 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message numerus="yes">
         <source>%n item(s); double-click to change its rules</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n elementi; fare doppio clic per cambiare le sue regole</numerusform>
+            <numerusform>%n elementi; fare doppio clic per cambiare le sue regole</numerusform>
         </translation>
     </message>
     <message>
@@ -26589,8 +26751,8 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message numerus="yes">
         <source>Described the shots of %n item(s): Find What&apos;s Said searches them</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Descritto i colpi di %n elementi: Trova ciò che è detto li cerca</numerusform>
+            <numerusform>Descritto i colpi di %n elementi: Trova ciò che è detto li cerca</numerusform>
         </translation>
     </message>
     <message>
@@ -26604,8 +26766,8 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message numerus="yes">
         <source>Tagged %n item(s) with what they show</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Contrassegnato %n elementi con quello che mostrano</numerusform>
+            <numerusform>Contrassegnato %n elementi con quello che mostrano</numerusform>
         </translation>
     </message>
     <message>
@@ -26787,8 +26949,8 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message numerus="yes">
         <source>Merged %n clip(s): %1</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n fusi clip: %1</numerusform>
+            <numerusform>%n fusi clip: %1</numerusform>
         </translation>
     </message>
     <message>
@@ -26846,8 +27008,8 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message numerus="yes">
         <source>Logged scene, shot and take for %n clip(s) from their spoken slates</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Scena registrata, scatto e presa per %n clip dalle loro liste parlate</numerusform>
+            <numerusform>Scena registrata, scatto e presa per %n clip dalle loro liste parlate</numerusform>
         </translation>
     </message>
     <message>
@@ -27009,8 +27171,8 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message numerus="yes">
         <source>Super Scale: %n copy/copies added to the bin</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Scala Super: %n copia/copie aggiunte al bin</numerusform>
+            <numerusform>Scala Super: %n copia/copie aggiunte al bin</numerusform>
         </translation>
     </message>
     <message>
@@ -27092,8 +27254,8 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message numerus="yes">
         <source>Attached %n proxy file(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>File proxy %n allegati</numerusform>
+            <numerusform>File proxy %n allegati</numerusform>
         </translation>
     </message>
     <message>
@@ -27143,39 +27305,39 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message numerus="yes">
         <source>Logged scene, shot and take for %n clip(s) from their slates</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Scena registrata, scatto e presa per %n clip dalle loro lavagne</numerusform>
+            <numerusform>Scena registrata, scatto e presa per %n clip dalle loro lavagne</numerusform>
         </translation>
     </message>
     <message>
         <source>Check Focus</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Controlla messa a fuoco</translation>
     </message>
     <message>
         <source>Find soft focus and motion blur in each clip, frame by frame, and against the other angles of its scene; shown in the Focus column and written in the ALE</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Trova la sfocatura morbida di messa a fuoco e movimento in ogni clip, fotogramma per fotogramma, e contro gli altri angoli della sua scena; mostrato nella colonna Focus e scritto nella ALE</translation>
     </message>
     <message>
         <source>Checking focus…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Controllo concentrazione…</translation>
     </message>
     <message numerus="yes">
         <source>Checked focus in %n clip(s): %1 with soft focus or motion blur (see the Focus column)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Messa a fuoco controllata in %n clip: %1 con messa a fuoco morbida o sfocatura del movimento (vedere colonna Focus)</numerusform>
+            <numerusform>Messa a fuoco controllata in %n clip: %1 con messa a fuoco morbida o sfocatura del movimento (vedere colonna Focus)</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>Checked focus in %n clip(s): all sharp</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Messa a fuoco controllata in %n clip: tutti nitide</numerusform>
+            <numerusform>Messa a fuoco controllata in %n clip: tutti nitide</numerusform>
         </translation>
     </message>
     <message>
         <source>Chroma siting</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Croma seduta</translation>
     </message>
     <message>
         <source>As the file says</source>
@@ -27183,7 +27345,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Left (co-sited)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Sinistra (co-sited)</translation>
     </message>
     <message>
         <source>Centre</source>
@@ -27195,7 +27357,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>The file&apos;s channels are an ambisonic field (AmbiX: ACN order, SN3D), to the highest order they hold: four for first order, nine for second, 16 for third, 25 for fourth, 36 for fifth</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">I canali del file sono un campo ambissonico (AmbiX: ordine ACN, SN3D), al massimo ordine che tengono: quattro per il primo ordine, nove per il secondo, 16 per il terzo, 25 per il quarto, 36 per il quinto</translation>
     </message>
     <message>
         <source>Media (*.mp4 *.mov *.mkv *.avi *.webm *.m4v *.mxf *.apv *.mts *.m2ts *.ts *.mpg *.mpeg *.wmv *.flv *.gif *.wav *.mp3 *.aac *.m4a *.flac *.ogg *.opus *.aif *.aiff *.png *.jpg *.jpeg *.tif *.tiff *.bmp *.webp *.exr *.svg *.pdf *.json *.lottie *.mlv *.psd *.psb *.dng *.cr2 *.cr3 *.nef *.arw *.raf *.rw2 *.orf *.pef *.srw *.3fr *.iiq);;All files (*)</source>
@@ -27203,19 +27365,19 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Ambisonic format</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Formato ambissonico</translation>
     </message>
     <message>
         <source>AmbiX (ACN, SN3D)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">AmbiX (ACN, SN3D)</translation>
     </message>
     <message>
         <source>FuMa (Furse-Malham, to third order)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">FuMa (Furse-Malham, al terzo ordine)</translation>
     </message>
     <message>
         <source>N3D (ACN, N3D)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">N3D (ACN, N3D)</translation>
     </message>
 </context>
 <context>
@@ -27254,7 +27416,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>What</source>
-        <translation type="unfinished">Cosa?</translation>
+        <translation type="unfinished">Cosa</translation>
     </message>
     <message>
         <source>Field</source>
@@ -27311,15 +27473,15 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message numerus="yes">
         <source>Merged %1: %n change(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%1: %n cambiamenti</numerusform>
+            <numerusform>%1: %n cambiamenti</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>, %n conflict(s) settled</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>, %n conflitti risolti</numerusform>
+            <numerusform>, %n conflitti risolti</numerusform>
         </translation>
     </message>
     <message>
@@ -27349,29 +27511,29 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message numerus="yes">
         <source>%n change(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n modifiche</numerusform>
+            <numerusform>%n modifiche</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>%n conflict(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n conflitti</numerusform>
+            <numerusform>%n conflitti</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>%n of their id(s) renumbered</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n del loro numero d&apos;identificazione</numerusform>
+            <numerusform>%n del loro numero d&apos;identificazione</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>%n new track(s) for their overlapping clips</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n nuove tracce per le loro clip sovrapposte</numerusform>
+            <numerusform>%n nuove tracce per le loro clip sovrapposte</numerusform>
         </translation>
     </message>
     <message>
@@ -27391,11 +27553,11 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <name>montage::MidiLearn</name>
     <message>
         <source>%1 is not plugged in</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 non è collegato</translation>
     </message>
     <message>
         <source>%1 unplugged: it is used again when it comes back</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 non collegato: viene riutilizzato quando torna</translation>
     </message>
     <message>
         <source>%1 connected</source>
@@ -27403,27 +27565,27 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>MIDI Learn: move a control on %1, then click a parameter (or the other way round)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">MIDI Learn: spostare un controllo su %1, quindi fare clic su un parametro (o viceversa)</translation>
     </message>
     <message>
         <source>the controller</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">il controllore</translation>
     </message>
     <message>
         <source>MIDI Learn: %1 — now click the parameter it controls</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">MIDI Learn: %1 και ora clicca sul parametro che controlla</translation>
     </message>
     <message>
         <source>MIDI Learn: %1 — now move the control for it</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">MIDI Impara: %1 και ora sposta il controllo per esso</translation>
     </message>
     <message>
         <source>MIDI Learn: %1 cannot be mapped</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Impara: %1 non può essere mappato</translation>
     </message>
     <message>
         <source>MIDI Learn: %1 controls %2</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">MIDI Impara: %1 controlla %2</translation>
     </message>
     <message>
         <source>volume</source>
@@ -27443,59 +27605,59 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>strip %1 %2</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">strip %1 %2</translation>
     </message>
     <message>
         <source>master volume</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">volume principale</translation>
     </message>
     <message>
         <source>previous bank</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">banca precedente</translation>
     </message>
     <message>
         <source>next bank</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">banca successiva</translation>
     </message>
     <message>
         <source> (across)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished"> (incrociata)</translation>
     </message>
     <message>
         <source> (up and down)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished"> (su e giù)</translation>
     </message>
     <message>
         <source>MIDI strips: tracks %1 to %2</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Strisce MIDI: tracce da %1 a %2</translation>
     </message>
     <message>
         <source>MIDI map: %1 left out (%2)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Mappa MIDI: %1 non disponibile (%2)</translation>
     </message>
     <message>
         <source>MIDI map not read: %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Mappa MIDI non letta: %1</translation>
     </message>
     <message>
         <source>MIDI map not saved: %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Mappa MIDI non salvata: %1</translation>
     </message>
     <message>
         <source>MIDI Learn</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">MIDI Imparare</translation>
     </message>
     <message>
         <source>Any MIDI controller: turn Learn on, move a knob, fader, encoder or button, then click what it should control in the Inspector, the mixer, a colour wheel or a menu. Relative encoders and 14-bit faders are recognised; a fader takes over a parameter once it reaches its value.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Qualsiasi controller MIDI: accendere Impara, muovere una manopola, fader, encoder o pulsante, quindi fare clic su ciò che dovrebbe controllare nell&apos;ispettore, il mixer, una ruota a colori o un menu. Encoder relativi e fader a 14 bit sono riconosciuti; una fader prende il controllo di un parametro una volta che raggiunge il suo valore.</translation>
     </message>
     <message>
         <source>MIDI input</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Input MIDI</translation>
     </message>
     <message>
         <source>MIDI output</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Uscita MIDI</translation>
     </message>
     <message>
         <source>None</source>
@@ -27507,11 +27669,11 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Lights (MIDI output):</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Luci (uscita MIDI):</translation>
     </message>
     <message>
         <source>Connected to %1; its map: %2</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Connesso a %1; la sua mappa: %2</translation>
     </message>
     <message>
         <source>Not connected.</source>
@@ -27519,7 +27681,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>%1 is not connected (it is used when it is plugged in).</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 non è connesso (è usato quando è collegato).</translation>
     </message>
     <message>
         <source>Connect</source>
@@ -27531,39 +27693,39 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>No MIDI input: plug the controller in and open this again.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Nessun ingresso MIDI: collega il controller e riaprilo.</translation>
     </message>
     <message>
         <source>Learn</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Imparare</translation>
     </message>
     <message>
         <source>Only while the panel clicked in has focus</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Solo mentre il pannello ha fatto clic su ha fuoco</translation>
     </message>
     <message>
         <source>Strips in a bank</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Spogliarelli in una banca</translation>
     </message>
     <message>
         <source>Mixer strips in a bank:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Mescolatore a strisce in una banca:</translation>
     </message>
     <message>
         <source>MIDI map</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Mappa MIDI</translation>
     </message>
     <message>
         <source>Control</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Controllo</translation>
     </message>
     <message>
         <source>Controls</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Controlli</translation>
     </message>
     <message>
         <source>Panel</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Pannello</translation>
     </message>
     <message>
         <source>From</source>
@@ -27575,7 +27737,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Curve</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Curve</translation>
     </message>
     <message>
         <source>Invert</source>
@@ -27583,19 +27745,19 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Toggle</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Commuta</translation>
     </message>
     <message>
         <source>Takeover</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Andamento</translation>
     </message>
     <message>
         <source>relative</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">relativo</translation>
     </message>
     <message>
         <source>Every panel</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ogni pannello</translation>
     </message>
     <message>
         <source>Remove</source>
@@ -27603,19 +27765,19 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Add to its targets</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Aggiungi ai suoi obiettivi</translation>
     </message>
     <message>
         <source>A control learnt again also drives the new parameter (one fader on several), each with its own range</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Un controllo imparato di nuovo guida anche il nuovo parametro (una fader su più), ciascuno con la propria gamma</translation>
     </message>
     <message>
         <source>Shown on</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Mostrato su</translation>
     </message>
     <message>
         <source>The MIDI output its value is sent to (motor faders, LED rings); empty: the controller&apos;s own</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">L&apos;uscita MIDI il suo valore viene inviato a (fader motori, anelli LED); vuoto: il controller è proprio</translation>
     </message>
 </context>
 <context>
@@ -28070,7 +28232,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Not changed: %1 sets it</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Non modificato: %1 imposta il valore</translation>
     </message>
 </context>
 <context>
@@ -28100,39 +28262,39 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <name>montage::ModelOfferDialog</name>
     <message>
         <source>Get more ideas</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ottenere altre idee</translation>
     </message>
     <message>
         <source>Ideas that need nothing more work now. These optional models add more ideas. They run on this computer, and nothing you make is uploaded.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Idee che non hanno bisogno di più lavoro ora. Questi modelli opzionali aggiungere altre idee. Funzionano su questo computer, e nulla che si fa viene caricato.</translation>
     </message>
     <message>
         <source>&lt;b&gt;%1&lt;/b&gt; (%2, %3 licence): %4</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&lt;b&gt;%1&lt;/b&gt; (%2, %3 licenza): %4</translation>
     </message>
     <message>
         <source>The %1 is not offered: its licence (%2) is not one Montage accepts.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">La %1 non è offerta: la sua licenza (%2) non è un Montage accetta.</translation>
     </message>
     <message>
         <source>not stated</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">non indicato</translation>
     </message>
     <message>
         <source>In all: a one-time download of %1. Each file is checked before it is used.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">In tutto: un download una volta di %1. Ogni file viene selezionato prima di essere utilizzato.</translation>
     </message>
     <message>
         <source>Download progress</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Scarica i progressi</translation>
     </message>
     <message>
         <source>Not now</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Non ora</translation>
     </message>
     <message>
         <source>Download (%1)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Scaricamento (%1)</translation>
     </message>
     <message>
         <source>Stop</source>
@@ -28140,7 +28302,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>The %1&apos;s licence is not one Montage accepts</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">La licenza di %1 non è un Montaggio accettato</translation>
     </message>
     <message>
         <source>Downloading the %1…</source>
@@ -28152,15 +28314,15 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Try again</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Riprova</translation>
     </message>
     <message>
         <source>Done: the new ideas appear as your media is looked through.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Fatto: le nuove idee appaiono come i vostri media è guardato attraverso.</translation>
     </message>
     <message>
         <source>Stopped. What was downloaded is kept.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Fermato, quello che e&apos; stato scaricato e&apos; mantenuto.</translation>
     </message>
 </context>
 <context>
@@ -28306,19 +28468,19 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Measure with a probe</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Misurare con una sonda</translation>
     </message>
     <message>
         <source>Montage shows patches on the chosen screen and reads each through your measuring program (one that reads the probe once when run with -e -O and prints “Result is XYZ”), then makes a calibration LUT for Rec. 709, D65 and BT.1886 and sets it as the screen&apos;s.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Montaggio mostra patch sullo schermo scelto e legge ciascuno attraverso il programma di misura (uno che legge la sonda una volta quando viene eseguito con -e -O e stampe .Result è XYZMJ), quindi fa una calibrazione LUT per Rec. 709, D65 e BT.1886 e imposta come schermo.</translation>
     </message>
     <message>
         <source>The measuring program, installed separately</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Il programma di misura, installato separatamente</translation>
     </message>
     <message>
         <source>Measuring program</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Programma di misurazione</translation>
     </message>
     <message>
         <source>Program</source>
@@ -28326,11 +28488,11 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Your own arguments for it, put before Montage&apos;s (a display type, a correction file)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">I vostri argomenti per esso, messo prima di Montage (un tipo di visualizzazione, un file di correzione)</translation>
     </message>
     <message>
         <source>Arguments</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Argomenti</translation>
     </message>
     <message>
         <source> s</source>
@@ -28338,43 +28500,43 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>How long a patch is shown before it is read, for the display to settle</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Per quanto tempo viene mostrato un cerotto prima della lettura, per il display da regolare</translation>
     </message>
     <message>
         <source>Settle time</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ora di regolamento</translation>
     </message>
     <message>
         <source>Measure</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Misura</translation>
     </message>
     <message>
         <source>Uses the screen chosen under Show on</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Usa lo schermo scelto in Mostra su</translation>
     </message>
     <message>
         <source>Stopping…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Fermarsi…</translation>
     </message>
     <message>
         <source>Choose the measuring program first.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Scegli prima il programma di misura.</translation>
     </message>
     <message>
         <source>Choose a screen under Show on: the probe measures a screen.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Scegli uno schermo sotto Mostra su: la sonda misura uno schermo.</translation>
     </message>
     <message>
         <source>Measuring…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Misura…</translation>
     </message>
     <message>
         <source>Measuring: %1 %</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Misura: %1 %</translation>
     </message>
     <message>
         <source>The LUT could not be saved: %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Il LUT non può essere salvato: %1</translation>
     </message>
     <message>
         <source>Stopped</source>
@@ -28382,7 +28544,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Calibrated: ΔE2000 %1 on average (at most %2), uncalibrated %3 (at most %4). Saved as %5.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Calibrato: ΔE2000 %1 in media (al massimo %2), non calibrato %3 (al massimo %4). Salvato come %5.</translation>
     </message>
 </context>
 <context>
@@ -28581,11 +28743,11 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Focus peaking</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Focus heaping</translation>
     </message>
     <message>
         <source>Focus peaking: the edges in focus marked in colour over the picture (its menu sets the colour, how sensitive it is, and whether edges are found at the monitor&apos;s size or in the picture&apos;s own pixels)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Focus heaping: i bordi nel fuoco segnati a colori sopra l&apos;immagine (il suo menu imposta il colore, quanto è sensibile e se i bordi si trovano alla dimensione del monitor o nei pixel dell&apos;immagine stessa)</translation>
     </message>
     <message>
         <source>Colour</source>
@@ -28597,7 +28759,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Low (the crispest edges only)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Bassa (solo i bordi più croccanti)</translation>
     </message>
     <message>
         <source>Medium</source>
@@ -28605,47 +28767,47 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>High</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Alto</translation>
     </message>
     <message>
         <source>Found</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Trovato</translation>
     </message>
     <message>
         <source>At the Monitor&apos;s Size</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Alla dimensione del monitor</translation>
     </message>
     <message>
         <source>At 1:1 (the Picture&apos;s Own Pixels)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Alle 1:1 (Pixel propri della foto)</translation>
     </message>
     <message>
         <source>LIVE</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">VIVE</translation>
     </message>
     <message>
         <source>Live: %1, %2</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Live: %1, %2</translation>
     </message>
     <message>
         <source>Watching %1 live (off: the recording so far)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Guardare %1 dal vivo (spento: la registrazione finora)</translation>
     </message>
     <message>
         <source>The recording is in the Captures bin a moment after it starts: mark it then</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">La registrazione è nel bin Captures un attimo dopo che inizia: segnalo poi</translation>
     </message>
     <message>
         <source>%1 cannot be marked live: it is only watched, or its recording comes into the bin when it ends</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 non può essere segnato dal vivo: è solo visto, o la sua registrazione entra nel bin quando finisce</translation>
     </message>
     <message>
         <source>Ended</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Fine</translation>
     </message>
     <message>
         <source>%1 (ended)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 (terminato)</translation>
     </message>
     <message>
         <source>Reference</source>
@@ -28916,55 +29078,55 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>System (Qt Multimedia)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Sistema (Qt Multimedia)</translation>
     </message>
     <message>
         <source>JACK</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">JACK</translation>
     </message>
     <message>
         <source>ALSA</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">ALSA</translation>
     </message>
     <message>
         <source>Core Audio</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Audio centrale</translation>
     </message>
     <message>
         <source>WASAPI</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">WASAPI</translation>
     </message>
     <message>
         <source>WASAPI (exclusive)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">WASAPI (esclusivo)</translation>
     </message>
     <message>
         <source>ASIO</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">ASIA</translation>
     </message>
     <message>
         <source>Loopback (a test device)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Loopback (un dispositivo di prova)</translation>
     </message>
     <message>
         <source>Audio device</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Dispositivo audio</translation>
     </message>
     <message>
         <source>What playback and recording go through: the system&apos;s devices through Qt Multimedia, or a driver for professional interfaces with its latency reported and taken off every recording</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Che cosa passa per la riproduzione e la registrazione: i dispositivi del sistema tramite Qt Multimedia, o un driver per interfacce professionali con la sua latenza segnalato e tolto ogni registrazione</translation>
     </message>
     <message>
         <source>Driver</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Driver</translation>
     </message>
     <message>
         <source>Output device</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Dispositivo di uscita</translation>
     </message>
     <message>
         <source>Input device</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Dispositivo di ingresso</translation>
     </message>
     <message>
         <source>The sequence&apos;s</source>
@@ -28976,55 +29138,55 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>%1 samples</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 campioni</translation>
     </message>
     <message>
         <source>Rate and buffer</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Tasso e margine</translation>
     </message>
     <message>
         <source>Clock</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Orologio</translation>
     </message>
     <message>
         <source>Their names, apart by commas (In 1, In 2...)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">I loro nomi, a parte per virgole (In 1, In 2...)</translation>
     </message>
     <message>
         <source>Inputs</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Input</translation>
     </message>
     <message>
         <source>Out </source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Fuori </translation>
     </message>
     <message>
         <source>In </source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">In </translation>
     </message>
     <message>
         <source>Measure Loopback</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Misura loopback</translation>
     </message>
     <message>
         <source>With a cable from the output to the input, a click is played and listened for: the round trip it takes is then taken off recordings instead of the latencies the device reports</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Con un cavo dall&apos;uscita all&apos;ingresso, viene riprodotto e ascoltato un click: il giro che prende viene tolto le registrazioni invece delle latenze che il dispositivo segnala</translation>
     </message>
     <message>
         <source>Forget</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Dimentica</translation>
     </message>
     <message>
         <source>Loopback</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Loopback</translation>
     </message>
     <message>
         <source>Reset Xruns</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Reimposta le Xruns</translation>
     </message>
     <message>
         <source>Loopback not measured: %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Loopback non misurato: %1</translation>
     </message>
     <message>
         <source>Default</source>
@@ -29032,119 +29194,119 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>The device&apos;s own</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Il dispositivo è proprio</translation>
     </message>
     <message>
         <source>First input</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Primo input</translation>
     </message>
     <message>
         <source>Through the system&apos;s devices (Qt Multimedia): their latency is not known</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Attraverso i dispositivi del sistema (Qt Multimedia): la loro latenza non è nota</translation>
     </message>
     <message>
         <source>Not open: %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Non aperto: %1</translation>
     </message>
     <message>
         <source>%1: %2 Hz, %3 samples; latency in %4 ms, out %5 ms; recordings moved %6 ms (%7); xruns %8</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1: %2 Hz, %3 campioni; latenza in %4 ms, %5 ms; le registrazioni si sono spostate %6 ms (%7); xruns %8</translation>
     </message>
     <message>
         <source>measured</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">misurato</translation>
     </message>
     <message>
         <source>as reported</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">come riportato</translation>
     </message>
     <message numerus="yes">
         <source>; the rate changed %n time(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>; la velocità è cambiata %n volte</numerusform>
+            <numerusform>; la velocità è cambiata %n volte</numerusform>
         </translation>
     </message>
     <message>
         <source>%1 at %2 Hz, %3 samples, xruns %4</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 a %2 Hz, %3 campioni, xruns %4</translation>
     </message>
     <message>
         <source>Through the system&apos;s devices (Qt Multimedia)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Attraverso i dispositivi del sistema (Qt Multimedia)</translation>
     </message>
     <message>
         <source>devices needs a host (see &quot;get&quot;)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">dispositivi ha bisogno di un host (vedi &quot;get&quot;)</translation>
     </message>
     <message numerus="yes">
         <source>%n device(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n dispositivi</numerusform>
+            <numerusform>%n dispositivi</numerusform>
         </translation>
     </message>
     <message>
         <source>This build or computer has no %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Questo computer o build non ha %1</translation>
     </message>
     <message>
         <source>The device could not be opened: %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Impossibile aprire il dispositivo: %1</translation>
     </message>
     <message>
         <source>Audio device set</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Impostazione del dispositivo audio</translation>
     </message>
     <message>
         <source>Round trip %1 frames</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Giro rotondo %1 fotogrammi</translation>
     </message>
     <message>
         <source>Xruns reset</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Reimposta le Xruns</translation>
     </message>
     <message>
         <source>The audio device was lost (%1). Sound now goes through the system&apos;s output</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Il dispositivo audio è stato perso (%1). Il suono passa ora attraverso l&apos;uscita del sistema</translation>
     </message>
     <message>
         <source>The audio device was lost (%1). Sound now goes through %2</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Il dispositivo audio è stato perso (%1). Il suono passa ora attraverso %2</translation>
     </message>
     <message numerus="yes">
         <source>; ran out of sound %n time(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>; finito il suono %n volte</numerusform>
+            <numerusform>; finito il suono %n volte</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>; %n block(s) of input lost</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>; %n blocchi di input persi</numerusform>
+            <numerusform>; %n blocchi di input persi</numerusform>
         </translation>
     </message>
     <message>
         <source>The device chosen is not there (%1). Standing in: %2</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Il dispositivo scelto non è presente (%1). In piedi in: %2</translation>
     </message>
     <message>
         <source>Another device of the same driver, played and recorded with this one: its outputs and inputs come after this device&apos;s, its sound resampled to follow this device&apos;s clock</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Un altro dispositivo dello stesso driver, riprodotto e registrato con questo: le sue uscite e gli ingressi vengono dopo di questo dispositivo, il suo suono rimontato per seguire l&apos;orologio di questo dispositivo</translation>
     </message>
     <message>
         <source>With</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Con</translation>
     </message>
     <message>
         <source>No other device</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Nessun altro dispositivo</translation>
     </message>
     <message>
         <source>; with %1 (out %2, in %3) at %4 ppm</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">; con %1 (fuori %2, in %3) a %4 ppm</translation>
     </message>
 </context>
 <context>
@@ -29224,8 +29386,8 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message numerus="yes">
         <source>%1 (%n speaker(s))</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%1 (%n speaker)</numerusform>
+            <numerusform>%1 (%n speaker)</numerusform>
         </translation>
     </message>
     <message>
@@ -29283,8 +29445,8 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message numerus="yes">
         <source>Auto Switch made %n cut(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Interruttore automatico fatto %n tagli</numerusform>
+            <numerusform>Interruttore automatico fatto %n tagli</numerusform>
         </translation>
     </message>
     <message>
@@ -29342,8 +29504,8 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message numerus="yes">
         <source>%n camera angle(s), in the media bin&apos;s order; every clip with sound gets an audio track.</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n angoli della fotocamera, nell&apos;ordine del contenitore multimediale; ogni clip con il suono ottiene una traccia audio.</numerusform>
+            <numerusform>%n angoli della fotocamera, nell&apos;ordine del contenitore multimediale; ogni clip con il suono ottiene una traccia audio.</numerusform>
         </translation>
     </message>
     <message>
@@ -29352,19 +29514,19 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Keys 1–%1: angles %2–%3</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Chiavi 1 0,04%1: angoli %2 0,03%3</translation>
     </message>
     <message>
         <source>Live: click an angle or press 1–%1 to cut to angles %2–%3.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Live: fare clic su un angolo o premere 1 040%1 per tagliare gli angoli %2 040%3.</translation>
     </message>
     <message>
         <source>Click an angle or press 1–%1 to switch this shot to angles %2–%3; Shift cuts at the playhead.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Fare clic su un angolo o premere 1 040%1 per passare a questo scatto per gli angoli %2 040%3; Maiusc tagli alla playhead.</translation>
     </message>
     <message>
         <source>Alt+1–%1 picks the nine the keys reach.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Alt+1 0,03%%1 seleziona le nove chiavi che raggiungono.</translation>
     </message>
 </context>
 <context>
@@ -29375,11 +29537,11 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Rec</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Rec</translation>
     </message>
     <message>
         <source>Record this input while Record is on</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Registra questo input mentre Record è su</translation>
     </message>
     <message>
         <source>Waiting for the feed…</source>
@@ -29387,11 +29549,11 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Multiviewer</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Multivisore</translation>
     </message>
     <message>
         <source>Add Input…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Aggiungi input…</translation>
     </message>
     <message>
         <source>Record</source>
@@ -29399,7 +29561,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Record the inputs chosen (Rec on their tiles), each into the folder and the Captures bin</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Registrare gli ingressi scelti (Ricorrere sulle loro tessere), ciascuno nella cartella e nel cestino Captures</translation>
     </message>
     <message>
         <source>Into:</source>
@@ -29415,7 +29577,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Add up to %1 inputs: double-click one to watch it on the Source monitor</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Aggiungi fino a %1 ingressi: fai doppio clic su uno per vederlo sul monitor sorgente</translation>
     </message>
     <message>
         <source>Options are name=value, apart by spaces</source>
@@ -29423,7 +29585,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Not recorded: choose a folder to record into</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Non registrato: scegliere una cartella in cui registrare</translation>
     </message>
     <message>
         <source>Captures</source>
@@ -29431,19 +29593,19 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>A multiviewer shows up to %1 inputs</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Un multiviewer mostra fino a %1 ingressi</translation>
     </message>
     <message>
         <source>Name the input&apos;s address or device</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Nome dell&apos;indirizzo o del dispositivo dell&apos;input</translation>
     </message>
     <message>
         <source>Off the Source Monitor</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Fuori dal monitor sorgente</translation>
     </message>
     <message>
         <source>Watch on the Source Monitor</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Guarda sul monitor sorgente</translation>
     </message>
     <message>
         <source>Remove</source>
@@ -29456,24 +29618,24 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message numerus="yes">
         <source>%n input(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n input</numerusform>
+            <numerusform>%n input</numerusform>
         </translation>
     </message>
     <message>
         <source>%1 live</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 in diretta</translation>
     </message>
     <message numerus="yes">
         <source>recording %n</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>registrazione %n</numerusform>
+            <numerusform>registrazione %n</numerusform>
         </translation>
     </message>
     <message>
         <source>%1 on the Source monitor</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 sul monitor sorgente</translation>
     </message>
     <message>
         <source>Add Input</source>
@@ -29481,7 +29643,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Network stream (SRT, RIST, UDP...)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Stream di rete (SRT, RIST, UDP...)</translation>
     </message>
     <message>
         <source>Feed:</source>
@@ -29489,7 +29651,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>srt://0.0.0.0:9000?mode=listener, omt://host:6400, SDP files apart by ;</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">srt://0.0.0.0:9000?mode=listener, omt://host:6400, file SDP separati da ;</translation>
     </message>
     <message>
         <source>Address or device:</source>
@@ -29497,7 +29659,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>name=value apart by spaces</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">nome=valore a parte per spazi</translation>
     </message>
     <message>
         <source>Options:</source>
@@ -29505,7 +29667,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Camera 1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Camera 1</translation>
     </message>
     <message>
         <source>Label:</source>
@@ -29513,11 +29675,11 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Record it</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Registralo</translation>
     </message>
     <message>
         <source>No input %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Nessun input %1</translation>
     </message>
     <message>
         <source>This display does not show HDR</source>
@@ -29609,22 +29771,22 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message numerus="yes">
         <source>Offloaded %n file(s), %1, to %2 drive(s); every copy matches the card.</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Scaricato %n file, %1, su %2 unità; ogni copia corrisponde alla scheda.</numerusform>
+            <numerusform>Scaricato %n file, %1, su %2 unità; ogni copia corrisponde alla scheda.</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>Offloaded %n file(s), %1, to %2 drive(s), with problems:</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Scaricato %n file, %1, su %2 unità, con problemi:</numerusform>
+            <numerusform>Scaricato %n file, %1, su %2 unità, con problemi:</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>%n file(s) were already there, identical, and were kept.</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n file erano già lì, identici, e sono stati conservati.</numerusform>
+            <numerusform>%n file erano già lì, identici, e sono stati conservati.</numerusform>
         </translation>
     </message>
     <message>
@@ -29638,8 +29800,8 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message numerus="yes">
         <source>Imported %n clip(s) into the bin &quot;%1&quot;.</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Importato %n clip nel cestino &quot; %1 .&quot;.</numerusform>
+            <numerusform>Importato %n clip nel cestino &quot; %1 .&quot;.</numerusform>
         </translation>
     </message>
 </context>
@@ -29647,7 +29809,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <name>montage::OfxOverlay</name>
     <message>
         <source>%1&apos;s on-screen controls stopped working</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">I controlli sullo schermo di %1 hanno cessato di funzionare</translation>
     </message>
     <message>
         <source>Change %1</source>
@@ -29655,15 +29817,15 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Adjust %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Regola %1</translation>
     </message>
     <message>
         <source>%1&apos;s on-screen controls stopped: it %2</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">I controlli sullo schermo di %1 si sono fermati: %2</translation>
     </message>
     <message>
         <source>%1&apos;s on-screen controls are not responding</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">I controlli sullo schermo di %1 non rispondono</translation>
     </message>
 </context>
 <context>
@@ -29678,7 +29840,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>agent tools over OSC are off (Edit › Control Surface… › OSC › Allow agent tools)</source>
-        <translation type="unfinished">strumenti di controllo dell&apos;agente su OSC sono spenti (Modifica superficie di controllo dell&apos;OSC ...</translation>
+        <translation type="unfinished">strumenti di controllo dell&apos;agente su OSC sono spenti (Modifica superficie di controllo dell&apos;OSC</translation>
     </message>
     <message>
         <source>use /montage/undo</source>
@@ -29730,7 +29892,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>/montage/tool/&lt;name&gt; names one tool</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">/montaggio/attrezzo/&lt;name&gt; nomi uno strumento</translation>
     </message>
     <message>
         <source>No audio track at %1</source>
@@ -29755,6 +29917,14 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message>
         <source>No Montage address %1</source>
         <translation type="unfinished">Nessun indirizzo di montaggio %1</translation>
+    </message>
+    <message>
+        <source>No audio object %1 (a track is made one in its panner&apos;s menu)</source>
+        <translation type="unfinished">Nessun oggetto audio %1 (una traccia è fatta uno nel menu del suo pannello)</translation>
+    </message>
+    <message>
+        <source>Audio object %1 has no surround panner</source>
+        <translation type="unfinished">L&apos; oggetto audio %1 non ha un pannello surround</translation>
     </message>
 </context>
 <context>
@@ -29793,11 +29963,11 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Let Go of Vertex</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Lascia andare il vertice</translation>
     </message>
     <message>
         <source>Put Vertex</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Mettere il vertice</translation>
     </message>
 </context>
 <context>
@@ -29912,8 +30082,8 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message numerus="yes">
         <source>Connected to %1: %n patch(es), last R %2 G %3 B %4 (%5-bit)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Connesso a %1: %n patch, ultima R %2 G %3 B %4 (%5-bit)</numerusform>
+            <numerusform>Connesso a %1: %n patch, ultima R %2 G %3 B %4 (%5-bit)</numerusform>
         </translation>
     </message>
 </context>
@@ -29993,8 +30163,8 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message numerus="yes">
         <source>%1: in %n clip(s). Double-click to name.</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%1: in %n clip. Fare doppio clic per il nome.</numerusform>
+            <numerusform>%1: in %n clip. Fare doppio clic per il nome.</numerusform>
         </translation>
     </message>
     <message>
@@ -30062,26 +30232,26 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>The editor of %1 is open in a window of its own, as the plug-in runs in a plug-in host. Closing either window closes the editor.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">L&apos; editor di %1 è aperto in una finestra a sé stante, poiché il plugin viene eseguito in un host plugin. Chiudendo entrambe le finestre si chiude l&apos; editor.</translation>
     </message>
 </context>
 <context>
     <name>montage::PluginFailureBar</name>
     <message>
         <source>Restart</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Riavvia</translation>
     </message>
     <message>
         <source>Start the plug-in again in a new host, with its last settings</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Riavviare il plug-in in un nuovo host, con le sue ultime impostazioni</translation>
     </message>
     <message>
         <source>Disable</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Disabilita</translation>
     </message>
     <message>
         <source>Keep the plug-in bypassed and turn it off in Tools › Audio Plugins (projects keep it)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Tenere il plug-in bypassato e spegnere in Strumenti Plugin audio (progetti mantenere)</translation>
     </message>
     <message>
         <source>Close</source>
@@ -30089,48 +30259,48 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>%1 stopped responding</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 ha smesso di rispondere</translation>
     </message>
     <message>
         <source>%1 used more memory than the limit</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 ha usato più memoria del limite</translation>
     </message>
     <message>
         <source>%1 crashed while loading and is blocked</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 è andato in crash durante il caricamento e viene bloccato</translation>
     </message>
     <message>
         <source>%1 crashed</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 crashato</translation>
     </message>
     <message>
         <source>Rescan it in Tools › Audio Plugins to try it again.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Riscattilo in Strumenti Plugin audio per riprovare.</translation>
     </message>
     <message>
         <source>It is bypassed; playback carries on.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">È bypassato; la riproduzione continua.</translation>
     </message>
     <message>
         <source>It was started again.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">E&apos; stato ricominciato.</translation>
     </message>
     <message>
         <source>%1 in its plug-in host at %2.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 nell&apos; host plug-in a %2.</translation>
     </message>
     <message numerus="yes">
         <source>(%n time(s) this session)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>(%n volte questa sessione)</numerusform>
+            <numerusform>(%n volte questa sessione)</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>%n other plug-in(s) also failed (montage_plugins lists them).</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Anche altri plugin %n non sono stati eseguiti (montage_plugins li elenca).</numerusform>
+            <numerusform>Anche altri plugin %n non sono stati eseguiti (montage_plugins li elenca).</numerusform>
         </translation>
     </message>
 </context>
@@ -30262,47 +30432,47 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Plug-in Hosting</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Hosting plug-in</translation>
     </message>
     <message>
         <source>Plug-ins run in plug-in host processes of their own, so one that crashes, stops responding or uses too much memory is bypassed and started again instead of closing Montage. ARA plug-ins always run in Montage&apos;s own process.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">I plug-in vengono eseguiti in processi host plug-in propri, quindi uno che si blocca, smette di rispondere o usa troppa memoria viene bypassato e riavviato invece di chiudere Montage. I plug-in ARA vengono sempre eseguiti nel processo di Montage.</translation>
     </message>
     <message>
         <source>Each plug-in in a host of its own (recommended)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ogni plug-in in un host di un proprio (raccomandato)</translation>
     </message>
     <message>
         <source>One host for each maker</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Un host per ogni creatore</translation>
     </message>
     <message>
         <source>All plug-ins in one host</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Tutti i plugin in un host</translation>
     </message>
     <message>
         <source>In Montage&apos;s own process (off)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Nel processo di Montage (off)</translation>
     </message>
     <message>
         <source>Run plug-ins:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Esegui plugin:</translation>
     </message>
     <message>
         <source> audio blocks</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished"> blocchi audio</translation>
     </message>
     <message>
         <source>During playback, a plug-in that is late with this many blocks in a row is stopped and bypassed (each late block passes meanwhile).</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Durante la riproduzione, un plug-in che è in ritardo con questi molti blocchi di fila è fermato e bypassato (ogni blocco in ritardo passa nel frattempo).</translation>
     </message>
     <message>
         <source>Stopped responding after:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Fermata dopo la risposta:</translation>
     </message>
     <message>
         <source>Its input (delayed by its latency)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Il suo input (in ritardo per la sua latenza)</translation>
     </message>
     <message>
         <source>Silence</source>
@@ -30310,19 +30480,19 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>A bypassed plug-in gives:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Un plug-in bypassato dà:</translation>
     </message>
     <message>
         <source> MB</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished"> MB</translation>
     </message>
     <message>
         <source>No limit</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Nessun limite</translation>
     </message>
     <message>
         <source>Stop a host using more than:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Fermare un host usando più di:</translation>
     </message>
     <message>
         <source> s</source>
@@ -30330,57 +30500,57 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>An export waits this long for a slow plug-in, then stops and names it.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Un&apos;esportazione attende così a lungo per un plug-in lento, poi si ferma e lo nomina.</translation>
     </message>
     <message>
         <source>An export waits up to:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Un&apos;esportazione attende fino a:</translation>
     </message>
     <message>
         <source>Times a session each plug-in is started again by itself after failing; after that it stays bypassed until you choose Restart.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Tempi di una sessione ogni plug-in viene riavviato da solo dopo il fallimento; dopo di che rimane bypassato fino a quando si sceglie Riavvia.</translation>
     </message>
     <message>
         <source>Start a failed plug-in again:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Avviare di nuovo un plug-in non riuscito:</translation>
     </message>
     <message>
         <source>The plug-in host program is missing from this installation: plug-ins run in Montage&apos;s own process.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Il programma host plug-in manca da questa installazione: i plug-in vengono eseguiti nel processo di Montage.</translation>
     </message>
     <message>
         <source>Changes apply to plug-ins loaded from now on.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Le modifiche si applicano ai plugin caricati da ora in poi.</translation>
     </message>
     <message>
         <source>Hosting…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Hosting…</translation>
     </message>
     <message>
         <source>How plug-ins run in host processes of their own, and what happens when one fails</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Come i plugin funzionano nei processi host propri e cosa succede quando uno fallisce</translation>
     </message>
     <message numerus="yes">
         <source>%n plugin(s) found, %1 ready to use, %2 blocked. Plugins are loaded in a separate process while scanning, so one that crashes is blocked instead of closing Montage, and run in plug-in hosts of their own while you work (Hosting…).</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n plugin trovati, %1 pronto all&apos; uso, %2 bloccato. I plugin vengono caricati in un processo separato durante la scansione, quindi uno che si blocca invece di chiudere Montage, ed eseguire in host plug-in propri durante il lavoro (Hosting...).</numerusform>
+            <numerusform>%n plugin trovati, %1 pronto all&apos; uso, %2 bloccato. I plugin vengono caricati in un processo separato durante la scansione, quindi uno che si blocca invece di chiudere Montage, ed eseguire in host plug-in propri durante il lavoro (Hosting...).</numerusform>
         </translation>
     </message>
     <message>
         <source>Each instance in a host of its own</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ogni istanza in un&apos;ospite di un proprio</translation>
     </message>
     <message>
         <source>With a host for each plug-in, its instances share it; with a host for each instance, a fault in one instance reaches no other, at the cost of more memory. Fewer hosts use less memory; a fault then reaches every plug-in in the same host, but one that crashes while loading is blocked alone.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Con un host per ogni plug-in, le sue istanze lo condividono; con un host per ogni esempio, un errore in un caso non raggiunge l&apos;altro, al costo di più memoria. Meno host utilizzano meno memoria; un errore poi raggiunge ogni plug-in nello stesso host, ma uno che si blocca durante il caricamento è bloccato da solo.</translation>
     </message>
 </context>
 <context>
     <name>montage::Preferences</name>
     <message>
         <source>General</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Generale</translation>
     </message>
     <message>
         <source>Media</source>
@@ -30388,11 +30558,11 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Playback</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Riproduzione</translation>
     </message>
     <message>
         <source>Sound</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Suono</translation>
     </message>
     <message>
         <source>Editing</source>
@@ -30400,19 +30570,19 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Programs</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Programmi</translation>
     </message>
     <message>
         <source>Libraries</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Biblioteche</translation>
     </message>
     <message>
         <source>Models</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Modelli</translation>
     </message>
     <message>
         <source>Network</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Rete</translation>
     </message>
     <message>
         <source>Language</source>
@@ -30420,63 +30590,63 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>The language Montage&apos;s menus and windows are in; the system&apos;s own unless one is chosen.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">I menu e le finestre del Montaggio sono dentro; il sistema è proprio a meno che uno sia scelto.</translation>
     </message>
     <message>
         <source>High contrast</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Alto contrasto</translation>
     </message>
     <message>
         <source>Colours with more contrast between text, controls and their backgrounds.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Colori con più contrasto tra testo, controlli e loro sfondi.</translation>
     </message>
     <message>
         <source>Text size</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Dimensione testo</translation>
     </message>
     <message>
         <source>How much larger than the system&apos;s own the text is drawn.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Quanto più grande del sistema è il testo disegnato.</translation>
     </message>
     <message>
         <source>times</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">tempi</translation>
     </message>
     <message>
         <source>Background jobs at once</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Lavori di base in una sola volta</translation>
     </message>
     <message>
         <source>How many background jobs (renders, analyses, transcriptions) run side by side.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Quanti lavori di background (render, analisi, trascrizioni) eseguire fianco a fianco.</translation>
     </message>
     <message>
         <source>Growing files looked at every</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Crescere file guardato ogni</translation>
     </message>
     <message>
         <source>How often media that is still being recorded is looked at again for what was added; 0 to look only when asked.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Quante volte i media che vengono ancora registrati vengono ricontrollati per quello che è stato aggiunto; 0 per guardare solo quando richiesto.</translation>
     </message>
     <message>
         <source>ms</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">ms</translation>
     </message>
     <message>
         <source>Numbered stills as one clip</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Alambicchi numerati come un clip</translation>
     </message>
     <message>
         <source>Imported stills numbered one after another come in as a single clip.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Gli alambicchi importati numerati uno dopo l&apos;altro entrano come un singolo clip.</translation>
     </message>
     <message>
         <source>Layered still images</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Immagini fisse di livello</translation>
     </message>
     <message>
         <source>How a layered image file comes in: merged into one picture, as a layer on a track each, or as a sequence of its layers.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Come entra un file immagine a livelli: unito in un&apos;immagine, come un livello su una traccia ciascuno, o come una sequenza dei suoi livelli.</translation>
     </message>
     <message>
         <source>Merged</source>
@@ -30484,478 +30654,486 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>A track for each layer</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Una traccia per ogni livello</translation>
     </message>
     <message>
         <source>A sequence of the layers</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Una sequenza dei livelli</translation>
     </message>
     <message>
         <source>Copy library sounds into the project</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Copia i suoni della libreria nel progetto</translation>
     </message>
     <message>
         <source>A sound added from the sound library is copied into a Sounds folder beside the saved project.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Un suono aggiunto dalla libreria audio viene copiato in una cartella Sounds accanto al progetto salvato.</translation>
     </message>
     <message>
         <source>Depth analysis folder</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Cartella di analisi profondità</translation>
     </message>
     <message>
         <source>Where the depth of analysed video is kept; Montage&apos;s cache folder unless one is chosen.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Dove viene tenuta la profondità del video analizzato; la cartella cache di Montage a meno che non venga scelto uno.</translation>
     </message>
     <message>
         <source>Depth analysis kept</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Analisi di profondità mantenuta</translation>
     </message>
     <message>
         <source>How much depth analysis is kept: the analyses unchanged longest go first.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Quanta profondità si conserva: le analisi immutate durano per prima.</translation>
     </message>
     <message>
         <source>GB</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">GB</translation>
     </message>
     <message>
         <source>Browser graphics folder</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Cartella grafica del browser</translation>
     </message>
     <message>
         <source>Where rendered browser graphics are kept; Montage&apos;s cache folder unless one is chosen.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Dove vengono conservati i grafici del browser; cartella cache di Montage a meno che non si sia scelto uno.</translation>
     </message>
     <message>
         <source>Browser graphics kept</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Grafica del browser mantenuta</translation>
     </message>
     <message>
         <source>How much of the rendered browser graphics is kept: the oldest renders go first.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Quanto della grafica del browser reso è conservato: il più vecchio render va prima.</translation>
     </message>
     <message>
         <source>MB</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">MB</translation>
     </message>
     <message>
         <source>Deep images held</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Immagini profonde tenute</translation>
     </message>
     <message>
         <source>How much memory deep images are held in while they are composited.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Quante immagini profonde di memoria sono tenute in mentre sono composte.</translation>
     </message>
     <message>
         <source>Render on the GPU</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Render sulla GPU</translation>
     </message>
     <message>
         <source>Frames are composited on the graphics card when it can; otherwise on the processor.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">I quadri sono composti sulla scheda grafica quando può; altrimenti sul processore.</translation>
     </message>
     <message>
         <source>Texture budget</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Bilancio di texture</translation>
     </message>
     <message>
         <source>The graphics card memory the GPU compositor keeps its textures in; 0 for half the card&apos;s memory.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">La memoria della scheda grafica del compositore GPU mantiene le sue texture in; 0 per la metà della memoria della scheda.</translation>
     </message>
     <message>
         <source>Share the GPU with effects</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Condividi la GPU con gli effetti</translation>
     </message>
     <message>
         <source>Plug-in effects that draw on the graphics card share its frames with the compositor instead of copying them.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Gli effetti plug-in che disegnano sulla scheda grafica condividono i suoi fotogrammi con il compositore invece di copiarli.</translation>
     </message>
     <message>
         <source>Pass frames to isolated effects on the GPU</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Passare i quadri agli effetti isolati sulla GPU</translation>
     </message>
     <message>
         <source>A plug-in effect running in its own process is handed frames on the graphics card rather than copied through memory.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Un plug-in che funziona nel proprio processo viene consegnato fotogrammi sulla scheda grafica piuttosto che copiato attraverso la memoria.</translation>
     </message>
     <message>
         <source>Hardware decoding</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Decodifica hardware</translation>
     </message>
     <message>
         <source>Video is decoded by the graphics card where it can.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Il video viene decodificato dalla scheda grafica dove può.</translation>
     </message>
     <message>
         <source>HDR viewer</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Visualizzatore HDR</translation>
     </message>
     <message>
         <source>The viewer shows HDR pictures in HDR on a display that can show them.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Il visualizzatore mostra immagini HDR in HDR su un display che può mostrarle.</translation>
     </message>
     <message>
         <source>Latch writes from the start</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Il Latch scrive dall&apos;inizio</translation>
     </message>
     <message>
         <source>In Latch, automation is written from where playback starts, not from the first touch.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">In Latch, l&apos;automazione è scritta da dove inizia la riproduzione, non dal primo tocco.</translation>
     </message>
     <message>
         <source>Fold trim into the automation</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Piegare trim nell&apos;automazione</translation>
     </message>
     <message>
         <source>When a pass in Trim ends, its trim is folded into the automation under it.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Quando un passaggio in Trim finisce, il suo assetto viene piegato nell&apos;automazione sotto di esso.</translation>
     </message>
     <message>
         <source>Plug-ins run</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Esegui plug-in</translation>
     </message>
     <message>
         <source>Which plug-ins share a process: a fault in one stops only the plug-ins beside it.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Quali plug-in condividono un processo: un guasto in uno ferma solo i plug-in accanto ad esso.</translation>
     </message>
     <message>
         <source>Each plug-in in its own process</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ogni plug-in nel proprio processo</translation>
     </message>
     <message>
         <source>Each instance in its own process</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ogni istanza nel proprio processo</translation>
     </message>
     <message>
         <source>Each maker&apos;s in their own process</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ogni creatore è nel proprio processo</translation>
     </message>
     <message>
         <source>All in one process</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Tutti in un unico processo</translation>
     </message>
     <message>
         <source>Inside Montage</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Montaggio interno</translation>
     </message>
     <message>
         <source>Blocks a plug-in may miss</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Blocchi un plug-in potrebbe non essere presente</translation>
     </message>
     <message>
         <source>How many blocks of sound in a row an isolated plug-in may be late with before it is restarted.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Quanti blocchi di suono in una riga un plug-in isolato può essere in ritardo prima che sia riavviato.</translation>
     </message>
     <message>
         <source>Silence a stopped plug-in</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Silenzio un plug-in interrotto</translation>
     </message>
     <message>
         <source>While an isolated plug-in restarts, its track is silent instead of passing its sound through.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Mentre un plug-in isolato si riavvia, la sua traccia è silenziosa invece di passare attraverso il suo suono.</translation>
     </message>
     <message>
         <source>Plug-in wait in exports</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Plug-in attesa nelle esportazioni</translation>
     </message>
     <message>
         <source>How long an export waits for an isolated plug-in&apos;s block before the export fails.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Quanto tempo un&apos;esportazione attende il blocco isolato del plug-in prima che l&apos;esportazione non venga a buon fine.</translation>
     </message>
     <message>
         <source>Plug-in memory limit</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Limite di memoria plug-in</translation>
     </message>
     <message>
         <source>The memory an isolated plug-in&apos;s process may use before it is stopped; 0 for no limit.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">La memoria di un processo isolato del plug-in può essere usata prima che venga fermata; 0 senza limite.</translation>
     </message>
     <message>
         <source>Plug-in restarts</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Riavvia plug-in</translation>
     </message>
     <message>
         <source>How often an isolated plug-in that stopped is started again before it is left off.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ogni quanto tempo un plug-in isolato che si è fermato viene ripreso prima che sia interrotto.</translation>
     </message>
     <message>
         <source>Sequences go in as one clip</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Le conseguenze vanno come un clip</translation>
     </message>
     <message>
         <source>A sequence dropped into another goes in as one clip rather than as its own clips.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Una sequenza caduta in un altro va in come un clip piuttosto che come i suoi clip.</translation>
     </message>
     <message>
         <source>Image editor</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Editor di immagini</translation>
     </message>
     <message>
         <source>The program Edit in Another Application opens stills in; asked for the first time when none is chosen.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Il programma Modifica in un&apos;altra applicazione si apre; richiesto per la prima volta quando non viene scelto.</translation>
     </message>
     <message>
         <source>Python</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Python</translation>
     </message>
     <message>
         <source>The Python 3 scripts run with; python3 on the path unless one is chosen.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Gli script Python 3 funzionano con; python3 sul percorso a meno che uno non sia scelto.</translation>
     </message>
     <message>
         <source>Browser for graphics</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Browser per la grafica</translation>
     </message>
     <message>
         <source>The program browser graphics are drawn in; Chrome, Chromium or Edge where installed unless one is chosen.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">La grafica del browser del programma sono disegnati in; Cromo, Cromo o Bordo dove installato a meno che uno è scelto.</translation>
     </message>
     <message>
         <source>Lens database</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Base dati lenti</translation>
     </message>
     <message>
         <source>The folder of lens profiles lenses are corrected from; the downloaded or installed one unless one is chosen.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">La cartella dei profili obiettivo viene corretta da; quella scaricata o installata, a meno che non sia scelta.</translation>
     </message>
     <message>
         <source>Your lenses</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Le tue lenti</translation>
     </message>
     <message>
         <source>Where the lenses you calibrate are kept; Montage&apos;s data folder unless one is chosen.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Dove vengono tenute le lenti calibrate; la cartella dati Montage a meno che non si scelga una.</translation>
     </message>
     <message>
         <source>Sound library</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Libreria audio</translation>
     </message>
     <message>
         <source>The sound library&apos;s catalogue file; one in Montage&apos;s data folder unless one is chosen.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Il file del catalogo della libreria audio; uno nella cartella dati di Montage a meno che non sia scelto.</translation>
     </message>
     <message>
         <source>Graphics templates</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Modelli grafici</translation>
     </message>
     <message>
         <source>The folder graphics templates are kept in.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">I modelli grafici delle cartelle sono conservati.</translation>
     </message>
     <message>
         <source>Scripts</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Script</translation>
     </message>
     <message>
         <source>The folder scripts are kept in.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Gli script delle cartelle sono tenuti dentro.</translation>
     </message>
     <message>
         <source>MIDI maps</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Mappe MIDI</translation>
     </message>
     <message>
         <source>The folder MIDI controller maps are kept in.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Le mappe del controller MIDI della cartella sono mantenute.</translation>
     </message>
     <message>
         <source>Grain profiles</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Profili di grano</translation>
     </message>
     <message>
         <source>The file film grain profiles are kept in.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">I profili di pellicola di pellicola sono conservati in.</translation>
     </message>
     <message>
         <source>Models folder</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Cartella modelli</translation>
     </message>
     <message>
         <source>Where downloaded models are kept; Montage&apos;s data folder unless one is chosen.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Dove vengono conservati i modelli scaricati; la cartella dati di Montage a meno che non si sia scelto uno.</translation>
     </message>
     <message>
         <source>Speech models</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Modelli di discorso</translation>
     </message>
     <message>
         <source>Where the speech recognition models transcripts are made with are kept.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Dove i modelli di riconoscimento vocale sono fatte trascrizioni con sono tenuti.</translation>
     </message>
     <message>
         <source>Speech models downloaded from</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Modelli di discorso scaricati da</translation>
     </message>
     <message>
         <source>The address speech recognition models are downloaded from, for a copy kept nearer; empty for their own.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">I modelli di riconoscimento vocale sono scaricati da, per una copia tenuta più vicino; vuoto per il proprio.</translation>
     </message>
     <message>
         <source>Quality models</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Modelli di qualità</translation>
     </message>
     <message>
         <source>The folder the HDR picture quality model is looked for in; one beside Montage unless one is chosen.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">La cartella in cui viene cercata la qualità dell&apos;immagine HDR è una cartella accanto a Montage, a meno che non venga scelta una.</translation>
     </message>
     <message>
         <source>Models run on</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Modelli in esecuzione</translation>
     </message>
     <message>
         <source>Where models run: the fastest device, the one that uses least power, or the processor.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Dove i modelli funzionano: il dispositivo più veloce, quello che utilizza meno potenza, o il processore.</translation>
     </message>
     <message>
         <source>The fastest device</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Il dispositivo più veloce</translation>
     </message>
     <message>
         <source>The most efficient device</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Il dispositivo più efficiente</translation>
     </message>
     <message>
         <source>The processor</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Il processore</translation>
     </message>
     <message>
         <source>Agent link</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Collegamento agente</translation>
     </message>
     <message>
         <source>Assistants on this computer may drive Montage through its agent link.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Assistenti su questo computer possono guidare Montage attraverso il suo collegamento agente.</translation>
     </message>
     <message>
         <source>OSC control</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Controllo OSC</translation>
     </message>
     <message>
         <source>Montage listens for OSC messages.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Montaggio in ascolto dei messaggi OSC.</translation>
     </message>
     <message>
         <source>OSC port</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Porta OSC</translation>
     </message>
     <message>
         <source>The port OSC messages are listened for on.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">I messaggi OSC della porta sono ascoltati per.</translation>
     </message>
     <message>
         <source>OSC from other computers</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">OSC da altri computer</translation>
     </message>
     <message>
         <source>OSC messages are taken from other computers, not only this one.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">I messaggi OSC vengono presi da altri computer, non solo da questo.</translation>
     </message>
     <message>
         <source>OSC feedback port</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Porta di feedback OSC</translation>
     </message>
     <message>
         <source>The port Montage&apos;s state is sent back to; 0 to send none.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Lo stato del porto Montage viene rinviato a; 0 per non inviarne alcuno.</translation>
     </message>
     <message>
         <source>OSC may run tools</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">OSC può eseguire strumenti</translation>
     </message>
     <message>
         <source>OSC messages may run the agent tools, which can change the project.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">I messaggi OSC possono eseguire gli strumenti dell&apos;agente, che possono cambiare il progetto.</translation>
     </message>
     <message>
         <source>OMT discovery server</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Server di scoperta OMT</translation>
     </message>
     <message>
         <source>The server network video sources are found through; found on the local network unless one is named.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Le sorgenti video di rete server sono trovate attraverso; trovate sulla rete locale a meno che non sia un nome.</translation>
     </message>
     <message>
         <source>Project templates</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Modelli di progetto</translation>
     </message>
     <message>
         <source>The folder your project and sequence templates are kept in; Montage&apos;s data folder unless one is chosen.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">La cartella i modelli di progetto e sequenza sono conservati in; cartella dati Montaggio a meno che uno è scelto.</translation>
     </message>
     <message>
         <source>Exact Y′CbCr conversion</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Conversione esatta di Y&apos;CbCr</translation>
     </message>
     <message>
         <source>Video is converted from Y′CbCr by the matrix and range formulas in double precision at every size and quality (slower), rather than by the faster approximation used for draft and small pictures.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Il video viene convertito da Y′CbCr dalla matrice e dalle formule di gamma in doppia precisione ad ogni dimensione e qualità (più bassa), piuttosto che dalla più veloce approssimazione utilizzata per la bozza e le immagini piccole.</translation>
+    </message>
+    <message>
+        <source>Graphics devices</source>
+        <translation type="unfinished">Dispositivi grafici</translation>
+    </message>
+    <message>
+        <source>How many graphics devices draw frames at once when rendering: each graphics card one, and further ones share the cards there are.</source>
+        <translation type="unfinished">Quanti dispositivi grafici disegnare i quadri in una volta quando il rendering: ogni scheda grafica uno, e altri condividere le schede ci sono.</translation>
     </message>
 </context>
 <context>
     <name>montage::PreferencesDialog</name>
     <message>
         <source>Preferences</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Preferenze</translation>
     </message>
     <message>
         <source>Search the settings</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Cerca le impostazioni</translation>
     </message>
     <message>
         <source>No setting has those words in its name or description.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Nessuna impostazione ha queste parole nel suo nome o descrizione.</translation>
     </message>
     <message>
         <source>Restore</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ripristina</translation>
     </message>
     <message>
         <source>Use the default again</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Usa di nuovo il valore predefinito</translation>
     </message>
     <message>
         <source>Used from when Montage next starts.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Usato da quando il prossimo montaggio inizia.</translation>
     </message>
     <message>
         <source>Save to File…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Salva su file…</translation>
     </message>
     <message>
         <source>Read from File…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Leggi da file…</translation>
     </message>
     <message>
         <source>Restore All</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ripristina tutto</translation>
     </message>
     <message>
         <source>Save Settings</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Salva impostazioni</translation>
     </message>
     <message>
         <source>Montage settings (*.json)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Impostazioni del montaggio (*.json)</translation>
     </message>
     <message>
         <source>Read Settings</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Leggi le impostazioni</translation>
     </message>
     <message>
         <source>Use every setting&apos;s default again?</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Usare di nuovo tutte le impostazioni predefinite?</translation>
     </message>
     <message>
         <source>The system&apos;s</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Il sistema è</translation>
     </message>
     <message>
         <source>Montage&apos;s own</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Montaggio proprio</translation>
     </message>
     <message>
         <source>The one Montage finds</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Quello che il Montaggio trova</translation>
     </message>
     <message>
         <source>Choose…</source>
@@ -30963,59 +31141,59 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Choose a Folder</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Scegli una cartella</translation>
     </message>
     <message>
         <source>Choose a File</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Scegli un file</translation>
     </message>
     <message>
         <source>the system&apos;s</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Il sistema</translation>
     </message>
     <message>
         <source>the one Montage finds</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">quello che il montaggio trova</translation>
     </message>
     <message>
         <source>Default: %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Predefinito: %1</translation>
     </message>
     <message>
         <source>Overridden by %1 in the environment: that is used, whatever is set here.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Sovrapposto da %1 nell&apos; ambiente: che viene usato, qualunque cosa sia impostata qui.</translation>
     </message>
     <message>
         <source>Locked by the facility&apos;s settings file %1, so it cannot be changed here.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Bloccato dal file delle impostazioni della struttura %1, quindi non può essere modificato qui.</translation>
     </message>
     <message>
         <source>Default: on</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Predefinito: su</translation>
     </message>
     <message>
         <source>Default: off</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Predefinito: spento</translation>
     </message>
     <message>
         <source>Dismissed proposed edits</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Modifiche proposte respinte</translation>
     </message>
     <message>
         <source>Forget</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Dimentica</translation>
     </message>
     <message>
         <source>Forget All</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Dimentica tutto</translation>
     </message>
     <message>
         <source>A proposed edit dismissed with Not this is never offered again; forget it to have it offered again.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Una proposta di modifica respinta con Not questo non viene mai più offerto; dimentica di averlo offerto di nuovo.</translation>
     </message>
     <message>
         <source>A proposed edit</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Una modifica proposta</translation>
     </message>
     <message>
         <source>%1 (%2)</source>
@@ -31027,27 +31205,27 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Nothing in this file changes your settings.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Niente in questo file cambia le impostazioni.</translation>
     </message>
     <message>
         <source>Nothing in this file changes your settings. These were passed over (locked here, or not Montage&apos;s settings): %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Niente in questo file cambia le impostazioni. Queste sono state passate (bloccate qui, o non impostazioni di Montaggio): %1</translation>
     </message>
     <message>
         <source>%1 changes these settings. Only those ticked are set.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 cambia queste impostazioni. Solo quelle contrassegnate sono impostate.</translation>
     </message>
     <message>
         <source>Setting</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Impostazione</translation>
     </message>
     <message>
         <source>Now</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ora</translation>
     </message>
     <message>
         <source>From the file</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Dal file</translation>
     </message>
     <message>
         <source>On</source>
@@ -31059,15 +31237,15 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Names a program Montage runs or an address it uses, or lets other programs drive Montage: tick it only if you trust where this file came from.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Nomi un programma Montage esegue o un indirizzo che usa, o lascia che altri programmi guidano Montage: selezionarlo solo se ci si fida da dove questo file è venuto.</translation>
     </message>
     <message>
         <source>Settings in bold name a program Montage runs or an address it uses, or let other programs drive Montage. They are set only if you tick them.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Impostazioni in grassetto un programma Montage esegue o un indirizzo che usa, o lasciare che altri programmi guidi Montage. Essi sono impostati solo se si selezionano.</translation>
     </message>
     <message>
         <source>Passed over (locked here, or not Montage&apos;s settings): %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Passato sopra (bloccato qui, o non le impostazioni del montaggio): %1</translation>
     </message>
     <message>
         <source>Apply</source>
@@ -31078,7 +31256,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <name>montage::ProductionPanel</name>
     <message>
         <source>No production open (File › Production › Open Production)</source>
-        <translation type="unfinished">Produzione non aperta (File ... Produzione ...</translation>
+        <translation type="unfinished">Produzione non aperta (File ... Produzione</translation>
     </message>
     <message>
         <source>Project</source>
@@ -31135,6 +31313,157 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message>
         <source> — open here read-only</source>
         <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
+    <name>montage::ProjectHistoryDialog</name>
+    <message>
+        <source>Sequence %1</source>
+        <translation type="unfinished">Sequenza %1</translation>
+    </message>
+    <message>
+        <source>Marker %1</source>
+        <translation type="unfinished">Marcatore %1</translation>
+    </message>
+    <message>
+        <source>Media %1</source>
+        <translation type="unfinished">Media %1</translation>
+    </message>
+    <message>
+        <source>Other changes</source>
+        <translation type="unfinished">Altre modifiche</translation>
+    </message>
+    <message>
+        <source>Project History</source>
+        <translation type="unfinished">Cronologia dei progetti</translation>
+    </message>
+    <message>
+        <source>Versions of this project: each save, an auto-save every few minutes of editing, and versions kept under a name. Pick one to compare it with the project now, or two to compare them.</source>
+        <translation type="unfinished">Versioni di questo progetto: ogni salvataggio, un salvataggio automatico ogni pochi minuti di modifica, e versioni mantenute sotto un nome. Scegli uno per confrontarlo con il progetto ora, o due per confrontarli.</translation>
+    </message>
+    <message>
+        <source>When</source>
+        <translation type="unfinished">Quando</translation>
+    </message>
+    <message>
+        <source>Kind</source>
+        <translation type="unfinished">Gentile</translation>
+    </message>
+    <message>
+        <source>Name</source>
+        <translation type="unfinished">Nome</translation>
+    </message>
+    <message>
+        <source>Sequences</source>
+        <translation type="unfinished">Conseguenze</translation>
+    </message>
+    <message>
+        <source>Clips</source>
+        <translation type="unfinished">Clip</translation>
+    </message>
+    <message>
+        <source>Change</source>
+        <translation type="unfinished">Variazione</translation>
+    </message>
+    <message>
+        <source>Sequence</source>
+        <translation type="unfinished">Sequenza</translation>
+    </message>
+    <message>
+        <source>Item</source>
+        <translation type="unfinished">Voce</translation>
+    </message>
+    <message>
+        <source>Track</source>
+        <translation type="unfinished">Traccia</translation>
+    </message>
+    <message>
+        <source>Timecode</source>
+        <translation type="unfinished">Codice tempo</translation>
+    </message>
+    <message>
+        <source>Details</source>
+        <translation type="unfinished">Dettagli</translation>
+    </message>
+    <message>
+        <source>Compare</source>
+        <translation type="unfinished">Confronta</translation>
+    </message>
+    <message>
+        <source>Compare the picked version with the project now, or two picked versions with each other</source>
+        <translation type="unfinished">Confronta la versione selezionata con il progetto ora, o due versioni scelte tra di loro</translation>
+    </message>
+    <message>
+        <source>Restore</source>
+        <translation type="unfinished">Ripristina</translation>
+    </message>
+    <message>
+        <source>Bring the picked version back as the project, in one undo step; the project as it is now is kept in the history first</source>
+        <translation type="unfinished">Riporta la versione selezionata come progetto, in un solo passo di annullamento; il progetto come è ora è mantenuto nella storia prima</translation>
+    </message>
+    <message>
+        <source>Keep Version…</source>
+        <translation type="unfinished">Mantieni versione…</translation>
+    </message>
+    <message>
+        <source>Keep the project as it is now as a version with a name of its own</source>
+        <translation type="unfinished">Mantieni il progetto come è ora come una versione con un nome a sé stante</translation>
+    </message>
+    <message>
+        <source>Restore Version</source>
+        <translation type="unfinished">Ripristina versione</translation>
+    </message>
+    <message>
+        <source>Keep Version</source>
+        <translation type="unfinished">Mantieni versione</translation>
+    </message>
+    <message>
+        <source>Name:</source>
+        <translation type="unfinished">Nome:</translation>
+    </message>
+    <message>
+        <source>Now</source>
+        <translation type="unfinished">Ora</translation>
+    </message>
+    <message>
+        <source>Current</source>
+        <translation type="unfinished">Corrente</translation>
+    </message>
+    <message>
+        <source>with unsaved changes</source>
+        <translation type="unfinished">con modifiche non salvate</translation>
+    </message>
+    <message>
+        <source>before restoring the version of %1</source>
+        <translation type="unfinished">prima di ripristinare la versione di %1</translation>
+    </message>
+    <message>
+        <source>Unreadable: %1</source>
+        <translation type="unfinished">Illeggibile: %1</translation>
+    </message>
+    <message>
+        <source>Unreadable</source>
+        <translation type="unfinished">Illeggibile</translation>
+    </message>
+    <message>
+        <source>Pick two different versions to compare</source>
+        <translation type="unfinished">Scegli due diverse versioni da confrontare</translation>
+    </message>
+    <message>
+        <source>now</source>
+        <translation type="unfinished">ora</translation>
+    </message>
+    <message>
+        <source>No differences between %1 and %2.</source>
+        <translation type="unfinished">Nessuna differenza tra %1 e %2.</translation>
+    </message>
+    <message>
+        <source>From %1 to %2: %3.</source>
+        <translation type="unfinished">Da %1 a %2: %3.</translation>
+    </message>
+    <message>
+        <source>Pick a saved version to restore</source>
+        <translation type="unfinished">Scegli una versione salvata da ripristinare</translation>
     </message>
 </context>
 <context>
@@ -31225,7 +31554,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Save Preset</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Salva preimpostazione</translation>
     </message>
     <message>
         <source>Preset name:</source>
@@ -31233,31 +31562,31 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Save Consolidate Preset</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Salva preimpostazione Consolida</translation>
     </message>
     <message>
         <source>The project could not be changed</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Il progetto non può essere modificato</translation>
     </message>
     <message>
         <source>In the project</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Nel progetto</translation>
     </message>
     <message>
         <source>In my library</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Nella mia biblioteca</translation>
     </message>
     <message>
         <source>Compare…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Confronta…</translation>
     </message>
     <message>
         <source>What this preset sets differently from the presets of the same name it overrides</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ciò che questo preset imposta in modo diverso dai preset dello stesso nome che sovrascrive</translation>
     </message>
     <message>
         <source>Compare Preset</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Confronta preimpostazione</translation>
     </message>
     <message>
         <source>Preset:</source>
@@ -31265,23 +31594,23 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>For finishing: the parts used, in their own formats</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Per la finitura: le parti utilizzate, nei loro formati</translation>
     </message>
     <message>
         <source>For finishing: the parts used, as image sequences</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Per la finitura: le parti utilizzate, come sequenze di immagini</translation>
     </message>
     <message>
         <source>Cut without coding again where the format allows; other formats are transcoded to ProRes 422 HQ</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Tagliare senza codificare di nuovo dove il formato permette; altri formati vengono transcodificati in ProRes 422 HQ</translation>
     </message>
     <message>
         <source>Seconds</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Secondi</translation>
     </message>
     <message>
         <source>Frames</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Cornici</translation>
     </message>
     <message>
         <source>Timecode</source>
@@ -31293,7 +31622,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>The whole file</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">L&apos;intero file</translation>
     </message>
     <message>
         <source> frames</source>
@@ -31301,27 +31630,27 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>DNxHR HQ (.mov)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">DNxHR HQ (.mov)</translation>
     </message>
     <message>
         <source>H.265 (.mp4)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">H.265 (.mp4)</translation>
     </message>
     <message>
         <source>FFV1, lossless (.mkv)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">FFV1, senza perdita (.mkv)</translation>
     </message>
     <message>
         <source>Each file&apos;s own, where it is one of these</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ogni file è proprio, dove è uno di questi</translation>
     </message>
     <message>
         <source>OpenEXR (half float)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">OpenEXR (mezzo galleggiante)</translation>
     </message>
     <message>
         <source>DPX (10-bit)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">DPX (10 bit)</translation>
     </message>
     <message>
         <source>TIFF (16-bit)</source>
@@ -31329,15 +31658,15 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Image sequences:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Sequenze di immagini:</translation>
     </message>
     <message>
         <source>Each file&apos;s own</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ogni file è proprio</translation>
     </message>
     <message>
         <source>The working space</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Lo spazio di lavoro</translation>
     </message>
     <message>
         <source>Colour space:</source>
@@ -31345,47 +31674,47 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Each source&apos;s own</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ogni fonte è propria</translation>
     </message>
     <message>
         <source>A pattern of {sequence}, {shot}, {clip}, {reel}, {tape}, {scene}, {take} and, for image sequences, {frame}</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Un modello di {sequence}, {shot}, {clip}, {reel}, {nastro}, {scene}, {take} e, per sequenze di immagini, {frame}</translation>
     </message>
     <message>
         <source>Names:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Nomi:</translation>
     </message>
     <message>
         <source>How many of each source&apos;s folders are kept above it in the new Media folder</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Quante cartelle di ogni sorgente sono tenute sopra di essa nella nuova cartella Media</translation>
     </message>
     <message>
         <source>Source folders kept:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Cartelle sorgente conservate:</translation>
     </message>
     <message>
         <source>Leave out clips nothing shows (disabled, or hidden under clips above)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Lasciare fuori clip nulla mostra (disabilitato, o nascosto sotto clip sopra)</translation>
     </message>
     <message>
         <source>Bake in grades, effects and speed</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Cuocere in gradi, effetti e velocità</translation>
     </message>
     <message>
         <source>Sound: only the parts used, as WAV</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Suono: solo le parti utilizzate, come WAV</translation>
     </message>
     <message>
         <source>project</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">progetto</translation>
     </message>
     <message>
         <source>library</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">biblioteca</translation>
     </message>
     <message>
         <source>facility</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">impianto</translation>
     </message>
     <message>
         <source>%1 (%2)</source>
@@ -31393,23 +31722,23 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>There is no preset called %1.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Non c&apos;è nessun preset chiamato %1.</translation>
     </message>
     <message>
         <source>The %1 preset %2 sets nothing differently from the levels above it.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Il %1 preimpostato %2 non pone nulla di diverso dai livelli sopra di esso.</translation>
     </message>
     <message>
         <source>The %1 preset %2 sets:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Il preset %1 impostato %2:</translation>
     </message>
     <message>
         <source>%1: %2 (the %3 gives %4)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1: %2 (il %3 dà %4)</translation>
     </message>
     <message>
         <source>nothing</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">niente</translation>
     </message>
 </context>
 <context>
@@ -31420,73 +31749,73 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Play the proposed cut in the Program monitor; the project stays as it is</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Riproduce il taglio proposto nel monitor del programma; il progetto rimane così com&apos;è</translation>
     </message>
     <message>
         <source>Use this</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Usa questo</translation>
     </message>
     <message>
         <source>Make the proposed cut, in one step you can undo</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Fai il taglio proposto, in un passo puoi annullare</translation>
     </message>
     <message>
         <source>Not this</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Non questo</translation>
     </message>
     <message>
         <source>Dismiss it for good: it will not be offered again (Edit › Preferences lists what you dismissed)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Rifiutatelo per sempre: non sarà offerto di nuovo (Edit ... Preferenze elenca ciò che avete respinto)</translation>
     </message>
     <message>
         <source>Later</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Più tardi</translation>
     </message>
     <message>
         <source>Put it aside without using or dismissing it</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Mettere da parte senza usarlo o respingerlo</translation>
     </message>
     <message>
         <source>This plan was dismissed for good (Edit › Preferences can clear what was dismissed)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Questo piano è stato respinto per sempre (Edit</translation>
     </message>
     <message>
         <source>an agent</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">un agente</translation>
     </message>
     <message>
         <source>A proposed edit</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Una modifica proposta</translation>
     </message>
     <message numerus="yes">
         <source>%1, offered by %2: %n shot(s), %3 s</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%1, offerto da %2: %n scatti, %3 s</numerusform>
+            <numerusform>%1, offerto da %2: %n scatti, %3 s</numerusform>
         </translation>
     </message>
     <message>
         <source>(replaces the cut of %1)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">(sostituisce il taglio di %1)</translation>
     </message>
     <message>
         <source>(a new version of %1)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">(una nuova versione di %1)</translation>
     </message>
     <message numerus="yes">
         <source>%n more waiting.</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n di più in attesa.</numerusform>
+            <numerusform>%n di più in attesa.</numerusform>
         </translation>
     </message>
     <message>
         <source>Use Proposed Edit</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Usa Modifica proposta</translation>
     </message>
     <message>
         <source>The proposed edit could not be made</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">La modifica proposta non può essere effettuata</translation>
     </message>
 </context>
 <context>
@@ -31662,8 +31991,8 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message numerus="yes">
         <source>%n problem(s) found. Double-click one to go to it.</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Trovati problemi %n. Fai doppio clic su uno per andare ad esso.</numerusform>
+            <numerusform>Trovati problemi %n. Fai doppio clic su uno per andare ad esso.</numerusform>
         </translation>
     </message>
     <message>
@@ -31673,13 +32002,13 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message numerus="yes">
         <source>Marked %n problem(s) on the timeline</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Segnalati %n problemi sulla timeline</numerusform>
+            <numerusform>Segnalati %n problemi sulla timeline</numerusform>
         </translation>
     </message>
     <message>
         <source>A delivered file to compare with the sequence (optional)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Un file consegnato per confrontare con la sequenza (opzionale)</translation>
     </message>
     <message>
         <source>Browse…</source>
@@ -31687,11 +32016,11 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Compare Encode</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Confronta codifica</translation>
     </message>
     <message>
         <source>Video (*.mp4 *.mov *.mxf *.mkv *.m4v *.ts *.y4m *.webm);;All files (*)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Video (*.mp4 *.mov *.mxf *.mkv *.m4v *.ts *.y4m *.webm);;Tutti i file (*)</translation>
     </message>
     <message>
         <source>Set the encode against the sequence&apos;s own render, aligned and compared frame by frame: PSNR, SSIM, MS-SSIM and the colour difference ΔICtCp (ITU-R BT.2124)%1</source>
@@ -31699,11 +32028,11 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>, and VMAF</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">, e VMAF</translation>
     </message>
     <message>
         <source>Encode:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Codifica:</translation>
     </message>
     <message>
         <source>off</source>
@@ -31711,23 +32040,23 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>No limits</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Nessun limite</translation>
     </message>
     <message>
         <source>Mezzanine: PSNR 45 dB, ΔICtCp 1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Mezzanino: PSNR 45 dB, ΔICtCp 1</translation>
     </message>
     <message>
         <source>Broadcast: PSNR 38 dB, ΔICtCp 2</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Trasmissione: PSNR 38 dB, ΔICtCp 2</translation>
     </message>
     <message>
         <source>Streaming: PSNR 33 dB, ΔICtCp 3, VMAF 80</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Streaming: PSNR 33 dB, ΔICtCp 3, VMAF 80</translation>
     </message>
     <message>
         <source>PSNR ≥ </source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">PSNR ≥ </translation>
     </message>
     <message>
         <source> dB</source>
@@ -31735,118 +32064,118 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>ΔICtCp ≤ </source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">ΔICtCp ≤ </translation>
     </message>
     <message>
         <source>VMAF ≥ </source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">VMAF ≥ </translation>
     </message>
     <message>
         <source>VMAF</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">VMAF</translation>
     </message>
     <message>
         <source>This copy of Montage was built without libvmaf</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Questa copia del Montaggio è stata costruita senza libvmaf</translation>
     </message>
     <message>
         <source>Limits:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Limiti:</translation>
     </message>
     <message>
         <source>Save Quality Report…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Salva il report di qualità…</translation>
     </message>
     <message>
         <source>Save Quality Report</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Salva il report di qualità</translation>
     </message>
     <message>
         <source>Quality report (*.pdf)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Rapporto di qualità (*.pdf)</translation>
     </message>
     <message>
         <source>Encode (%1): PSNR %2 dB, worst %3 dB; SSIM %4; MS-SSIM %5; ΔICtCp %6</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Codice (%1): PSNR %2 dB, peggio %3 dB; SSIM %4; MS-SSM %5; ΔICtCp %6</translation>
     </message>
     <message>
         <source>; VMAF %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">; VMAF %1</translation>
     </message>
     <message numerus="yes">
         <source>(the encode is %n frame(s) off the sequence)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>(il codice è %n fotogrammi fuori dalla sequenza)</numerusform>
+            <numerusform>(il codice è %n fotogrammi fuori dalla sequenza)</numerusform>
         </translation>
     </message>
     <message>
         <source>Wrote %1.pdf and .csv</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Scrittura %1.pdf e .csv</translation>
     </message>
     <message>
         <source>Soft focus and motion blur</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Messa a fuoco e sfocatura del movimento</translation>
     </message>
     <message>
         <source>Stretches of a shot well under its own best, shots well under the other angles of their scene (from Group Shots, else the media&apos;s scene and camera), and blur that ran one way. Each frame is measured at up to 960 pixels wide, so this takes longer than the other picture checks.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Le allunghe di un colpo bene sotto il suo meglio, i colpi bene sotto gli altri angoli della loro scena (da Shots di gruppo, altrimenti la scena dei media e la fotocamera), e sfocatura che ha funzionato in un modo. Ogni fotogramma è misurato fino a 960 pixel di larghezza, quindi questo richiede più tempo rispetto agli altri controlli di immagine.</translation>
     </message>
     <message>
         <source>An H.264, HEVC or MPEG-2 file to check against its buffer model (optional)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Un file H.264, HEVC o MPEG-2 per controllare il suo modello buffer (opzionale)</translation>
     </message>
     <message>
         <source>Runs the file&apos;s pictures through the buffer its stream states (the HRD of H.264 and HEVC, the VBV of MPEG-2), at a constant or a variable rate, and reports each frame where it would run dry or overflow, as broadcast ingest checks. A stream that states none is checked against its level&apos;s limits.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Esegue le immagini del file attraverso il buffer i suoi stati di flusso (HRD di H.264 e HEVC, VBV di MPEG-2), a una velocità costante o variabile, e segnala ogni fotogramma in cui sarebbe eseguito asciutto o troppo pieno, come controllo di ingestione broadcast. Un flusso che dichiara che nessuno viene controllato contro i limiti del suo livello.</translation>
     </message>
     <message>
         <source>Buffer Model</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Modello buffer</translation>
     </message>
     <message>
         <source>Video (*.mp4 *.mov *.mxf *.mkv *.m4v *.ts *.264 *.265 *.m2v);;All files (*)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Video (*.mp4 *.mov *.mxf *.mkv *.m4v *.ts *.264 *.265 *.m2v);;Tutti i file (*)</translation>
     </message>
     <message>
         <source>Buffer model:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Modello buffer:</translation>
     </message>
     <message>
         <source>VMAF (libvmaf %1, its v1 model) as well; HDR encodes only where libvmaf has an HDR model</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">VMAF (libvmaf %1, il suo modello v1) pure; HDR codifica solo dove libvmaf ha un modello HDR</translation>
     </message>
     <message>
         <source>; VMAF not measured: no HDR VMAF model</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">; VMAF non misurato: nessun modello HDR VMAF</translation>
     </message>
     <message>
         <source>Buffer model: %1.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Modello buffer: %1.</translation>
     </message>
     <message>
         <source>Quick</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Veloce</translation>
     </message>
     <message>
         <source>VMAF scored on every fourth frame only, which takes less time; the frames between still count towards its motion, and the other measures are of every frame</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">VMAF ha segnato su ogni quarto fotogramma, che richiede meno tempo; i fotogrammi tra ancora contare verso il suo movimento, e le altre misure sono di ogni fotogramma</translation>
     </message>
     <message>
         <source>VMAF: about %1 s</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">VMAF: circa %1 s</translation>
     </message>
     <message>
         <source>VMAF: about %1 min</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">VMAF: circa %1 min</translation>
     </message>
     <message>
         <source>Exact Y′CbCr</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Y&apos;CbCr esatto</translation>
     </message>
     <message>
         <source>Make the sequence&apos;s render into the encode&apos;s Y′CbCr by the exact formula, as an export with Exact Y′CbCr conversion does, instead of by the export&apos;s scaler, so an encode made that way is measured against what it was made from</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Rendere la sequenza nel Y′CbCr del codice con la formula esatta, come un&apos;esportazione con la conversione Y′CbCr esatta, invece di dal scaler dell&apos;esportazione, in modo che un codice fatto in quel modo è misurato rispetto a quello che è stato fatto da</translation>
     </message>
 </context>
 <context>
@@ -31854,6 +32183,42 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message>
         <source>There are no unsaved changes to recover.</source>
         <translation type="unfinished">Non ci sono modifiche non salvate da recuperare.</translation>
+    </message>
+    <message>
+        <source>Saved</source>
+        <translation type="unfinished">Salvato</translation>
+    </message>
+    <message>
+        <source>Named</source>
+        <translation type="unfinished">Nominato</translation>
+    </message>
+    <message>
+        <source>Before restoring</source>
+        <translation type="unfinished">Prima del ripristino</translation>
+    </message>
+    <message>
+        <source>Auto-save</source>
+        <translation type="unfinished">Salvataggio automatico</translation>
+    </message>
+    <message>
+        <source>Could not make the folder %1</source>
+        <translation type="unfinished">Impossibile creare la cartella %1</translation>
+    </message>
+    <message>
+        <source>Could not write %1: %2</source>
+        <translation type="unfinished">Impossibile scrivere %1: %2</translation>
+    </message>
+    <message>
+        <source>The project is open read-only</source>
+        <translation type="unfinished">Il progetto è aperto in sola lettura</translation>
+    </message>
+    <message>
+        <source>Restore Version of %1</source>
+        <translation type="unfinished">Ripristina versione di %1</translation>
+    </message>
+    <message>
+        <source>The version could not be restored</source>
+        <translation type="unfinished">Impossibile ripristinare la versione</translation>
     </message>
 </context>
 <context>
@@ -31954,8 +32319,8 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message numerus="yes">
         <source>%n track(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n tracce</numerusform>
+            <numerusform>%n tracce</numerusform>
         </translation>
     </message>
     <message>
@@ -31965,8 +32330,8 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message numerus="yes">
         <source>%n face(s) found;</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n volti trovati;</numerusform>
+            <numerusform>%n volti trovati;</numerusform>
         </translation>
     </message>
     <message>
@@ -32035,8 +32400,8 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message numerus="yes">
         <source>, %n receiver(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>, %n ricevitori</numerusform>
+            <numerusform>, %n ricevitori</numerusform>
         </translation>
     </message>
     <message>
@@ -32058,8 +32423,8 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message numerus="yes">
         <source>%n mode(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n modalità</numerusform>
+            <numerusform>%n modalità</numerusform>
         </translation>
     </message>
     <message>
@@ -32076,31 +32441,31 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>NMOS: %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">NMOS: %1</translation>
     </message>
     <message>
         <source>, registered with %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">, registrato con %1</translation>
     </message>
     <message>
         <source>, offered over NMOS at %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">, offerta su NMOS a %1</translation>
     </message>
     <message>
         <source>No interface &quot;%1&quot; (DeckLink, NDI, OMT or ST 2110)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Nessuna interfaccia &quot; %1&quot; (DeckLink, NDI, OMT o ST 2110)</translation>
     </message>
     <message>
         <source>st2110.%1 is an IPv4 address and port, such as 239.100.0.1:5004</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">st2110.%1 è un indirizzo IPv4 e porta, come ad esempio 239.100.0.1:5004</translation>
     </message>
     <message>
         <source>st2110.jpeg_xs_bpp is 0.5 to 24 bits a pixel, or 0 for uncompressed video</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">st2110.jpeg_xs_bpp è da 0,5 a 24 bits un pixel, o 0 per il video non compresso</translation>
     </message>
     <message>
         <source>This build of Montage has no JPEG XS (SVT-JPEG-XS)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Questa build di Montage non ha JPEG XS (SVT-JPEG-XS)</translation>
     </message>
 </context>
 <context>
@@ -32211,7 +32576,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>NDI® is a registered trademark of Vizrt NDI AB (&lt;a href=&quot;https://ndi.video&quot;&gt;ndi.video&lt;/a&gt;).</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">NDI® è un marchio registrato di Vizrt NDI AB (&lt;a href=&quot;https://ndi.video&quot;&gt;ndi.video&lt;/a&gt;).</translation>
     </message>
     <message>
         <source>Start</source>
@@ -32223,7 +32588,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>The %1 source&apos;s name (other computers see &quot;&lt;this computer&gt; (Montage)&quot;)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Il nome della sorgente %1 (altri computer vedono &quot;&lt;this computer&gt; (Montage)&quot;)</translation>
     </message>
     <message>
         <source>The sequence&apos;s</source>
@@ -32235,183 +32600,199 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>The Program sent to a broadcast monitor: SDI or HDMI through a Blackmagic DeckLink or UltraStudio, or over the network as an NDI® or Open Media Transport source or as SMPTE ST 2110 streams. 10-bit 4:2:2, HDR signalled, timecode and embedded sound.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Il programma inviato a un monitor di trasmissione: SDI o HDMI attraverso un Blackmagic DeckLink o UltraStudio, o attraverso la rete come sorgente NDI® o Open Media Transport o come flussi SMPTE ST 2110. 10-bit 4:2:2, HDR segnalato, timecode e suono incorporato.</translation>
     </message>
     <message>
         <source>Send the captions (CEA-608 and 708) while playing</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Invia le didascalie (CEA-608 e 708) durante la riproduzione</translation>
     </message>
     <message>
         <source>The video stream&apos;s address and port (multicast or unicast IPv4)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Indirizzo e porta dello stream video (multicast o unicast IPv4)</translation>
     </message>
     <message>
         <source>Video stream:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Stream video:</translation>
     </message>
     <message>
         <source>The sound stream&apos;s address and port</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Indirizzo e porta dello stream sonoro</translation>
     </message>
     <message>
         <source>Sound stream:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Stream sonoro:</translation>
     </message>
     <message>
         <source>The ancillary data stream&apos;s address and port: time code, captions and HDR metadata</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Indirizzo e porta del flusso di dati accessorio: time code, didascalie e metadati HDR</translation>
     </message>
     <message>
         <source>Data stream:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Flusso di dati:</translation>
     </message>
     <message>
         <source>How many routers multicast packets may cross</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Quanti pacchetti multicast possono attraversare i router</translation>
     </message>
     <message>
         <source>Multicast TTL:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Multicast TTL:</translation>
     </message>
     <message>
         <source>The PTP clock the SDP files name (ts-refclk): &quot;ptp=IEEE1588-2008:traceable&quot;, or the grandmaster&apos;s &quot;ptp=IEEE1588-2008:&lt;id&gt;:&lt;domain&gt;&quot;. Montage reads PTP time from the system clock, which linuxptp (ptp4l and phc2sys) or the operating system keeps in step.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Il PTP clock il nome dei file SDP (ts-refclk): &quot;ptp=IEEE1588-2008:traceable&quot; o &quot;ptp=IEEE1588-2008&quot; del Grandmaster:&lt;id&gt;:&lt;domain&gt;&quot;. Montage legge il tempo PTP dal clock di sistema, che linuxptp (ptp4l e phc2sys) o il sistema operativo mantiene al passo.</translation>
     </message>
     <message>
         <source>PTP reference:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Riferimento PTP:</translation>
     </message>
     <message>
         <source>Offer to broadcast controllers (NMOS)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Offerta ai controllori di trasmissione (NMOS)</translation>
     </message>
     <message>
         <source>Registers the streams with the facility&apos;s NMOS registry (IS-04), so a broadcast controller lists them and can send them elsewhere (IS-05)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Registra i flussi con il registro NMOS della struttura (IS-04), quindi un controller di trasmissione li elenca e può inviarli altrove (IS-05)</translation>
     </message>
     <message>
         <source>Found by DNS-SD</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Trovato da DNS-SD</translation>
     </message>
     <message>
         <source>The registry&apos;s address, such as http://registry.example:8010 (empty: the one the network&apos;s DNS offers)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">L&apos;indirizzo del registro, come http://registry.example:8010 (vuoto: quello che offre il DNS della rete)</translation>
     </message>
     <message>
         <source>NMOS registry:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Registro NMOS:</translation>
     </message>
     <message>
         <source>Save SDP Files…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Salva file SDP…</translation>
     </message>
     <message>
         <source>Writes each stream&apos;s session description, which receivers and broadcast controllers read</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Scrive la descrizione di sessione di ogni flusso, quali ricevitori e controllori di trasmissione leggere</translation>
     </message>
     <message>
         <source>Save SDP Files</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Salva file SDP</translation>
     </message>
     <message>
         <source>12-bit 4:2:2</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">12-bit 4:2:2</translation>
     </message>
     <message>
         <source>10-bit 4:4:4</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">10-bit 4:4:4</translation>
     </message>
     <message>
         <source>12-bit 4:4:4</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">12-bit 4:4:4</translation>
     </message>
     <message>
         <source>10-bit RGB</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">RGB a 10 bit</translation>
     </message>
     <message>
         <source>12-bit RGB</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">RGB a 12 bit</translation>
     </message>
     <message>
         <source>Also send on a second path (ST 2022-7)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Inviare anche un secondo percorso (ST 2022-7)</translation>
     </message>
     <message>
         <source>Second path:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Secondo percorso:</translation>
     </message>
     <message>
         <source>As routing chooses</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Come sceglie il routing</translation>
     </message>
     <message>
         <source>The address of the network interface the second path goes from</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">L&apos;indirizzo dell&apos;interfaccia di rete il secondo percorso va da</translation>
     </message>
     <message>
         <source>Second path from:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Secondo percorso da:</translation>
     </message>
     <message>
         <source>Uncompressed (ST 2110-20)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Non compresso (ST 2110-20)</translation>
     </message>
     <message>
         <source>JPEG XS (ST 2110-22)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">JPEG XS (ST 2110-22)</translation>
     </message>
     <message>
         <source>JPEG XS sends each frame in a constant number of bytes, a fraction of the uncompressed picture&apos;s, with a few lines&apos; delay</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">JPEG XS invia ogni fotogramma in un numero costante di byte, una frazione dell&apos;immagine non compressa, con un ritardo di alcune righe</translation>
     </message>
     <message>
         <source>Video coding:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Codifica video:</translation>
     </message>
     <message>
         <source> bits a pixel</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished"> bits a pixel</translation>
     </message>
     <message>
         <source>JPEG XS&apos;s rate: 3 to 6 bits a pixel keep 4:2:2 10-bit pictures visually lossless</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Velocità di JPEG XS: da 3 a 6 bits un pixel mantiene immagini a 10 bit 4:2:2 visivamente senza perdita</translation>
     </message>
     <message>
         <source>JPEG XS rate:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Velocità JPEG XS:</translation>
     </message>
     <message>
         <source>Packets a slice at a time (RFC 9134&apos;s slice mode)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Confeziona una fetta alla volta (raffreddamento RFC 9134)</translation>
     </message>
     <message>
         <source>Each slice of 16 lines in packets of its own, so a receiver can decode as the slices come and a lost packet damages only its slice</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ogni fetta di 16 linee in pacchetti propri, in modo che un ricevitore può decodificare come le fette vengono e un pacchetto perso danneggia solo la sua fetta</translation>
     </message>
     <message>
         <source>Send each frame&apos;s number and time code as fast metadata (ST 2110-41)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Invia il numero e il time code di ogni fotogramma come metadati veloci (ST 2110-41)</translation>
     </message>
     <message>
         <source>The fast metadata stream&apos;s address and port</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">L&apos;indirizzo e la porta del flusso di metadati veloce</translation>
     </message>
     <message>
         <source>Metadata stream:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Stream dei metadati:</translation>
     </message>
     <message>
         <source>The second path&apos;s video, sound, data and fast metadata addresses and ports, apart by spaces</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Il secondo percorso è video, audio, dati e metadati veloci indirizzi e porte, a parte per spazi</translation>
     </message>
     <message>
         <source>Send the sound as AES3 (ST 2110-31)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Inviare il suono come AES3 (ST 2110-31)</translation>
     </message>
     <message>
         <source>AES3 subframes with channel status, for equipment that takes AES3 over IP, in place of ST 2110-30&apos;s PCM</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">AES3 sottoframe con stato di canale, per apparecchiature che prendono AES3 su IP, al posto del PCM di ST 2110-30</translation>
+    </message>
+    <message>
+        <source>Narrow pacing (ST 2110-21 narrow sender)</source>
+        <translation type="unfinished">Passeggiate strette (trasmettitori stretti ST 2110-21)</translation>
+    </message>
+    <message>
+        <source>Each video packet in a slot of its own through the frame&apos;s active lines, for receivers with small buffers that ask for a narrow sender; otherwise sent as a wide sender</source>
+        <translation type="unfinished">Ogni pacchetto video in uno slot proprio attraverso le linee attive del frame, per ricevitori con piccoli buffer che richiedono un mittente stretto; altrimenti inviato come un mittente largo</translation>
+    </message>
+    <message>
+        <source>Send past the system&apos;s network stack where allowed</source>
+        <translation type="unfinished">Inviare oltre lo stack di rete del sistema dove consentito</translation>
+    </message>
+    <message>
+        <source>On Linux, with the network capability (CAP_NET_RAW), packets go straight onto the network card&apos;s queue (AF_XDP), which keeps narrow timing at high rates; elsewhere they go through the system&apos;s sockets as usual</source>
+        <translation type="unfinished">Su Linux, con la capacità di rete (CAP_NET_RAW), i pacchetti vanno direttamente nella coda della scheda di rete (AF_XDP), che mantiene tempi stretti ad alte velocità; altrove passano attraverso i socket del sistema come al solito</translation>
     </message>
 </context>
 <context>
@@ -32443,22 +32824,22 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message numerus="yes">
         <source>%1 follows: %n change(s) sent</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%1 segue: %n modifiche inviate</numerusform>
+            <numerusform>%1 segue: %n modifiche inviate</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>, %n note(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>, %n note</numerusform>
+            <numerusform>, %n note</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>, sent whole again %n time(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>, inviato intero di nuovo %n volte</numerusform>
+            <numerusform>, inviato intero di nuovo %n volte</numerusform>
         </translation>
     </message>
     <message>
@@ -32468,15 +32849,15 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message numerus="yes">
         <source>Following the colourist: %n change(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>A seguito del colore: %n cambia</numerusform>
+            <numerusform>A seguito del colore: %n cambia</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>, caught up again %n time(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>, raggiunto di nuovo %n volte</numerusform>
+            <numerusform>, raggiunto di nuovo %n volte</numerusform>
         </translation>
     </message>
     <message>
@@ -32580,11 +32961,11 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>A note at the frame shown as you begin it</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Una nota nella cornice mostrata all&apos;inizio</translation>
     </message>
     <message>
         <source>at %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1</translation>
     </message>
 </context>
 <context>
@@ -32620,8 +33001,8 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message numerus="yes">
         <source>, %n frame(s) skipped (encoding fell behind)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>, %n frame saltati (la codifica è caduta in ritardo)</numerusform>
+            <numerusform>, %n frame saltati (la codifica è caduta in ritardo)</numerusform>
         </translation>
     </message>
     <message>
@@ -32635,8 +33016,8 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message numerus="yes">
         <source>; markers on port %1: %n received</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>; marcatori sulla porta %1: %n ricevuto</numerusform>
+            <numerusform>; marcatori sulla porta %1: %n ricevuto</numerusform>
         </translation>
     </message>
     <message>
@@ -32654,28 +33035,28 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message numerus="yes">
         <source>%n viewer(s) watching in a browser: %1 × %2</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n visualizzatori che osservano in un browser: %1 × %2</numerusform>
+            <numerusform>%n visualizzatori che osservano in un browser: %1 × %2</numerusform>
         </translation>
     </message>
     <message>
         <source>Waiting for viewers at %1 (%2 × %3)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">In attesa di visualizzatori a %1 (%2 × %3)</translation>
     </message>
     <message numerus="yes">
         <source>; %n note(s) received</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>; %n note ricevute</numerusform>
+            <numerusform>; %n note ricevute</numerusform>
         </translation>
     </message>
     <message>
         <source>, %1, up to %2 Mb/s each</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">, %1, fino a %2 Mb/s ciascuno</translation>
     </message>
     <message>
         <source>%1 at %2 × %3</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 a %2 × %3</translation>
     </message>
     <message>
         <source> (%1)</source>
@@ -32683,26 +33064,26 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>, </source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">, </translation>
     </message>
     <message numerus="yes">
         <source>, %n in HDR</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>, %n in HDR</numerusform>
+            <numerusform>, %n in HDR</numerusform>
         </translation>
     </message>
     <message>
         <source>; the link works until %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">; il collegamento funziona fino a %1</translation>
     </message>
     <message>
         <source>; the link&apos;s time is up: stop and start for a new one</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">; il collegamento è terminato: fermarsi e iniziare per un nuovo collegamento</translation>
     </message>
     <message>
         <source>expiry goes with a TURN relay&apos;s secret</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">scadenza va con il segreto di un relè Turn</translation>
     </message>
     <message>
         <source>%1: %2</source>
@@ -32711,36 +33092,36 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message numerus="yes">
         <source>, %n answer(s) of the relay&apos;s not signed with the login and not used</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>, %n risposte del relè non firmato con il login e non utilizzato</numerusform>
+            <numerusform>, %n risposte del relè non firmato con il login e non utilizzato</numerusform>
         </translation>
     </message>
     <message>
         <source>; through the relay: %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">; attraverso il relè: %1</translation>
     </message>
     <message>
         <source>; </source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">; </translation>
     </message>
     <message numerus="yes">
         <source>, %n not following the live picture</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>, %n non seguendo l&apos;immagine dal vivo</numerusform>
+            <numerusform>, %n non seguendo l&apos;immagine dal vivo</numerusform>
         </translation>
     </message>
     <message>
         <source>No browser review is running</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Nessuna revisione del browser è in esecuzione</translation>
     </message>
     <message>
         <source>No reviewer %1 is watching</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Nessun recensore %1 sta guardando</translation>
     </message>
     <message>
         <source>action is status, start, stop or bring_back</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">azione è stato, start, stop o reporta_back</translation>
     </message>
 </context>
 <context>
@@ -32895,79 +33276,79 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>The Program streamed live to reviewers elsewhere, with its sound and the timecode burnt in. They watch in Montage (File › Watch Remote Review…, which can send notes back as markers) or any player that reads SRT, such as FFmpeg&apos;s ffplay; or in any web browser, from a link to a page this computer serves, where they type notes and draw on the picture. Over SRT the stream is encrypted with the passphrase, and in a browser everything is (HTTPS and WebRTC). The passphrase is kept in Montage&apos;s settings on this computer.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Il programma è stato trasmesso in diretta ai recensori altrove, con il suo suono e il timecode bruciato. Guardano in Montage (File Hopher Review Remote..., che può inviare note indietro come marcatori) o qualsiasi lettore che legge SRT, come FFmpeg ffplay; o in qualsiasi browser web, da un link a una pagina che questo computer serve, dove digitano note e disegnare sulla foto. Oltre SRT il flusso è criptato con la passphrase, e in un browser tutto è (HTTPS e WebRTC). La passphrase è mantenuto in Montage impostazioni su questo computer.</translation>
     </message>
     <message>
         <source>In Montage or an SRT player</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">In Montaggio o un giocatore SRT</translation>
     </message>
     <message>
         <source>In any web browser</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">In qualsiasi browser web</translation>
     </message>
     <message>
         <source>Viewers watch:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Visualizzatori:</translation>
     </message>
     <message>
         <source>None: one Montage makes for this computer</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Nessuno: un Montaggio fa per questo computer</translation>
     </message>
     <message>
         <source>A certificate (PEM) for this computer&apos;s name, such as one from your own domain, so browsers trust the page without a warning. Without one, reviewers accept Montage&apos;s own once.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Un certificato (PEM) per il nome di questo computer, come uno dal proprio dominio, in modo che i browser fiducia la pagina senza un avvertimento. Senza uno, i recensori accettano Montage una volta.</translation>
     </message>
     <message>
         <source>Certificate:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Certificato:</translation>
     </message>
     <message>
         <source>The certificate&apos;s private key (PEM)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">La chiave privata del certificato (PEM)</translation>
     </message>
     <message>
         <source>Private key:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Chiave privata:</translation>
     </message>
     <message>
         <source>None (viewers on this network, or reaching this computer&apos;s port)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Nessuno (visitatori su questa rete, o raggiungere la porta di questo computer)</translation>
     </message>
     <message>
         <source>STUN and TURN servers that help viewers on other networks reach this computer, separated by spaces: stun:host:3478, turn:user:password@host:3478. None is used unless named here.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">I server STUN e TURN che aiutano gli spettatori su altre reti raggiungono questo computer, separati da spazi: storn:host:3478, turn:user:password@host:3478. Nessuno viene usato a meno che non sia stato nominato qui.</translation>
     </message>
     <message>
         <source>ICE servers:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Server ICE:</translation>
     </message>
     <message>
         <source>Viewers at once:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Visualizzatori in una sola volta:</translation>
     </message>
     <message>
         <source>H.264 (every browser)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">H.264 (ogni browser)</translation>
     </message>
     <message>
         <source>AV1, where the browser plays it</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">AV1, dove il browser lo riproduce</translation>
     </message>
     <message>
         <source>HEVC, where the browser plays it</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">HEVC, dove il browser lo riproduce</translation>
     </message>
     <message>
         <source>https://0.0.0.0:8443 serves the page on every network address of this computer; the picture goes out over UDP on the same port number</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">https://0.0.0.0:8443 serve la pagina su ogni indirizzo di rete di questo computer; l&apos;immagine passa sopra UDP sullo stesso numero di porta</translation>
     </message>
     <message>
         <source>Reviewers open %1 in a web browser and give the passphrase %2. Notes and drawings they add come back as markers at the frame they saw.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">I revisori aprono %1 in un browser web e danno la passphrase %2. Note e disegni che aggiungono tornano come marcatori nella cornice che hanno visto.</translation>
     </message>
     <message>
         <source> The browser warns about Montage&apos;s own certificate the first time: they go on to the page.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished"> Il browser avverte il certificato di Montage la prima volta: vanno sulla pagina.</translation>
     </message>
     <message>
         <source>None</source>
@@ -32975,122 +33356,122 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>TURN relay:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Relè Turn:</translation>
     </message>
     <message>
         <source>User name</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Nome utente</translation>
     </message>
     <message>
         <source>Password</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Password</translation>
     </message>
     <message>
         <source>Relay login:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Accesso al collegamento:</translation>
     </message>
     <message>
         <source>Everything through the relay (never directly)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Tutto attraverso il relè (mai direttamente)</translation>
     </message>
     <message>
         <source>Full, half and quarter size</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Dimensione totale, mezza e quarti</translation>
     </message>
     <message>
         <source>Full and half size</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Dimensione totale e mezza</translation>
     </message>
     <message>
         <source>Full size only</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Solo a grandezza naturale</translation>
     </message>
     <message>
         <source>The picture encoded at each size at once; each viewer is moved between them as their own connection allows</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">L&apos;immagine codificata in ogni dimensione in una sola volta; ogni visualizzatore viene spostato tra di loro come la propria connessione permette</translation>
     </message>
     <message>
         <source>Sizes:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Dimensioni:</translation>
     </message>
     <message>
         <source>HDR to browsers that show it (SDR to the rest)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">HDR ai browser che lo mostrano (SDR al resto)</translation>
     </message>
     <message>
         <source>An HDR sequence (PQ or HLG) goes as 10-bit HDR to browsers that say they decode it, and tone mapped to Rec. 709 as the viewer shows it to the rest</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Una sequenza HDR (PQ o HLG) va come HDR a 10 bit per i browser che dicono che lo decodificano, e tono mappato a Rec. 709 come il visualizzatore mostra al resto</translation>
     </message>
     <message>
         <source>VP9, where the browser plays it</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">VP9, dove il browser lo riproduce</translation>
     </message>
     <message>
         <source> Their pictures go through the relay %1, never directly.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished"> Le loro immagini passano attraverso il relè %1, mai direttamente.</translation>
     </message>
     <message>
         <source> Their browsers are given the relay %1 for when nothing gets through directly.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished"> I loro browser vengono dati il relè %1 per quando nulla passa direttamente.</translation>
     </message>
     <message>
         <source> From another network they need TCP and UDP port %1 forwarded here, or a TURN relay or ICE server named above.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished"> Da un&apos; altra rete hanno bisogno di TCP e UDP %1 inoltrati qui, o un relè TURN o un server ICE sopra indicato.</translation>
     </message>
     <message>
         <source>In place of a login</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Al posto di un login</translation>
     </message>
     <message>
         <source>Link works for 1 hour</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Link funziona per 1 ora</translation>
     </message>
     <message>
         <source>Link works for 8 hours</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Link funziona per 8 ore</translation>
     </message>
     <message>
         <source>Link works for 1 day</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Link funziona per 1 giorno</translation>
     </message>
     <message>
         <source>Link works for 1 week</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Link funziona per 1 settimana</translation>
     </message>
     <message>
         <source>Link works for 30 days</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Link funziona per 30 giorni</translation>
     </message>
     <message numerus="yes">
         <source>Link works for %n second(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Il collegamento funziona per %n secondi</numerusform>
+            <numerusform>Il collegamento funziona per %n secondi</numerusform>
         </translation>
     </message>
     <message>
         <source>Relay secret:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Segreto di collegamento:</translation>
     </message>
     <message>
         <source>The secret your relay shares with Montage, for a relay set to make its logins from a shared secret. Each review then has a login of its own, which reviewers&apos; pages are given instead of one that lasts, and the review link and that login end after the time chosen: nobody new gets in, and anyone still watching is told the link has expired.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Il segreto che il tuo relè condivide con Montage, per un relè impostato per effettuare i suoi login da un segreto condiviso. Ogni recensione ha poi un login proprio, che le pagine dei recensori sono date invece di uno che dura, e il link di revisione e che il login termina dopo il tempo scelto: nessuno nuovo entra, e chiunque ancora guarda viene detto che il link è scaduto.</translation>
     </message>
     <message>
         <source>A TURN relay you run (turn:host:3478, turn:host:3478?transport=tcp over TCP, or turns:host:5349 over TLS; an IPv6 address goes in square brackets), for viewers whose networks let nothing through directly. Reviewers&apos; pages are given it, with its user name and password, once they give the passphrase.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Un relè TURN che si esegue (turn:host:3478, turn:host:3478?transport=tcp su TCP, o turn:host:5349 su TLS; un indirizzo IPv6 va tra parentesi quadrate), per i telespettatori le cui reti non lasciano nulla attraverso direttamente. Le pagine dei revisori vengono date, con il nome utente e la password, una volta che danno la passphrase.</translation>
     </message>
     <message>
         <source>Checked against this computer&apos;s trusted certificates</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Controllato con i certificati di fiducia di questo computer</translation>
     </message>
     <message>
         <source>For a relay reached over TLS (turns:) with a certificate of its own making: the certificate&apos;s SHA-256 fingerprint. Montage then takes that certificate and no other, whoever signed it.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Per un relè raggiunto su TLS (giri:) con un certificato di sua produzione: il certificato SHA-256 impronta del certificato. Montage poi prende quel certificato e nessun altro, chiunque lo abbia firmato.</translation>
     </message>
     <message>
         <source>Relay certificate:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Certificato di collegamento:</translation>
     </message>
     <message>
         <source>Reviewer</source>
@@ -33098,7 +33479,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Watching</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Osservare</translation>
     </message>
     <message>
         <source>Picture</source>
@@ -33106,46 +33487,46 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Bring Everyone Back</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Riporta tutti indietro</translation>
     </message>
     <message>
         <source>Every reviewer holding a frame, or away from the page, is shown the live picture again; a note they are writing stays on its frame</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ogni recensore che tiene una cornice, o lontano dalla pagina, viene mostrato di nuovo l&apos;immagine dal vivo; una nota che stanno scrivendo rimane sulla sua cornice</translation>
     </message>
     <message>
         <source>Another player</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Un altro giocatore</translation>
     </message>
     <message>
         <source>Following</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">A seguito</translation>
     </message>
     <message numerus="yes">
         <source> for %n s</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform> per %n s</numerusform>
+            <numerusform> per %n s</numerusform>
         </translation>
     </message>
     <message>
         <source>Away: the page is hidden</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Via: la pagina è nascosta</translation>
     </message>
     <message>
         <source>Away: the picture is scrolled out of view</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Lontano: il quadro è scorrevole fuori vista</translation>
     </message>
     <message>
         <source>Holding a frame</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Tenere un telaio</translation>
     </message>
     <message>
         <source>Holding %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Azienda %1</translation>
     </message>
     <message>
         <source>%1 × %2</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 × %2</translation>
     </message>
     <message>
         <source>HDR</source>
@@ -33153,11 +33534,11 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Bring Back</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Riporta indietro</translation>
     </message>
     <message>
         <source>Show this reviewer the live picture again</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Mostra di nuovo a questo recensore la foto dal vivo</translation>
     </message>
 </context>
 <context>
@@ -33228,7 +33609,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message>
         <source>A folder every computer reaches (a network share); start a render node on each with
 montage-cli node &lt;folder&gt;</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Una cartella che ogni computer raggiunge (una condivisione di rete); avviare un nodo di rendering su ciascuno con un nodo montage-cli &lt;folder&gt;</translation>
     </message>
     <message>
         <source>Farm Job</source>
@@ -33305,8 +33686,8 @@ montage-cli node &lt;folder&gt;</source>
     <message numerus="yes">
         <source>%n node(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n nodi</numerusform>
+            <numerusform>%n nodi</numerusform>
         </translation>
     </message>
     <message>
@@ -33323,54 +33704,54 @@ montage-cli node &lt;folder&gt;</source>
     </message>
     <message>
         <source>Whole</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Intero</translation>
     </message>
     <message>
         <source> segments</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished"> segmenti</translation>
     </message>
     <message>
         <source>Split a job sent to the farm into segments (at cuts near equal lengths) that several nodes
 render at once, then one joins: ProRes, DNxHR and FFV1 frame for frame, H.264, H.265 and AV1
 with rate control per segment, and image sequences. The sound is rendered once, by the node that joins.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Dividere un lavoro inviato alla fattoria in segmenti (a tagli di lunghezza uguale) che diversi nodi rendono in una volta, poi si unisce: ProRes, DNxHR e FFV1 frame per frame, H.264, H.265 e AV1 con controllo della velocità per segmento, e sequenze di immagini. Il suono è reso una volta, dal nodo che si unisce.</translation>
     </message>
     <message>
         <source>Cancel Job</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Annulla lavoro</translation>
     </message>
     <message>
         <source>Stop the picked job (the others go on), or set a waiting one aside</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Fermare il lavoro scelto (gli altri vanno avanti), o mettere uno in attesa da parte</translation>
     </message>
     <message>
         <source>Render </source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Render </translation>
     </message>
     <message>
         <source> at once</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished"> subito</translation>
     </message>
     <message>
         <source>How many jobs render side by side (each with its own progress and cancel); also how many
 background calls MCP runs at once</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Quanti lavori rende insieme (ciascuno con il proprio progresso e annullare); anche quanti background chiama MCP esegue in una volta</translation>
     </message>
     <message>
         <source>Waiting (stopped part way: renders again)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">In attesa (fermata in parte: rende di nuovo)</translation>
     </message>
     <message>
         <source>Background Task</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Attività di background</translation>
     </message>
     <message>
         <source>Pause</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Pausa</translation>
     </message>
     <message>
         <source>Hold the picked task where it is, or let it go on</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Tenere il compito scelto dove si trova, o lasciarlo andare</translation>
     </message>
     <message>
         <source>Move Up</source>
@@ -33378,23 +33759,23 @@ background calls MCP runs at once</source>
     </message>
     <message>
         <source>Run the picked waiting task before the one above it</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Eseguire il raccolto compito di attesa prima di quello sopra esso</translation>
     </message>
     <message>
         <source>Stop Task</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ferma attività</translation>
     </message>
     <message>
         <source>Stop the picked task: nothing is changed</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ferma l&apos;attività selezionata: non cambia nulla</translation>
     </message>
     <message>
         <source>Apply Result</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Applica risultato</translation>
     </message>
     <message>
         <source>A result kept because the project changed while its task ran: apply it now, as one undo step</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Un risultato mantenuto perché il progetto è cambiato mentre il suo compito è stato eseguito: applicalo ora, come un passo di annullamento</translation>
     </message>
     <message>
         <source>Discard</source>
@@ -33402,27 +33783,56 @@ background calls MCP runs at once</source>
     </message>
     <message>
         <source>Set the picked result aside</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Imposta il risultato scelto da parte</translation>
     </message>
     <message>
         <source>The result could not be applied to the project as it is now</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Il risultato non può essere applicato al progetto come è ora</translation>
     </message>
     <message>
         <source>Result kept: %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Risultato mantenuto: %1</translation>
     </message>
     <message>
         <source>Paused at %1%</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">In pausa a %1%</translation>
     </message>
     <message>
         <source>%1%</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1%</translation>
     </message>
     <message>
         <source>Resume</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Riprendi</translation>
+    </message>
+    <message>
+        <source>Farm Server…</source>
+        <translation type="unfinished">Server di fattoria…</translation>
+    </message>
+    <message>
+        <source>A farm server&apos;s job database on the local network, started on one computer with
+montage-cli farm-server --database FILE, which prints its address with its key</source>
+        <translation type="unfinished">Il database di lavoro di un server di fattoria sulla rete locale, è stato avviato su un computer con un server di fattoria di Montage-cli --database FILE, che stampa il suo indirizzo con la sua chiave</translation>
+    </message>
+    <message>
+        <source>Render Farm Server</source>
+        <translation type="unfinished">Server Render Farm</translation>
+    </message>
+    <message>
+        <source>The farm server&apos;s address (montage-farm://KEY@host:port):</source>
+        <translation type="unfinished">Indirizzo del server aziendale (montage-farm://KEY@host:port):</translation>
+    </message>
+    <message>
+        <source>A farm server&apos;s address starts with montage-farm://</source>
+        <translation type="unfinished">L&apos;indirizzo del server di un&apos;azienda inizia con Montage-farm://</translation>
+    </message>
+    <message>
+        <source>Farm server: %1</source>
+        <translation type="unfinished">Server di fattoria: %1</translation>
+    </message>
+    <message>
+        <source>Waiting: %1</source>
+        <translation type="unfinished">In attesa: %1</translation>
     </message>
 </context>
 <context>
@@ -33506,8 +33916,8 @@ background calls MCP runs at once</source>
     <message numerus="yes">
         <source>%n frame(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n quadri</numerusform>
+            <numerusform>%n quadri</numerusform>
         </translation>
     </message>
     <message>
@@ -33618,11 +34028,11 @@ background calls MCP runs at once</source>
     <name>montage::SampleProject</name>
     <message>
         <source>Morning</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Buongiorno</translation>
     </message>
     <message>
         <source>Snowfall</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Neve</translation>
     </message>
     <message>
         <source>Sparks</source>
@@ -33630,19 +34040,19 @@ background calls MCP runs at once</source>
     </message>
     <message>
         <source>The shot %1 could not be made: %2</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Impossibile fare il colpo %1: %2</translation>
     </message>
     <message>
         <source>%1 could not be written</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 non può essere scritto</translation>
     </message>
     <message>
         <source>%1 could not be made</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Impossibile effettuare %1</translation>
     </message>
     <message>
         <source>The shot %1 could not be read back</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Il colpo %1 non può essere riletto</translation>
     </message>
     <message>
         <source>Stopped</source>
@@ -33650,15 +34060,15 @@ background calls MCP runs at once</source>
     </message>
     <message>
         <source>Music bed</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Letto musicale</translation>
     </message>
     <message>
         <source>Sample cut</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Taglio del campione</translation>
     </message>
     <message>
         <source>A day in colour</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Una giornata a colori</translation>
     </message>
 </context>
 <context>
@@ -33669,7 +34079,7 @@ background calls MCP runs at once</source>
     </message>
     <message>
         <source>MIDI:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">MIDI:</translation>
     </message>
     <message>
         <source>None</source>
@@ -33677,15 +34087,15 @@ background calls MCP runs at once</source>
     </message>
     <message>
         <source>Computer keys</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Chiavi per computer</translation>
     </message>
     <message>
         <source>Z to M play C3 to B3 (S, D, G, H, J the sharps); Q to P play C4 to E5</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Da Z a M giocare da C3 a B3 (S, D, G, H, J i nicchie); da Q a P giocare da C4 a E5</translation>
     </message>
     <message>
         <source>Velocity:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Velocità:</translation>
     </message>
     <message>
         <source>Key</source>
@@ -33697,7 +34107,7 @@ background calls MCP runs at once</source>
     </message>
     <message>
         <source>Sounds</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Suoni</translation>
     </message>
     <message>
         <source>Gain (dB)</source>
@@ -33705,15 +34115,15 @@ background calls MCP runs at once</source>
     </message>
     <message>
         <source>Attack (s)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Attacco (i)</translation>
     </message>
     <message>
         <source>Release (s)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Rilascio (i)</translation>
     </message>
     <message>
         <source>One-shot</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Un colpo solo</translation>
     </message>
     <message>
         <source>Choke</source>
@@ -33721,23 +34131,23 @@ background calls MCP runs at once</source>
     </message>
     <message>
         <source>Pitch ±</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Pitch ±</translation>
     </message>
     <message>
         <source>Level ±</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Livello ±</translation>
     </message>
     <message>
         <source>Add Sounds…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Aggiungi suoni…</translation>
     </message>
     <message>
         <source>Split by Onsets…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Dividi per Onset…</translation>
     </message>
     <message>
         <source>Cut a recording of hits onto successive keys from the one selected</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Taglia una registrazione dei risultati su tasti successivi da quello selezionato</translation>
     </message>
     <message>
         <source>Remove</source>
@@ -33749,81 +34159,81 @@ background calls MCP runs at once</source>
     </message>
     <message>
         <source>Voice Again</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ancora voce</translation>
     </message>
     <message>
         <source>Render the pass&apos;s notes again through the slots as they are now</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Rendere le note del pass di nuovo attraverso le slot come sono ora</translation>
     </message>
     <message>
         <source>Add Sounds</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Aggiungi suoni</translation>
     </message>
     <message>
         <source>Sounds (*.wav *.aif *.aiff *.flac *.mp3 *.ogg *.m4a *.caf);;All files (*)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Suoni (*.wav *.aif *.aiff *.flac *.mp3 *.ogg *.m4a *.caf);;Tutti i file (*)</translation>
     </message>
     <message>
         <source>Split by Onsets</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Dividi per preset</translation>
     </message>
     <message>
         <source>Remove Sampler Slot</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Rimuovi la Fessura di Sampler</translation>
     </message>
     <message>
         <source>Not found: %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Non trovato: %1</translation>
     </message>
     <message>
         <source>%1 (%2 notes)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 (%2 note)</translation>
     </message>
     <message>
         <source>Sampler Slot</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Slot Sampler</translation>
     </message>
     <message>
         <source>Add Sampler Sounds</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Aggiungi suoni del sampler</translation>
     </message>
     <message>
         <source>Cannot read %1: %2</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Impossibile leggere %1: %2</translation>
     </message>
     <message numerus="yes">
         <source>%n hit(s) on keys from %1</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n risultati su tasti da %1</numerusform>
+            <numerusform>%n risultati su tasti da %1</numerusform>
         </translation>
     </message>
     <message>
         <source>Record Sampler Pass</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Pass Sampler record</translation>
     </message>
     <message numerus="yes">
         <source>%n note(s) recorded to %1</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n note registrate a %1</numerusform>
+            <numerusform>%n note registrate a %1</numerusform>
         </translation>
     </message>
     <message>
         <source>Voice Pass Again</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Passaggio vocale di nuovo</translation>
     </message>
     <message>
         <source>No MIDI input %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Nessun input MIDI %1</translation>
     </message>
     <message>
         <source>Cannot open %1: %2</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Impossibile aprire %1: %2</translation>
     </message>
     <message>
         <source>Velocity Curve</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Curva di velocità</translation>
     </message>
     <message>
         <source>Output</source>
@@ -33831,75 +34241,75 @@ background calls MCP runs at once</source>
     </message>
     <message>
         <source>One Clip a Hit</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Un clip a colpo</translation>
     </message>
     <message>
         <source>Place each pass recorded as a clip for each note, cut where the next note falls</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Posizionare ogni passaggio registrato come clip per ogni nota, tagliare dove la nota successiva cade</translation>
     </message>
     <message>
         <source>Sampler: One Clip a Hit</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Sampler: un clip a colpo</translation>
     </message>
     <message>
         <source>As Played</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Come riprodotta</translation>
     </message>
     <message>
         <source>Soft</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Morbido</translation>
     </message>
     <message>
         <source>Hard</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Difficile</translation>
     </message>
     <message>
         <source>Drawn</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Tracciato</translation>
     </message>
     <message>
         <source>Drawn through %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Disegna attraverso %1</translation>
     </message>
     <message>
         <source>This Track</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Questa traccia</translation>
     </message>
     <message>
         <source>The selected slot&apos;s velocity curve: press to add a point, drag to move one, double-click to remove one</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">La curva di velocità dello slot selezionato: premere per aggiungere un punto, trascinare per muoverne uno, fare doppio clic per rimuoverne uno</translation>
     </message>
     <message>
         <source>Clock:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Orologio:</translation>
     </message>
     <message>
         <source>Tempo</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Tempo</translation>
     </message>
     <message>
         <source>MIDI Clock</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Orologio MIDI</translation>
     </message>
     <message>
         <source>What slots set to play on the beat follow: a tempo from the sequence&apos;s start, or the MIDI input&apos;s clock</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Seguono le slot impostate per giocare sul ritmo: un tempo dall&apos;inizio della sequenza, o l&apos;orologio dell&apos;ingresso MIDI</translation>
     </message>
     <message>
         <source> BPM</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished"> BPM</translation>
     </message>
     <message>
         <source>Device Out</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Dispositivo fuori</translation>
     </message>
     <message>
         <source>On the Beat</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Sul Beat</translation>
     </message>
     <message>
         <source>Sampler Clock</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Orologio Sampler</translation>
     </message>
     <message>
         <source>Mix</source>
@@ -33907,11 +34317,11 @@ background calls MCP runs at once</source>
     </message>
     <message>
         <source>Out %1-%2</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Esci %1-%2</translation>
     </message>
     <message>
         <source>1/16</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">1/16</translation>
     </message>
     <message>
         <source>1/8</source>
@@ -33919,87 +34329,87 @@ background calls MCP runs at once</source>
     </message>
     <message>
         <source>Beat</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Batti</translation>
     </message>
     <message>
         <source>2 Beats</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">2 battiti</translation>
     </message>
     <message>
         <source>Bar of 4</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Barra da 4</translation>
     </message>
     <message>
         <source>%1 Beats</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 batte</translation>
     </message>
 </context>
 <context>
     <name>montage::SceneViewPanel</name>
     <message>
         <source>What is seen through the same kind of camera is in one scene: the scene&apos;s camera, a solve, or a file&apos;s camera</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ciò che si vede attraverso lo stesso tipo di fotocamera è in una scena: la fotocamera della scena, una soluzione, o la fotocamera di un file</translation>
     </message>
     <message>
         <source>Frame all</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Incornicia tutto</translation>
     </message>
     <message>
         <source>Aim the view at everything in the scene (F)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Mira alla vista su tutto ciò che c&apos;è nella scena (F)</translation>
     </message>
     <message>
         <source>Drag to orbit, middle-drag or Alt-drag to pan, scroll to zoom; drag an item to move it (Shift: along the ground)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Trascina in orbita, trascinare in mezzo o Alt-trascinare in pan, scorrere verso lo zoom; trascinare un elemento per spostarlo (Maiusc: lungo il terreno)</translation>
     </message>
     <message>
         <source>The scene&apos;s camera</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">La fotocamera della scena</translation>
     </message>
     <message>
         <source>The solve on V%1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">La risoluzione su V%1</translation>
     </message>
     <message>
         <source>The camera in %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">La fotocamera in %1</translation>
     </message>
     <message>
         <source>Nothing in 3D here: add a 3D Layer, a 3D Model or a Camera, or solve a camera with the 3D Camera Tracker</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Qui non c&apos;è niente in 3D: aggiungere un livello 3D, un modello 3D o una fotocamera, o risolvere una fotocamera con il 3D Camera Tracker</translation>
     </message>
     <message numerus="yes">
         <source>%n solved point(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n punti risolti</numerusform>
+            <numerusform>%n punti risolti</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>%n item(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n elementi</numerusform>
+            <numerusform>%n elementi</numerusform>
         </translation>
     </message>
     <message>
         <source>Move in the 3D scene</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Spostarsi nella scena 3D</translation>
     </message>
     <message>
         <source>It cannot be moved there</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Non può essere spostato lì</translation>
     </message>
 </context>
 <context>
     <name>montage::ScopeGrading</name>
     <message>
         <source>No clip at the playhead to grade</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Nessun clip alla playhead per il voto</translation>
     </message>
     <message>
         <source>Grade on the Scopes</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Grado di applicazione</translation>
     </message>
 </context>
 <context>
@@ -34153,7 +34563,7 @@ works on, in its working space; read when the playhead stops</source>
         <source>Drag a trace up or down to grade it: lift in the shadows, gamma in the mid-tones, gain in the highlights
 (the waveform moves all three channels, a parade panel its own); drag on the vectorscope to move the colour
 wheel of the colours pressed. Escape gives a drag up.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Trascina una traccia in alto o in basso per classificarla: sollevare nelle ombre, gamma in mezzo-toni, guadagnare nei punti salienti (la forma d&apos;onda muove tutti e tre i canali, un pannello di parata a sé); trascinare sul vettore per spostare la ruota di colore dei colori pressati. Fuga dà un trascinamento.</translation>
     </message>
 </context>
 <context>
@@ -34268,7 +34678,7 @@ wheel of the colours pressed. Escape gives a drag up.</source>
     </message>
     <message>
         <source>Install Packages</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Installa i pacchetti</translation>
     </message>
     <message>
         <source>%1 needs these Python packages, installed into an environment of its own (the computer&apos;s Python and other scripts are left as they are):
@@ -34276,7 +34686,7 @@ wheel of the colours pressed. Escape gives a drag up.</source>
 %2
 
 Install them now?</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 ha bisogno di questi pacchetti Python, installati in un ambiente proprio (il Python del computer e altri script sono lasciati così come sono): %2 Installarli ora?</translation>
     </message>
 </context>
 <context>
@@ -34320,8 +34730,8 @@ Neither did I.</source>
     <message numerus="yes">
         <source>The %n clip(s) selected in the bin</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Le clip %n selezionate nel cestino</numerusform>
+            <numerusform>Le clip %n selezionate nel cestino</numerusform>
         </translation>
     </message>
     <message>
@@ -34387,8 +34797,8 @@ Neither did I.</source>
     <message numerus="yes">
         <source>  (%n extra word(s))</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>  (%n parole extra)</numerusform>
+            <numerusform>  (%n parole extra)</numerusform>
         </translation>
     </message>
     <message>
@@ -34402,8 +34812,8 @@ Neither did I.</source>
     <message numerus="yes">
         <source>Found %1 of %n line(s).</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Trovato %1 delle righe %n.</numerusform>
+            <numerusform>Trovato %1 delle righe %n.</numerusform>
         </translation>
     </message>
 </context>
@@ -34411,7 +34821,7 @@ Neither did I.</source>
     <name>montage::ScriptTwoUpView</name>
     <message>
         <source>Two-Up</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Due-up</translation>
     </message>
     <message>
         <source>Play</source>
@@ -34419,11 +34829,11 @@ Neither did I.</source>
     </message>
     <message>
         <source>Sound: Left</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Suono: a sinistra</translation>
     </message>
     <message>
         <source>Which take is heard</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Che si sente</translation>
     </message>
     <message>
         <source>Close</source>
@@ -34431,7 +34841,7 @@ Neither did I.</source>
     </message>
     <message>
         <source>Sound: Right</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Suono: giusto</translation>
     </message>
     <message>
         <source>Stop</source>
@@ -34442,11 +34852,11 @@ Neither did I.</source>
     <name>montage::SelfTestDialog</name>
     <message>
         <source>Hardware Self-Test</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Self-Test hardware</translation>
     </message>
     <message>
         <source>Measures what this computer does with Montage: how fast each codec plays at the size chosen, what the HDR viewer shows on this display, the audio device&apos;s round trip and the control surfaces found. The report can be saved and attached to an issue.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Misura ciò che questo computer fa con Montage: quanto velocemente ogni codec gioca alla dimensione scelta, cosa mostra il visualizzatore HDR su questo display, il viaggio rotondo del dispositivo audio e le superfici di controllo trovate. Il report può essere salvato e collegato a un problema.</translation>
     </message>
     <message>
         <source>UHD (3840 x 2160)</source>
@@ -34458,27 +34868,27 @@ Neither did I.</source>
     </message>
     <message>
         <source>Playback of each codec</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Riproduzione di ogni codec</translation>
     </message>
     <message>
         <source>Audio round trip</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Viaggio audio rotondo</translation>
     </message>
     <message>
         <source>Send a click to measure it (connect output 1 to input 1 with a cable first)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Inviare un clic per misurarlo (connettere l&apos;uscita 1 all&apos;ingresso 1 con un cavo prima)</translation>
     </message>
     <message>
         <source>Control surfaces</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Superfici di controllo</translation>
     </message>
     <message>
         <source>Picture size:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Dimensione immagine:</translation>
     </message>
     <message>
         <source>Measure:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Misura:</translation>
     </message>
     <message>
         <source>Run</source>
@@ -34490,7 +34900,7 @@ Neither did I.</source>
     </message>
     <message>
         <source>Save Report…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Salva report…</translation>
     </message>
     <message>
         <source>Copy</source>
@@ -34502,43 +34912,43 @@ Neither did I.</source>
     </message>
     <message>
         <source>Save Self-Test Report</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Salva il report di test automatico</translation>
     </message>
     <message>
         <source>Text files (*.txt)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">File di testo (*.txt)</translation>
     </message>
     <message>
         <source>Report saved to %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Segnala salvato a %1</translation>
     </message>
     <message>
         <source>Starting</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Inizio</translation>
     </message>
     <message>
         <source>Stopping</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Fermata</translation>
     </message>
     <message>
         <source>Playing the %1 clip in a Program monitor</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Riproduce il clip %1 in un monitor del programma</translation>
     </message>
     <message>
         <source>Measuring the audio round trip</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Misurare il viaggio audio rotondo</translation>
     </message>
     <message>
         <source>Looking for control surfaces</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Cercando superfici di controllo</translation>
     </message>
     <message>
         <source>Asking the HDR viewer what it shows</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Chiedere al visualizzatore HDR cosa mostra</translation>
     </message>
     <message>
         <source>Montage HDR check</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Controllo HDR del montaggio</translation>
     </message>
     <message>
         <source>Stopped</source>
@@ -34924,44 +35334,44 @@ View › Stereo 3D chooses what the viewer shows; exports are side by side unles
     </message>
     <message>
         <source>Centre %1 dB</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Centro %1 dB</translation>
     </message>
     <message>
         <source>Centre off</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Centro</translation>
     </message>
     <message>
         <source>Surrounds %1 dB</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Circonda %1 dB</translation>
     </message>
     <message>
         <source>Surrounds off</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Dintorni</translation>
     </message>
     <message>
         <source>Downmix not stated</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Downmix non dichiarato</translation>
     </message>
     <message>
         <source>Lo/Ro preferred</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Lo/Ro preferita</translation>
     </message>
     <message>
         <source>Lt/Rt preferred</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Preferito Tenente/Tro</translation>
     </message>
     <message>
         <source>How a surround mix folds down to stereo: as Montage plays it in stereo, and as AC-3 and E-AC-3
 exports tell decoders to (with the downmix a decoder should prefer)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Come un mix surround si piega verso il basso per stereo: come Montage lo riproduce in stereo, e come AC-3 e E-AC-3 le esportazioni dire decoder a (con il downmix un decoder dovrebbe preferire)</translation>
     </message>
     <message>
         <source>Stereo downmix:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Stereo downmix:</translation>
     </message>
     <message>
         <source>Mix level not stated</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Livello di miscela non indicato</translation>
     </message>
     <message>
         <source> dB SPL</source>
@@ -34969,40 +35379,40 @@ exports tell decoders to (with the downmix a decoder should prefer)</source>
     </message>
     <message>
         <source>Room not stated</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Camera non dichiarata</translation>
     </message>
     <message>
         <source>Large room (dubbing stage)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Grande stanza (palestra)</translation>
     </message>
     <message>
         <source>Small room (flat monitor)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Piccola stanza (monitoraggio piatto)</translation>
     </message>
     <message>
         <source>Stated in AC-3 and E-AC-3 exports: the peak level the mix was monitored at, and the room it was mixed in</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Indicato nelle esportazioni di AC-3 e E-AC-3: il livello di picco in cui la miscela è stata controllata e la stanza in cui è stata mista</translation>
     </message>
     <message>
         <source>Production:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Produzione:</translation>
     </message>
     <message>
         <source>The shutter new transforms, Motion Blurs and titles&apos; letters are blurred through, in degrees
 of a frame (180° is open for half of it)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">L&apos;otturatore nuovo trasforma, Motion Sfoca e le lettere dei titoli sono sfocate attraverso, in gradi di un fotogramma (180° è aperto per la metà di esso)</translation>
     </message>
     <message>
         <source>Shutter angle:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Angolo di sfiato:</translation>
     </message>
     <message>
         <source>Ambisonics (fourth order, 25 channels)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ambisonics (quarto ordine, 25 canali)</translation>
     </message>
     <message>
         <source>Ambisonics (fifth order, 36 channels)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ambisonics (quinto ordine, 36 canali)</translation>
     </message>
 </context>
 <context>
@@ -35082,8 +35492,8 @@ of a frame (180° is open for half of it)</source>
     <message numerus="yes">
         <source>%1 of %n recording(s) transcribed.</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%1 delle registrazioni %n trascritte.</numerusform>
+            <numerusform>%1 delle registrazioni %n trascritte.</numerusform>
         </translation>
     </message>
     <message>
@@ -35097,8 +35507,8 @@ of a frame (180° is open for half of it)</source>
     <message numerus="yes">
         <source>%1 of %n recording(s) indexed for their sound.</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%1 di %n registrazioni indicizzate per il loro suono.</numerusform>
+            <numerusform>%1 di %n registrazioni indicizzate per il loro suono.</numerusform>
         </translation>
     </message>
     <message>
@@ -35112,8 +35522,8 @@ of a frame (180° is open for half of it)</source>
     <message numerus="yes">
         <source>%1 of %n video(s) indexed.</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%1 di %n video indicizzati.</numerusform>
+            <numerusform>%1 di %n video indicizzati.</numerusform>
         </translation>
     </message>
     <message>
@@ -35141,23 +35551,23 @@ of a frame (180° is open for half of it)</source>
     </message>
     <message>
         <source>Looking through media for ideas</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Cercare attraverso i media per idee</translation>
     </message>
     <message>
         <source>Turns what is said into words, for ideas that tell the story.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Trasforma ciò che si dice in parole, per idee che raccontano la storia.</translation>
     </message>
     <message>
         <source>Describes each shot in a sentence, for themes and titles.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Descrive ogni scatto in una frase, per temi e titoli.</translation>
     </message>
     <message>
         <source>Finds shots by what they show, for ideas on one theme.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Trova scatti da quello che mostrano, per idee su un tema.</translation>
     </message>
     <message>
         <source>Names ideas and suggests themes in words.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Nomi idee e suggerisce temi a parole.</translation>
     </message>
 </context>
 <context>
@@ -35168,15 +35578,15 @@ of a frame (180° is open for half of it)</source>
     </message>
     <message>
         <source>Save the video as a file for a phone, a wide screen or a square frame</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Salva il video come file per un telefono, un ampio schermo o un quadro quadrato</translation>
     </message>
     <message>
         <source>Phone (vertical)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Telefono (verticale)</translation>
     </message>
     <message>
         <source>Widescreen</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Widescreen</translation>
     </message>
     <message>
         <source>Square</source>
@@ -35184,39 +35594,39 @@ of a frame (180° is open for half of it)</source>
     </message>
     <message>
         <source>A tall 9:16 video, framed round each shot&apos;s subject</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Un video alto 9:16, incorniciato intorno al soggetto di ogni scatto</translation>
     </message>
     <message>
         <source>A wide 16:9 video</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Un video ampio 16:9</translation>
     </message>
     <message>
         <source>A square 1:1 video, framed round each shot&apos;s subject</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Un video quadrato 1:1, incorniciato attorno al soggetto di ogni scatto</translation>
     </message>
     <message>
         <source>There is nothing in the story to export yet</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Non c&apos;è ancora niente da esportare nella storia</translation>
     </message>
     <message>
         <source>Save the video</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Salva il video</translation>
     </message>
     <message>
         <source>Video (*.mp4)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Video (*.mp4)</translation>
     </message>
     <message>
         <source>Saving the video...</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Salvare il video...</translation>
     </message>
     <message>
         <source>The video could not be saved</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Impossibile salvare il video</translation>
     </message>
     <message>
         <source>The video could not be saved: %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Il video non può essere salvato: %1</translation>
     </message>
     <message>
         <source>Saved %1</source>
@@ -35235,23 +35645,23 @@ of a frame (180° is open for half of it)</source>
     <name>montage::SimpleMode</name>
     <message>
         <source>&amp;View</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Vista</translation>
     </message>
     <message>
         <source>&amp;Simple Mode</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Modalità semplice</translation>
     </message>
     <message>
         <source>Simple: your media, a player, the story row and ideas. Full: every panel and command.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Semplice: i tuoi media, un lettore, la fila di storie e idee. Completo: ogni pannello e comando.</translation>
     </message>
     <message>
         <source>Simple or Full mode</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Modalità semplice o completa</translation>
     </message>
     <message>
         <source>Simple</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Semplice</translation>
     </message>
     <message>
         <source>Full</source>
@@ -35259,39 +35669,39 @@ of a frame (180° is open for half of it)</source>
     </message>
     <message>
         <source>Simple mode</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Modalità semplice</translation>
     </message>
     <message>
         <source>Full mode</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Modalità completa</translation>
     </message>
     <message>
         <source>Your media, a player, the story row and ideas</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">I tuoi media, un lettore, la storia fila e idee</translation>
     </message>
     <message>
         <source>Every panel and command</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ogni pannello e ogni comando</translation>
     </message>
     <message>
         <source>How would you like to start? You can switch at any time at the top right.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Come vuoi iniziare? Puoi cambiare in qualsiasi momento in alto a destra.</translation>
     </message>
     <message>
         <source>Just want to make a video?</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Vuoi solo fare un video?</translation>
     </message>
     <message>
         <source>Simple: your media, a player, the story row and ideas</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Semplice: i tuoi media, un lettore, la storia fila e idee</translation>
     </message>
     <message>
         <source>I know editing</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">So come si monta</translation>
     </message>
     <message>
         <source>Full: every panel and command</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Completo: ogni pannello e comando</translation>
     </message>
     <message>
         <source>&amp;File</source>
@@ -35307,34 +35717,34 @@ of a frame (180° is open for half of it)</source>
     </message>
     <message>
         <source>&amp;Getting Started</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Per iniziare</translation>
     </message>
 </context>
 <context>
     <name>montage::SimpleView</name>
     <message>
         <source>Your media</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">I tuoi media</translation>
     </message>
     <message>
         <source>Drag a tile to the story row, or press Enter to add it to the end of the story</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Trascina una tessera nella riga della storia o premi Invio per aggiungerla alla fine della storia</translation>
     </message>
     <message>
         <source>Add photos, videos and music, or drag them here from your computer.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Aggiungi foto, video e musica, o trascinali qui dal tuo computer.</translation>
     </message>
     <message>
         <source>Add photos, videos and music</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Aggiungi foto, video e musica</translation>
     </message>
     <message>
         <source>Choose files to add (Ctrl+I); you can also drag them onto your media</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Scegliere i file da aggiungere (Ctrl+I); è anche possibile trascinarli sui supporti</translation>
     </message>
     <message>
         <source>Player</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Giocatore</translation>
     </message>
     <message>
         <source>Position</source>
@@ -35342,35 +35752,35 @@ of a frame (180° is open for half of it)</source>
     </message>
     <message>
         <source>Drag to move through the video</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Trascina per passare attraverso il video</translation>
     </message>
     <message>
         <source>Full screen</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Schermo intero</translation>
     </message>
     <message>
         <source>Play full screen (Esc to come back)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Riproduce schermo intero (Esc per tornare)</translation>
     </message>
     <message>
         <source>Ideas</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Idee</translation>
     </message>
     <message>
         <source>Story row</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ramo della storia</translation>
     </message>
     <message>
         <source>Play / Pause</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Riproduci / Pausa</translation>
     </message>
     <message>
         <source>Add Photos, Videos and Music…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Aggiungi foto, video e musica…</translation>
     </message>
     <message>
         <source>Pause</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Pausa</translation>
     </message>
     <message>
         <source>Play</source>
@@ -35378,11 +35788,11 @@ of a frame (180° is open for half of it)</source>
     </message>
     <message>
         <source>Pause (Space)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Pausa (Spazio)</translation>
     </message>
     <message>
         <source>Play (Space)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Riproduci (Spazio)</translation>
     </message>
     <message>
         <source>%1 of %2</source>
@@ -35390,46 +35800,46 @@ of a frame (180° is open for half of it)</source>
     </message>
     <message>
         <source>Add Photos, Videos and Music</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Aggiungi foto, video e musica</translation>
     </message>
     <message numerus="yes">
         <source>Added %n file(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Aggiunto %n file</numerusform>
+            <numerusform>Aggiunto %n file</numerusform>
         </translation>
     </message>
     <message>
         <source>Photos, videos and music (*.mp4 *.mov *.mkv *.avi *.webm *.m4v *.mts *.m2ts *.mpg *.mpeg *.wmv *.gif *.wav *.mp3 *.aac *.m4a *.flac *.ogg *.opus *.aif *.aiff *.png *.jpg *.jpeg *.heic *.tif *.tiff *.bmp *.webp);;All files (*)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Foto, video e musica (*.mp4 *.mov *.mkv *.avi *.webm *.m4v *.mts *.m2ts *.mpg *.mpeg *.wmv *.gif *.wav *.mp3 *.aac *.m4a *.flac *.ogg *.opus *.aif *.aiff *.png *.jpg *.jpeg *.heic *.tif *.tiff *.bmp *.webp);;Tutti i file (*)</translation>
     </message>
     <message>
         <source>Starter pack</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Confezione di avviamento</translation>
     </message>
     <message>
         <source>Free music, sounds and title styles to use in your video</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Musica, suoni e stili di titolo da usare nel video</translation>
     </message>
     <message>
         <source>Download the optional models (what is said, what each shot shows, titles in words) for more ideas</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Scarica i modelli opzionali (ciò che viene detto, ciò che ogni scatto mostra, titoli a parole) per ulteriori idee</translation>
     </message>
     <message>
         <source>Forget My Idea Preferences</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Dimentica le mie preferenze di Idea</translation>
     </message>
     <message>
         <source>What Montage learned from your choices of ideas is forgotten</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Quello che il Montaggio ha imparato dalle tue scelte di idee è dimenticato</translation>
     </message>
     <message>
         <source>Get more ideas (%1)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ottenere più idee (%1)</translation>
     </message>
     <message>
         <source>Get more ideas: download %1 of models</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ottenere altre idee: scaricare %1 dei modelli</translation>
     </message>
 </context>
 <context>
@@ -35505,8 +35915,8 @@ of a frame (180° is open for half of it)</source>
     <message numerus="yes">
         <source>%n item(s) match</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n elementi corrispondono</numerusform>
+            <numerusform>%n elementi corrispondono</numerusform>
         </translation>
     </message>
 </context>
@@ -35640,15 +36050,15 @@ Sounds Like: what it sounds like (&quot;a heavy wooden door creaking&quot;), by 
     <message numerus="yes">
         <source>%n sound(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n suoni</numerusform>
+            <numerusform>%n suoni</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source> in %n folder(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform> in %n cartelle</numerusform>
+            <numerusform> in %n cartelle</numerusform>
         </translation>
     </message>
     <message>
@@ -35791,8 +36201,8 @@ Sounds Like: what it sounds like (&quot;a heavy wooden door creaking&quot;), by 
     <message numerus="yes">
         <source>%n repair(s) on this clip. Drag on the spectrogram to choose a sound.</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n riparazioni su questo clip. Trascinare lo spettrogramma per scegliere un suono.</numerusform>
+            <numerusform>%n riparazioni su questo clip. Trascinare lo spettrogramma per scegliere un suono.</numerusform>
         </translation>
     </message>
     <message>
@@ -36043,35 +36453,35 @@ Sounds Like: what it sounds like (&quot;a heavy wooden door creaking&quot;), by 
     </message>
     <message>
         <source>No bank %1 of angles here</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Nessuna banca %1 degli angoli qui</translation>
     </message>
     <message>
         <source>No angle on that key at the playhead</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Nessuna angolazione su quella chiave al playhead</translation>
     </message>
     <message>
         <source>Readouts in feet and frames</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Letture in piedi e in cornici</translation>
     </message>
     <message>
         <source>Readouts in timecode</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Letture nel timecode</translation>
     </message>
     <message>
         <source>The media bin cannot be put in that order</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Il bin multimediale non può essere messo in quell&apos;ordine</translation>
     </message>
     <message>
         <source>Move by %1 (DUR ENTER)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Sposta per %1 (ENTER DEL DUR)</translation>
     </message>
     <message>
         <source>Go to %1 (DUR ENTER)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Vai a %1 (ENTER DEL DUR)</translation>
     </message>
     <message>
         <source>Timecode entry put away</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Voce timecode messa via</translation>
     </message>
     <message>
         <source>Not a timecode: %1</source>
@@ -36083,7 +36493,7 @@ Sounds Like: what it sounds like (&quot;a heavy wooden door creaking&quot;), by 
     </message>
     <message>
         <source>At %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">A %1</translation>
     </message>
 </context>
 <context>
@@ -36122,8 +36532,8 @@ Sounds Like: what it sounds like (&quot;a heavy wooden door creaking&quot;), by 
     <message numerus="yes">
         <source>%n clip(s) selected</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n clip selezionate</numerusform>
+            <numerusform>%n clip selezionate</numerusform>
         </translation>
     </message>
     <message>
@@ -36135,46 +36545,46 @@ Sounds Like: what it sounds like (&quot;a heavy wooden door creaking&quot;), by 
     <name>montage::StartWindow</name>
     <message>
         <source>Welcome to Montage</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Benvenuti al Montage</translation>
     </message>
     <message>
         <source>Open a recent project</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Apre un progetto recente</translation>
     </message>
     <message>
         <source>None yet</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ancora nessuno</translation>
     </message>
     <message>
         <source>Start a new project from a template</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Avvia un nuovo progetto da un modello</translation>
     </message>
     <message>
         <source>Open the Sample Project</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Apri il progetto campione</translation>
     </message>
     <message>
         <source>A short project Montage makes on this computer from its own generators, titles and music, free to use</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Un breve progetto Montage fa su questo computer dai propri generatori, titoli e musica, libero di utilizzare</translation>
     </message>
     <message>
         <source>Open Another Project…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Aprire un altro progetto…</translation>
     </message>
     <message>
         <source>New Empty Project</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Nuovo progetto vuoto</translation>
     </message>
     <message>
         <source>Show this window when Montage starts</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Mostra questa finestra quando il montaggio inizia</translation>
     </message>
 </context>
 <context>
     <name>montage::StarterPackMenu</name>
     <message>
         <source>Starter pack</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Confezione di avviamento</translation>
     </message>
     <message>
         <source>Music</source>
@@ -36182,7 +36592,7 @@ Sounds Like: what it sounds like (&quot;a heavy wooden door creaking&quot;), by 
     </message>
     <message>
         <source>Sounds</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Suoni</translation>
     </message>
     <message>
         <source>Titles</source>
@@ -36190,7 +36600,7 @@ Sounds Like: what it sounds like (&quot;a heavy wooden door creaking&quot;), by 
     </message>
     <message>
         <source>By %1 (public domain, CC0)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Per %1 (dominio pubblico, CC0)</translation>
     </message>
 </context>
 <context>
@@ -36233,7 +36643,7 @@ Sounds Like: what it sounds like (&quot;a heavy wooden door creaking&quot;), by 
     </message>
     <message>
         <source>Two voices talking over each other (one track each)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Due voci che si parlano l&apos;un l&apos;altro (una traccia ciascuna)</translation>
     </message>
     <message>
         <source>English</source>
@@ -36241,101 +36651,101 @@ Sounds Like: what it sounds like (&quot;a heavy wooden door creaking&quot;), by 
     </message>
     <message>
         <source>Many languages</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Molte lingue</translation>
     </message>
     <message>
         <source>German</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Tedesco</translation>
     </message>
     <message>
         <source>French</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Francese</translation>
     </message>
     <message>
         <source>Spanish</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Spagnolo</translation>
     </message>
     <message>
         <source>Mandarin Chinese</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Cinese mandarino</translation>
     </message>
     <message>
         <source>Faroese</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Faroese</translation>
     </message>
     <message>
         <source>Dialogue language:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Linguaggio del dialogo:</translation>
     </message>
     <message>
         <source>Each stem goes on its own track (with the Dialogue, Music or Effects role), linked with the clip. Bandit v2 runs on this computer, slower than real time without a GPU; the model for the dialogue&apos;s language is downloaded the first time (447 MB each). Dialogue comes out cleanest: music and effects are less exact on real film mixes, so check an M&amp;E built from them. For a language not listed, the many-language model is the one to choose.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Ogni stelo va sulla propria traccia (con il ruolo Dialogo, Musica o Effetti), collegato con il clip. Bandit v2 gira su questo computer, più lento del tempo reale senza una GPU; il modello per il linguaggio del dialogo viene scaricato la prima volta (447 MB ciascuno). Il dialogo viene fuori più pulito: musica e effetti sono meno esatti sui mix di film reali, quindi controllare un ME costruito da loro. Per una lingua non elencato, il modello multilingue è quello da scegliere.</translation>
     </message>
     <message>
         <source>Each voice goes on its own track (with the Dialogue role), linked with the clip, heard as mono at 16 kHz. Conv-TasNet runs on this computer; the model is downloaded the first time (20 MB). It was trained on clean read speech: a voice that moves, music or a noisy room under the voices make it less exact.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ogni voce va sulla propria traccia (con il ruolo di Dialogo), collegato con il clip, sentito come mono a 16 kHz. Conv-TasNet funziona su questo computer; il modello viene scaricato la prima volta (20 MB). È stato allenato su linguaggio pulito leggere: una voce che si muove, musica o una stanza rumorosa sotto le voci rendono meno esatto.</translation>
     </message>
 </context>
 <context>
     <name>montage::StillEditor</name>
     <message>
         <source>Only a still from a file can be edited in another application</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Solo un file ancora da un file può essere modificato in un&apos;altra applicazione</translation>
     </message>
     <message>
         <source>Choose the application for stills first</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Scegli prima l&apos;applicazione per gli alambicchi</translation>
     </message>
     <message>
         <source>Could not make the folder %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Impossibile creare la cartella %1</translation>
     </message>
     <message>
         <source>Could not copy %1 to edit it</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Impossibile copiare %1 per modificarlo</translation>
     </message>
     <message>
         <source>Could not start %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Impossibile avviare %1</translation>
     </message>
     <message>
         <source>Could not keep the saved still as %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Impossibile mantenere il salvato come %1</translation>
     </message>
     <message>
         <source>Edit in Another Application</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Modifica in un&apos;altra applicazione</translation>
     </message>
     <message>
         <source>Could not update the still: %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Impossibile aggiornare l&apos; ancora: %1</translation>
     </message>
     <message>
         <source>Updated %1 from %2</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Aggiornato %1 da %2</translation>
     </message>
     <message>
         <source>Choose Application for Stills</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Scegli l&apos;applicazione per gli still</translation>
     </message>
     <message>
         <source>Edit in Another Application…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Modifica in un&apos; altra applicazione…</translation>
     </message>
     <message>
         <source>Could not edit the still: %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Impossibile modificare l&apos; ancora: %1</translation>
     </message>
     <message>
         <source>Choose Application for Stills…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Scegli applicazione per Stills…</translation>
     </message>
 </context>
 <context>
     <name>montage::StoryClipSettings</name>
     <message>
         <source>Edited in Full mode</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Modificato in modalità completa</translation>
     </message>
     <message>
         <source>Volume</source>
@@ -36347,7 +36757,7 @@ Sounds Like: what it sounds like (&quot;a heavy wooden door creaking&quot;), by 
     </message>
     <message>
         <source>Half</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Metà</translation>
     </message>
     <message>
         <source>Normal</source>
@@ -36355,7 +36765,7 @@ Sounds Like: what it sounds like (&quot;a heavy wooden door creaking&quot;), by 
     </message>
     <message>
         <source>Double</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Doppia</translation>
     </message>
     <message>
         <source>Speed</source>
@@ -36371,7 +36781,7 @@ Sounds Like: what it sounds like (&quot;a heavy wooden door creaking&quot;), by 
     </message>
     <message>
         <source>Fit shows the whole picture; Fill fills the frame, cropping the edges</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Adatta mostra l&apos;intera immagine; Riempie la cornice, ritagliando i bordi</translation>
     </message>
     <message>
         <source>Picture</source>
@@ -36379,7 +36789,7 @@ Sounds Like: what it sounds like (&quot;a heavy wooden door creaking&quot;), by 
     </message>
     <message>
         <source>Fit or Fill</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Adatta o riempi</translation>
     </message>
     <message>
         <source>Text</source>
@@ -36395,23 +36805,23 @@ Sounds Like: what it sounds like (&quot;a heavy wooden door creaking&quot;), by 
     </message>
     <message>
         <source>Warm</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Calda</translation>
     </message>
     <message>
         <source>Cool</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Fico</translation>
     </message>
     <message>
         <source>Vivid</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Vivid</translation>
     </message>
     <message>
         <source>Faded</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Sbiadito</translation>
     </message>
     <message>
         <source>Black and white</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Bianco e nero</translation>
     </message>
     <message>
         <source>Look</source>
@@ -36419,7 +36829,7 @@ Sounds Like: what it sounds like (&quot;a heavy wooden door creaking&quot;), by 
     </message>
     <message>
         <source>Fade in</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Sbiadiscisciscite</translation>
     </message>
     <message>
         <source>Start</source>
@@ -36427,11 +36837,11 @@ Sounds Like: what it sounds like (&quot;a heavy wooden door creaking&quot;), by 
     </message>
     <message>
         <source>Fade In</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Sbiadisciscisci</translation>
     </message>
     <message>
         <source>Fade out</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Disfuso</translation>
     </message>
     <message>
         <source>End</source>
@@ -36439,7 +36849,7 @@ Sounds Like: what it sounds like (&quot;a heavy wooden door creaking&quot;), by 
     </message>
     <message>
         <source>Fade Out</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Disfuso</translation>
     </message>
     <message>
         <source>Cut</source>
@@ -36451,22 +36861,22 @@ Sounds Like: what it sounds like (&quot;a heavy wooden door creaking&quot;), by 
     </message>
     <message>
         <source>To the next clip</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Al clip successivo</translation>
     </message>
     <message>
         <source>Pick a clip in the story row to change it</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Scegli un clip nella riga della storia per cambiarlo</translation>
     </message>
     <message>
         <source>Made in Full mode and kept as it is: %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Realizzato in modalità Full e mantenuto come è: %1</translation>
     </message>
 </context>
 <context>
     <name>montage::StoryRow</name>
     <message>
         <source>Story row</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ramo della storia</translation>
     </message>
     <message>
         <source>Titles</source>
@@ -36474,7 +36884,7 @@ Sounds Like: what it sounds like (&quot;a heavy wooden door creaking&quot;), by 
     </message>
     <message>
         <source>Story</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Storia</translation>
     </message>
     <message>
         <source>Music</source>
@@ -36482,11 +36892,11 @@ Sounds Like: what it sounds like (&quot;a heavy wooden door creaking&quot;), by 
     </message>
     <message>
         <source>Voice</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Voce</translation>
     </message>
     <message>
         <source>Edited in Full mode</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Modificato in modalità completa</translation>
     </message>
     <message>
         <source>Full</source>
@@ -36494,27 +36904,27 @@ Sounds Like: what it sounds like (&quot;a heavy wooden door creaking&quot;), by 
     </message>
     <message>
         <source>Edited in Full mode: %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Modificato in modalità completa: %1</translation>
     </message>
     <message>
         <source>Add Music</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Aggiungi musica</translation>
     </message>
     <message>
         <source>Add Voice</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Aggiungi voce</translation>
     </message>
     <message>
         <source>Make a simple copy</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Rendere una copia semplice</translation>
     </message>
     <message>
         <source>Make a new version of this cut that Simple mode can edit; this one is left as it is</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Rendere una nuova versione di questo taglio che la modalità semplice può modificare; questo è lasciato come è</translation>
     </message>
     <message>
         <source>Open in Full mode</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Apri in modalità completa</translation>
     </message>
     <message>
         <source>Split</source>
@@ -36522,7 +36932,7 @@ Sounds Like: what it sounds like (&quot;a heavy wooden door creaking&quot;), by 
     </message>
     <message>
         <source>Split the clip at the playhead</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Dividere il clip alla playhead</translation>
     </message>
     <message>
         <source>Delete</source>
@@ -36530,39 +36940,39 @@ Sounds Like: what it sounds like (&quot;a heavy wooden door creaking&quot;), by 
     </message>
     <message>
         <source>Delete the selected clip; the clips after it close the gap</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Elimina il clip selezionato; i clip dopo aver chiuso il gap</translation>
     </message>
     <message>
         <source>Add title</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Aggiungi titolo</translation>
     </message>
     <message>
         <source>Add a title at the playhead</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Aggiunge un titolo alla playhead</translation>
     </message>
     <message>
         <source>This cut is too complex to show simply, so it is shown as it plays and cannot be changed here. %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Questo taglio è troppo complesso per essere mostrato semplicemente, quindi viene mostrato mentre gioca e non può essere modificato qui. %1</translation>
     </message>
     <message>
         <source>Add to Story</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Aggiungi alla storia</translation>
     </message>
     <message>
         <source>Nothing could be added to the story</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Non si può aggiungere nulla alla storia</translation>
     </message>
     <message>
         <source>Split Clip</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Dividi clip</translation>
     </message>
     <message>
         <source>Delete Clip</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Elimina clip</translation>
     </message>
     <message>
         <source>Add Title</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Aggiungi titolo</translation>
     </message>
     <message>
         <source>Title</source>
@@ -36570,26 +36980,26 @@ Sounds Like: what it sounds like (&quot;a heavy wooden door creaking&quot;), by 
     </message>
     <message>
         <source>Move Clip</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Sposta clip</translation>
     </message>
     <message>
         <source>Trim Clip</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Taglia clip</translation>
     </message>
     <message>
         <source>Make a Simple Copy</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Crea una copia semplice</translation>
     </message>
     <message numerus="yes">
         <source>Made a simple copy; %n clip(s) Simple cannot show were left out of it</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Realizzato una copia semplice; %n clip Semplice non può mostrare sono stati lasciati fuori da esso</numerusform>
+            <numerusform>Realizzato una copia semplice; %n clip Semplice non può mostrare sono stati lasciati fuori da esso</numerusform>
         </translation>
     </message>
     <message>
         <source>Made a simple copy</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Realizzato una semplice copia</translation>
     </message>
     <message>
         <source>The titles row holds titles: drop pictures and videos on the story row</source>
@@ -36597,7 +37007,7 @@ Sounds Like: what it sounds like (&quot;a heavy wooden door creaking&quot;), by 
     </message>
     <message>
         <source>Swap Clips</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Scambia clip</translation>
     </message>
 </context>
 <context>
@@ -36677,11 +37087,11 @@ Right-click: width, LFE, height and audio object.</source>
     </message>
     <message>
         <source>LFE Channel Only</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Solo canale LFE</translation>
     </message>
     <message>
         <source>Feeds the LFE alone, at the level above, and no other speaker (a bed&apos;s LFE channel)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Nutri l&apos;LFE da solo, al livello sopra, e nessun altro altoparlante (un canale LFE del letto)</translation>
     </message>
 </context>
 <context>
@@ -36704,97 +37114,97 @@ Right-click: width, LFE, height and audio object.</source>
     </message>
     <message>
         <source>Panel map %1 not used: %2</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Mappa del pannello %1 non utilizzata: %2</translation>
     </message>
 </context>
 <context>
     <name>montage::Templates</name>
     <message>
         <source>HD film, 24 fps</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Film HD, 24 fps</translation>
     </message>
     <message>
         <source>1920 × 1080 at 24 frames a second: tracks for picture and titles, dialogue, effects and music, an opening title and an end title.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">1920 × 1080 a 24 fotogrammi al secondo: tracce per immagini e titoli, dialogo, effetti e musica, un titolo di apertura e un titolo di fine.</translation>
     </message>
     <message>
         <source>Interview, 25 fps</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Intervista, 25 fps</translation>
     </message>
     <message>
         <source>1920 × 1080 at 25 frames a second: tracks for the interview and cutaways, a sound track for each voice and the music, a name title to fill in.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">1920 × 1080 a 25 fotogrammi al secondo: tracce per l&apos;intervista e i ritagli, una colonna sonora per ogni voce e la musica, un titolo di nome da compilare.</translation>
     </message>
     <message>
         <source>Vertical video, 30 fps</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Video verticale, 30 fps</translation>
     </message>
     <message>
         <source>1080 × 1920 upright at 30 frames a second for phones, with a title at the start.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">1080 × 1920 in piedi a 30 fotogrammi al secondo per i telefoni, con un titolo all&apos;inizio.</translation>
     </message>
     <message>
         <source>UHD HDR, 25 fps</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">UHD HDR, 25 fps</translation>
     </message>
     <message>
         <source>3840 × 2160 at 25 frames a second in Rec. 2100 PQ, mastered at 1000 nits.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">3840 × 2160 a 25 fotogrammi al secondo in Rec. 2100 PQ, masterizzato a 1000 nits.</translation>
     </message>
     <message>
         <source>%1 could not be read</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 non può essere letto</translation>
     </message>
     <message>
         <source>%1 is not a Montage template</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 non è un modello di montaggio</translation>
     </message>
     <message>
         <source>%1 could not be read: %2</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 non può essere letto: %2</translation>
     </message>
     <message>
         <source>A template needs a name</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Un modello ha bisogno di un nome</translation>
     </message>
     <message>
         <source>%1 could not be made</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Impossibile effettuare %1</translation>
     </message>
     <message>
         <source>%1 could not be written</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 non può essere scritto</translation>
     </message>
     <message>
         <source>Montage&apos;s own templates cannot be deleted</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">I modelli di montaggio non possono essere eliminati</translation>
     </message>
     <message>
         <source>%1 could not be deleted</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 non può essere eliminato</translation>
     </message>
 </context>
 <context>
     <name>montage::TemplatesDialog</name>
     <message>
         <source>New Sequence from Template</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Nuova sequenza dal modello</translation>
     </message>
     <message>
         <source>New Project from Template</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Nuovo progetto dal modello</translation>
     </message>
     <message>
         <source>The template&apos;s sequence is added to this project, with its settings, tracks and titles.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">La sequenza del modello viene aggiunta a questo progetto, con le sue impostazioni, tracce e titoli.</translation>
     </message>
     <message>
         <source>A new project starts with the template&apos;s sequences, tracks, bins, titles and settings.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Un nuovo progetto inizia con sequenze, tracce, bidoni, titoli e impostazioni del template.</translation>
     </message>
     <message>
         <source>Your templates are kept in %1 (Edit › Preferences › Libraries).</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">I tuoi modelli sono conservati in %1 (Modifica le preferenze delle librerie).</translation>
     </message>
     <message>
         <source>Create</source>
@@ -36806,11 +37216,11 @@ Right-click: width, LFE, height and audio object.</source>
     </message>
     <message>
         <source>%1 (yours)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 (suoi)</translation>
     </message>
     <message>
         <source>%1 × %2 at %3 fps, %4 video and %5 audio tracks</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 × %2 a %3 fps, %4 video e %5 tracce audio</translation>
     </message>
     <message>
         <source>Delete Template</source>
@@ -36818,30 +37228,30 @@ Right-click: width, LFE, height and audio object.</source>
     </message>
     <message>
         <source>Delete the template “%1”?</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Cancellare il modello {MM/aaaa} %1 [mm]?</translation>
     </message>
 </context>
 <context>
     <name>montage::TetherDialog</name>
     <message>
         <source>Tethered Capture</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Cattura intrecciata</translation>
     </message>
     <message>
         <source>gphoto2, installed separately: it talks to the camera</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">gphoto2, installato separatamente: parla con la fotocamera</translation>
     </message>
     <message>
         <source>Program:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Programma:</translation>
     </message>
     <message>
         <source>The first camera found</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">La prima telecamera trovata</translation>
     </message>
     <message>
         <source>Detect</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Rileva</translation>
     </message>
     <message>
         <source>Camera:</source>
@@ -36853,31 +37263,31 @@ Right-click: width, LFE, height and audio object.</source>
     </message>
     <message>
         <source>Folder for the shots</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Cartella per i colpi</translation>
     </message>
     <message>
         <source>Save to:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Salva a:</translation>
     </message>
     <message>
         <source>Tethered</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">di larghezza inferiore o uguale a 600 mm</translation>
     </message>
     <message>
         <source>Bin:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Cestino:</translation>
     </message>
     <message>
         <source>Live view</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Vista dal vivo</translation>
     </message>
     <message>
         <source>The camera&apos;s live picture, where it gives one</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">La foto in diretta della telecamera, dove ne dà uno</translation>
     </message>
     <message>
         <source>No live view</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Nessuna vista dal vivo</translation>
     </message>
     <message>
         <source>Start</source>
@@ -36885,53 +37295,53 @@ Right-click: width, LFE, height and audio object.</source>
     </message>
     <message>
         <source>Take Shot</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Spara</translation>
     </message>
     <message>
         <source>Take a shot with the camera (its own shutter button works too)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Fai un colpo con la fotocamera (anche il suo pulsante di scatto funziona)</translation>
     </message>
     <message>
         <source>No camera found: is it on, plugged in, and not mounted as a drive?</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Nessuna macchina fotografica trovata: è acceso, collegato e non montato come un&apos;unità?</translation>
     </message>
     <message numerus="yes">
         <source>%n camera(s) found</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n telecamere trovate</numerusform>
+            <numerusform>%n telecamere trovate</numerusform>
         </translation>
     </message>
     <message>
         <source>Tethered: shots taken on the camera or here land in the bin &quot;%1&quot;</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Tethered: scatti effettuati sulla fotocamera o qui atterrano nel cestino &quot; %1&quot;</translation>
     </message>
     <message>
         <source>Shot %1 could not be read: %2</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Impossibile leggere lo sparo %1: %2</translation>
     </message>
     <message>
         <source>Tethered Shot %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Sparo %1 intrecciato</translation>
     </message>
     <message>
         <source>Shot %1 could not be added to the project</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Impossibile aggiungere al progetto il colpo %1</translation>
     </message>
     <message>
         <source>Shot %1: %2</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Girato %1: %2</translation>
     </message>
     <message numerus="yes">
         <source>Stopped after %n shot(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Fermato dopo %n colpi</numerusform>
+            <numerusform>Fermato dopo %n colpi</numerusform>
         </translation>
     </message>
     <message>
         <source>Tethered capture ended: %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">La cattura intrecciata è terminata: %1</translation>
     </message>
     <message>
         <source>Stop</source>
@@ -36940,33 +37350,33 @@ Right-click: width, LFE, height and audio object.</source>
     <message numerus="yes">
         <source>%n shot(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n scatti</numerusform>
+            <numerusform>%n scatti</numerusform>
         </translation>
     </message>
     <message>
         <source>No tethered session is running (see &quot;start&quot;)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Non è in esecuzione alcuna sessione legata (vedere &quot;avvio&quot;)</translation>
     </message>
     <message>
         <source>Shot asked for</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Shot richiesto</translation>
     </message>
     <message>
         <source>Live view on</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Visualizzazione in diretta su</translation>
     </message>
     <message>
         <source>Live view off</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Vista dal vivo</translation>
     </message>
     <message>
         <source>Unknown action &quot;%1&quot;</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Azione sconosciuta &quot; %1 &quot;</translation>
     </message>
     <message>
         <source>The program run for tethered capture is chosen in File › Tethered Capture, not over the agent link</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Il programma eseguito per cattura legata è scelto in File</translation>
     </message>
 </context>
 <context>
@@ -37457,107 +37867,107 @@ Right-click: width, LFE, height and audio object.</source>
     </message>
     <message>
         <source>Remove Warp Marker</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Rimuovi il marcatore di curvatura</translation>
     </message>
     <message>
         <source>Move Warp Marker</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Sposta marcatore di curvatura</translation>
     </message>
     <message>
         <source>%1 % | %2 %</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 % % %2 %</translation>
     </message>
     <message>
         <source>Pin Track</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Traccia pin</translation>
     </message>
     <message>
         <source>Unpin Track</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Detrai la traccia</translation>
     </message>
     <message>
         <source>Pin to Top</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Pin in cima</translation>
     </message>
     <message>
         <source>Keeps the track in a band under the ruler that stays put while the other tracks scroll</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Mantiene la traccia in una band sotto il righello che rimane messo mentre le altre tracce scorrere</translation>
     </message>
     <message>
         <source> (suspended)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished"> (sospeso)</translation>
     </message>
     <message>
         <source>Group</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Gruppo</translation>
     </message>
     <message>
         <source>New Group...</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Nuovo gruppo...</translation>
     </message>
     <message>
         <source>New Track Group</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Nuovo gruppo di tracce</translation>
     </message>
     <message>
         <source>Group name:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Nome del gruppo:</translation>
     </message>
     <message>
         <source>Group %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Gruppo %1</translation>
     </message>
     <message>
         <source>Add to %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Aggiungi a %1</translation>
     </message>
     <message>
         <source>Add Track to Group</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Aggiungi traccia al gruppo</translation>
     </message>
     <message>
         <source>Remove from %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Rimuovi da %1</translation>
     </message>
     <message>
         <source>Remove Track from Group</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Rimuovi traccia dal gruppo</translation>
     </message>
     <message>
         <source>Suspend %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Sospende %1</translation>
     </message>
     <message>
         <source>Suspend Track Group</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Sospendere il gruppo di tracce</translation>
     </message>
     <message>
         <source>Resume Track Group</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Riprendi gruppo traccia</translation>
     </message>
     <message>
         <source>Track Groups...</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Gruppi di tracce...</translation>
     </message>
     <message>
         <source>Track Colour</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Colore traccia</translation>
     </message>
     <message>
         <source>Custom...</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Personalizzato...</translation>
     </message>
     <message>
         <source>Colour Its Clips</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Colore le sue clip</translation>
     </message>
     <message>
         <source>Colour Track&apos;s Clips</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Clip per tracce di colore</translation>
     </message>
     <message>
         <source>Easing Curve</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Curve facilitate</translation>
     </message>
     <message>
         <source>In</source>
@@ -37569,35 +37979,35 @@ Right-click: width, LFE, height and audio object.</source>
     </message>
     <message>
         <source>In and Out</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ingresso ed uscita</translation>
     </message>
     <message>
         <source>New Group of Folder...</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Nuovo gruppo di cartelle...</translation>
     </message>
     <message>
         <source>Add Folder to %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Aggiungi cartella a %1</translation>
     </message>
     <message>
         <source>Add Folder to Group</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Aggiungi cartella al gruppo</translation>
     </message>
     <message>
         <source>Remove Folder from %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Rimuovi cartella da %1</translation>
     </message>
     <message>
         <source>Remove Folder from Group</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Rimuovi cartella dal gruppo</translation>
     </message>
     <message>
         <source>This Track&apos;s Switches</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Interruttori di questa traccia</translation>
     </message>
     <message>
         <source>Selection and Editing</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Selezione e modifica</translation>
     </message>
     <message>
         <source>Mute</source>
@@ -37621,126 +38031,126 @@ Right-click: width, LFE, height and audio object.</source>
     </message>
     <message>
         <source>Automation</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Automazione</translation>
     </message>
     <message>
         <source>Record Arming</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Armata di registrazione</translation>
     </message>
     <message>
         <source>Comping</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Comping</translation>
     </message>
     <message>
         <source>%1 (its own)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 (proprio)</translation>
     </message>
     <message>
         <source>Track&apos;s Group Switch</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Interruttore di gruppo della traccia</translation>
     </message>
 </context>
 <context>
     <name>montage::TrackGroupsDialog</name>
     <message>
         <source>Track Groups</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Gruppi traccia</translation>
     </message>
     <message>
         <source>&amp;Groups:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Gruppi:</translation>
     </message>
     <message>
         <source>Track groups</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Gruppi di binari</translation>
     </message>
     <message>
         <source>&amp;New…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Nuova…</translation>
     </message>
     <message>
         <source>Make a group of the tracks ticked on the right, or of none to tick them after</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Fai un gruppo di tracce ticchettato sulla destra, o di nessuno per ticchettarli dopo</translation>
     </message>
     <message>
         <source>&amp;Rename…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Rinomina…</translation>
     </message>
     <message>
         <source>&amp;Delete</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Elimina</translation>
     </message>
     <message>
         <source>The group goes; its tracks stay</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Il gruppo va; le sue tracce rimangono</translation>
     </message>
     <message>
         <source>A change on one track reaches the others for</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Un cambiamento su una pista raggiunge gli altri per</translation>
     </message>
     <message>
         <source>&amp;Selection and editing (cut, trim, move, delete, fades)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Selezione e modifica (tagliare, tagliare, spostare, eliminare, dissolversi)</translation>
     </message>
     <message>
         <source>&amp;Volume (relative)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Volume (relativo)</translation>
     </message>
     <message>
         <source>&amp;Pan (relative)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Pan (relativo)</translation>
     </message>
     <message>
         <source>&amp;Automation modes and writes</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Modalità di automazione e scrittura</translation>
     </message>
     <message>
         <source>Record &amp;arming</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Armata di registrazione</translation>
     </message>
     <message>
         <source>&amp;Comping, auditions, ratings and Best Take</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Compilare, audizioni, valutazioni e Best Take</translation>
     </message>
     <message>
         <source>S&amp;uspended (each track acts alone)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Sospeso (ogni traccia agisce da sola)</translation>
     </message>
     <message>
         <source>Sequence › Suspend Track Groups (Ctrl+Shift+G) suspends every group at once</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Sequenza I gruppi di binari sospesi (Ctrl+Shift+G) sospendono ogni gruppo in una sola volta</translation>
     </message>
     <message>
         <source>Tracks in the group</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Tracce nel gruppo</translation>
     </message>
     <message>
         <source>Track c&amp;olour:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Colore della traccia:</translation>
     </message>
     <message>
         <source>Colour its c&amp;lips</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Colora le clip</translation>
     </message>
     <message>
         <source>Clips without a label of their own are drawn in the track&apos;s colour</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Le clip senza etichetta propria sono disegnate nel colore della traccia</translation>
     </message>
     <message>
         <source>Colour Track&apos;s Clips</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Clip per tracce di colore</translation>
     </message>
     <message>
         <source>Plain Track Clips</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Clip per binari semplici</translation>
     </message>
     <message>
         <source> (suspended)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished"> (sospeso)</translation>
     </message>
     <message>
         <source>  (in %1)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">  (in %1)</translation>
     </message>
     <message>
         <source>None</source>
@@ -37748,91 +38158,91 @@ Right-click: width, LFE, height and audio object.</source>
     </message>
     <message>
         <source>Custom (%1)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Personalizzato (%1)</translation>
     </message>
     <message>
         <source>Custom…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Personalizzato…</translation>
     </message>
     <message>
         <source>New Track Group</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Nuovo gruppo di tracce</translation>
     </message>
     <message>
         <source>Group name:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Nome del gruppo:</translation>
     </message>
     <message>
         <source>Group %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Gruppo %1</translation>
     </message>
     <message>
         <source>Rename Track Group</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Rinomina gruppo traccia</translation>
     </message>
     <message>
         <source>Delete Track Group</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Elimina gruppo traccia</translation>
     </message>
     <message>
         <source>Track Group Switches</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Interruttori di gruppo di traccia</translation>
     </message>
     <message>
         <source>Add Track to Group</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Aggiungi traccia al gruppo</translation>
     </message>
     <message>
         <source>Remove Track from Group</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Rimuovi traccia dal gruppo</translation>
     </message>
     <message>
         <source>Track Colour</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Colore traccia</translation>
     </message>
     <message>
         <source>&amp;Mute</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Muto</translation>
     </message>
     <message>
         <source>Solo (&amp;heard alone)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Solo (ascoltata da sola)</translation>
     </message>
     <message>
         <source>Loc&amp;k</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Blocca</translation>
     </message>
     <message>
         <source>Sho&amp;w (picture tracks&apos; output)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Mostra (output delle tracce di immagine)</translation>
     </message>
     <message>
         <source>&amp;Tracks and folders in the group:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">&amp;Tracce e cartelle nel gruppo:</translation>
     </message>
     <message>
         <source>  (by its folder)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">  (per la sua cartella)</translation>
     </message>
     <message>
         <source>Folder %1 (%2)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Cartella %1 (%2)</translation>
     </message>
     <message>
         <source>video</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">video</translation>
     </message>
     <message>
         <source>audio</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">audio</translation>
     </message>
     <message>
         <source>Add Folder to Group</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Aggiungi cartella al gruppo</translation>
     </message>
     <message>
         <source>Remove Folder from Group</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Rimuovi cartella dal gruppo</translation>
     </message>
 </context>
 <context>
@@ -37844,8 +38254,8 @@ Right-click: width, LFE, height and audio object.</source>
     <message numerus="yes">
         <source>Turn the speech in %n clip(s) into a word-timed transcript, for captions and search. It runs on this computer; nothing is uploaded.</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Trasformare il discorso in %n clip in una trascrizione a tempo di parola, per didascalie e ricerche. Eseguire su questo computer; nulla è caricato.</numerusform>
+            <numerusform>Trasformare il discorso in %n clip in una trascrizione a tempo di parola, per didascalie e ricerche. Eseguire su questo computer; nulla è caricato.</numerusform>
         </translation>
     </message>
     <message>
@@ -37883,8 +38293,8 @@ Right-click: width, LFE, height and audio object.</source>
     <message numerus="yes">
         <source>%n person(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n persone</numerusform>
+            <numerusform>%n persone</numerusform>
         </translation>
     </message>
     <message>
@@ -37997,8 +38407,8 @@ Right-click: width, LFE, height and audio object.</source>
     <message numerus="yes">
         <source>Bleep Profanity (%n word(s))</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Profanità del *** (%n parole)</numerusform>
+            <numerusform>Profanità del *** (%n parole)</numerusform>
         </translation>
     </message>
     <message>
@@ -38044,8 +38454,8 @@ Right-click: width, LFE, height and audio object.</source>
     <message numerus="yes">
         <source>Replaced %n time(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Sostituita %n volte</numerusform>
+            <numerusform>Sostituita %n volte</numerusform>
         </translation>
     </message>
     <message>
@@ -38072,8 +38482,8 @@ Right-click: width, LFE, height and audio object.</source>
     <message numerus="yes">
         <source>Corrected %n near miss(es)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Corretto %n vicino a manca</numerusform>
+            <numerusform>Corretto %n vicino a manca</numerusform>
         </translation>
     </message>
     <message>
@@ -38184,22 +38594,22 @@ so the jump in the picture morphs across instead of cutting</source>
     <message numerus="yes">
         <source>%n word(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n parole</numerusform>
+            <numerusform>%n parole</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>, %n filler word(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>, %n parole di riempimento</numerusform>
+            <numerusform>, %n parole di riempimento</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>, %n uncertain (dotted)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>, %n incerto (dettagli)</numerusform>
+            <numerusform>, %n incerto (dettagli)</numerusform>
         </translation>
     </message>
     <message>
@@ -38213,8 +38623,8 @@ so the jump in the picture morphs across instead of cutting</source>
     <message numerus="yes">
         <source>%n match(es)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n corrisponde</numerusform>
+            <numerusform>%n corrisponde</numerusform>
         </translation>
     </message>
     <message>
@@ -38236,8 +38646,8 @@ so the jump in the picture morphs across instead of cutting</source>
     <message numerus="yes">
         <source>Cut %n word(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Taglia %n parole</numerusform>
+            <numerusform>Taglia %n parole</numerusform>
         </translation>
     </message>
     <message>
@@ -38247,8 +38657,8 @@ so the jump in the picture morphs across instead of cutting</source>
     <message numerus="yes">
         <source>Bleeped %n word(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Bleeped %n parole</numerusform>
+            <numerusform>Bleeped %n parole</numerusform>
         </translation>
     </message>
     <message>
@@ -38286,8 +38696,8 @@ so the jump in the picture morphs across instead of cutting</source>
     <message numerus="yes">
         <source>Removed %n filler word(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Rimosso %n parole di riempimento</numerusform>
+            <numerusform>Rimosso %n parole di riempimento</numerusform>
         </translation>
     </message>
     <message>
@@ -38297,8 +38707,8 @@ so the jump in the picture morphs across instead of cutting</source>
     <message numerus="yes">
         <source>Removed %n broken-off take(s)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Rimosso %n takes broke-off</numerusform>
+            <numerusform>Rimosso %n takes broke-off</numerusform>
         </translation>
     </message>
     <message>
@@ -38308,8 +38718,8 @@ so the jump in the picture morphs across instead of cutting</source>
     <message numerus="yes">
         <source>Shortened %n pause(s), %1 s shorter</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Accorciato %n pause, %1 s più corto</numerusform>
+            <numerusform>Accorciato %n pause, %1 s più corto</numerusform>
         </translation>
     </message>
     <message>
@@ -38319,8 +38729,8 @@ so the jump in the picture morphs across instead of cutting</source>
     <message numerus="yes">
         <source>Paper Edit: %n line(s). Drag to reorder, then Assemble.</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Modifica carta: %n righe. Trascina per riordinare, quindi Assembla.</numerusform>
+            <numerusform>Modifica carta: %n righe. Trascina per riordinare, quindi Assembla.</numerusform>
         </translation>
     </message>
     <message>
@@ -38338,13 +38748,13 @@ so the jump in the picture morphs across instead of cutting</source>
     <message numerus="yes">
         <source>Assembled %n line(s) into a new sequence</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Assemblato %n righe in una nuova sequenza</numerusform>
+            <numerusform>Assemblato %n righe in una nuova sequenza</numerusform>
         </translation>
     </message>
     <message>
         <source>Translate Transcript…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Traduci Trascrizione…</translation>
     </message>
     <message>
         <source>There is no translation from %1</source>
@@ -38352,11 +38762,11 @@ so the jump in the picture morphs across instead of cutting</source>
     </message>
     <message>
         <source>Translate Transcript</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Traduci trascrizione</translation>
     </message>
     <message>
         <source>Translate what is said (%1) into:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Tradurre ciò che viene detto (%1) in:</translation>
     </message>
     <message>
         <source>Translation runs on this computer with Opus-MT (University of Helsinki, CC-BY-4.0), one model per language pair.</source>
@@ -38364,7 +38774,7 @@ so the jump in the picture morphs across instead of cutting</source>
     </message>
     <message>
         <source>Nothing in the sequence is transcribed</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Niente nella sequenza è trascritto</translation>
     </message>
     <message>
         <source>There is no translation from %1 to %2</source>
@@ -38372,7 +38782,7 @@ so the jump in the picture morphs across instead of cutting</source>
     </message>
     <message>
         <source>Translating the transcript…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Tradurre la trascrizione…</translation>
     </message>
 </context>
 <context>
@@ -38515,14 +38925,14 @@ so the jump in the picture morphs across instead of cutting</source>
     </message>
     <message>
         <source>Master Beside as two whole pictures, the master on the left and the target on the right, rather than split by a divider</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Maestro Oltre a due foto intere, il maestro a sinistra e il bersaglio a destra, piuttosto che diviso per un divisore</translation>
     </message>
 </context>
 <context>
     <name>montage::VfxShotsDialog</name>
     <message>
         <source>For Review</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Per revisione</translation>
     </message>
     <message>
         <source>Approved</source>
@@ -38530,35 +38940,35 @@ so the jump in the picture morphs across instead of cutting</source>
     </message>
     <message>
         <source>Final</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Finale</translation>
     </message>
     <message>
         <source>In Progress</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">In corso</translation>
     </message>
     <message>
         <source>VFX Shots</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Shots VFX</translation>
     </message>
     <message>
         <source>Returns Folder…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Restituisce cartella…</translation>
     </message>
     <message>
         <source>How versions are named</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Come vengono chiamate le versioni</translation>
     </message>
     <message>
         <source>How the vendor names a version: {shot} for the shot&apos;s name, #&apos;s for the version&apos;s number</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Come il venditore nomina una versione: {shot} per il nome dello scatto, # per il numero della versione</translation>
     </message>
     <message>
         <source>Named:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Nominato:</translation>
     </message>
     <message>
         <source>VFX shots</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Foto VFX</translation>
     </message>
     <message>
         <source>Shot</source>
@@ -38570,11 +38980,11 @@ so the jump in the picture morphs across instead of cutting</source>
     </message>
     <message>
         <source>Shows</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Mostra</translation>
     </message>
     <message>
         <source>Versions</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Versioni</translation>
     </message>
     <message>
         <source>Note</source>
@@ -38582,15 +38992,15 @@ so the jump in the picture morphs across instead of cutting</source>
     </message>
     <message>
         <source>Problems</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Problemi</translation>
     </message>
     <message>
         <source>Look for New Versions</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Cerca nuove versioni</translation>
     </message>
     <message>
         <source>Plate</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Piastra</translation>
     </message>
     <message>
         <source>Previous Version</source>
@@ -38602,11 +39012,11 @@ so the jump in the picture morphs across instead of cutting</source>
     </message>
     <message>
         <source>Latest</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ultimi</translation>
     </message>
     <message>
         <source>Set</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Imposta</translation>
     </message>
     <message>
         <source>Status:</source>
@@ -38614,39 +39024,39 @@ so the jump in the picture morphs across instead of cutting</source>
     </message>
     <message>
         <source>Export Shot List…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Esporta elenco di foto…</translation>
     </message>
     <message>
         <source>Write Compositing Scripts</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Scrivi script di composizione</translation>
     </message>
     <message>
         <source>Returns Folder</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Restituisce la cartella</translation>
     </message>
     <message>
         <source>VFX Version Names</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Nomi di versione VFX</translation>
     </message>
     <message>
         <source>Choose the folder the versions come back to first</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Scegliere la cartella in cui le versioni ritornano prima</translation>
     </message>
     <message>
         <source>No new versions</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Nessuna nuova versione</translation>
     </message>
     <message>
         <source>New: %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Nuovo: %1</translation>
     </message>
     <message>
         <source>Export Shot List</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Esporta elenco foto</translation>
     </message>
     <message>
         <source>CSV (*.csv);;OpenTimelineIO (*.otio)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">CSV (*.csv);;OpenTimelineIO (*.otio)</translation>
     </message>
     <message>
         <source>Wrote %1</source>
@@ -38654,35 +39064,35 @@ so the jump in the picture morphs across instead of cutting</source>
     </message>
     <message>
         <source>Returns: %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Restituisce: %1</translation>
     </message>
     <message>
         <source>No returns folder</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Nessuna cartella di restituisce</translation>
     </message>
     <message>
         <source>Its clip is no longer in the cut</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Il suo clip non è più nel taglio</translation>
     </message>
     <message>
         <source>Next VFX Version</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Versione VFX successiva</translation>
     </message>
     <message>
         <source>Previous VFX Version</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Versione precedente VFX</translation>
     </message>
     <message>
         <source>Show VFX Version</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Mostra versione VFX</translation>
     </message>
     <message>
         <source>Pick the shots in the list</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Scegli i colpi nella lista</translation>
     </message>
     <message>
         <source>VFX Status</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Stato VFX</translation>
     </message>
     <message>
         <source>Could not write %1</source>
@@ -38690,18 +39100,18 @@ so the jump in the picture morphs across instead of cutting</source>
     </message>
     <message>
         <source>VFX Scripts</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Script VFX</translation>
     </message>
     <message numerus="yes">
         <source>Wrote %n script(s), each writing the version after the shot&apos;s latest</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>Scrittura degli script %n, ognuno scrive la versione dopo l&apos;ultima ripresa</numerusform>
+            <numerusform>Scrittura degli script %n, ognuno scrive la versione dopo l&apos;ultima ripresa</numerusform>
         </translation>
     </message>
     <message>
         <source>VFX Returns Folder</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Cartella di ritorno VFX</translation>
     </message>
 </context>
 <context>
@@ -38720,15 +39130,15 @@ so the jump in the picture morphs across instead of cutting</source>
     </message>
     <message>
         <source>HLG</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">HLG</translation>
     </message>
     <message>
         <source>PQ (converted from HLG)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">PQ (convertito da HLG)</translation>
     </message>
     <message>
         <source>PQ</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">PQ</translation>
     </message>
     <message>
         <source>HDR</source>
@@ -38736,15 +39146,15 @@ so the jump in the picture morphs across instead of cutting</source>
     </message>
     <message>
         <source>SDR</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">DSP</translation>
     </message>
     <message>
         <source>SDR: this display does not take HDR</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">SDR: questo display non richiede HDR</translation>
     </message>
     <message>
         <source>SDR: %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">SDR: %1</translation>
     </message>
 </context>
 <context>
@@ -38929,30 +39339,30 @@ so the jump in the picture morphs across instead of cutting</source>
     </message>
     <message>
         <source>The audio input could not be opened: %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Impossibile aprire l&apos; ingresso audio: %1</translation>
     </message>
     <message>
         <source>The grouped take could not be split by track (is the disk full?): it is kept in %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Il take raggruppato non può essere diviso per traccia (è il disco pieno?): è mantenuto in %1</translation>
     </message>
     <message>
         <source>Some tracks of the grouped take could not be imported</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Alcune tracce del take raggruppato non possono essere importate</translation>
     </message>
     <message numerus="yes">
         <source>The input has %n channel(s): only that many of the group&apos;s tracks record</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>L&apos;ingresso ha %n canali: solo che molte tracce del gruppo record</numerusform>
+            <numerusform>L&apos;ingresso ha %n canali: solo che molte tracce del gruppo record</numerusform>
         </translation>
     </message>
     <message>
         <source>The audio device was lost (%1): nothing had been recorded</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Il dispositivo audio è stato perso (%1): nulla è stato registrato</translation>
     </message>
     <message>
         <source>The audio device was lost (%1): the take was kept up to there, as %2</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Il dispositivo audio è stato perso (%1): il take è stato mantenuto fino a lì, come %2</translation>
     </message>
 </context>
 <context>
@@ -39039,7 +39449,7 @@ so the jump in the picture morphs across instead of cutting</source>
     </message>
     <message>
         <source>%1 is used by “%2”. Give it to “%3” instead?</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 è usato da%2Dare a%3Invece?</translation>
     </message>
     <message>
         <source>“%1” no longer has a shortcut.</source>

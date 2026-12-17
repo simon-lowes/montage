@@ -238,6 +238,12 @@ int usage() {
                  "                     (on this computer, with Opus-MT; LANG is de, fr, es, ja... see `models`)\n"
                  "  montage-cli draft-interface <translations/montage_LANG.ts> [--to LANG] [--limit N] [-o out.ts]\n"
                  "                     (first drafts of Montage's own interface, for a translator to check in Qt Linguist)\n"
+                 "  montage-cli check-interface <translations/montage_LANG.ts>... [--fix]\n"
+                 "                     (Qt Linguist's checks of each translated text; --fix puts the drafts right where it can)\n"
+                 "  montage-cli interface-review <translations/montage_LANG.ts> [--all] [-o sheet.csv]\n"
+                 "  montage-cli apply-interface-review <translations/montage_LANG.ts> <sheet.csv> [-o out.ts]\n"
+                 "                     (a review sheet for a speaker of the language, and their corrections, approvals and\n"
+                 "                      notes applied back: see translations/README.md)\n"
                  "  montage-cli interface-texts [-o src/app/EngineTexts.cpp]\n"
                  "                     (the engine's texts the interface shows, listed for lupdate to translate)\n",
                  MONTAGE_VERSION);
@@ -2224,6 +2230,93 @@ int cmdDraftInterface(const std::vector<std::string>& args) {
     return writeFile(out, result) ? 0 : 1;
 }
 
+static bool readText(const std::string& path, std::string& text) {
+    std::ifstream f(utf8Path(path), std::ios::binary);
+    if (!f) {
+        std::fprintf(stderr, "error: cannot read %s\n", path.c_str());
+        return false;
+    }
+    text.assign(std::istreambuf_iterator<char>(f), {});
+    return true;
+}
+
+// Qt Linguist's checks of each translated text in .ts files; --fix puts the drafts right where it can (and takes out
+// those it cannot). Fails while a text fails a check.
+int cmdCheckInterface(const std::vector<std::string>& args) {
+    std::vector<std::string> files;
+    bool fix = false;
+    for (const std::string& a : args)
+        if (a == "--fix") fix = true;
+        else files.push_back(a);
+    if (files.empty()) return usage();
+    int failing = 0;
+    for (const std::string& file : files) {
+        std::string ts;
+        if (!readText(file, ts)) return 1;
+        if (fix) {
+            std::string fixed, err;
+            InterfaceRepairStats st;
+            if (!repairInterfaceDrafts(ts, fixed, &st, &err)) {
+                std::fprintf(stderr, "error: %s: %s\n", file.c_str(), err.c_str());
+                return 1;
+            }
+            if (fixed != ts && !writeFile(file, fixed)) return 1;
+            std::printf("%s: %d drafts put right, %d taken out\n", file.c_str(), st.repaired, st.cleared);
+            ts = fixed;
+        }
+        const auto issues = checkInterfaceTranslation(ts);
+        for (const InterfaceIssue& i : issues)
+            std::printf("%s: %s%s | %s%s: %s\n", file.c_str(), i.finished ? "" : "(draft) ", i.context.c_str(), i.source.c_str(),
+                        i.form >= 0 ? (" [form " + std::to_string(i.form + 1) + "]").c_str() : "", i.problem.c_str());
+        std::printf("%s: %zu problems\n", file.c_str(), issues.size());
+        failing += int(issues.size());
+    }
+    return failing ? 1 : 0;
+}
+
+// A review sheet (CSV) of a translation's unfinished texts, or --all of them, for a speaker of the language.
+int cmdInterfaceReview(const std::vector<std::string>& args) {
+    if (args.empty()) return usage();
+    std::string out;
+    bool all = false;
+    for (size_t i = 1; i < args.size(); ++i) {
+        if (args[i] == "--all") all = true;
+        else if (args[i] == "-o" && i + 1 < args.size()) out = args[++i];
+        else return usage();
+    }
+    std::string ts;
+    if (!readText(args[0], ts)) return 1;
+    const std::string sheet = interfaceReviewSheet(ts, all);
+    if (out.empty()) {
+        std::fwrite(sheet.data(), 1, sheet.size(), stdout);
+        return 0;
+    }
+    return writeFile(out, sheet) ? 0 : 1;
+}
+
+// A filled-in review sheet applied to the translation: corrections and approvals marked finished, notes kept as the
+// translator's comments; what could not be applied is listed, and the command then fails.
+int cmdApplyInterfaceReview(const std::vector<std::string>& args) {
+    if (args.size() < 2) return usage();
+    std::string out = args[0];
+    for (size_t i = 2; i < args.size(); ++i) {
+        if (args[i] == "-o" && i + 1 < args.size()) out = args[++i];
+        else return usage();
+    }
+    std::string ts, sheet, result, err;
+    if (!readText(args[0], ts) || !readText(args[1], sheet)) return 1;
+    InterfaceReviewStats st;
+    if (!applyInterfaceReview(ts, sheet, result, &st, &err)) {
+        std::fprintf(stderr, "error: %s\n", err.c_str());
+        return 1;
+    }
+    for (const std::string& r : st.rejected) std::fprintf(stderr, "not applied: %s\n", r.c_str());
+    std::fprintf(stderr, "%d rows: %d texts finished (%d corrected), %d drafts taken out, %d notes, %zu not applied\n", st.rows, st.finished,
+                 st.corrected, st.cleared, st.notes, st.rejected.size());
+    if (!writeFile(out, result)) return 1;
+    return st.rejected.empty() ? 0 : 1;
+}
+
 int cmdInterfaceTexts(const std::vector<std::string>& args) {
     std::string out;
     for (size_t i = 0; i < args.size(); ++i) {
@@ -2814,6 +2907,9 @@ int main(int argc, char** argv) {
     if (cmd == "translate") return cmdTranslate(args);
     if (cmd == "draft-interface") return cmdDraftInterface(args);
     if (cmd == "interface-texts") return cmdInterfaceTexts(args);
+    if (cmd == "check-interface") return cmdCheckInterface(args);
+    if (cmd == "interface-review") return cmdInterfaceReview(args);
+    if (cmd == "apply-interface-review") return cmdApplyInterfaceReview(args);
     if (cmd == "import") return cmdImport(args);
     if (cmd == "edl" || cmd == "otio" || cmd == "xml" || cmd == "fcpxml") return cmdInterchange(args, cmd);
     if (cmd == "aaf") return cmdAaf(args);

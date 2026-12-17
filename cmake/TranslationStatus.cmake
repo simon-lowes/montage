@@ -1,9 +1,12 @@
 # How far a translation is done, for Window › Language: "<finished> <drafts> <texts>" from translations/montage_*.ts
 # (cmake -DTS=<file.ts> -DOUT=<file> -P TranslationStatus.cmake). A draft is a text translated but still unfinished.
 file(READ "${TS}" ts)
+# (signs that mean something in a CMake list taken out first, or a draft that begins "[" or ";" miscounts the rest)
+string(REGEX REPLACE "[][;\\]" "_" ts "${ts}")
 string(REGEX MATCHALL "<translation[ >/]" all "${ts}")
 string(REGEX MATCHALL "<translation type=\"(vanished|obsolete)\"" gone "${ts}")
-string(REGEX MATCHALL "<translation type=\"unfinished\">[^<\n]" drafts "${ts}")
+# (a plural's draft: its forms written)
+string(REGEX MATCHALL "<translation type=\"unfinished\">([^<\n]|[ \t\r\n]*<numerusform>[^<])" drafts "${ts}")
 string(REGEX MATCHALL "<translation>" finished "${ts}")
 list(LENGTH all n_all)
 list(LENGTH gone n_gone)
