@@ -25,6 +25,7 @@
 // gives 0; colours that are not numbers come out as 0.
 #pragma once
 
+#include <atomic>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -85,8 +86,9 @@ struct Picture {
 std::vector<float> valueBlock(const Compiled& c, const std::vector<std::vector<double>>& paramValues, int width, int height, double seconds,
                               double frame);
 // Runs the program on rows [y0, y1) of a width x height picture into `out` (RGBA, the whole picture's rows). False when
-// it is not a compiled program.
+// it is not a compiled program, or when `cancel` is set (looked at after each pixel and every 1024 turns of its loops:
+// a program whose loops take seconds a row stops within a pixel's work), the rows then only partly written.
 bool run(const Compiled& c, const std::vector<Picture>& inputs, const std::vector<float>& values, int width, int height, int y0, int y1,
-         float* out);
+         float* out, const std::atomic<bool>* cancel = nullptr);
 
 }  // namespace montage::shader

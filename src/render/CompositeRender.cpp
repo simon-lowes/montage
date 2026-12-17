@@ -411,7 +411,7 @@ struct Renderer {
             shader::valueBlock(*program, compositeShaderValues(*e, *program, lt), W, H, double(lt) / seq.fpsValue(), double(lt));
         out->img = Image(W, H, Image::Uninitialized{});
         float* px = out->img.px.data();
-        parallelRows(H, [&](int y0, int y1) { shader::run(*program, pictures, values, W, H, y0, y1, px); });
+        parallelRows(H, [&](int y0, int y1) { shader::run(*program, pictures, values, W, H, y0, y1, px, o.cancel); });
         out->displayReferred = first && first->displayReferred;  // (its inputs as they come; the lowest linked one's)
         runEffects(out->img, n.effects, 1);
         return out;

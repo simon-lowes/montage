@@ -1,5 +1,7 @@
 #include "ShaderProgram.h"
 
+#include <atomic>
+
 #include <algorithm>
 #include <array>
 #include <cctype>
@@ -165,8 +167,20 @@ struct Context {
     Value* frame = nullptr;  // all functions' locals
     const std::vector<Picture>* inputs = nullptr;
     int budget = kPixelTurns;
+    const std::atomic<bool>* cancel = nullptr;  // (looked at every 1024 turns: set, the pixel's loops end)
     Value ret;
 };
+
+// One more turn of a loop: false when the loop's own turns or the pixel's are used up, or the run is cancelled.
+inline bool takeTurn(Context& c, int turns) {
+    if (turns >= kLoopTurns || c.budget <= 0) return false;
+    if (c.cancel && (c.budget & 1023) == 0 && c.cancel->load(std::memory_order_relaxed)) {
+        c.budget = 0;
+        return false;
+    }
+    --c.budget;
+    return true;
+}
 
 float sane(float v) { return std::isfinite(v) ? v : 0.0f; }
 int32_t toInt(float v) {
@@ -649,8 +663,7 @@ private:
                 if (first) first(c);
                 for (int turns = 0;; ++turns) {
                     if (ce && !ce(c).i[0]) break;
-                    if (turns >= kLoopTurns || c.budget <= 0) break;
-                    --c.budget;
+                    if (!takeTurn(c, turns)) break;
                     const int f = inner(c);
                     if (f == kBreak) break;
                     if (f == kReturn) return f;
@@ -674,8 +687,7 @@ private:
             return [ce, inner](Context& c) {
                 for (int turns = 0;; ++turns) {
                     if (!ce(c).i[0]) break;
-                    if (turns >= kLoopTurns || c.budget <= 0) break;
-                    --c.budget;
+                    if (!takeTurn(c, turns)) break;
                     const int f = inner(c);
                     if (f == kBreak) break;
                     if (f == kReturn) return f;
@@ -1801,7 +1813,7 @@ std::vector<float> valueBlock(const Compiled& c, const std::vector<std::vector<d
 }
 
 bool run(const Compiled& c, const std::vector<Picture>& inputs, const std::vector<float>& values, int width, int height, int y0, int y1,
-         float* out) {
+         float* out, const std::atomic<bool>* cancel) {
     if (!c.ok || !c.program || !c.program->main || width <= 0 || height <= 0 || values.size() < 64) return false;
     const Program& p = *c.program;
     std::vector<Value> globals(size_t(p.globals));
@@ -1810,6 +1822,7 @@ bool run(const Compiled& c, const std::vector<Picture>& inputs, const std::vecto
     ctx.globals = globals.data();
     ctx.frame = frame.data();
     ctx.inputs = &inputs;
+    ctx.cancel = cancel;
     // The parameters as the GPU reads them from the block (an int through montageInt, a bool above a half).
     for (size_t k = 0; k < p.paramSlots.size(); ++k) {
         Value v;
@@ -1841,6 +1854,7 @@ bool run(const Compiled& c, const std::vector<Picture>& inputs, const std::vecto
             ctx.budget = kPixelTurns;
             for (const Exec& init : p.init) init(ctx);
             p.main(ctx);
+            if (cancel && cancel->load(std::memory_order_relaxed)) return false;
             const Value& col = globals[size_t(p.fragColor)];
             float* q = out + (size_t(y) * size_t(width) + size_t(x)) * 4;
             for (int k = 0; k < 4; ++k) q[k] = sane(col.f[k]);

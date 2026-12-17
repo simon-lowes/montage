@@ -5368,6 +5368,45 @@ private slots:
         QVERIFY(c->ok && c->glsl.find("montagePow(") != std::string::npos);
     }
 
+    void shaderLoopsCancelled() {
+        // A program whose loops use every turn a pixel has (65,536) over a 256 x 256 picture (some four billion turns,
+        // minutes on the CPU) stops soon after it is cancelled from another thread, part way through a row, and at once
+        // when cancelled before it starts; on a single pixel, not cancelled, it runs to its end as before.
+        const auto c = shader::compile("void main() {\n"
+                                       "    float a = 0.0;\n"
+                                       "    for (int i = 0; i < 1024; i++) {\n"
+                                       "        for (int j = 0; j < 64; j++) a += sin(a + float(j)) * 0.001;\n"
+                                       "    }\n"
+                                       "    fragColor = vec4(a, 0.0, 0.0, 1.0);\n"
+                                       "}\n");
+        QVERIFY2(c->ok, c->error.c_str());
+        const int W = 256, H = 256;
+        std::vector<float> out(size_t(W) * H * 4, 0.0f);
+        const std::vector<float> values = shader::valueBlock(*c, {}, W, H, 0, 0);
+        std::atomic<bool> cancel{false};
+        QElapsedTimer clock;
+        clock.start();
+        std::thread stopper([&] {
+            std::this_thread::sleep_for(std::chrono::milliseconds(200));
+            cancel = true;
+        });
+        const bool finished = shader::run(*c, {}, values, W, H, 0, H, out.data(), &cancel);
+        const qint64 ms = clock.elapsed();
+        stopper.join();
+        QVERIFY(!finished);
+        qInfo("cancelled after 200 ms, stopped at %lld ms", ms);
+        QVERIFY2(ms < 10000, qPrintable(QString::number(ms)));
+        clock.restart();
+        QVERIFY(!shader::run(*c, {}, values, W, H, 0, H, out.data(), &cancel));
+        QVERIFY2(clock.elapsed() < 2000, qPrintable(QString::number(clock.elapsed())));
+        std::vector<float> one(4, -1.0f), again(4, -2.0f);
+        std::atomic<bool> never{false};
+        QVERIFY(shader::run(*c, {}, shader::valueBlock(*c, {}, 1, 1, 0, 0), 1, 1, 0, 1, one.data()));
+        QVERIFY(shader::run(*c, {}, shader::valueBlock(*c, {}, 1, 1, 0, 0), 1, 1, 0, 1, again.data(), &never));
+        QCOMPARE(one, again);
+        QVERIFY(one[0] != 0.0f && one[3] == 1.0f);
+    }
+
     void shaderProgramDeepCode() {
         // Code nested or chained past what a program needs is refused with a message, read on a thread with a small
         // stack (a worker's) without running out of it: brackets, blocks and signs 300 deep, and an expression joining
