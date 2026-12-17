@@ -7168,6 +7168,14 @@
         <source>Sony S-Log2 / S-Gamut</source>
         <translation type="unfinished"></translation>
     </message>
+    <message>
+        <source>VVC / H.266 10-bit</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>VVC through VVenC: smaller than HEVC at the same quality, slow to encode</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>InterpretFootageDialog</name>
@@ -8131,6 +8139,10 @@ Download it now?</source>
     </message>
     <message>
         <source>The MXF file&apos;s sound clip is longer than its length field can say</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The reference clip&apos;s index gives a track no time scale; choose a clip that plays</source>
         <translation type="unfinished"></translation>
     </message>
 </context>
@@ -14232,6 +14244,34 @@ rather than by the scaler&apos;s faster fixed-point arithmetic (planar Y′CbCr 
         <source>A signed record in the file of who made it, with what, and each AI model that generated or changed it, with the credentials its sources carried; checked at contentcredentials.org/verify.</source>
         <translation type="unfinished"></translation>
     </message>
+    <message>
+        <source>%1 interlaced, 2:3:3:2 pulldown</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1, 2:3:3:2 pulldown</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>25 interlaced, Euro pulldown</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>50, Euro pulldown</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Bottom field first</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The lower field shown first and flagged so, as DV and some standard definition deliveries ask; it applies to interlaced exports and to pulldown at an interlaced rate</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>VVC&apos;s quantiser (QP): lower values give higher quality and larger files</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>montage::FootageNotesDialog</name>
@@ -17450,10 +17490,6 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
         <translation type="unfinished">Entfernt</translation>
     </message>
     <message>
-        <source>Remove 2:3 pulldown: find the cadence</source>
-        <translation type="unfinished">2:3 Abriss entfernen: die Kadenz finden</translation>
-    </message>
-    <message>
         <source>Remove 2:3 pulldown: starts on A (A A)</source>
         <translation type="unfinished">2:3 Abriss entfernen: beginnt auf A (A A)</translation>
     </message>
@@ -17468,10 +17504,6 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     <message>
         <source>Remove 2:3 pulldown: starts on D (C D)</source>
         <translation type="unfinished">2:3 Abriss entfernen: beginnt bei D (C D)</translation>
-    </message>
-    <message>
-        <source>29.97 or 30 frame video made from 23.976 or 24 frame pictures (film, or a 23.976 camera through 2:3 pulldown): its fields woven back into those frames, so it plays at 23.976 or 24 with no combed or repeated frames. Finding the cadence reads the whole file, and starts again wherever an edit made after the pulldown broke it</source>
-        <translation type="unfinished">29.97 oder 30 Framevideos aus 23.976 oder 24 Framebildern (Film oder eine 23.976 Kamera durch 2:3 Pulldown): seine Felder sind in diese Frames eingewebt, so spielt es mit 23.976 oder 24 ohne gekämmte oder wiederholte Frames. Die Kadenz liest die ganze Datei und beginnt wieder, wo immer eine nach dem Pulldown erstellte Bearbeitung sie brach</translation>
     </message>
     <message>
         <source>Alpha:</source>
@@ -17627,6 +17659,26 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>The DNG&apos;s opcode lists: lens shading and vignetting, distortion and chromatic aberration, bad pixels</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Remove pulldown: find the cadence</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Remove 2:3:3:2 pulldown: starts on A (A A)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Remove 2:2:2:4 pulldown: starts on A (A A)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Remove Euro pulldown: starts on its first picture</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Video made from 23.976 or 24 frame pictures: 29.97 or 30 frame video through 2:3, 2:3:3:2 or 2:2:2:4 pulldown, or 25 frame video through Euro pulldown (a field repeated twice a second). Its fields are woven back into those frames, so it plays at 23.976 or 24 with no combed or repeated frames. Finding the cadence reads the whole file, and starts again wherever an edit made after the pulldown broke it</source>
         <translation type="unfinished"></translation>
     </message>
 </context>
@@ -23406,10 +23458,6 @@ Export the stereo bed anyway?</source>
         <translation type="unfinished">Entschließung:</translation>
     </message>
     <message>
-        <source>Stereoscopic 3D (both eyes, 2K)</source>
-        <translation type="unfinished">3D-Stereskop (beide Augen, 2K)</translation>
-    </message>
-    <message>
         <source>The sequence is not stereoscopic (Sequence Settings)</source>
         <translation type="unfinished">Die Sequenz ist nicht stereoskopisch (Sequenzeinstellungen)</translation>
     </message>
@@ -25949,10 +25997,6 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Timelines (*.xml *.fcpxml *.otio *.edl *.aaf *.avb);;Final Cut Pro 7 XML (*.xml);;FCPXML (*.fcpxml);;OpenTimelineIO (*.otio);;CMX 3600 EDL (*.edl);;AAF (*.aaf);;Media Composer bin (*.avb);;IMF composition (CPL*.xml ASSETMAP.xml)</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>&amp;Tethered Capture…</source>
         <translation type="unfinished"></translation>
     </message>
@@ -25987,6 +26031,160 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message>
         <source>Dynamic trim at %1x: the shuttle&apos;s middle keeps it</source>
         <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Export DAW Session…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Export DAW Session</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>DAW sessions (*.dawproject)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message numerus="yes">
+        <source>Exported %n clip(s) to %1</source>
+        <translation type="unfinished">
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Update Sequence from DAW Session…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Update Sequence from DAW Session</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Update from DAW Session</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Updated from %1: %2 moved, %3 trimmed, %4 gain(s), %5 pan(s), %6 fade(s), %7 added, %8 removed</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 has no changes for this sequence</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source> kb/s a channel</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Bitrate:</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Surrounds at full level</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Surrounds at -3 dB</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Surrounds at -1.25 dB</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Surrounds at full level, overhead weighted</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Surrounds at -3 dB, overhead weighted</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Surrounds at -1.25 dB, overhead weighted</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Layers below:</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Downmix:</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The picture in the same MP4</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>VP9</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Picture codec:</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>IAMF in MP4 (*.mp4)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Lossy, High-Throughput (HTJ2K), %1 Mbit/s</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>One</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>At the chapter markers (reels or acts)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Each chapter marker starts a segment named after it; a supplemental keeps the earlier package&apos;s segments</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The segment of the earlier package this one replaces (1 the first): the sequence holds the whole programme with the new version in its place; the other segments play the earlier package&apos;s files</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Replace segment:</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Stereoscopic 3D (both eyes, at 2K or 4K)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>SMPTE</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Interop (for older servers)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Interop is the packaging cinemas used before SMPTE: some older servers and festivals still ask for it. It plays at 24, 25 or 48 frames a second and is not encrypted here.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Standard:</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Timelines (*.xml *.fcpxml *.otio *.edl *.aaf *.avb *.dawproject);;Final Cut Pro 7 XML (*.xml);;FCPXML (*.fcpxml);;OpenTimelineIO (*.otio);;CMX 3600 EDL (*.edl);;AAF (*.aaf);;Media Composer bin (*.avb);;DAW session (*.dawproject);;IMF composition (CPL*.xml ASSETMAP.xml)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 (%2)</source>
+        <translation type="unfinished">%1 (%2)</translation>
+    </message>
+    <message numerus="yes">
+        <source>The package&apos;s immersive sound has %n programme(s). Bring in:</source>
+        <translation type="unfinished">
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+        </translation>
     </message>
 </context>
 <context>
@@ -28930,6 +29128,22 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>The device chosen is not there (%1). Standing in: %2</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Another device of the same driver, played and recorded with this one: its outputs and inputs come after this device&apos;s, its sound resampled to follow this device&apos;s clock</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>With</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>No other device</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>; with %1 (out %2, in %3) at %4 ppm</source>
         <translation type="unfinished"></translation>
     </message>
 </context>
@@ -33569,6 +33783,70 @@ background calls MCP runs at once</source>
         <source>The selected slot&apos;s velocity curve: press to add a point, drag to move one, double-click to remove one</source>
         <translation type="unfinished"></translation>
     </message>
+    <message>
+        <source>Clock:</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Tempo</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>MIDI Clock</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>What slots set to play on the beat follow: a tempo from the sequence&apos;s start, or the MIDI input&apos;s clock</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source> BPM</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Device Out</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>On the Beat</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Sampler Clock</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Mix</source>
+        <translation type="unfinished">Mischen</translation>
+    </message>
+    <message>
+        <source>Out %1-%2</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>1/16</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>1/8</source>
+        <translation type="unfinished">1/8</translation>
+    </message>
+    <message>
+        <source>Beat</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>2 Beats</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Bar of 4</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 Beats</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>montage::SceneViewPanel</name>
@@ -36598,6 +36876,10 @@ Right-click: width, LFE, height and audio object.</source>
     </message>
     <message>
         <source>Unknown action &quot;%1&quot;</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The program run for tethered capture is chosen in File › Tethered Capture, not over the agent link</source>
         <translation type="unfinished"></translation>
     </message>
 </context>
