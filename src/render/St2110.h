@@ -233,6 +233,9 @@ private:
     bool ordered_ = true;
     std::map<int, std::pair<int, int>> unitCounts_;  // (by SEP: packets come, and the last's P plus one; 0 not yet)
     int unitsWhole_ = 0, slicesExpected_ = -1;
+    bool letGo_ = false;  // (a frame past the limit, out of order, ended at its marker: its timestamp and field)
+    uint32_t letGoTimestamp_ = 0;
+    int letGoField_ = 0;
     bool outOfOrderWhole();
     bool finish();
 };

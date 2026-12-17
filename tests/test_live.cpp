@@ -632,6 +632,27 @@ private slots:
             QVERIFY(as.add(p));
             QVERIFY(as.timestamp() == lossyTs && as.lostInFrame() == 1 && as.concealedSlices() >= 1 && as.codestream() == cs);
         }
+        // A frame sent out of order past the frame limit, its marker among its packets: passed over at the marker,
+        // once; its packets after the marker let go with it, and the next frame rebuilt whole.
+        {
+            st::JxsvAssembler as;
+            as.setFrameLimit(4096);
+            uint32_t ts = 7000;
+            const std::vector<uint8_t> filler(1400, 0x5A);
+            for (int i = 0; i < 6; ++i) {
+                std::vector<uint8_t> payload;
+                put32(payload, head(false, 1, false, i % 3, i / 3, 0));
+                payload.insert(payload.end(), filler.begin(), filler.end());
+                keep.push_back(rtpBytes(112, seq++, ts, i == 3, payload));
+                st::RtpPacket p;
+                QVERIFY(st::parseRtp(keep.back().data(), keep.back().size(), p));
+                QVERIFY(!as.add(p));
+                QVERIFY(as.heldBytes() <= 4096);
+            }
+            QCOMPARE(as.passedOver(), int64_t(1));
+            QCOMPARE(deliver(as, sliceMode(false, 60, 1), ts += 1800, 0), 1);
+            QCOMPARE(as.passedOver(), int64_t(1));
+        }
 
         // Their SDPs.
         const std::string sdp =

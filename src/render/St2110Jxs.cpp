@@ -282,7 +282,10 @@ bool JxsvAssembler::add(const RtpPacket& p) {
         gap = 0;
         completed = finish();
     }
+    // (the rest of a frame let go at its marker, sent out of order: let go with it, not taken as a frame of its own)
+    if (!started_ && letGo_ && p.timestamp == letGoTimestamp_ && pictureField == letGoField_) return completed;
     if (!started_) {
+        letGo_ = false;
         started_ = true;
         timestamp_ = p.timestamp;
         field_ = pictureField;
@@ -323,7 +326,14 @@ bool JxsvAssembler::add(const RtpPacket& p) {
         bytes_ += data;
         parts_.push_back(std::move(part));
     }
-    if (ordered_ ? p.marker : !over_ && outOfOrderWhole()) completed = finish() || completed;
+    if (ordered_ ? p.marker : !over_ && outOfOrderWhole()) {
+        completed = finish() || completed;
+    } else if (over_ && p.marker) {
+        // A frame let go, sent out of order: none of it is kept to wait for, so its marker ends it (passed over) as
+        // in order; any of its packets still to come are let go too.
+        letGo_ = true, letGoTimestamp_ = timestamp_, letGoField_ = field_;
+        finish();
+    }
     return completed;
 }
 
