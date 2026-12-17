@@ -12638,9 +12638,7 @@ colorspaces:
             const QByteArray head = mxf.read(65536);
             QVERIFY(head.contains(QByteArray::fromHex("060e2b340101010e040106030f000000")));  // (the primer's J2KExtendedCapabilities)
             QVERIFY(head.contains(QByteArray::fromHex("060e2b340401010d0401020203010801")));  // HTJ2KPictureCodingSchemeGeneric
-            ht.lossless = false;
-            ht.title = "HT lossy";
-            QVERIFY(!exportImf(p, s, ht, dir.path().toStdString(), nullptr, {}, &err) && err.find("lossless") != std::string::npos);
+            // (lossy HTJ2K, with rate control: exportsImfLossyHtj2k)
         }
         // Refused: an unknown colour, a frame rate Application #2E does not take, a picture larger than 8192 x 6224 (4096 x
         // 3112 to the 2021 edition).
@@ -12944,6 +12942,137 @@ colorspaces:
         p.sequences.back().videoTracks[0].clips[2].duration = 30;
         sup.title = "Wrong cut";
         QVERIFY(!exportImf(p, now, sup, dir.path().toStdString(), nullptr, {}, &err) && err.find("mastered from") != std::string::npos);
+    }
+
+    void exportsImfLossyHtj2k() {
+        if (!openJpegAvailable() || !htj2kAvailable()) QSKIP("Built without OpenJPEG 2.5 or OpenJPH");
+        QTemporaryDir dir;
+        // Three HD pictures of four frames each at 24 fps, each a gradient with rings and a fine grain (a picture whose
+        // lossless coding needs several times the rates below).
+        Project p = makeDefaultProject();
+        Sequence& s = *p.active();
+        s.width = 1920, s.height = 1080, s.fps = Rational{24, 1};
+        uint32_t seed = 12345;
+        for (int i = 0; i < 3; ++i) {
+            QImage q(1920, 1080, QImage::Format_RGBA64);
+            for (int y = 0; y < 1080; ++y)
+                for (int x = 0; x < 1920; ++x) {
+                    seed = seed * 1664525u + 1013904223u;
+                    const double grain = (double(seed >> 8 & 0xffff) / 65535.0 - 0.5) * 0.05;
+                    const double ring = 0.15 * std::sin(std::hypot(x - 960.0 - 200 * i, y - 540.0) / (6.0 + 3 * i));
+                    auto v = [&](double base) { return std::clamp(base + ring + grain, 0.0, 1.0); };
+                    q.setPixelColor(x, y, QColor::fromRgbF(float(v(0.2 + 0.5 * x / 1920.0)), float(v(0.3 + 0.4 * y / 1080.0)), float(v(0.6 - 0.3 * i / 2.0))));
+                }
+            const QString png = dir.filePath(QStringLiteral("picture%1.png").arg(i));
+            QVERIFY(q.save(png));
+            MediaItem m;
+            QVERIFY(probeMedia(png.toStdString(), m));
+            m.id = p.newId();
+            p.media.push_back(m);
+            QVERIFY(edit::placeMedia(p, s, m.id, 4 * i, 0, 4, {TrackKind::Video, 0}, {}, false).ok);
+        }
+        QCOMPARE(s.duration(), FrameTime(12));
+        // Each frame as the master renders it, at 10 bits.
+        std::vector<std::vector<uint16_t>> source;
+        RenderOptions o;
+        o.highQuality = true;
+        for (FrameTime k = 0; k < 12; ++k) {
+            const Image img = renderProgramFrame(p, s, k, o);
+            std::vector<uint16_t> rgb(size_t(1920) * 1080 * 3);
+            for (int y = 0; y < 1080; ++y)
+                for (int x = 0; x < 1920; ++x)
+                    for (int c = 0; c < 3; ++c)
+                        rgb[(size_t(y) * 1920 + size_t(x)) * 3 + size_t(c)] = uint16_t(std::lround(std::clamp(double(img.row(y)[x * 4 + c]), 0.0, 1.0) * 1023));
+            source.push_back(std::move(rgb));
+        }
+        std::string err;
+        // Lossless HTJ2K for scale: each frame takes more than 1.5 MB, three times what 100 Mbit/s allows.
+        {
+            std::vector<uint8_t> cs;
+            QVERIFY2(encodeHtj2k(source[0].data(), 1920, 1080, 10, cs, &err), err.c_str());
+            QVERIFY2(cs.size() > 1500000, qPrintable(QString::number(cs.size())));
+            QVERIFY(j2kReversible(cs.data(), cs.size()));
+        }
+        // Lossy HTJ2K at 200 and at 100 Mbit/s: every frame within the rate's share of a frame and no more than 8 % under
+        // it (the irreversible wavelet, Rsiz 0x4000 and a CAP marker saying so), the package checked by Montage and by
+        // Photon, and every picture within its noise of the source: at least 50 dB at 200 Mbit/s and 40 at 100 (54.7 and
+        // 43.8 are seen).
+        double psnrAt[2] = {0, 0};
+        for (int run = 0; run < 2; ++run) {
+            const double mbps = run == 0 ? 200 : 100;
+            ImfSettings st;
+            st.title = run == 0 ? "HT 200" : "HT 100";
+            st.threads = 2;
+            st.htj2k = true;
+            st.lossless = false;
+            st.megabitsPerSecond = mbps;
+            ImfResult r;
+            QVERIFY2(exportImf(p, s, st, dir.path().toStdString(), &r, {}, &err), err.c_str());
+            QCOMPARE(int(r.rsiz), 0x4000);
+            std::vector<std::string> issues = verifyImf(r.folder);
+            QVERIFY2(issues.empty(), issues.empty() ? "" : issues.front().c_str());
+            const QStringList photon = photonErrors(QString::fromStdString(r.folder));
+            QVERIFY2(photon.isEmpty() || photon == QStringList{"skipped"}, qPrintable(photon.join("\n")));
+            const QDir out(QString::fromStdString(r.folder));
+            const std::string video = out.filePath(out.entryList({"VIDEO_*.mxf"}).value(0)).toStdString();
+            dcp::ImfTrackReader reader;
+            QVERIFY2(reader.open(video, &err), err.c_str());
+            QCOMPARE(reader.frames(), int64_t(12));
+            const double cap = mbps * 1e6 / 8 / 24;
+            double total = 0, worst = 1e9;
+            for (int64_t k = 0; k < 12; ++k) {
+                std::vector<uint8_t> cs;
+                QVERIFY(reader.frame(k, cs));
+                QVERIFY2(double(cs.size()) <= cap && double(cs.size()) >= kHtj2kFill * cap,
+                         qPrintable(QString("frame %1: %2 bytes, the rate allows %3").arg(k).arg(cs.size()).arg(cap)));
+                total += double(cs.size());
+                QVERIFY(!j2kReversible(cs.data(), cs.size()));
+                dcp::J2kHeader h;
+                QVERIFY(dcp::parseJ2kHeader(cs.data(), cs.size(), h) && h.rsiz == 0x4000 && (h.pcap & 0x00020000) && !h.ccap.empty() && (h.ccap[0] & 0x0020));
+                std::vector<uint16_t> rgb;
+                int w = 0, hgt = 0, bits = 0;
+                QVERIFY2(readImfFrame(video, int(k), rgb, w, hgt, bits, &err), err.c_str());
+                QVERIFY(w == 1920 && hgt == 1080 && bits == 10 && rgb.size() == source[size_t(k)].size());
+                double se = 0;
+                for (size_t i = 0; i < rgb.size(); ++i) {
+                    const double d = double(rgb[i]) - double(source[size_t(k)][i]);
+                    se += d * d;
+                }
+                worst = std::min(worst, 10 * std::log10(1023.0 * 1023.0 / std::max(1e-9, se / double(rgb.size()))));
+            }
+            const double rate = total * 8 * 24 / 12 / 1e6;
+            QVERIFY2(rate <= mbps && rate >= kHtj2kFill * mbps, qPrintable(QString("%1 Mbit/s for %2").arg(rate).arg(mbps)));
+            psnrAt[run] = worst;
+            QVERIFY2(worst >= (run == 0 ? 50.0 : 40.0), qPrintable(QString("%1 dB at %2 Mbit/s").arg(worst).arg(mbps)));
+            // A supplemental of the lossy package: lossy HTJ2K too, nothing to code when nothing changed.
+            if (run == 0) {
+                ImfSettings sup = st;
+                sup.supplementOf = r.folder;
+                sup.title = "HT 200 again";
+                ImfResult r2;
+                QVERIFY2(exportImf(p, s, sup, dir.path().toStdString(), &r2, {}, &err), err.c_str());
+                QVERIFY(r2.supplemental && r2.codedFrames == 0 && r2.rsiz == 0x4000);
+                issues = verifyImf(r2.folder);
+                QVERIFY2(issues.empty(), issues.empty() ? "" : issues.front().c_str());
+            }
+        }
+        QVERIFY(psnrAt[0] > psnrAt[1]);
+        // The rate control on its own: a step to start from comes back as the one taken, and a picture too plain to fill
+        // the rate (a flat grey) takes the finest step and stays under it.
+        {
+            float qstep = 0;
+            std::vector<uint8_t> cs;
+            const size_t cap = 300000;
+            QVERIFY2(encodeHtj2k(source[5].data(), 1920, 1080, 10, cs, &err, cap, &qstep), err.c_str());
+            QVERIFY(cs.size() <= cap && double(cs.size()) >= kHtj2kFill * double(cap) && qstep > 0);
+            const std::vector<uint16_t> grey(source[0].size(), 500);
+            QVERIFY2(encodeHtj2k(grey.data(), 1920, 1080, 10, cs, &err, cap, &qstep), err.c_str());
+            QVERIFY(cs.size() < cap);
+            std::vector<uint16_t> back;
+            int w = 0, h = 0, comps = 0, bits = 0;
+            QVERIFY(decodeJpeg2000(cs.data(), cs.size(), back, w, h, comps, bits));
+            for (size_t i = 0; i < back.size(); i += 997) QVERIFY(std::abs(int(back[i]) - 500) <= 1);
+        }
     }
 
     void exportsImfImageSubtitles() {

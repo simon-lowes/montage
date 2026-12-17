@@ -127,6 +127,7 @@ public:
         // (an HTJ2K Rsiz codes through OpenJPH, the rest through OpenJPEG)
         for (int i = 0; i < threads; ++i)
             workers_.emplace_back([this, w, h, bits, rsiz, maxBytes] {
+                float qstep = 0;  // (lossy HTJ2K: the step the worker's last frame took, where the next one's search starts)
                 for (;;) {
                     std::pair<int64_t, std::vector<uint16_t>> job;
                     {
@@ -141,7 +142,7 @@ public:
                     std::string err;
                     bool ok = false;
                     try {
-                        ok = rsiz == kHtj2kRsiz ? encodeHtj2k(job.second.data(), w, h, bits, cs, &err)
+                        ok = rsiz == kHtj2kRsiz ? encodeHtj2k(job.second.data(), w, h, bits, cs, &err, maxBytes, &qstep)
                                                 : encodeJpeg2000(job.second.data(), w, h, bits, rsiz, maxBytes, cs, &err);
                     } catch (const std::bad_alloc&) {
                         err = "Out of memory coding the pictures: try fewer encoders at once";
@@ -1259,9 +1260,14 @@ bool exportImf(const Project& p, const Sequence& s, const ImfSettings& settings,
         bits = supplemental ? old.bits : settings.bits ? settings.bits : dpp444 ? 12 : (hdrOut && !proresApp ? 12 : 10);
         if (bits != 10 && bits != 12) return fail("IMF pictures here are 10 or 12 bits");
         htj2k = !proresApp && (supplemental ? old.rsiz == kHtj2kRsiz : settings.htj2k);
-        lossless = !proresApp && (supplemental ? htj2k || (old.rsiz & 0xff00) >= 0x0700 : settings.lossless);
+        // (an earlier HTJ2K package: lossless when its pictures are coded with the reversible wavelet)
+        auto oldReversible = [&] {
+            std::vector<uint8_t> cs;
+            const dcp::ImfTrackReader* f = oldPicture->resources.empty() ? nullptr : oldFiles.get(oldPicture->resources.front().trackFile);
+            return f && f->frame(oldPicture->resources.front().entry, cs) && j2kReversible(cs.data(), cs.size());
+        };
+        lossless = !proresApp && (supplemental ? (htj2k ? oldReversible() : (old.rsiz & 0xff00) >= 0x0700) : settings.lossless);
         if (!proresApp && !lossless && !supplemental && !(settings.megabitsPerSecond >= 20)) return fail("A lossy master needs at least 20 Mbit/s");
-        if (htj2k && !lossless) return fail("HTJ2K masters here are lossless");
         if (htj2k && !htj2kAvailable()) return fail("This build of Montage has no HTJ2K encoder");
     }
     // Application ProRes (RDD 45 Table 1): 4:2:2 Y'CbCr to 3840 x 2160 (no P3-D65, no 120 fps; interlaced to 1920 x 1080
@@ -3433,6 +3439,9 @@ std::vector<std::string> verifyImf(const std::string& folderPath, const std::fun
                              (h.rsiz == kHtj2kRsiz ? !(h.pcap & 0x00020000)  // (HTJ2K: its CAP marker names Part 15)
                                                    : (h.rsiz & 0xff00) < 0x0400 || (h.rsiz & 0xff00) > 0x0900))
                         issue(QStringLiteral("%1 is not in a JPEG 2000 IMF profile").arg(name));
+                    else if (h.rsiz == kHtj2kRsiz && (h.ccap.empty() || bool(h.ccap.front() & 0x0020) == j2kReversible(tr.firstPacket.data(), tr.firstPacket.size())))
+                        // (Part 15's Ccap: bit 5, HTIRV, set for the irreversible wavelet and only for it)
+                        issue(QStringLiteral("%1's CAP marker says the %2 wavelet; its coding uses the other").arg(name, h.ccap.empty() || !(h.ccap.front() & 0x0020) ? "reversible" : "irreversible"));
                     else if (r.intrinsic >= 0 && tr.packets != r.intrinsic)
                         issue(QStringLiteral("%1 has %2 frames; the composition says %3").arg(name).arg(tr.packets).arg(r.intrinsic));
                 } else if (sound) {

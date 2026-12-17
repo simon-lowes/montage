@@ -94,7 +94,9 @@ struct ImfSettings {
     std::string size = "sequence";
     int bits = 0;                  // 10 or 12 (0: 10 for SDR, 12 for HDR; ProRes 10, but Application DPP's 4:4:4 12)
     bool lossless = true;          // the reversible profiles; else lossy within megabitsPerSecond
-    bool htj2k = false;            // High-Throughput JPEG 2000 (ST 2067-21:2023; lossless only): far faster to code and decode
+    // High-Throughput JPEG 2000 (ST 2067-21:2023): far faster to code and decode; lossless, or lossy within
+    // megabitsPerSecond (each frame's quantisation searched for so it fills the frame's share of the rate)
+    bool htj2k = false;
     double megabitsPerSecond = 400;
     double masteringPeak = 0;      // HDR: the mastering display's peak in cd/m^2 (0: the sequence's HDR peak, at least 1000)
     bool inOut = false;            // only In to Out (both included)
