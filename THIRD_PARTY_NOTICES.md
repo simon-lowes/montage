@@ -92,7 +92,12 @@ one with its exact version, licence and source.
   FFmpeg's HTTPS and the DTLS of its WHIP sender) and
   [OpenAPV](https://github.com/AcademySoftwareFoundation/openapv) 0.2.1.3 (BSD-3-Clause, Copyright (c) 2022 Samsung
   Electronics Co., Ltd.; linked into libavcodec for APV encoding, its `LICENSE` copied into the packages' `ffmpeg`
-  licences folder).
+  licences folder) and [VVenC](https://github.com/fraunhoferhhi/vvenc) 1.14.0 (BSD-3-Clause-Clear, Copyright (c)
+  2019-2026 Fraunhofer-Gesellschaft zur Förderung der angewandten Forschung e.V. & The VVenC Authors; linked into
+  libavcodec for VVC encoding, with the code it carries: parts of the VVC reference software VTM (BSD-3-Clause,
+  Copyright (c) 2010-2023 ITU/ISO/IEC), [nlohmann/json](https://github.com/nlohmann/json) (MIT, Copyright (c)
+  2013-2022 Niels Lohmann) and [SIMDe](https://github.com/simd-everywhere/simde) (MIT, Copyright (c) 2017 Evan
+  Nemerson); their licences copied into the same folder as `VVenC-*.txt`).
 - [Qt](https://www.qt.io) 6 (LGPL-3.0): Core, Gui, Widgets, Network, Concurrent, Xml and Multimedia. You may replace
   the bundled Qt libraries with your own build of the same version. And Qt Shader Tools (GPL-3.0), which compiles
   OpenColorIO's shaders for the GPU while Montage runs, with the [glslang](https://github.com/KhronosGroup/glslang)
