@@ -239,8 +239,10 @@ bool Scheduler::start(const Device& device, const Mode& mode, const Sequence& s,
     // (the depth the wire carries: 8 for UYVY, 10 for v210, as asked for the 16-bit formats)
     signal.bits = format == PixelFormat::Uyvy8 ? 8 : format == PixelFormat::V210 ? 10 : std::clamp(config.depth, 8, 12);
     if (signal.eotf != Eotf::Sdr && !device.hdr && !config.rec709 && signal.hdrMetadata) signal.hdrMetadata = false;
-    // SD: BT.601's Y'CbCr (its BT.709 primaries kept, as SD masters made from HD have them).
-    if (mode.height <= 576 && !signal.bt2020) signal.matrix = video::YcbcrMatrix::Bt601;
+    // SD (525 and 625 lines' pictures, 480, 486 or 576 lines: a smaller mode is no broadcast standard's and keeps
+    // BT.709): BT.601's Y'CbCr (its BT.709 primaries kept, as SD masters made from HD have them).
+    const bool sd = mode.height == 480 || mode.height == 486 || mode.height == 576;
+    if (sd && !signal.bt2020) signal.matrix = video::YcbcrMatrix::Bt601;
     device_ = device;
     mode_ = mode;
     signal_ = signal;
