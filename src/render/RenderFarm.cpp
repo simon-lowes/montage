@@ -301,6 +301,7 @@ void visitDcp(S& s, V& v) {
     v("certificates", s.certificates);
     v("dkdms", s.dkdms);
     v("immersive", s.immersive);
+    v("standard", s.standard);
     v("codestreams", s.codestreams);
     v("codeFrom", s.codeFrom);
     v("codeTo", s.codeTo);

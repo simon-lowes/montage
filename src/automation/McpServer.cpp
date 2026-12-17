@@ -14196,13 +14196,15 @@ void McpServer::Impl::addTools() {
     add("montage_export_dcp", "Export a DCP",
         "Make a Digital Cinema Package of the active sequence for cinemas and festivals: SMPTE (Bv2.1), 2K or 4K JPEG 2000 "
         "pictures in DCI X'Y'Z' in the Flat, Scope or full container (the frame fitted on black), both eyes of a "
-        "stereoscopic sequence with `stereo` (2K), 24-bit 48 kHz sound in "
+        "stereoscopic sequence with `stereo` (2K or 4K), 24-bit 48 kHz sound in "
         "5.1 (7.1 DS from a 7.1 sequence; a stereo mix on left and right), a composition playlist, packing list with "
         "hashes and asset map, in a folder under `folder` named by the Digital Cinema Naming Convention. 23.976 plays at "
         "24. `subtitles` names a caption track to send as SMPTE subtitles (or closed captions, or burned in). `encrypt` "
         "encrypts the track files and keeps their keys in a DKDM, from which montage_make_kdm makes KDMs for cinemas. "
         "The package is checked when done (as montage_verify_dcp); returns its name, folder, anything the check found and "
-        "what Bv2.1 advises, and the sound's Leq(M) (a trailer or teaser over 85, or an advertisement over 82, is a problem).",
+        "what Bv2.1 advises, and the sound's Leq(M) (a trailer or teaser over 85, or an advertisement over 82, is a problem). "
+        "`standard` interop makes the older Interop package instead (24, 25 or 48 fps, unencrypted, no IAB; subtitles as "
+        "XML with their font) for servers and festivals that ask for it.",
         R"json({"type":"object","properties":{"project":{"type":"string"},"folder":{"type":"string","description":"Where to make the DCP folder"},
             "title":{"type":"string"},"kind":{"type":"string","enum":["feature","short","trailer","teaser","advertisement","test","rating","psa"],"default":"feature"},
             "container":{"type":"string","enum":["flat","scope","full"],"description":"Default: Scope for sequences 2:1 or wider, else Flat"},
@@ -14211,7 +14213,8 @@ void McpServer::Impl::addTools() {
             "issuer":{"type":"string"},"studio":{"type":"string"},"facility":{"type":"string"},
             "in_out":{"type":"boolean","default":false,"description":"Only In to Out"},
             "resolution":{"type":"string","enum":["2k","4k"],"default":"2k"},
-            "stereo":{"type":"boolean","default":false,"description":"Stereoscopic 3D: both eyes (the sequence must be stereoscopic; 2K)"},
+            "stereo":{"type":"boolean","default":false,"description":"Stereoscopic 3D: both eyes (the sequence must be stereoscopic; 2K or 4K)"},
+            "standard":{"type":"string","enum":["smpte","interop"],"default":"smpte","description":"SMPTE, or the older Interop packaging"},
             "subtitles":{"type":"string","description":"A caption track, by name or language, to go with it"},
             "subtitles_as":{"type":"string","enum":["subtitles","closed_captions","burn_in"],"default":"subtitles"},
             "subtitle_language":{"type":"string","description":"RFC 5646; default: the caption track's"},
@@ -14229,6 +14232,8 @@ void McpServer::Impl::addTools() {
             st.stereo = a.value("stereo").toBool();
             st.encrypt = a.value("encrypt").toBool();
             st.immersive = a.value("iab").toBool();
+            st.standard = str(a, "standard", "smpte").toStdString();
+            if (st.standard != "smpte" && st.standard != "interop") throw ArgError{"\"standard\" is smpte or interop"};
             const QString as = str(a, "subtitles_as", "subtitles");
             if (as != QLatin1String("subtitles") && as != QLatin1String("closed_captions") && as != QLatin1String("burn_in"))
                 throw ArgError{"subtitles_as is subtitles, closed_captions or burn_in"};
@@ -14287,6 +14292,7 @@ void McpServer::Impl::addTools() {
                                   {"width", r.width}, {"height", r.height}, {"channels", r.channels},
                                   {"dci_profile", r.cinemaProfile}, {"stereo", r.stereo}, {"encrypted", r.encrypted},
                                   {"signed", r.signedPackage}, {"subtitles", r.subtitleCount},
+                                  {"standard", r.interop ? QStringLiteral("interop") : QStringLiteral("smpte")},
                                   {"dkdm", r.dkdm.empty() ? QJsonValue() : QJsonValue(QString::fromStdString(r.dkdm))},
                                   {"leqm", std::round(r.leqm * 10) / 10},
                                   {"leqm_limit", r.leqmLimit > 0 ? QJsonValue(r.leqmLimit) : QJsonValue()},

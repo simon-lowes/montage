@@ -9616,17 +9616,21 @@ void MainWindow::exportDcpDialog() {
     resolution->addItem(tr("2K"), "2k");
     resolution->addItem(tr("4K (twice the size each way; Flat 3996 x 2160)"), "4k");
     form->addRow(tr("Resolution:"), resolution);
-    auto* stereo = new QCheckBox(tr("Stereoscopic 3D (both eyes, 2K)"), &dlg);
+    auto* stereo = new QCheckBox(tr("Stereoscopic 3D (both eyes, at 2K or 4K)"), &dlg);
     stereo->setObjectName(QStringLiteral("dcpStereo"));
     stereo->setEnabled(s->stereo3d);
     stereo->setChecked(s->stereo3d);
     if (!s->stereo3d) stereo->setToolTip(tr("The sequence is not stereoscopic (Sequence Settings)"));
     form->addRow(QString(), stereo);
-    connect(resolution, &QComboBox::currentIndexChanged, &dlg, [=] {
-        const bool fourK = resolution->currentData().toString() == QLatin1String("4k");
-        stereo->setEnabled(s->stereo3d && !fourK);
-        if (fourK) stereo->setChecked(false);
-    });
+    // SMPTE, or the older Interop packaging some servers and festivals still ask for (24, 25 or 48 fps, unencrypted).
+    auto* standard = new QComboBox(&dlg);
+    standard->setObjectName(QStringLiteral("dcpStandard"));
+    standard->addItem(tr("SMPTE"), "smpte");
+    standard->addItem(tr("Interop (for older servers)"), "interop");
+    standard->setToolTip(tr("Interop is the packaging cinemas used before SMPTE: some older servers and festivals still ask for it. "
+                            "It plays at 24, 25 or 48 frames a second and is not encrypted here."));
+    standard->setCurrentIndex(std::max(0, standard->findData(appSettings().value(QStringLiteral("dcp/standard"), QStringLiteral("smpte")).toString())));
+    form->addRow(tr("Standard:"), standard);
     auto* subtitles = new QComboBox(&dlg);
     subtitles->setObjectName(QStringLiteral("dcpSubtitles"));
     subtitles->addItem(tr("None"), QVariant::fromValue<qulonglong>(0));
@@ -9659,6 +9663,17 @@ void MainWindow::exportDcpDialog() {
     rate->addItem(tr("As the sequence (%1 fps)").arg(dcpFrameRate(*s, 0)), 0);
     for (int r : {24, 25, 30, 48}) rate->addItem(tr("%1 fps").arg(r), r);
     form->addRow(tr("Frame rate:"), rate);
+    auto updateStandard = [=] {
+        // (an Interop package is unencrypted, its sound 5.1 or 7.1, at 24, 25 or 48)
+        const bool interop = standard->currentData().toString() == QLatin1String("interop");
+        encrypt->setEnabled(dcp::securityAvailable() && !interop);
+        immersive->setEnabled(!ambisonicLayout(s->audioLayout) && !interop);
+        if (auto* m = qobject_cast<QStandardItemModel*>(rate->model()))
+            if (QStandardItem* thirty = m->item(rate->findData(30))) thirty->setEnabled(!interop);
+        if (interop && rate->currentData().toInt() == 30) rate->setCurrentIndex(rate->findData(24));
+    };
+    connect(standard, &QComboBox::currentIndexChanged, &dlg, updateStandard);
+    updateStandard();
     auto* language = new QLineEdit(QStringLiteral("en"), &dlg);
     language->setObjectName(QStringLiteral("dcpLanguage"));
     form->addRow(tr("Sound language:"), language);
@@ -9720,6 +9735,8 @@ void MainWindow::exportDcpDialog() {
     st.burnIn = st.subtitles && subtitleKind->currentData().toString() == QLatin1String("burn");
     st.encrypt = encrypt->isEnabled() && encrypt->isChecked();
     st.immersive = immersive->isEnabled() && immersive->isChecked();
+    st.standard = standard->currentData().toString().toStdString();
+    appSettings().setValue(QStringLiteral("dcp/standard"), standard->currentData().toString());
     appSettings().setValue(QStringLiteral("export/lastDirectory"), folder->text());
     appSettings().setValue(QStringLiteral("dcp/issuer"), issuer->text().trimmed());
     appSettings().setValue(QStringLiteral("dcp/studio"), studio->text().trimmed());

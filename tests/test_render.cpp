@@ -20,6 +20,7 @@
 #include <QColorSpace>
 #include <QImageReader>
 #include <QDir>
+#include <QDirIterator>
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonDocument>
@@ -83,6 +84,7 @@
 #include "render/GpuCompositor.h"
 #include "render/SplatRender.h"
 #include "render/Dcp.h"
+#include "media/SuperScale.h"
 #include "render/Imf.h"
 #include "render/ImfEvents.h"
 #include "render/PackageFiles.h"
@@ -16038,6 +16040,291 @@ colorspaces:
             cm.start(python, {"-m", "clairmeta.cli", "check", "-type", "dcp", QString::fromStdString(r.folder)});
             QVERIFY(cm.waitForFinished(600000));
             QVERIFY2(cm.exitCode() == 0, qPrintable(QString::fromUtf8(cm.readAllStandardOutput() + cm.readAllStandardError())));
+        }
+    }
+
+    // Phase 24 #2: the older Interop packaging beside SMPTE. An Interop DCP's files carry Interop's labels (the MXF
+    // operational pattern, the descriptor's sub-descriptor label, two partitions; the XML namespaces, ASSETMAP and
+    // VOLINDEX, DCSubtitle beside its font) and read back frame for frame: the same codestreams and sound as the SMPTE
+    // package of the same cut.
+    void exportsInteropDcp() {
+        QTemporaryDir dir;
+        Project p = makeDefaultProject();
+        Sequence& s = *p.active();
+        s.width = 64, s.height = 36, s.fps = Rational{24, 1};
+        // Four greys, six frames each, so every frame's place shows; a rising tone, so every sample's does.
+        for (int i = 0; i < 4; ++i) {
+            const float v = 0.2f + 0.2f * float(i);
+            s.videoTracks[0].clips.push_back(colorClip(p, v, v, v, i * 6, 6));
+        }
+        {
+            const QString wav = dir.filePath("sweep.wav");
+            QFile f(wav);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            const int n = 48000;
+            QByteArray d;
+            auto u32 = [&](uint32_t v) { d.append(reinterpret_cast<const char*>(&v), 4); };
+            auto u16 = [&](uint16_t v) { d.append(reinterpret_cast<const char*>(&v), 2); };
+            d.append("RIFF");
+            u32(36 + n * 2);
+            d.append("WAVEfmt ");
+            u32(16), u16(1), u16(1), u32(48000), u32(96000), u16(2), u16(16);
+            d.append("data");
+            u32(n * 2);
+            for (int i = 0; i < n; ++i) {
+                const double t = i / 48000.0;
+                u16(uint16_t(int16_t(std::lround(0.4 * 32767 * std::sin(2 * M_PI * (200 * t + 400 * t * t))))));
+            }
+            f.write(d);
+            f.close();
+            MediaItem m;
+            m.id = p.newId();
+            QVERIFY(probeMedia(wav.toStdString(), m));
+            p.media.push_back(m);
+            Clip a = makeClip(p, m, TrackKind::Audio, s);
+            a.duration = 24;
+            s.audioTracks[0].clips.push_back(a);
+        }
+        CaptionTrack track;
+        track.id = p.newId();
+        track.language = "fr";
+        Caption hello;
+        hello.start = 2, hello.end = 14, hello.text = "Bonjour\nle monde";
+        Caption bye;
+        bye.start = 16, bye.end = 23, bye.text = "Au revoir", bye.vertical = kCaptionTop, bye.italic = true;
+        track.captions = {hello, bye};
+        s.captionTracks.push_back(track);
+        DcpSettings st;
+        st.title = "Twin";
+        st.subtitles = track.id;
+        st.threads = 2;
+        std::string err;
+        QVERIFY(QDir(dir.path()).mkpath("smpte") && QDir(dir.path()).mkpath("interop"));
+        DcpResult smpte, iop;
+        QVERIFY2(exportDcp(p, s, st, dir.filePath("smpte").toStdString(), &smpte, {}, &err), err.c_str());
+        st.standard = "interop";
+        QVERIFY2(exportDcp(p, s, st, dir.filePath("interop").toStdString(), &iop, {}, &err), err.c_str());
+        QVERIFY(iop.interop && !smpte.interop && iop.frames == 24 && iop.fps == 24 && iop.subtitleCount == 2 && !iop.signedPackage);
+        QVERIFY2(QString::fromStdString(iop.name).startsWith("Twin_FTR_F_EN-FR_XX_51_2K_") && QString::fromStdString(iop.name).endsWith("_IOP_OV"),
+                 iop.name.c_str());
+        // It checks out as a server would read it.
+        std::vector<std::string> issues = verifyDcp(iop.folder);
+        QVERIFY2(issues.empty(), issues.empty() ? "" : issues.front().c_str());
+        // Interop's XML: ASSETMAP and VOLINDEX without an extension, the composition, packing list and asset map in
+        // the Interop namespaces, the packing list's asdcpKind types, no SMPTE metadata.
+        const QDir out(QString::fromStdString(iop.folder));
+        QVERIFY(out.exists("ASSETMAP") && out.exists("VOLINDEX") && !out.exists("ASSETMAP.xml") && !out.exists("VOLINDEX.xml"));
+        auto readText = [](const QString& path) {
+            QFile f(path);
+            return f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.readAll()) : QString();
+        };
+        const QString am = readText(out.filePath("ASSETMAP")), cpl = readText(QString::fromStdString(iop.cpl));
+        const QStringList pkls = out.entryList({"PKL_*.xml"});
+        QCOMPARE(pkls.size(), 1);
+        const QString pkl = readText(out.filePath(pkls[0]));
+        QVERIFY(am.contains("xmlns=\"http://www.digicine.com/PROTO-ASDCP-AM-20040311#\"") && !am.contains("smpte-ra.org"));
+        QVERIFY(readText(out.filePath("VOLINDEX")).contains("http://www.digicine.com/PROTO-ASDCP-AM-20040311#"));
+        QVERIFY(cpl.contains("xmlns=\"http://www.digicine.com/PROTO-ASDCP-CPL-20040511#\"") && !cpl.contains("smpte-ra.org/schemas/429-7"));
+        QVERIFY(!cpl.contains("CompositionMetadataAsset") && cpl.contains("<ScreenAspectRatio>1.85</ScreenAspectRatio>"));
+        QVERIFY(cpl.contains("<MainSubtitle>") && cpl.contains("<EditRate>24 1</EditRate>"));
+        QVERIFY(pkl.contains("xmlns=\"http://www.digicine.com/PROTO-ASDCP-PKL-20040311#\"") && pkl.contains("text/xml;asdcpKind=CPL"));
+        QVERIFY(pkl.contains("application/x-smpte-mxf;asdcpKind=Picture") && pkl.contains("application/x-smpte-mxf;asdcpKind=Sound"));
+        QVERIFY(pkl.contains("text/xml;asdcpKind=Subtitle") && pkl.contains("application/ttf"));
+        // The MXF track files: Interop's OP-Atom label and none of SMPTE's, two partitions (the essence in the header
+        // partition), Interop's SubDescriptors label in the picture's primer; the SMPTE package's the other way round.
+        const QStringList pictures = out.entryList({"j2c_*.mxf"}), sounds = out.entryList({"pcm_*.mxf"});
+        QVERIFY(pictures.size() == 1 && sounds.size() == 1 && out.entryList({"*.mxf"}).size() == 2);
+        const QDir smpteOut(QString::fromStdString(smpte.folder));
+        const QString smptePicture = smpteOut.filePath(smpteOut.entryList({"j2c_*.mxf"}).value(0)),
+                      smpteSound = smpteOut.filePath(smpteOut.entryList({"pcm_*.mxf"}).value(0));
+        auto bytes = [](const QString& path) {
+            QFile f(path);
+            return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+        };
+        const QByteArray opInterop = QByteArray::fromHex("060e2b34040101010d01020110000000"), opSmpte = QByteArray::fromHex("060e2b34040101020d01020110000000");
+        const QByteArray subInterop = QByteArray::fromHex("060e2b34010101020601010406100000"), subSmpte = QByteArray::fromHex("060e2b34010101090601010406100000");
+        auto partitions = [](const QByteArray& b) {
+            // (a partition pack's key: header 02, body 03, footer 04 after these thirteen bytes; the RIP's is 11)
+            const QByteArray key = QByteArray::fromHex("060e2b34020501010d01020101");
+            return b.count(key + char(2)) + b.count(key + char(3)) + b.count(key + char(4));
+        };
+        for (const QString& f : {out.filePath(pictures[0]), out.filePath(sounds[0])}) {
+            const QByteArray b = bytes(f);
+            QVERIFY2(b.contains(opInterop) && !b.contains(opSmpte), qPrintable(f));
+            QVERIFY2(partitions(b) == 2, qPrintable(QString("%1: %2 partitions").arg(f).arg(partitions(b))));
+        }
+        for (const QString& f : {smptePicture, smpteSound}) {
+            const QByteArray b = bytes(f);
+            QVERIFY(b.contains(opSmpte) && !b.contains(opInterop) && partitions(b) == 3);
+        }
+        const QByteArray interopPicture = bytes(out.filePath(pictures[0]));
+        QVERIFY(interopPicture.contains(subInterop) && !interopPicture.contains(subSmpte));
+        QVERIFY(bytes(smptePicture).contains(subSmpte) && !bytes(smptePicture).contains(subInterop));
+        // Frame for frame: the same codestreams as the SMPTE package's, each grey where the cut puts it; the same
+        // sound, edit unit for edit unit.
+        dcp::TrackFileReader a, b;
+        QVERIFY2(a.open(out.filePath(pictures[0]).toStdString(), &err), err.c_str());
+        QVERIFY2(b.open(smptePicture.toStdString(), &err), err.c_str());
+        QVERIFY(a.interop() && !b.interop() && !a.stereo() && a.editUnits() == 24 && b.editUnits() == 24);
+        QVERIFY(a.editRate().num == 24 && a.editRate().den == 1);
+        for (int64_t k = 0; k < 24; ++k) {
+            std::vector<uint8_t> x, y;
+            QVERIFY2(a.read(k, 0, x, nullptr, &err) && b.read(k, 0, y, nullptr, &err), err.c_str());
+            QVERIFY2(!x.empty() && x == y, qPrintable(QString("frame %1").arg(k)));
+        }
+        double last = -1;
+        for (int k : {0, 6, 12, 18}) {
+            std::vector<uint16_t> xyz;
+            int w = 0, h = 0;
+            QVERIFY2(readDcpFrame(out.filePath(pictures[0]).toStdString(), k + 3, xyz, w, h, &err), err.c_str());
+            QVERIFY(w == 1998 && h == 1080);
+            const double y = xyz[(size_t(540) * 1998 + 999) * 3 + 1];
+            QVERIFY2(y > last + 100, qPrintable(QString("frame %1: %2 after %3").arg(k + 3).arg(y).arg(last)));
+            last = y;
+        }
+        QVERIFY2(a.open(out.filePath(sounds[0]).toStdString(), &err), err.c_str());
+        QVERIFY2(b.open(smpteSound.toStdString(), &err), err.c_str());
+        QVERIFY(a.interop() && a.editUnits() == 24 && b.editUnits() == 24);
+        bool heard = false;
+        for (int64_t k = 0; k < 24; ++k) {
+            std::vector<uint8_t> x, y;
+            QVERIFY2(a.read(k, 0, x, nullptr, &err) && b.read(k, 0, y, nullptr, &err), err.c_str());
+            QVERIFY2(x.size() == 2000 * 6 * 3 && x == y, qPrintable(QString("sound %1: %2 bytes").arg(k).arg(x.size())));
+            heard = heard || std::any_of(x.begin(), x.end(), [](uint8_t v) { return v != 0; });
+        }
+        QVERIFY(heard);
+        // The subtitles: DCSubtitle XML in a folder of their own, its SubtitleID the asset's, the font it loads beside
+        // it; they read back to the captions.
+        QDirIterator subs(out.path(), {"sub_*.xml"}, QDir::Files, QDirIterator::Subdirectories);
+        QVERIFY(subs.hasNext());
+        const QString subtitleFile = subs.next();
+        QVERIFY(!subs.hasNext() && QFileInfo(subtitleFile).dir() != out);
+        const QString subtitleXml = readText(subtitleFile);
+        QVERIFY(subtitleXml.contains("<DCSubtitle Version=\"1.0\">") && subtitleXml.contains("<LoadFont "));
+        const QString subtitleId = QFileInfo(subtitleFile).completeBaseName().mid(4);
+        QVERIFY2(subtitleXml.contains("<SubtitleID>" + subtitleId + "</SubtitleID>") && cpl.contains("<Id>urn:uuid:" + subtitleId + "</Id>"), qPrintable(subtitleId));
+        const QStringList fonts = QFileInfo(subtitleFile).dir().entryList({"*.ttf"});
+        QVERIFY(fonts.size() == 1 && QFileInfo(QFileInfo(subtitleFile).dir().filePath(fonts[0])).size() > 100000);
+        QVERIFY(subtitleXml.contains("URI=\"" + fonts[0] + "\"") && am.contains(fonts[0]));
+        std::vector<Caption> back;
+        QVERIFY2(parseDcst(subtitleXml.toStdString(), Rational{24, 1}, back, &err), err.c_str());
+        QCOMPARE(back.size(), size_t(2));
+        QVERIFY(back[0].start == 2 && back[0].end == 14 && back[0].text == "Bonjour\nle monde" && !back[0].italic);
+        QVERIFY(back[1].start == 16 && back[1].end == 23 && back[1].text == "Au revoir" && back[1].italic && back[1].vertical == kCaptionTop);
+        // A SMPTE track file in the Interop composition is caught by its labels.
+        QVERIFY(QFile::remove(out.filePath(pictures[0])) && QFile::copy(smptePicture, out.filePath(pictures[0])));
+        issues = verifyDcp(iop.folder);
+        QVERIFY(std::any_of(issues.begin(), issues.end(), [](const std::string& i) { return i.find("SMPTE labels in an Interop composition") != std::string::npos; }));
+        // Interop plays at 24, 25 or 48, unencrypted, without immersive sound.
+        DcpSettings refused = st;
+        refused.title = "Refused";
+        refused.fps = 30;
+        QVERIFY(!exportDcp(p, s, refused, dir.path().toStdString(), nullptr, {}, &err) && err.find("24, 25 or 48") != std::string::npos);
+        refused.fps = 0, refused.encrypt = true;
+        QVERIFY(!exportDcp(p, s, refused, dir.path().toStdString(), nullptr, {}, &err) && err.find("not encrypted") != std::string::npos);
+        refused.encrypt = false, refused.standard = "dci";
+        QVERIFY(!exportDcp(p, s, refused, dir.path().toStdString(), nullptr, {}, &err) && err.find("smpte or interop") != std::string::npos);
+        // Interop 3D: both eyes in one track file, told apart by the descriptor's doubled sample rate (Interop has no
+        // stereoscopic sub-descriptor), under the Interop stereo namespace.
+        Sequence deep = s;
+        deep.stereo3d = true;
+        deep.captionTracks.clear();
+        DcpSettings three = st;
+        three.title = "Deep";
+        three.subtitles = 0;
+        three.stereo = true;
+        DcpResult r3;
+        QVERIFY2(exportDcp(p, deep, three, dir.filePath("interop").toStdString(), &r3, {}, &err), err.c_str());
+        QVERIFY(r3.stereo && r3.interop);
+        issues = verifyDcp(r3.folder);
+        QVERIFY2(issues.empty(), issues.empty() ? "" : issues.front().c_str());
+        const QDir out3(QString::fromStdString(r3.folder));
+        const QString picture3 = out3.filePath(out3.entryList({"j2c_*.mxf"}).value(0));
+        QVERIFY(!bytes(picture3).contains(QByteArray::fromHex("060e2b34025301010d01010101016300")));
+        QVERIFY2(a.open(picture3.toStdString(), &err), err.c_str());
+        QVERIFY(a.interop() && a.stereo() && a.editUnits() == 24);
+        const QString cpl3 = readText(QString::fromStdString(r3.cpl));
+        QVERIFY(cpl3.contains("http://www.digicine.com/schemas/437-Y/2007/Main-Stereo-Picture-CPL") && cpl3.contains("MainStereoscopicPicture"));
+        QVERIFY(cpl3.contains("<FrameRate>48 1</FrameRate>"));
+    }
+
+    // Phase 24 #2: left and right eyes at 4K. A 4K stereoscopic DCP holds both eyes in order, and each eye decodes to
+    // its own source (the sequence rendered for that eye) within the codec's error.
+    void exportsFourKStereoDcp() {
+        if (!openJpegAvailable()) QSKIP("This build has no OpenJPEG");
+        QTemporaryDir dir;
+        Project p = makeDefaultProject();
+        Sequence& s = *p.active();
+        s.width = 64, s.height = 36, s.fps = Rational{24, 1};
+        s.stereo3d = true;
+        // A box set into the screen (each eye shifted its way), a little lighter every frame.
+        for (int i = 0; i < 24; ++i) {
+            const float v = 0.3f + 0.02f * float(i);
+            Clip c = colorClip(p, v, v, v, i, 1);
+            c.motion.params["scale"] = 50.0;
+            Effect depth = makeEffect(p, "stereo_3d");
+            depth.params["depth"] = 20.0;
+            c.effects.push_back(depth);
+            s.videoTracks[0].clips.push_back(c);
+        }
+        DcpSettings st;
+        st.title = "Deep";
+        st.resolution = "4k";
+        st.stereo = true;
+        st.threads = 4;
+        DcpResult r;
+        std::string err;
+        QVERIFY2(exportDcp(p, s, st, dir.path().toStdString(), &r, {}, &err), err.c_str());
+        QVERIFY(r.stereo && r.width == 3996 && r.height == 2160 && r.cinemaProfile && r.frames == 24);
+        QVERIFY2(QString::fromStdString(r.name).startsWith("Deep_FTR-3D_F_EN-XX_XX_51_4K_"), r.name.c_str());
+        const std::vector<std::string> issues = verifyDcp(r.folder);
+        QVERIFY2(issues.empty(), issues.empty() ? "" : issues.front().c_str());
+        const QDir out(QString::fromStdString(r.folder));
+        QFile cplFile(QString::fromStdString(r.cpl));
+        QVERIFY(cplFile.open(QIODevice::ReadOnly));
+        const QString cpl = QString::fromUtf8(cplFile.readAll());
+        QVERIFY(cpl.contains("msp-cpl:MainStereoscopicPicture") && cpl.contains("<FrameRate>48 1</FrameRate>") && cpl.contains("<EditRate>24 1</EditRate>"));
+        const QString picture = out.filePath(out.entryList({"j2c_*.mxf"}).value(0));
+        dcp::TrackFileReader track;
+        QVERIFY2(track.open(picture.toStdString(), &err), err.c_str());
+        QVERIFY(track.stereo() && track.editUnits() == 24);
+        // Each eye of frames at the start, middle and end against the sequence rendered for each eye there and a frame
+        // on: closest to its own eye and frame, and within the codec's error of it.
+        const int fw = 3840, ox = (3996 - fw) / 2;  // (16:9 in Flat 4K: 3840 x 2160, pillarboxed)
+        auto source = [&](FrameTime t, StereoView eye) {
+            RenderOptions o;
+            o.scale = 60;
+            o.highQuality = true;
+            o.stereoView = eye;
+            Image img = renderProgramFrame(p, s, t, o);
+            if (img.width != fw || img.height != 2160) img = resizeImage(img, fw, 2160);
+            std::vector<uint16_t> codes;
+            dcpXyzCodes(img, sequenceColorSpace(s), codes, 1);
+            return codes;
+        };
+        auto difference = [&](const std::vector<uint16_t>& decoded, const std::vector<uint16_t>& want) {
+            double sum = 0;
+            for (int y = 0; y < 2160; y += 2)
+                for (int x = 0; x < fw; x += 2)
+                    for (int c = 0; c < 3; ++c)
+                        sum += std::abs(int(decoded[(size_t(y) * 3996 + size_t(x + ox)) * 3 + size_t(c)]) - int(want[(size_t(y) * fw + size_t(x)) * 3 + size_t(c)]));
+            return sum / (1080.0 * (fw / 2) * 3);
+        };
+        for (int k : {0, 11, 23}) {
+            const int other = k == 23 ? 22 : k + 1;
+            const std::vector<uint16_t> left = source(k, StereoView::Left), right = source(k, StereoView::Right);
+            const std::vector<uint16_t> leftNext = source(other, StereoView::Left), rightNext = source(other, StereoView::Right);
+            for (int eye = 0; eye < 2; ++eye) {
+                std::vector<uint16_t> decoded;
+                int w = 0, h = 0;
+                QVERIFY2(readDcpFrame(picture.toStdString(), k, decoded, w, h, &err, nullptr, eye), err.c_str());
+                QVERIFY(w == 3996 && h == 2160);
+                const double own = difference(decoded, eye ? right : left), otherEye = difference(decoded, eye ? left : right),
+                             otherFrame = difference(decoded, eye ? rightNext : leftNext);
+                QVERIFY2(own < 4 && otherEye > own * 3 && otherFrame > own * 3,
+                         qPrintable(QString("frame %1, eye %2: %3 from its source, %4 from the other eye's, %5 from frame %6")
+                                        .arg(k).arg(eye).arg(own).arg(otherEye).arg(otherFrame).arg(other)));
+            }
         }
     }
 

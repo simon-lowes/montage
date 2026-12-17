@@ -450,7 +450,7 @@ std::string dcpName(const DcpSettings& settings, int channels, const std::string
     if (!code(settings.studio).isEmpty()) parts << code(settings.studio);
     parts << QString::fromStdString(date);
     if (!code(settings.facility).isEmpty()) parts << code(settings.facility);
-    parts << QStringLiteral("SMPTE") << QStringLiteral("OV");
+    parts << (settings.standard == "interop" ? QStringLiteral("IOP") : QStringLiteral("SMPTE")) << QStringLiteral("OV");
     return parts.join('_').toStdString();
 }
 
@@ -482,7 +482,16 @@ bool exportDcp(const Project& p, const Sequence& s, const DcpSettings& requested
     if (fourK && fps > 30) return fail("4K DCPs play at 24, 25 or 30 frames a second");
     const bool stereo = settings.stereo;
     if (stereo && !s.stereo3d) return fail("The sequence is not stereoscopic (Sequence Settings: Stereoscopic 3D)");
-    if (stereo && fourK) return fail("3D DCPs are 2K");
+    // Interop: the older packaging, at the rates its servers play, neither encrypted nor signed here.
+    if (settings.standard.empty()) settings.standard = "smpte";
+    if (settings.standard != "smpte" && settings.standard != "interop") return fail("The standard is smpte or interop");
+    const bool interop = settings.standard == "interop";
+    if (interop) {
+        if (fps != 24 && fps != 25 && fps != 48) return fail("Interop DCPs play at 24, 25 or 48 frames a second");
+        if (settings.encrypt) return fail("Interop DCPs are not encrypted here (their KDMs are not made): choose SMPTE");
+        if (settings.immersive) return fail("Immersive sound goes in a SMPTE DCP");
+        settings.sign = false;
+    }
     if ((settings.encrypt || settings.sign) && !dcp::securityAvailable()) {
         if (settings.encrypt) return fail("This build cannot encrypt (it has no OpenSSL)");
         settings.sign = false;
@@ -683,7 +692,11 @@ bool exportDcp(const Project& p, const Sequence& s, const DcpSettings& requested
     const QString pictureFile = QStringLiteral("j2c_%1.mxf").arg(QString::fromStdString(dcp::uuidString(pictureId)));
     const QString soundFile = QStringLiteral("pcm_%1.mxf").arg(QString::fromStdString(dcp::uuidString(soundId)));
     const QString iabFile = QStringLiteral("iab_%1.mxf").arg(QString::fromStdString(dcp::uuidString(iabId)));
-    const QString subtitleFile = QStringLiteral("sub_%1.mxf").arg(QString::fromStdString(dcp::uuidString(subtitleId)));
+    // (Interop: the subtitle XML and its font in a folder of their own, named by the subtitle asset)
+    const QString subtitleName = QString::fromStdString(dcp::uuidString(subtitleId));
+    const dcp::Uuid fontAssetId = dcp::newUuid();
+    const QString subtitleFile = interop ? QStringLiteral("%1/sub_%1.xml").arg(subtitleName) : QStringLiteral("sub_%1.mxf").arg(subtitleName);
+    const QString fontFile = QStringLiteral("%1/font_%2.ttf").arg(subtitleName, QString::fromStdString(dcp::uuidString(fontAssetId)));
 
     // Sound first (quick): the mix at 48 kHz, a picture frame's worth at a time. A 23.976 sequence plays at 24, so its
     // sound is mixed at the rate that makes each sequence frame 2000 samples, and plays 0.1 % faster (a 59.94 one, at
@@ -695,6 +708,7 @@ bool exportDcp(const Project& p, const Sequence& s, const DcpSettings& requested
     {
         dcp::SoundMxfWriter sound;
         if (settings.encrypt) sound.encryptWith(encryption(soundKey));
+        if (interop) sound.useInteropLabels();
         std::string err;
         const std::string soundPath = QDir(folder).filePath(soundFile).toStdString();
         if (!(settings.immersive ? sound.openWithSync(soundPath, soundId, fps, channels, settings.language, &err)
@@ -770,7 +784,22 @@ bool exportDcp(const Project& p, const Sequence& s, const DcpSettings& requested
 
     // The subtitles: ST 428-7 XML with the font it loads, in a timed text track file.
     const QString issued = isoNow();
-    if (subtitleTrack) {
+    if (subtitleTrack && interop) {
+        // Interop: DCSubtitle XML, the font beside it.
+        QFile fontIn(QStringLiteral(":/montage/fonts/LiberationSans-Regular.ttf"));
+        if (!fontIn.open(QIODevice::ReadOnly)) return fail("The subtitle font is missing from this build");
+        const QByteArray font = fontIn.readAll();
+        if (!QDir(folder).mkpath(subtitleName)) return fail("Cannot write the subtitles");
+        DcstInfo info;
+        info.id = dcp::uuidString(subtitleId);
+        info.title = name;
+        info.language = settings.subtitleLanguage;
+        info.editRate = fps;
+        const std::string xml = captionsToInteropSubtitle(captions, subtitles->style, info, QFileInfo(fontFile).fileName().toStdString());
+        if (!dcp::writeWholeFile(QDir(folder).filePath(subtitleFile).toStdString(), xml) ||
+            !dcp::writeWholeFile(QDir(folder).filePath(fontFile).toStdString(), font.toStdString()))
+            return fail("Cannot write the subtitles");
+    } else if (subtitleTrack) {
         QFile fontFile(QStringLiteral(":/montage/fonts/LiberationSans-Regular.ttf"));
         if (!fontFile.open(QIODevice::ReadOnly)) return fail("The subtitle font is missing from this build");
         const QByteArray font = fontFile.readAll();
@@ -801,6 +830,7 @@ bool exportDcp(const Project& p, const Sequence& s, const DcpSettings& requested
     {
         dcp::PictureMxfWriter picture;
         if (settings.encrypt) picture.encryptWith(encryption(pictureKey));
+        if (interop) picture.useInteropLabels();
         std::string err;
         if (!picture.open(QDir(folder).filePath(pictureFile).toStdString(), pictureId, fps, stereo, &err)) return fail(err);
         EncoderPool pool(cw, ch, fps, stereo, coded ? 0 : threads);
@@ -894,6 +924,7 @@ bool exportDcp(const Project& p, const Sequence& s, const DcpSettings& requested
     std::vector<Track> tracks = {{pictureId, pictureFile}, {soundId, soundFile}};
     if (subtitleTrack) tracks.push_back({subtitleId, subtitleFile});
     if (settings.immersive) tracks.push_back({iabId, iabFile});
+    if (subtitleTrack && interop) tracks.push_back({fontAssetId, fontFile});
     auto trackHash = [&](const QString& file) {
         for (const Track& t : tracks)
             if (t.file == file) return t.hash;
@@ -937,10 +968,12 @@ bool exportDcp(const Project& p, const Sequence& s, const DcpSettings& requested
         if (settings.encrypt) writeText(x, "KeyId", urn(k.id));
     };
     const char* kMeta = "http://www.smpte-ra.org/schemas/429-16/2014/CPL-Metadata";
-    const char* kStereoNs = "http://www.smpte-ra.org/schemas/429-10/2008/Main-Stereo-Picture-CPL";
-    const char* kCaptionNs = "http://www.smpte-ra.org/schemas/429-12/2008/TT";
+    const char* kStereoNs = interop ? "http://www.digicine.com/schemas/437-Y/2007/Main-Stereo-Picture-CPL"
+                                    : "http://www.smpte-ra.org/schemas/429-10/2008/Main-Stereo-Picture-CPL";
+    const char* kCaptionNs = interop ? "http://www.digicine.com/PROTO-ASDCP-CC-CPL-20070926#" : "http://www.smpte-ra.org/schemas/429-12/2008/TT";
     const bool cplOk = writeXml(cplFile, [&](QXmlStreamWriter& x) {
-        x.writeDefaultNamespace(QStringLiteral("http://www.smpte-ra.org/schemas/429-7/2006/CPL"));
+        x.writeDefaultNamespace(interop ? QStringLiteral("http://www.digicine.com/PROTO-ASDCP-CPL-20040511#")
+                                        : QStringLiteral("http://www.smpte-ra.org/schemas/429-7/2006/CPL"));
         x.writeStartElement(QStringLiteral("CompositionPlaylist"));
         writeText(x, "Id", urn(cplId));
         writeText(x, "AnnotationText", QString::fromStdString(name));  // as servers list it: the same as the title text
@@ -977,7 +1010,8 @@ bool exportDcp(const Project& p, const Sequence& s, const DcpSettings& requested
             keyId(x, pictureKey);
             writeText(x, "Hash", tracks[0].hash);
             writeText(x, "FrameRate", QStringLiteral("%1 1").arg(stereo ? 2 * fps : fps));  // a 3D one's codestreams
-            writeText(x, "ScreenAspectRatio", QStringLiteral("%1 %2").arg(cw).arg(ch));
+            // (Interop's: the ratio as a decimal, 1.85, 2.39 or 1.90)
+            writeText(x, "ScreenAspectRatio", interop ? QString::number(double(cw) / ch, 'f', 2) : QStringLiteral("%1 %2").arg(cw).arg(ch));
             x.writeEndElement();
         };
         if (!stereo) writePicture();
@@ -993,8 +1027,8 @@ bool exportDcp(const Project& p, const Sequence& s, const DcpSettings& requested
         x.writeEndElement();
         if (subtitleTrack) {
             if (settings.closedCaptions) {
-                x.writeNamespace(QString::fromLatin1(kCaptionNs), QStringLiteral("tt"));
-                x.writeStartElement(QString::fromLatin1(kCaptionNs), QStringLiteral("ClosedCaption"));
+                x.writeNamespace(QString::fromLatin1(kCaptionNs), interop ? QStringLiteral("cc-cpl") : QStringLiteral("tt"));
+                x.writeStartElement(QString::fromLatin1(kCaptionNs), interop ? QStringLiteral("MainClosedCaption") : QStringLiteral("ClosedCaption"));
             } else {
                 x.writeStartElement("MainSubtitle");
             }
@@ -1006,8 +1040,13 @@ bool exportDcp(const Project& p, const Sequence& s, const DcpSettings& requested
             writeText(x, "Duration", QString::number(frames));
             keyId(x, subtitleKey);
             writeText(x, "Hash", tracks[2].hash);
-            if (settings.closedCaptions) x.writeTextElement(QString::fromLatin1(kCaptionNs), QStringLiteral("Language"), QString::fromStdString(settings.subtitleLanguage));
-            else writeText(x, "Language", QString::fromStdString(settings.subtitleLanguage));
+            // (Interop's subtitle assets carry no language: the subtitle XML does)
+            if (interop) {
+            } else if (settings.closedCaptions) {
+                x.writeTextElement(QString::fromLatin1(kCaptionNs), QStringLiteral("Language"), QString::fromStdString(settings.subtitleLanguage));
+            } else {
+                writeText(x, "Language", QString::fromStdString(settings.subtitleLanguage));
+            }
             x.writeEndElement();
         }
         if (stereo) writePicture();
@@ -1026,6 +1065,13 @@ bool exportDcp(const Project& p, const Sequence& s, const DcpSettings& requested
             writeText(x, "Hash", trackHash(iabFile));
             x.writeTextElement(axd, QStringLiteral("DataType"), QStringLiteral("urn:smpte:ul:060e2b34.04010105.0e090604.00000000"));
             x.writeEndElement();
+        }
+        if (interop) {  // (no composition metadata in Interop)
+            x.writeEndElement();  // AssetList
+            x.writeEndElement();  // Reel
+            x.writeEndElement();  // ReelList
+            x.writeEndElement();  // CompositionPlaylist
+            return;
         }
         // ST 429-16 composition metadata (asked for by the SMPTE Bv2.1 profile).
         x.writeNamespace(QString::fromLatin1(kMeta), QStringLiteral("meta"));
@@ -1087,13 +1133,19 @@ bool exportDcp(const Project& p, const Sequence& s, const DcpSettings& requested
     if (!cplOk || !sign(cplFile)) return fail("Cannot write the composition playlist");
     qint64 cplSize = 0;
     const QString cplHash = fileHash(QDir(folder).filePath(cplFile), &cplSize);
-    std::vector<Asset> assets = {{cplId, cplFile, "text/xml", title},
-                                 {pictureId, pictureFile, "application/mxf", pictureFile},
-                                 {soundId, soundFile, "application/mxf", soundFile}};
-    if (subtitleTrack) assets.push_back({subtitleId, subtitleFile, "application/mxf", subtitleFile});
-    if (settings.immersive) assets.push_back({iabId, iabFile, "application/mxf", iabFile});
+    // (Interop's packing list types say what kind of asset each is)
+    const QString mxfType = QStringLiteral("application/mxf");
+    std::vector<Asset> assets = {{cplId, cplFile, interop ? QStringLiteral("text/xml;asdcpKind=CPL") : QStringLiteral("text/xml"), title},
+                                 {pictureId, pictureFile, interop ? QStringLiteral("application/x-smpte-mxf;asdcpKind=Picture") : mxfType, pictureFile},
+                                 {soundId, soundFile, interop ? QStringLiteral("application/x-smpte-mxf;asdcpKind=Sound") : mxfType, soundFile}};
+    if (subtitleTrack)
+        assets.push_back({subtitleId, subtitleFile, interop ? QStringLiteral("text/xml;asdcpKind=Subtitle") : mxfType, QFileInfo(subtitleFile).fileName()});
+    if (subtitleTrack && interop) assets.push_back({fontAssetId, fontFile, QStringLiteral("application/ttf"), QFileInfo(fontFile).fileName()});
+    if (settings.immersive) assets.push_back({iabId, iabFile, mxfType, iabFile});
+    const QString amNs = interop ? QStringLiteral("http://www.digicine.com/PROTO-ASDCP-AM-20040311#") : QStringLiteral("http://www.smpte-ra.org/schemas/429-9/2007/AM");
     const bool pklOk = writeXml(pklFile, [&](QXmlStreamWriter& x) {
-        x.writeDefaultNamespace(QStringLiteral("http://www.smpte-ra.org/schemas/429-8/2007/PKL"));
+        x.writeDefaultNamespace(interop ? QStringLiteral("http://www.digicine.com/PROTO-ASDCP-PKL-20040311#")
+                                        : QStringLiteral("http://www.smpte-ra.org/schemas/429-8/2007/PKL"));
         x.writeStartElement("PackingList");
         writeText(x, "Id", urn(pklId));
         writeText(x, "AnnotationText", QString::fromStdString(name));
@@ -1112,7 +1164,7 @@ bool exportDcp(const Project& p, const Sequence& s, const DcpSettings& requested
             writeText(x, "Hash", hash);
             writeText(x, "Size", QString::number(size));
             writeText(x, "Type", a.type);
-            writeText(x, "OriginalFileName", a.file);
+            writeText(x, "OriginalFileName", QFileInfo(a.file).fileName());
             x.writeEndElement();
         }
         x.writeEndElement();
@@ -1121,15 +1173,23 @@ bool exportDcp(const Project& p, const Sequence& s, const DcpSettings& requested
     if (!pklOk || !sign(pklFile)) return fail("Cannot write the packing list");
     std::vector<Asset> mapped = assets;
     mapped.insert(mapped.begin(), Asset{pklId, pklFile, "text/xml", {}});
-    const bool amOk = writeXml(QStringLiteral("ASSETMAP.xml"), [&](QXmlStreamWriter& x) {
-        x.writeDefaultNamespace(QStringLiteral("http://www.smpte-ra.org/schemas/429-9/2007/AM"));
+    // (Interop: ASSETMAP and VOLINDEX with no extension, and the asset map's items in its own order)
+    const bool amOk = writeXml(interop ? QStringLiteral("ASSETMAP") : QStringLiteral("ASSETMAP.xml"), [&](QXmlStreamWriter& x) {
+        x.writeDefaultNamespace(amNs);
         x.writeStartElement("AssetMap");
         writeText(x, "Id", urn(amId));
         writeText(x, "AnnotationText", QString::fromStdString(name));
-        writeText(x, "Creator", QStringLiteral("Montage"));
-        writeText(x, "VolumeCount", "1");
-        writeText(x, "IssueDate", issued);
-        writeText(x, "Issuer", issuer);
+        if (interop) {
+            writeText(x, "VolumeCount", "1");
+            writeText(x, "IssueDate", issued);
+            writeText(x, "Issuer", issuer);
+            writeText(x, "Creator", QStringLiteral("Montage"));
+        } else {
+            writeText(x, "Creator", QStringLiteral("Montage"));
+            writeText(x, "VolumeCount", "1");
+            writeText(x, "IssueDate", issued);
+            writeText(x, "Issuer", issuer);
+        }
         x.writeStartElement("AssetList");
         for (const Asset& a : mapped) {
             x.writeStartElement("Asset");
@@ -1148,8 +1208,8 @@ bool exportDcp(const Project& p, const Sequence& s, const DcpSettings& requested
         x.writeEndElement();
         x.writeEndElement();
     });
-    const bool volOk = writeXml(QStringLiteral("VOLINDEX.xml"), [&](QXmlStreamWriter& x) {
-        x.writeDefaultNamespace(QStringLiteral("http://www.smpte-ra.org/schemas/429-9/2007/AM"));
+    const bool volOk = writeXml(interop ? QStringLiteral("VOLINDEX") : QStringLiteral("VOLINDEX.xml"), [&](QXmlStreamWriter& x) {
+        x.writeDefaultNamespace(amNs);
         x.writeStartElement("VolumeIndex");
         writeText(x, "Index", "1");
         x.writeEndElement();
@@ -1200,6 +1260,7 @@ bool exportDcp(const Project& p, const Sequence& s, const DcpSettings& requested
         result->iabObjects = iabObjects;
         result->cinemaProfile = cinema;
         result->stereo = stereo;
+        result->interop = interop;
         result->encrypted = settings.encrypt;
         result->signedPackage = settings.sign;
         result->subtitleCount = int(captions.size());
@@ -1366,6 +1427,16 @@ std::vector<std::pair<QString, QString>> xmlItems(const QString& file, QString* 
 
 QString bareId(QString id) { return packageBareId(std::move(id)); }
 
+// An XML file's root element's namespace (an Interop composition's is digicine.com's).
+QString rootNamespace(const QString& file) {
+    QFile f(file);
+    if (!f.open(QIODevice::ReadOnly)) return {};
+    QXmlStreamReader x(&f);
+    while (!x.atEnd())
+        if (x.readNext() == QXmlStreamReader::StartElement) return x.namespaceUri().toString();
+    return {};
+}
+
 struct TrackInfo {
     bool ok = false;
     std::string codec, pixfmt;
@@ -1509,6 +1580,8 @@ std::vector<std::string> verifyDcp(const std::string& folderPath, const std::fun
         if (root != "CompositionPlaylist") continue;
         ++compositions;
         signature(c.path);
+        // Interop or SMPTE: every track file must carry the same label set as its composition.
+        const bool interopCpl = rootNamespace(dir.filePath(c.path)) == QStringLiteral("http://www.digicine.com/PROTO-ASDCP-CPL-20040511#");
         struct Ref {
             QString kind, id, keyId, language, dataType;
             int64_t intrinsic = -1, entry = 0, duration = -1;
@@ -1550,12 +1623,67 @@ std::vector<std::string> verifyDcp(const std::string& folderPath, const std::fun
             if (r.intrinsic >= 0 && r.entry + duration > r.intrinsic) issue(QStringLiteral("%1 %2 plays past its end").arg(r.kind, r.id));
             const QString& path = assets[r.id].path;
             const std::string file = dir.filePath(path).toStdString();
+            // Bv2.1's limits on lines (3 at most; 52 characters advised, 79 at most; 32 for closed captions),
+            // timing (from 4 seconds in, 15 frames or more each, 2 frames apart) are advice except where a server refuses.
+            auto checkCaptions = [&](const std::vector<Caption>& subs, bool closed) {
+                const int rate = r.rate > 0 ? r.rate : 24;
+                FrameTime previous = -1000;
+                for (const Caption& sub : subs) {
+                    const QStringList lines = QString::fromStdString(sub.text).split('\n');
+                    int longest = 0;
+                    for (const QString& l : lines) longest = std::max(longest, int(l.size()));
+                    if (closed && (lines.size() > 3 || longest > 32))
+                        issue(QStringLiteral("%1: a closed caption at %2 s has more than 3 lines or 32 characters to a line").arg(path).arg(double(sub.start) / rate));
+                    else if (!closed && longest > 79)
+                        issue(QStringLiteral("%1: a subtitle at %2 s has a line over 79 characters").arg(path).arg(double(sub.start) / rate));
+                    if (advice) {
+                        auto advise = [&](const QString& s) { advice->push_back(s.toStdString()); };
+                        if (!closed && (lines.size() > 3 || longest > 52))
+                            advise(QStringLiteral("%1: the subtitle at %2 s is over 3 lines or 52 characters to a line").arg(path).arg(double(sub.start) / rate));
+                        if (sub.end - sub.start < 15) advise(QStringLiteral("%1: the subtitle at %2 s is on screen for under 15 frames").arg(path).arg(double(sub.start) / rate));
+                        if (sub.start - previous < 2 && previous >= 0)
+                            advise(QStringLiteral("%1: the subtitle at %2 s follows the one before within 2 frames").arg(path).arg(double(sub.start) / rate));
+                    }
+                    previous = sub.end;
+                }
+                if (advice && !subs.empty() && subs.front().start < 4 * rate)
+                    advice->push_back(QStringLiteral("%1: the first subtitle is in the reel's first 4 seconds").arg(path).toStdString());
+            };
+            if (interopCpl && (r.kind == "MainSubtitle" || r.kind == "MainClosedCaption")) {
+                // Interop subtitles: DCSubtitle XML naming the asset's own id, the fonts it loads beside it.
+                QFile f(QString::fromStdString(file));
+                reading(f.size());
+                std::vector<Caption> subs;
+                DcstInfo info;
+                std::string err;
+                std::string text;
+                if (f.open(QIODevice::ReadOnly)) text = f.readAll().toStdString();
+                if (!parseDcst(text, Rational{r.rate > 0 ? r.rate : 24, 1}, subs, &err, &info) || text.find("<DCSubtitle") == std::string::npos) {
+                    issue(QStringLiteral("%1 is not Interop subtitles: %2").arg(path, QString::fromStdString(err.empty() ? "no DCSubtitle" : err)));
+                    continue;
+                }
+                if (bareId(QString::fromStdString(info.id)) != r.id) issue(path + "'s SubtitleID is not the asset's id in the composition");
+                QXmlStreamReader x(QByteArray::fromStdString(text));
+                while (!x.atEnd())
+                    if (x.readNext() == QXmlStreamReader::StartElement && x.name() == QStringLiteral("LoadFont")) {
+                        const QString uri = x.attributes().value(QStringLiteral("URI")).toString();
+                        const QString font = QFileInfo(dir.filePath(path)).dir().filePath(uri);
+                        bool listed = false;
+                        for (const auto& [aid, a] : assets) listed = listed || QFileInfo(dir.filePath(a.path)) == QFileInfo(font);
+                        if (uri.isEmpty() || !QFileInfo::exists(font)) issue(QStringLiteral("%1 loads a font that is not there (%2)").arg(path, uri));
+                        else if (!listed) issue(QStringLiteral("%1's font %2 is not in the asset map").arg(path, uri));
+                    }
+                checkCaptions(subs, r.kind != "MainSubtitle");
+                continue;
+            }
             dcp::TrackFileReader track;
             std::string err;
             if (!track.open(file, &err)) {
                 issue(QStringLiteral("%1 cannot be read: %2").arg(path, QString::fromStdString(err)));
                 continue;
             }
+            if (track.interop() != interopCpl)
+                issue(interopCpl ? path + " carries SMPTE labels in an Interop composition" : path + " carries Interop labels in a SMPTE composition");
             if (track.encrypted() != !r.keyId.isEmpty())
                 issue(track.encrypted() ? path + " is encrypted but the composition names no key for it" : path + " is not encrypted but the composition names a key for it");
             else if (track.encrypted() && QString::fromStdString(dcp::uuidString(track.keyId())) != r.keyId)
@@ -1700,30 +1828,7 @@ std::vector<std::string> verifyDcp(const std::string& folderPath, const std::fun
                     else if (data.size() > 655360) issue(QStringLiteral("%1's font is %2 bytes (Bv2.1 allows 640 KiB)").arg(path).arg(data.size()));
                 }
                 if (text.find("<LoadFont") != std::string::npos && track.resources().empty()) issue(path + " loads a font it does not carry");
-                // Bv2.1's limits on lines (3 at most; 52 characters advised, 79 at most; 32 for closed captions),
-                // timing (from 4 seconds in, 15 frames or more each, 2 frames apart) are advice except where a server refuses.
-                const int rate = r.rate > 0 ? r.rate : 24;
-                FrameTime previous = -1000;
-                for (const Caption& sub : subs) {
-                    const QStringList lines = QString::fromStdString(sub.text).split('\n');
-                    int longest = 0;
-                    for (const QString& l : lines) longest = std::max(longest, int(l.size()));
-                    if (closed && (lines.size() > 3 || longest > 32))
-                        issue(QStringLiteral("%1: a closed caption at %2 s has more than 3 lines or 32 characters to a line").arg(path).arg(double(sub.start) / rate));
-                    else if (!closed && longest > 79)
-                        issue(QStringLiteral("%1: a subtitle at %2 s has a line over 79 characters").arg(path).arg(double(sub.start) / rate));
-                    if (advice) {
-                        auto advise = [&](const QString& s) { advice->push_back(s.toStdString()); };
-                        if (!closed && (lines.size() > 3 || longest > 52))
-                            advise(QStringLiteral("%1: the subtitle at %2 s is over 3 lines or 52 characters to a line").arg(path).arg(double(sub.start) / rate));
-                        if (sub.end - sub.start < 15) advise(QStringLiteral("%1: the subtitle at %2 s is on screen for under 15 frames").arg(path).arg(double(sub.start) / rate));
-                        if (sub.start - previous < 2 && previous >= 0)
-                            advise(QStringLiteral("%1: the subtitle at %2 s follows the one before within 2 frames").arg(path).arg(double(sub.start) / rate));
-                    }
-                    previous = sub.end;
-                }
-                if (advice && !subs.empty() && subs.front().start < 4 * rate)
-                    advice->push_back(QStringLiteral("%1: the first subtitle is in the reel's first 4 seconds").arg(path).toStdString());
+                checkCaptions(subs, closed);
             }
         }
         if (!picture) issue(c.path + " has no picture");

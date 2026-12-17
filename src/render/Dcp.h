@@ -13,6 +13,12 @@
 // a folder named by the Digital Cinema Naming Convention. 23.976 and 29.97 sequences play at 24 and 30, the sound
 // following, as cinema servers need whole frame rates; 50 and 59.94/60 ones at 25 and 30 from every other frame.
 //
+// The older Interop packaging can be made instead of SMPTE's, for servers and festivals that still ask for it: MXF
+// Interop track files (Interop's operational pattern and descriptor labels, the essence in the header partition, a 3D
+// file known by its codestreams' rate), the Interop composition, packing list and asset map (ASSETMAP and VOLINDEX),
+// "IOP" in the name, at 24, 25 or 48 frames a second; its subtitles are Interop subtitle XML with the font beside it.
+// Interop packages are not encrypted or signed here (an Interop KDM is not made).
+//
 // A caption track can go with it as subtitles shown on screen or closed captions for viewers' own devices: ST 428-7
 // XML with an embedded font in an ST 429-5 track file (render/DcpMxf.h), or burned into the picture. The package can
 // be encrypted (ST 429-6) for a release: each track file under a content key of its own, the composition and packing
@@ -45,7 +51,8 @@ struct DcpSettings {
     int fps = 0;                      // 24, 25, 30 or 48; 0: the sequence's, to the nearest
     bool inOut = false;               // only In to Out
     int threads = 0;                  // JPEG 2000 encoders at once (0: one per processor core)
-    bool stereo = false;              // stereoscopic 3D: both eyes of a stereoscopic sequence (2K only)
+    bool stereo = false;              // stereoscopic 3D: both eyes of a stereoscopic sequence (2K or 4K)
+    std::string standard = "smpte";   // "smpte", or "interop" (the older packaging: see above)
     Id subtitles = 0;                 // a caption track's id: its captions go with the picture (0: none)
     bool closedCaptions = false;      // as closed captions (for viewers' own devices) instead of subtitles on screen
     bool burnIn = false;              // the subtitles drawn into the picture instead of a track of their own
@@ -86,6 +93,7 @@ struct DcpResult {
     int iabBedChannels = 0, iabObjects = 0;
     bool cinemaProfile = true;  // encoded in the DCI profile (false: FFmpeg without OpenJPEG; most servers will refuse it)
     bool stereo = false, encrypted = false, signedPackage = false;
+    bool interop = false;       // an Interop package
     int subtitleCount = 0;      // subtitles (or closed captions) in the track, burned in or not
     std::string cplId;          // the composition's UUID (what KDMs name)
     std::string dkdm;           // an encrypted package's DKDM file
@@ -110,7 +118,8 @@ int dcpFrameStep(const Sequence& s, int rate);
 int64_t dcpPackageFrames(const Sequence& s, const DcpSettings& settings);
 // "Title_FTR_F_EN-XX_XX_51_2K_DI_20261009_MTG_SMPTE_OV": title in camel case (14 characters at most), content kind,
 // aspect, language and subtitles, territory, audio ("51-IAB" with an immersive track), resolution, studio, date,
-// facility, standard, package type (the ISDCF Digital Cinema Naming Convention; studio and facility only when given).
+// facility, standard ("SMPTE" or "IOP"), package type (the ISDCF Digital Cinema Naming Convention; studio and facility
+// only when given).
 std::string dcpName(const DcpSettings& settings, int channels, const std::string& date);
 // The name exportDcp gives the folder of a package of `s` made today (dcpName with the sequence's channels and its
 // subtitles' language).

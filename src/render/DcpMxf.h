@@ -66,6 +66,12 @@ public:
     virtual ~TrackFileWriter();
     // Encrypts every essence element with the key (call before opening; DCP track files only).
     void encryptWith(const TrackEncryption& e);
+    // MXF Interop labels, as an Interop DCP's track files have them (and asdcplib writes by default): Interop's OP-Atom
+    // and SubDescriptors labels, the essence in the header partition (two partitions, no body partition), and neither
+    // ST 429-10's stereoscopic sub-descriptor (a 3D file says so by its codestreams' rate, twice the edit rate) nor
+    // multichannel labels. Picture and sound track files, not encrypted; call before opening.
+    void useInteropLabels() { interop_ = true; }
+    bool interopLabels() const { return interop_; }
     bool encrypted() const { return encrypted_; }
     int64_t frames() const { return int64_t(offsets_.size()); }
     // The edit units in the file: frames, or for clip-wrapped sound its samples.
@@ -114,6 +120,7 @@ protected:
     std::array<Uuid, 64> ids_{};
     std::string created_;  // timestamp bytes
     bool encrypted_ = false;
+    bool interop_ = false;  // MXF Interop labels and layout
     TrackEncryption crypto_;
     std::array<uint8_t, 16> micKey_{};
     uint64_t elements_ = 0;  // essence elements written (the MIC's sequence numbers count them)
@@ -202,6 +209,8 @@ public:
     const Uuid& keyId() const { return keyId_; }
     bool timedText() const { return timedText_; }
     bool iab() const { return iab_; }  // immersive sound (ST 429-18): each edit unit an IABitstream frame
+    // MXF Interop labels (an Interop DCP's): its OP-Atom label, as asdcplib tells the two apart.
+    bool interop() const { return interop_; }
     // The largest edit unit in bytes (both eyes when stereoscopic): what the bit rate limit is checked against.
     uint64_t largestEditUnit() const;
     // Edit unit `index`'s essence (`eye` 1: the right one), decrypted with `key` (16 bytes) when encrypted.
@@ -220,7 +229,7 @@ private:
     uint64_t bodyStart_ = 0, fileSize_ = 0;
     int64_t containerDuration_ = 0;
     EditRate rate_;
-    bool stereo_ = false, encrypted_ = false, hmac_ = false, timedText_ = false, iab_ = false;
+    bool stereo_ = false, encrypted_ = false, hmac_ = false, timedText_ = false, iab_ = false, interop_ = false;
     Uuid asset_{}, keyId_{}, context_{};
     std::vector<std::pair<Uuid, uint32_t>> resourceStreams_;
 };

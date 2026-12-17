@@ -247,11 +247,20 @@ Bytes primerOf(const std::vector<PrimerEntry>& entries) {
     return klv(ul("060e2b34020501010d01020101050100"), v);
 }
 
+// MXF Interop's labels where they differ from SMPTE's (what asdcplib's Interop dictionary swaps in): the operational
+// pattern and the descriptor's SubDescriptors item.
+constexpr const char* kOpAtomInterop = "060e2b34040101010d01020110000000";
+constexpr const char* kSubDescriptorsInterop = "060e2b34010101020601010406100000";
+
 template <size_t N, size_t M>
-Bytes primer(const PrimerEntry (&common)[N], const PrimerEntry (&extra)[M], bool encrypted = false) {
+Bytes primer(const PrimerEntry (&common)[N], const PrimerEntry (&extra)[M], bool encrypted = false, bool interop = false,
+             size_t extraCount = M) {
     std::vector<PrimerEntry> entries(std::begin(common), std::end(common));
-    entries.insert(entries.end(), std::begin(extra), std::end(extra));
+    entries.insert(entries.end(), std::begin(extra), std::begin(extra) + std::min(extraCount, M));
     if (encrypted) entries.insert(entries.end(), std::begin(kCryptoPrimer), std::end(kCryptoPrimer));
+    if (interop)
+        for (PrimerEntry& e : entries)
+            if (e.tag == 0xffff) e.ul = kSubDescriptorsInterop;
     return primerOf(entries);
 }
 
@@ -377,7 +386,7 @@ struct Crypto {
 // The metadata both kinds share: everything but the essence descriptor and its sub-descriptors.
 Bytes packages(const std::array<Uuid, 64>& ids, const Uuid& asset, int fps, int64_t duration, const std::string& created,
                const char* container, const char* dataDef, const std::string& trackName, uint32_t trackNumber,
-               const std::string& packageName, const Crypto& crypto = {}) {
+               const std::string& packageName, const Crypto& crypto = {}, bool interop = false) {
     Bytes out;
     {
         Set s;
@@ -388,7 +397,7 @@ Bytes packages(const std::array<Uuid, 64>& ids, const Uuid& asset, int fps, int6
         s.uuid(0x3b08, ids[kSource]);
         s.refs(0x3b06, {ids[kIdentification]});
         s.uuid(0x3b03, ids[kStorage]);
-        s.label(0x3b09, kOpAtom);
+        s.label(0x3b09, interop ? kOpAtomInterop : kOpAtom);
         Bytes ecs;
         put32(ecs, 2);
         put32(ecs, 16);
@@ -975,6 +984,10 @@ bool TrackFileWriter::openFile(const std::string& path, const Uuid& asset, int f
         if (error) *error = "IMF track files are not encrypted here";
         return false;
     }
+    if (interop_ && (encrypted_ || imf_)) {
+        if (error) *error = "Interop track files are not encrypted here";
+        return false;
+    }
 #ifdef _WIN32
     f_ = _wfopen(QString::fromStdString(path).toStdWString().c_str(), L"wb+");  // the path is UTF-8
 #else
@@ -984,9 +997,10 @@ bool TrackFileWriter::openFile(const std::string& path, const Uuid& asset, int f
         if (error) *error = "Cannot write " + path;
         return false;
     }
-    // Room for the header (written properly on closing), then the body partition the essence follows.
+    // Room for the header (written properly on closing), then the body partition the essence follows; an Interop
+    // file's essence follows its header partition's metadata directly.
     Bytes zeros(kHeaderSize, 0);
-    Bytes body = partitionPack(ul("060e2b34020501010d01020101030400").data(), kHeaderSize, 0, 0, 0, 0, 0, kBodySid);
+    Bytes body = interop_ ? Bytes() : partitionPack(ul("060e2b34020501010d01020101030400").data(), kHeaderSize, 0, 0, 0, 0, 0, kBodySid);
     if (std::fwrite(zeros.data(), 1, zeros.size(), f_) != zeros.size() || std::fwrite(body.data(), 1, body.size(), f_) != body.size()) {
         if (error) *error = "Cannot write " + path;
         return false;
@@ -1009,7 +1023,7 @@ std::vector<uint8_t> TrackFileWriter::partitionPack(const uint8_t key[16], uint6
     put32(v, indexSid);
     put64(v, bodyOffset);
     put32(v, bodySid);
-    putUl(v, imf_ ? kOp1a : kOpAtom);
+    putUl(v, imf_ ? kOp1a : interop_ ? kOpAtomInterop : kOpAtom);
     put32(v, 2);
     put32(v, 16);
     putUl(v, kGenericContainer);
@@ -1210,13 +1224,16 @@ bool TrackFileWriter::close(std::string* error) {
         if (!ok && error) *error = "Cannot finish " + path_;
         return ok;
     }
-    const uint64_t footerAt = bodyStart + 20 + 120 + essenceBytes_;
+    // (MXF Interop: two partitions, the essence in the header partition, which is the previous one to the footer.)
+    if (interop_ && !streams_.empty()) return fail();
+    const uint64_t footerAt = (interop_ ? kHeaderSize : bodyStart + 20 + 120) + essenceBytes_;
     const Bytes index = indexSegments();
-    const uint64_t previous = streams_.empty() ? bodyStart : streams_.back().second;
+    const uint64_t previous = interop_ ? 0 : streams_.empty() ? bodyStart : streams_.back().second;
     Bytes tail = partitionPack(ul("060e2b34020501010d01020101040400").data(), footerAt, previous, footerAt, 0, index.size(), kIndexSid, 0);
     putBytes(tail, index);
     // Random index pack: where each partition is.
     std::vector<std::pair<uint32_t, uint64_t>> partitions = {{0, 0}, {kBodySid, bodyStart}};
+    if (interop_) partitions = {{kBodySid, 0}};
     partitions.insert(partitions.end(), streams_.begin(), streams_.end());
     partitions.emplace_back(0, footerAt);
     Bytes rip;
@@ -1228,7 +1245,7 @@ bool TrackFileWriter::close(std::string* error) {
     putBytes(tail, klv(ul("060e2b34020501010d01020101110100"), rip));
     if (std::fseek(f_, 0, SEEK_END) != 0 || std::fwrite(tail.data(), 1, tail.size(), f_) != tail.size()) return fail();
     // The header, now the duration and the footer are known.
-    Bytes head = partitionPack(ul("060e2b34020501010d01020101020400").data(), 0, 0, footerAt, kHeaderSize - 140, 0, 0, 0);
+    Bytes head = partitionPack(ul("060e2b34020501010d01020101020400").data(), 0, 0, footerAt, kHeaderSize - 140, 0, 0, interop_ ? kBodySid : 0);
     putBytes(head, headerMetadata(duration()));
     if (head.size() + 20 > kHeaderSize) return fail();
     Bytes fill(kHeaderSize - head.size() - 20, 0);
@@ -1274,18 +1291,20 @@ bool PictureMxfWriter::writeStereo(const uint8_t* left, size_t leftSize, const u
 std::array<uint8_t, 16> PictureMxfWriter::essenceContainer() const { return ul(kJ2kContainer); }
 
 std::vector<uint8_t> PictureMxfWriter::headerMetadata(int64_t duration) const {
-    Bytes out = primer(kCommonPrimer, kPicturePrimer, encrypted_);
+    Bytes out = primer(kCommonPrimer, kPicturePrimer, encrypted_, interop_);
     putBytes(out, packages(ids_, asset_, fps_, duration, created_, kJ2kContainer, kPictureDef, "Picture Track", 0x15010801,
                            stereo_ ? "File Package: SMPTE 429-10 frame wrapping of stereoscopic JPEG 2000 codestreams"
                                    : "File Package: SMPTE 429-4 frame wrapping of JPEG 2000 codestreams",
-                           {encrypted_, ids_[kContextId], crypto_.keyId, kJ2kContainer}));
+                           {encrypted_, ids_[kContextId], crypto_.keyId, kJ2kContainer}, interop_));
+    // (Interop has no stereoscopic sub-descriptor: its 3D files say so by the codestreams' rate alone.)
+    const bool stereoSub = stereo_ && !interop_;
     const uint32_t w = j2k_.xsiz - j2k_.xosiz, h = j2k_.ysiz - j2k_.yosiz;
     // The DCI profile the codestream declares (Rsiz 3: 2K, 4: 4K).
     const char* coding = j2k_.rsiz == 4 ? "060e2b34040101090401020203010104" : "060e2b34040101090401020203010103";
     {
         Set s;
         s.uuid(0x3c0a, ids_[kDescriptor]);
-        if (stereo_) s.refs(0xffff, {ids_[kSub], ids_[kStereoSub]});
+        if (stereoSub) s.refs(0xffff, {ids_[kSub], ids_[kStereoSub]});
         else s.refs(0xffff, {ids_[kSub]});
         s.u32(0x3006, 2);
         s.rational(0x3001, uint32_t(stereo_ ? 2 * fps_ : fps_), 1);  // stereoscopic: the codestreams' rate, two to a frame
@@ -1323,7 +1342,7 @@ std::vector<uint8_t> PictureMxfWriter::headerMetadata(int64_t duration) const {
         s.item(0xfff2, j2k_.qcd);
         putBytes(out, setKlv(0x5a, s));
     }
-    if (stereo_) {
+    if (stereoSub) {
         Set s;
         s.uuid(0x3c0a, ids_[kStereoSub]);
         putBytes(out, setKlv(0x63, s));
@@ -1529,9 +1548,11 @@ bool SoundMxfWriter::write(const float* samples, std::string* error) {
 std::array<uint8_t, 16> SoundMxfWriter::essenceContainer() const { return ul(kWaveContainer); }
 
 std::vector<uint8_t> SoundMxfWriter::headerMetadata(int64_t duration) const {
-    Bytes out = primer(kCommonPrimer, kSoundPrimer, encrypted_);
+    // (Interop: no channel assignment and no multichannel labels, so neither their items nor the SubDescriptors item.)
+    Bytes out = primer(kCommonPrimer, kSoundPrimer, encrypted_, interop_, interop_ ? 6 : std::size(kSoundPrimer));
     putBytes(out, packages(ids_, asset_, fps_, duration, created_, kWaveContainer, kSoundDef, "Sound Track", 0x16010101,
-                           "File Package: SMPTE 382M frame wrapping of wave audio", {encrypted_, ids_[kContextId], crypto_.keyId, kWaveContainer}));
+                           "File Package: SMPTE 382M frame wrapping of wave audio", {encrypted_, ids_[kContextId], crypto_.keyId, kWaveContainer},
+                           interop_));
     struct Channel {
         const char* symbol;
         const char* name;
@@ -1559,7 +1580,7 @@ std::vector<uint8_t> SoundMxfWriter::headerMetadata(int64_t duration) const {
     {
         Set s;
         s.uuid(0x3c0a, ids_[kDescriptor]);
-        s.refs(0xffff, subs);
+        if (!interop_) s.refs(0xffff, subs);
         s.u32(0x3006, 2);
         s.rational(0x3001, uint32_t(fps_), 1);
         s.i64(0x3002, duration);
@@ -1571,9 +1592,10 @@ std::vector<uint8_t> SoundMxfWriter::headerMetadata(int64_t duration) const {
         s.u16(0x3d0a, uint32_t(3 * channels_));
         s.u32(0x3d09, uint32_t(48000 * 3 * channels_));
         // ST 429-2 channel configuration: MCA labels, or configuration 4 (the 16-channel layout) with sync
-        s.label(0x3d32, sync_ ? "060e2b340401010b0402021003010400" : "060e2b340401010d0402021003020000");
+        if (!interop_) s.label(0x3d32, sync_ ? "060e2b340401010b0402021003010400" : "060e2b340401010d0402021003020000");
         putBytes(out, setKlv(0x48, s));
     }
+    if (interop_) return out;
     const Bytes language(language_.begin(), language_.end());
     {
         Set s;
@@ -1860,6 +1882,7 @@ bool TrackFileReader::open(const std::string& path, std::string* error) {
     };
     path_ = path;
     iab_ = false;
+    interop_ = false;
     File file;
     if (!openRead(file, path)) return fail("Cannot open " + path);
     fileSize_ = file.size;
@@ -1883,6 +1906,9 @@ bool TrackFileReader::open(const std::string& path, std::string* error) {
     if (!file.read(pack.data(), pack.size())) return fail(path + " is cut short");
     const uint64_t footer = beOf(Bytes(pack.begin() + 24, pack.begin() + 32));
     const uint64_t headerBytes = beOf(Bytes(pack.begin() + 32, pack.begin() + 40));
+    // The operational pattern tells MXF Interop's label set from SMPTE's (OP-Atom, version byte 1 rather than 2).
+    if (pack.size() >= 80) interop_ = hexOf(pack.data() + 64) == kOpAtomInterop;
+    Bytes descriptorRate;  // the picture descriptor's sample rate
     uint64_t at = header + length;
     const uint64_t end = headerBytes > fileSize_ - std::min(at, fileSize_) ? fileSize_ : at + headerBytes;
     std::map<std::string, uint16_t> tags;  // the primer: label to local tag
@@ -1934,6 +1960,8 @@ bool TrackFileReader::open(const std::string& path, std::string* error) {
         case 0x63: stereo_ = true; break;
         case 0x64: timedText_ = true; [[fallthrough]];
         case 0x29:
+            if (key[14] == 0x29) descriptorRate = get(0x3001);
+            [[fallthrough]];
         case 0x48:
             containerDuration_ = int64_t(beOf(get(0x3002)));
             break;
@@ -1947,10 +1975,22 @@ bool TrackFileReader::open(const std::string& path, std::string* error) {
         default: break;
         }
     }
-    // The essence starts after the body partition's pack.
+    // An Interop 3D file has no stereoscopic sub-descriptor: its codestreams' rate is twice its edit rate.
+    if (interop_ && !stereo_ && descriptorRate.size() == 8 && rate_.num > 0 && rate_.den > 0 &&
+        uint64_t(readBe(descriptorRate.data(), 4)) * rate_.den == 2ull * rate_.num * readBe(descriptorRate.data() + 4, 4))
+        stereo_ = true;
+    // The essence starts after the body partition's pack, and any metadata and index in that partition (an Interop
+    // file's essence is in its header partition).
     bodyStart_ = 0;
     for (const auto& [sid, offset] : rip_)
-        if (sid == 1 && file.seek(offset) && file.kl(key, length, header)) bodyStart_ = offset + header + length;
+        if (sid == 1 && file.seek(offset) && file.kl(key, length, header) && length >= 48) {
+            Bytes p(48);
+            if (!file.read(p.data(), p.size())) return fail(path + " is cut short");
+            const uint64_t metadata = beOf(Bytes(p.begin() + 32, p.begin() + 40)), index = beOf(Bytes(p.begin() + 40, p.begin() + 48));
+            const uint64_t start = offset + header + length;
+            if (metadata > fileSize_ || index > fileSize_ || start + metadata + index > fileSize_) return fail(path + " has a damaged partition");
+            bodyStart_ = start + metadata + index;
+        }
     if (!bodyStart_) return fail(path + " has no body partition");
     // The index, in the footer.
     offsets_.clear();
