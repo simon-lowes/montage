@@ -53,6 +53,7 @@
 #include <cstdio>
 
 #include "core/GradeGraph.h"
+#include "media/CodecSupport.h"
 #include "core/AudioChannels.h"
 #include "core/Aaf.h"
 #include "core/Interchange.h"
@@ -24693,6 +24694,206 @@ if __name__ == '__main__':
         ExportSettings st = findExportPreset("ProRes 422 HQ")->settings;
         st.path = path("grain.mov");
         st.audioCodec = "none";
+    void vvcWrittenAndReadBack() {
+        // Phase 24 #11: VVC (H.266) written through VVenC (FFmpeg's libvvenc, BSD-3-Clause-Clear) and read by FFmpeg's
+        // own decoder, both FFmpeg 7.1 and later. Where this FFmpeg lacks either, it is said why: no VVC preset, an
+        // export that names what is missing, a VVC file that says what reads it.
+        std::string err;
+        if (!vvcEncoderAvailable()) {
+            QVERIFY(!findExportPreset("VVC / H.266 10-bit"));
+            Project p = makeDefaultProject();
+            Sequence& s = *p.active();
+            s.width = 64, s.height = 64;
+            QVERIFY(edit::overwrite(p, s, {TrackKind::Video, 0}, makeGeneratorClip(p, "bars", 2)).ok);
+            ExportSettings st;
+            st.path = path("no-vvenc.mp4");
+            st.videoCodec = "libvvenc";
+            st.audioCodec = "none";
+            QVERIFY(!exportSequence(p, s, st, nullptr, nullptr, &err));
+            QVERIFY2(err.find("VVenC") != std::string::npos && err.find("--enable-libvvenc") != std::string::npos, err.c_str());
+        }
+        if (!vvcDecoderAvailable()) {
+            // A raw VVC stream's start (parameter sets and an IDR picture's NAL unit headers), as FFmpeg's raw VVC
+            // demuxer finds one: reading it says which FFmpeg reads VVC.
+            const std::string raw = path("no-decoder.266");
+            QFile f(QString::fromStdString(raw));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            for (int n = 0; n < 4; ++n)
+                for (const uint8_t type : {uint8_t(15), uint8_t(16), uint8_t(7)}) {  // SPS, PPS, IDR_W_RADL
+                    const char nal[] = {0, 0, 1, 0, char(type << 3 | 1), char(0x80), 0x40, 0x10, 0x55, 0x2a, char(0x80)};
+                    f.write(nal, sizeof nal);
+                }
+            f.close();
+            VideoDecoder dec;
+            QVERIFY(!dec.open(raw, &err));
+            QVERIFY2(err.find("VVC (H.266) video needs FFmpeg 7.1 or later") != std::string::npos, err.c_str());
+        }
+        if (!vvcEncoderAvailable() || !vvcDecoderAvailable()) QSKIP("This FFmpeg has no VVC encoder (libvvenc) or decoder: the round trip needs both");
+
+        // Colour bars with a title over them, 320 x 176 at 25 frames a second, with sound: written as the preset has it
+        // (QP 32) and at QP 22, read back and compared with a lossless reference in the same 4:2:0 10-bit.
+        Project p = makeDefaultProject();
+        Sequence& s = *p.active();
+        s.width = 320, s.height = 176, s.fps = {25, 1};
+        QVERIFY(edit::overwrite(p, s, {TrackKind::Video, 0}, makeGeneratorClip(p, "bars", 10)).ok);
+        QVERIFY(edit::overwrite(p, s, {TrackKind::Video, 1}, makeGeneratorClip(p, "title", 10)).ok);
+        MediaItem speech = probeOrFail(p, MONTAGE_TEST_DATA_DIR "/jfk.wav");
+        p.media.push_back(speech);
+        QVERIFY(edit::placeMedia(p, s, speech.id, 0, 0, 10, {TrackKind::Video, 0}, {TrackKind::Audio, 0}, false).ok);
+        auto frame = [](const std::string& file, int index) {
+            VideoDecoder dec;
+            if (!dec.open(file)) return Image();
+            const Frame16Ptr f = dec.frameAt(index / 25.0 + 0.001);
+            return f ? toImage(*f) : Image();
+        };
+        auto psnr = [](const Image& a, const Image& b) {
+            double se = 0;
+            for (int y = 0; y < a.height; ++y)
+                for (int x = 0; x < a.width; ++x)
+                    for (int c = 0; c < 3; ++c) se += std::pow(double(a.at(x, y)[c]) - b.at(x, y)[c], 2);
+            return 10 * std::log10(double(a.width) * a.height * 3 / std::max(se, 1e-12));
+        };
+        ExportSettings ref = findExportPreset("FFV1 (lossless archive)")->settings;
+        ref.pixFmt = "yuv420p10le";
+        ref.path = path("vvc-reference.mkv");
+        QVERIFY2(exportSequence(p, s, ref, nullptr, nullptr, &err), err.c_str());
+        const Image truth = frame(ref.path, 4);
+        QVERIFY(!truth.empty());
+        const ExportPreset* pr = findExportPreset("VVC / H.266 10-bit");
+        QVERIFY(pr);
+        double last = 0;
+        for (const int qp : {32, 22}) {
+            ExportSettings st = pr->settings;
+            st.crf = qp;
+            st.path = path(qPrintable(QString("vvc-%1.mp4").arg(qp)));
+            std::string used;
+            QVERIFY2(exportSequence(p, s, st, nullptr, nullptr, &err, &used), err.c_str());
+            QCOMPARE(QString::fromStdString(used), QString("libvvenc"));
+            AVFormatContext* fmt = nullptr;
+            QVERIFY(avformat_open_input(&fmt, st.path.c_str(), nullptr, nullptr) >= 0);
+            avformat_find_stream_info(fmt, nullptr);
+            QString video, pix, audio;
+            for (unsigned i = 0; i < fmt->nb_streams; ++i) {
+                const AVCodecParameters* cp = fmt->streams[i]->codecpar;
+                if (cp->codec_type == AVMEDIA_TYPE_VIDEO) {
+                    video = avcodec_get_name(cp->codec_id);
+                    if (const char* pf = av_get_pix_fmt_name(AVPixelFormat(cp->format))) pix = pf;
+                } else if (cp->codec_type == AVMEDIA_TYPE_AUDIO) {
+                    audio = avcodec_get_name(cp->codec_id);
+                }
+            }
+            avformat_close_input(&fmt);
+            QCOMPARE(video, QString("vvc"));
+            QCOMPARE(pix, QString("yuv420p10le"));
+            QCOMPARE(audio, QString("aac"));
+            // Within 34 dB of the reference at the preset's QP 32, 38 dB at QP 22, and better for the lower QP.
+            const Image got = frame(st.path, 4);
+            QVERIFY(!got.empty());
+            const double db = psnr(got, truth);
+            qInfo("VVC at QP %d: %.1f dB", qp, db);
+            QVERIFY2(db > (qp == 32 ? 34 : 38), qPrintable(QString("QP %1: %2 dB").arg(qp).arg(db)));
+            QVERIFY(db > last);
+            last = db;
+            // Every frame there to the end.
+            VideoDecoder dec;
+            QVERIFY(dec.open(st.path));
+            QVERIFY(dec.frameAt(249 / 25.0 + 0.001));
+        }
+    }
+
+    void xheAacReadOrSaysWhy() {
+        // Phase 24 #11: xHE-AAC (MPEG-D USAC, audio object type 42) is read by FFmpeg's own AAC decoder from FFmpeg 7.1.
+        // Its object type, from the AudioSpecificConfig (escaped past 31):
+        const uint8_t lc[] = {0x11, 0x90}, usac[] = {0xf9, 0x46, 0x40}, he[] = {0x2b, 0x92, 0x08};
+        QCOMPARE(aacObjectType(lc, 2), 2);
+        QCOMPARE(aacObjectType(usac, 3), 42);
+        QCOMPARE(aacObjectType(he, 3), 5);
+        QCOMPARE(aacObjectType(usac, 1), 0);
+        std::string err;
+        if (!usacDecoderAvailable()) {
+            // An MP4 whose AAC track states USAC: an AAC decoder from before it says what reads it.
+            const std::string file = path("usac-unread.m4a");
+            AVFormatContext* oc = nullptr;
+            QVERIFY(avformat_alloc_output_context2(&oc, nullptr, "mp4", file.c_str()) >= 0);
+            AVStream* st = avformat_new_stream(oc, nullptr);
+            st->codecpar->codec_type = AVMEDIA_TYPE_AUDIO;
+            st->codecpar->codec_id = AV_CODEC_ID_AAC;
+            st->codecpar->sample_rate = 48000;
+            av_channel_layout_default(&st->codecpar->ch_layout, 2);
+            st->codecpar->extradata = static_cast<uint8_t*>(av_mallocz(sizeof usac + AV_INPUT_BUFFER_PADDING_SIZE));
+            std::memcpy(st->codecpar->extradata, usac, sizeof usac);
+            st->codecpar->extradata_size = int(sizeof usac);
+            st->time_base = {1, 48000};
+            QVERIFY(avio_open(&oc->pb, file.c_str(), AVIO_FLAG_WRITE) >= 0);
+            QVERIFY(avformat_write_header(oc, nullptr) >= 0);
+            for (int i = 0; i < 20; ++i) {
+                AVPacket* pkt = av_packet_alloc();
+                QVERIFY(av_new_packet(pkt, 96) >= 0);
+                std::memset(pkt->data, 0x5a, 96);
+                pkt->pts = pkt->dts = int64_t(i) * 2048;
+                pkt->duration = 2048;
+                pkt->stream_index = 0;
+                pkt->flags = AV_PKT_FLAG_KEY;
+                QVERIFY(av_interleaved_write_frame(oc, pkt) >= 0);
+                av_packet_free(&pkt);
+            }
+            QVERIFY(av_write_trailer(oc) >= 0);
+            avio_closep(&oc->pb);
+            avformat_free_context(oc);
+            QVERIFY(!decodeAudio(file, 48000, &err));
+            QVERIFY2(err.find("xHE-AAC (USAC) sound needs FFmpeg 7.1 or later") != std::string::npos, err.c_str());
+            QSKIP("This FFmpeg's AAC decoder does not read xHE-AAC: the decode was checked to say so");
+        }
+        // An xHE-AAC encoding of tests/data/jfk.wav (16 kHz mono speech), made where an encoder is (none is
+        // redistributed with FFmpeg): its decode, aligned, against the source below 3.5 kHz (where the core coder keeps
+        // the waveform; above, the bandwidth extension makes its own), within 12 dB SNR, and its level within 1.5 dB.
+        const QByteArray encoded = qgetenv("MONTAGE_TEST_XHE_AAC");
+        if (encoded.isEmpty()) QSKIP("MONTAGE_TEST_XHE_AAC (an xHE-AAC encoding of tests/data/jfk.wav) is not set");
+        const AudioBufferPtr got = decodeAudio(encoded.toStdString(), 16000, &err);
+        QVERIFY2(got, err.c_str());
+        const AudioBufferPtr src = decodeAudio(MONTAGE_TEST_DATA_DIR "/jfk.wav", 16000, &err);
+        QVERIFY2(src, err.c_str());
+        auto mono = [](const AudioBuffer& b) {
+            std::vector<double> m(size_t(b.frames()));
+            for (size_t i = 0; i < m.size(); ++i) m[i] = 0.5 * (double(b.samples[i * 2]) + b.samples[i * 2 + 1]);
+            return m;
+        };
+        // (a 63-tap windowed-sinc low-pass at 3.5 kHz)
+        auto lowPass = [](const std::vector<double>& x) {
+            constexpr int taps = 63;
+            std::vector<double> h(taps);
+            for (int i = 0; i < taps; ++i) {
+                const double t = i - (taps - 1) / 2.0, fc = 3500.0 / 16000.0;
+                h[size_t(i)] = (t == 0 ? 2 * fc : std::sin(2 * M_PI * fc * t) / (M_PI * t)) * (0.54 - 0.46 * std::cos(2 * M_PI * i / (taps - 1)));
+            }
+            std::vector<double> y(x.size(), 0.0);
+            for (size_t n = 0; n < x.size(); ++n)
+                for (int k = 0; k < taps && size_t(k) <= n; ++k) y[n] += h[size_t(k)] * x[n - size_t(k)];
+            return y;
+        };
+        const std::vector<double> a = lowPass(mono(*src)), b = lowPass(mono(*got));
+        // The encoder's delay: the lag (0 to 0.25 s either way) where they agree best.
+        const size_t n = std::min(a.size(), b.size()) - 8000;
+        int best = 0;
+        double bestDot = -1e300;
+        for (int lag = -4000; lag <= 4000; ++lag) {
+            double dot = 0;
+            for (size_t i = 4000; i < n; i += 4) dot += a[i] * b[size_t(int(i) + lag)];
+            if (dot > bestDot) bestDot = dot, best = lag;
+        }
+        double signal = 0, noise = 0, other = 0;
+        for (size_t i = 4000; i < n; ++i) {
+            const double y = b[size_t(int(i) + best)];
+            signal += a[i] * a[i];
+            other += y * y;
+            noise += (a[i] - y) * (a[i] - y);
+        }
+        const double snr = 10 * std::log10(signal / std::max(noise, 1e-12)), level = 10 * std::log10(other / signal);
+        qInfo("xHE-AAC: %d samples late, %.1f dB SNR below 3.5 kHz, level %+.2f dB", best, snr, level);
+        QVERIFY2(snr > 12, qPrintable(QString::number(snr)));
+        QVERIFY2(std::abs(level) < 1.5, qPrintable(QString::number(level)));
+    }
+
         std::string err;
         QVERIFY2(exportSequence(gen, gs, st, nullptr, nullptr, &err), err.c_str());
 

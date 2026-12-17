@@ -6,6 +6,7 @@
 #include "Exr.h"
 #include "Jxl.h"
 #include "Av2.h"
+#include "CodecSupport.h"
 #include "JpegXs.h"
 #include "render/DcpMxf.h"
 #include "render/ImmersiveTrackFile.h"
@@ -1622,7 +1623,7 @@ bool VideoDecoder::openCodec(bool tryHardware, std::string* error) {
     AVStream* st = fmt_->streams[stream_];
     const AVCodec* codec = avcodec_find_decoder(st->codecpar->codec_id);
     if (!codec) {
-        if (error) *error = "Unsupported video codec";
+        if (error) *error = missingDecoderReason(st->codecpar).empty() ? "Unsupported video codec" : missingDecoderReason(st->codecpar);
         return false;
     }
     ctx_ = avcodec_alloc_context3(codec);
@@ -2977,7 +2978,8 @@ bool decodeAudioStream(const std::string& path, int sampleRate, int ordinal, std
     avcodec_parameters_to_context(c.ctx, st->codecpar);
     c.ctx->pkt_timebase = st->time_base;
     if ((rc = avcodec_open2(c.ctx, codec, nullptr)) < 0) {
-        if (error) *error = averr(rc);
+        // (xHE-AAC to an AAC decoder that predates it: said so)
+        if (error) *error = missingDecoderReason(st->codecpar).empty() ? averr(rc) : missingDecoderReason(st->codecpar);
         return false;
     }
     if (c.ctx->ch_layout.order == AV_CHANNEL_ORDER_UNSPEC)

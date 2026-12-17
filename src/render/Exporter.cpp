@@ -8,6 +8,7 @@
 #include "media/ContentCredentials.h"
 #include "media/Jxl.h"
 #include "media/Av2.h"
+#include "media/CodecSupport.h"
 #include "render/Av1GrainExport.h"
 #include "media/JpegXs.h"
 #include "media/ProResEncoder.h"
@@ -144,6 +145,7 @@ AVPixelFormat defaultPixFmt(const ExportSettings& s, const std::string& c) {
     if (c == "ffv1") return s.alpha ? AV_PIX_FMT_YUVA444P10LE : AV_PIX_FMT_YUV422P10LE;
     if (c == "liboapv") return s.alpha ? AV_PIX_FMT_YUVA444P12LE : s.profile == "4444" ? AV_PIX_FMT_YUV444P12LE : AV_PIX_FMT_YUV422P10LE;
     if (c == "mjpeg") return AV_PIX_FMT_YUVJ420P;
+    if (c == "libvvenc") return AV_PIX_FMT_YUV420P10LE;  // (VVenC's only format)
     if (c == "libvpx-vp9" && s.alpha) return AV_PIX_FMT_YUVA420P;
     if (c == "png" && s.pngBits == 16 && s.videoCodec == "png") return s.alpha ? AV_PIX_FMT_RGBA64BE : AV_PIX_FMT_RGB48BE;
     if (c == "png") return s.alpha ? AV_PIX_FMT_RGBA : AV_PIX_FMT_RGB24;
@@ -550,6 +552,12 @@ std::vector<ExportPreset> makePresets(bool everyBuild) {
             v.push_back(ec3);
         }
         v.push_back(preset("AV1 (SVT-AV1)", "mp4", "Next-generation efficiency", "libsvtav1", "aac", 32, "8"));
+        if (everyBuild || vvcEncoderAvailable()) {
+            // VVC (H.266) through VVenC (FFmpeg's libvvenc, FFmpeg 7.1 and later): listed where FFmpeg has it. Quality
+            // is VVenC's QP, 0 (best) to 63; speed its preset (faster, fast, medium, slow, slower).
+            v.push_back(preset("VVC / H.266 10-bit", "mp4", "VVC through VVenC: smaller than HEVC at the same quality, slow to encode",
+                               "libvvenc", "aac", 32, "fast", "", "yuv420p10le"));
+        }
         if (everyBuild || av2EncoderAvailable()) {
             // AV2 through its reference encoder, AVM (media/Av2.h): in builds made with it only (its licence is flagged).
             // Speed is AVM's preset, 0 (slowest) to 6; the MP4 binding is a working draft, so .ivf and .obu are offered too.
@@ -1250,7 +1258,7 @@ bool exportImpl(const Project& p, const Sequence& seq, const ExportSettings& s, 
         if (c == "cfhd" && H % 8 != 0)
             return fail("CineForm needs a height divisible by 8 (1080, 720, 2160...): set the export size to one");
         const AVCodec* codec = avcodec_find_encoder_by_name(c.c_str());
-        if (!codec) return fail("Video encoder not available: " + c);
+        if (!codec) return fail(c == "libvvenc" ? vvcEncoderReason() : "Video encoder not available: " + c);
         o.vst = avformat_new_stream(o.oc, nullptr);
         o.vctx = avcodec_alloc_context3(codec);
         o.vctx->width = W;
@@ -1452,6 +1460,11 @@ bool exportImpl(const Project& p, const Sequence& seq, const ExportSettings& s, 
             if (!s.preset.empty()) av_dict_set(&opts, "preset", s.preset.c_str(), 0);
             // The profile from the pictures: FFmpeg 8.0's wrapper leaves OpenAPV at 4:2:2 10-bit unless told (later
             // ones choose it themselves, the same).
+        } else if (c == "libvvenc") {
+            // VVenC: a QP (s.crf, 0-63) unless a bitrate is set, its speed preset, and its own threads.
+            if (s.videoBitrate <= 0) av_dict_set_int(&opts, "qp", std::clamp(s.crf, 0, 63), 0);
+            av_dict_set(&opts, "preset", s.preset.empty() ? "fast" : s.preset.c_str(), 0);
+            o.vctx->thread_count = std::clamp(int(std::thread::hardware_concurrency()), 1, 16);
             const std::string profile = std::string(d->nb_components == 1 ? "400" : d->log2_chroma_w ? "422" : (d->flags & AV_PIX_FMT_FLAG_ALPHA) ? "4444" : "444") +
                                         (d->comp[0].depth > 10 ? "-12" : "-10");
             av_dict_set(&opts, "oapv-params", ("profile=" + profile).c_str(), 0);

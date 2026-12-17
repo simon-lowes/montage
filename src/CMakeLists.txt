@@ -277,6 +277,7 @@ add_library(montage_engine STATIC
   render/FocusCheck.h render/FocusCheck.cpp
   render/EncodeCompare.h render/EncodeCompare.cpp
   render/LongGopCopy.h render/LongGopCopy.cpp
+  render/VmafConvert.cpp
   render/HrdCheck.h render/HrdCheck.cpp render/NalBits.h
   render/SdhDraft.h render/SdhDraft.cpp
   render/LutExport.h render/LutExport.cpp

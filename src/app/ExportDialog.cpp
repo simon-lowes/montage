@@ -69,10 +69,14 @@ bool statesHrd(const ExportSettings& s) {
 }
 
 bool usesCrf(const std::string& codec) {
-    return codec == "libx264" || codec == "libx265" || codec == "libvpx-vp9" || codec == "libsvtav1" || codec == "liboapv" || codec == "av2";
+    return codec == "libx264" || codec == "libx265" || codec == "libvpx-vp9" || codec == "libsvtav1" || codec == "liboapv" || codec == "av2" ||
+           codec == "libvvenc";
 }
-// VP9, SVT-AV1, AV2 (AVM's quantiser, scaled) and APV (whose number is its QP) use a 0-63 quantiser scale, x264 / x265 0-51.
-int maxCrf(const std::string& codec) { return (codec == "libvpx-vp9" || codec == "libsvtav1" || codec == "liboapv" || codec == "av2") ? 63 : 51; }
+// VP9, SVT-AV1, AV2 (AVM's quantiser, scaled), APV and VVC (whose numbers are their QPs) use a 0-63 quantiser scale,
+// x264 / x265 0-51.
+int maxCrf(const std::string& codec) {
+    return (codec == "libvpx-vp9" || codec == "libsvtav1" || codec == "liboapv" || codec == "av2" || codec == "libvvenc") ? 63 : 51;
+}
 
 QString videoCodecName(const ExportSettings& s) {
     const std::string& c = s.videoCodec;
@@ -93,6 +97,7 @@ QString videoCodecName(const ExportSettings& s) {
     }
     if (c == "libvpx-vp9") return QStringLiteral("VP9");
     if (c == "libsvtav1") return QStringLiteral("AV1");
+    if (c == "libvvenc") return QStringLiteral("VVC 10-bit");
     if (c == "av2") return s.pixFmt.find("10") != std::string::npos ? QStringLiteral("AV2 10-bit") : QStringLiteral("AV2");
     if (c == "mjpeg") return QStringLiteral("Motion JPEG");
     if (c == "jpegxs") return QStringLiteral("JPEG XS");
@@ -884,8 +889,9 @@ void ExportDialog::presetChanged() {
     if (usesCrf(p->settings.videoCodec)) {
         quality_->setMaximum(maxCrf(p->settings.videoCodec));
         quality_->setValue(p->settings.crf);
-        quality_->setToolTip(p->settings.videoCodec == "liboapv" ? tr("APV's quantiser (QP): lower values give higher quality and larger files")
-                                                                 : tr("Constant rate factor: lower values give higher quality and larger files"));
+        quality_->setToolTip(p->settings.videoCodec == "liboapv"    ? tr("APV's quantiser (QP): lower values give higher quality and larger files")
+                             : p->settings.videoCodec == "libvvenc" ? tr("VVC's quantiser (QP): lower values give higher quality and larger files")
+                                                                    : tr("Constant rate factor: lower values give higher quality and larger files"));
     }
     updateControls();
     updateSummary();
@@ -1224,7 +1230,7 @@ void ExportDialog::updateSummary() {
                            .arg(fpsLabel(seq->fps));
         const QString hrdMode = statesHrd(s) ? hrd_->currentData().toString() : QString();
         if (usesCrf(s.videoCodec) && hrdMode != QLatin1String("cbr"))
-            line += (s.videoCodec == "liboapv" ? tr(", QP %1") : tr(", CRF %1")).arg(quality_->value());
+            line += (s.videoCodec == "liboapv" || s.videoCodec == "libvvenc" ? tr(", QP %1") : tr(", CRF %1")).arg(quality_->value());
         if (s.videoCodec == "mpeg2video") {
             // The VBV its sequence headers will state, as they count it (exportMpeg2Vbv).
             ExportSettings stated = s;
