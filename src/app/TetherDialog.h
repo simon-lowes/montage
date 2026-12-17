@@ -66,6 +66,7 @@ private:
     QPushButton *start_, *capture_, *detect_;
     QLabel *picture_, *status_, *count_;
     QString binName_;
+    bool overLink_ = false;  // a start asked for over the agent link
     int shots_ = 0;
     std::vector<Id> imported_;
 };

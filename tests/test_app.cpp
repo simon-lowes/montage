@@ -11151,7 +11151,7 @@ private slots:
         QVERIFY(QDir().mkpath(card));
         // A small JPEG of one colour with an Exif block: the camera, the lens, the ISO, 1/125 s at f/5.6, 50 mm, and
         // the second it was taken.
-        auto jpeg = [](QColor colour, int iso, int second) {
+        auto jpeg = [](QColor colour, int iso, int second, uint32_t exposureNum = 1, uint32_t exposureDen = 125) {
             QImage img(64, 48, QImage::Format_RGB32);
             img.fill(colour);
             QByteArray plain;
@@ -11173,7 +11173,7 @@ private slots:
             auto rational = [&](uint32_t num, uint32_t den) { return le(num, 4) + le(den, 4); };
             const QByteArray taken = QStringLiteral("2026:12:13 10:04:%1").arg(second, 2, 10, QLatin1Char('0')).toLatin1();
             const std::vector<Entry> ifd0 = {{0x010F, 2, 10, ascii("TestMaker")}, {0x0110, 2, 20, ascii("Test Camera Mark II")}, {0x8769, 4, 1, {}}};
-            const std::vector<Entry> exif = {{0x829A, 5, 1, rational(1, 125)}, {0x829D, 5, 1, rational(56, 10)}, {0x8827, 3, 1, le(uint32_t(iso), 2)},
+            const std::vector<Entry> exif = {{0x829A, 5, 1, rational(exposureNum, exposureDen)}, {0x829D, 5, 1, rational(56, 10)}, {0x8827, 3, 1, le(uint32_t(iso), 2)},
                                              {0x9003, 2, 20, taken + QByteArray(1, '\0')}, {0x920A, 5, 1, rational(50, 1)},
                                              {0xA434, 2, 13, ascii("RF 50mm F1.8")}};
             // Two directories one after the other, each followed by the values too long to fit in it.
@@ -11221,6 +11221,18 @@ private slots:
         QCOMPARE(QString::fromStdString(meta.at("focal_length")), QStringLiteral("50 mm"));
         QCOMPARE(QString::fromStdString(meta.at("lens")), QStringLiteral("RF 50mm F1.8"));
         QCOMPARE(QString::fromStdString(created), QStringLiteral("2026-12-13T10:04:03"));
+        // Slower shutters as cameras show them: a fraction of a second where it is one, else seconds.
+        const std::tuple<uint32_t, uint32_t, const char*> slow[] = {{8, 10, "0.8 s"}, {6, 10, "0.6 s"}, {1, 2, "1/2"}, {1, 3, "1/3"}, {13, 10, "1.3 s"}};
+        for (const auto& [num, den, shown] : slow) {
+            const QString file = dir.filePath(QStringLiteral("slow.jpg"));
+            {
+                QFile f(file);
+                QVERIFY(f.open(QIODevice::WriteOnly));
+                f.write(jpeg(Qt::gray, 100, 1, num, den));
+            }
+            QCOMPARE(QString::fromStdString(readStillMetadata(file.toStdString()).at("shutter")), QString::fromLatin1(shown));
+            QVERIFY(QFile::remove(file));
+        }
 
         qputenv("MONTAGE_TEST_GPHOTO2_CARD", card.toLocal8Bit());
         qputenv("MONTAGE_TEST_GPHOTO2_STATE", dir.filePath(QStringLiteral("taken.txt")).toLocal8Bit());
@@ -11300,6 +11312,124 @@ private slots:
         for (const char* v : {"MONTAGE_TEST_GPHOTO2_CARD", "MONTAGE_TEST_GPHOTO2_STATE", "MONTAGE_TEST_GPHOTO2_PREVIEW", "MONTAGE_TEST_GPHOTO2_PRESSES",
                               "MONTAGE_TEST_GPHOTO2_UNPLUG"})
             qunsetenv(v);
+        dlg->close();
+    }
+
+    void tetheredCaptureKeepsEveryShot() {
+        // A camera capturing to its own memory names every shot "capt0000.jpg", counting afresh in each run of gphoto2,
+        // and Montage runs gphoto2 once a shot: three shots taken from here are still three files, each with its own
+        // picture, in the shots' folder (nothing left beside them), and gphoto2 is asked each time to keep the
+        // camera's copy.
+        QTemporaryDir dir;
+        const QString card = dir.filePath(QStringLiteral("card")), shots = dir.filePath(QStringLiteral("shots")), log = dir.filePath(QStringLiteral("log.txt"));
+        QVERIFY(QDir().mkpath(card));
+        const QColor colours[] = {Qt::red, Qt::green, Qt::blue};
+        for (int i = 0; i < 3; ++i) {
+            QImage img(32, 24, QImage::Format_RGB32);
+            img.fill(colours[i]);
+            QVERIFY(img.save(card + QStringLiteral("/IMG_%1.JPG").arg(i + 1, 4, 10, QLatin1Char('0')), "JPEG", 95));
+        }
+        qputenv("MONTAGE_TEST_GPHOTO2_CARD", card.toLocal8Bit());
+        qputenv("MONTAGE_TEST_GPHOTO2_STATE", dir.filePath(QStringLiteral("taken.txt")).toLocal8Bit());
+        qputenv("MONTAGE_TEST_GPHOTO2_LOG", log.toLocal8Bit());
+        qputenv("MONTAGE_TEST_GPHOTO2_RAM", "1");
+        qunsetenv("MONTAGE_TEST_GPHOTO2_PRESSES");
+        qunsetenv("MONTAGE_TEST_GPHOTO2_UNPLUG");
+        qunsetenv("MONTAGE_TEST_GPHOTO2_PREVIEW");
+        win_->findChild<QAction*>("tetheredCapture")->trigger();
+        auto* dlg = win_->findChild<TetherDialog*>("tetherDialog");
+        QVERIFY(dlg && dlg->isVisible());
+        dlg->setProgram(QStringLiteral(MONTAGE_TEST_GPHOTO2));
+        dlg->setFolder(shots);
+        dlg->setBin(QStringLiteral("Memory"));
+        const size_t before = state()->project().media.size();
+        const size_t importedBefore = dlg->imported().size();
+        QVERIFY2(dlg->start(), qPrintable(dlg->statusText()));
+        for (int i = 1; i <= 3; ++i) {
+            dlg->capture();
+            QTRY_COMPARE_WITH_TIMEOUT(dlg->shots(), i, 10000);
+        }
+        dlg->stop();
+        QTRY_VERIFY(!dlg->running());
+        QCOMPARE(state()->project().media.size(), before + 3);
+        std::set<QString> paths;
+        for (int i = 0; i < 3; ++i) {
+            const MediaItem* m = state()->project().findMedia(dlg->imported()[importedBefore + size_t(i)]);
+            QVERIFY(m);
+            const QString file = QString::fromStdString(m->path);
+            paths.insert(file);
+            QCOMPARE(QFileInfo(file).absolutePath(), QFileInfo(shots).absoluteFilePath());
+            const QImage got(file);
+            QVERIFY2(!got.isNull(), qPrintable(file));
+            const QRgb px = got.pixel(16, 12), want = colours[i].rgb();
+            QVERIFY2(std::abs(qRed(px) - qRed(want)) < 40 && std::abs(qGreen(px) - qGreen(want)) < 40 && std::abs(qBlue(px) - qBlue(want)) < 40,
+                     qPrintable(QStringLiteral("shot %1 at %2 is not its own picture").arg(i + 1).arg(file)));
+        }
+        QCOMPARE(paths.size(), size_t(3));
+        QCOMPARE(QDir(shots).entryList(QDir::Files | QDir::Dirs | QDir::Hidden | QDir::NoDotAndDotDot).size(), 3);
+        QFile l(log);
+        QVERIFY(l.open(QIODevice::ReadOnly));
+        int captures = 0;
+        for (const QByteArray& line : l.readAll().split('\n'))
+            if (line.contains("--capture-image-and-download") || line.contains("--capture-tethered")) {
+                QVERIFY2(line.contains("--keep"), line.constData());
+                if (line.contains("--capture-image-and-download")) ++captures;
+            }
+        QCOMPARE(captures, 3);
+        // Undone, the three come out of the bin again (each one undo step), leaving the project as it was.
+        for (int i = 0; i < 3; ++i) state()->undo();
+        QCOMPARE(state()->project().media.size(), before);
+        for (const char* v : {"MONTAGE_TEST_GPHOTO2_CARD", "MONTAGE_TEST_GPHOTO2_STATE", "MONTAGE_TEST_GPHOTO2_LOG", "MONTAGE_TEST_GPHOTO2_RAM"}) qunsetenv(v);
+        dlg->close();
+    }
+
+    void tetheredCaptureProgramNotFromAgentLink() {
+        // The agent link cannot name the program tethered capture runs: asked with one, it refuses, runs nothing, and
+        // the program the person chose (kept for their next session) stays as it was. Started over the link with the
+        // person's own program, the folder it gave is not kept for their next session either.
+        QTemporaryDir dir;
+        const QString log = dir.filePath(QStringLiteral("ran.txt"));
+        qputenv("MONTAGE_TEST_GPHOTO2_LOG", log.toLocal8Bit());
+        QSettings st = appSettings();
+        const QVariant savedProgram = st.value(QStringLiteral("tether/program")), savedFolder = st.value(QStringLiteral("tether/folder"));
+        st.setValue(QStringLiteral("tether/program"), QStringLiteral("gphoto2"));
+        st.setValue(QStringLiteral("tether/folder"), dir.filePath(QStringLiteral("mine")));
+        QVERIFY(!TetherDialog::toolJson().contains("\"program\":{"));
+        win_->findChild<QAction*>("tetheredCapture")->trigger();
+        auto* dlg = win_->findChild<TetherDialog*>("tetherDialog");
+        QVERIFY(dlg);
+        dlg->setProgram(QStringLiteral("gphoto2"));
+        for (const char* action : {"detect", "start"}) {
+            QJsonObject structured;
+            bool isError = false;
+            const QString said = dlg->runTool({{"action", action}, {"program", QStringLiteral(MONTAGE_TEST_GPHOTO2)}, {"folder", dir.filePath(QStringLiteral("elsewhere"))}},
+                                              structured, isError);
+            QVERIFY2(isError && said.contains(QStringLiteral("Tethered Capture")), qPrintable(said));
+            QVERIFY(!dlg->running());
+        }
+        QVERIFY2(!QFileInfo::exists(log), "the program named over the agent link was run");
+        QCOMPARE(appSettings().value(QStringLiteral("tether/program")).toString(), QStringLiteral("gphoto2"));
+        // The person's own program (the stand-in here), started over the link: the link's folder is used, not kept.
+        qputenv("MONTAGE_TEST_GPHOTO2_CARD", dir.filePath(QStringLiteral("card")).toLocal8Bit());
+        qputenv("MONTAGE_TEST_GPHOTO2_STATE", dir.filePath(QStringLiteral("taken.txt")).toLocal8Bit());
+        QVERIFY(QDir().mkpath(dir.filePath(QStringLiteral("card"))));
+        dlg->setProgram(QStringLiteral(MONTAGE_TEST_GPHOTO2));
+        {
+            QJsonObject structured;
+            bool isError = false;
+            const QString said = dlg->runTool({{"action", "start"}, {"folder", dir.filePath(QStringLiteral("linked"))}}, structured, isError);
+            QVERIFY2(!isError, qPrintable(said));
+            dlg->stop();
+            QTRY_VERIFY(!dlg->running());
+        }
+        QVERIFY(QFileInfo(dir.filePath(QStringLiteral("linked"))).isDir());
+        QCOMPARE(appSettings().value(QStringLiteral("tether/folder")).toString(), dir.filePath(QStringLiteral("mine")));
+        QCOMPARE(appSettings().value(QStringLiteral("tether/program")).toString(), QStringLiteral("gphoto2"));
+        for (const char* v : {"MONTAGE_TEST_GPHOTO2_LOG", "MONTAGE_TEST_GPHOTO2_CARD", "MONTAGE_TEST_GPHOTO2_STATE"}) qunsetenv(v);
+        if (savedProgram.isValid()) st.setValue(QStringLiteral("tether/program"), savedProgram);
+        else st.remove(QStringLiteral("tether/program"));
+        if (savedFolder.isValid()) st.setValue(QStringLiteral("tether/folder"), savedFolder);
+        else st.remove(QStringLiteral("tether/folder"));
         dlg->close();
     }
 

@@ -11,6 +11,8 @@
 // fails as gphoto2 does when the camera has gone. Not set: never.
 // MONTAGE_TEST_GPHOTO2_PREVIEW: a JPEG sent over and over as the live view (--capture-movie --stdout).
 // MONTAGE_TEST_GPHOTO2_LOG: each run's arguments are added to this file as a line.
+// MONTAGE_TEST_GPHOTO2_RAM: the camera captures to its own memory, as many do when tethered: it names each shot
+// "capt0000" with its extension, counting from 0 again in each run of gphoto2.
 #include <algorithm>
 #include <chrono>
 #include <csignal>
@@ -72,7 +74,8 @@ std::vector<fs::path> card() {
 
 // The camera takes its next shot and it is saved as `pattern` says (%f the camera's name for it without its
 // extension, %C its extension, %n its number from 0, %% a percent sign), as gphoto2 reports it.
-bool shoot(const std::string& pattern) {
+bool shoot(const std::string& pattern, bool keep) {
+    static int ramCount = 0;  // (a camera capturing to its memory counts its shots afresh in each run)
     const std::vector<fs::path> shots = card();
     const int n = taken();
     if (n >= int(shots.size())) {
@@ -80,7 +83,13 @@ bool shoot(const std::string& pattern) {
         return false;
     }
     const fs::path& shot = shots[size_t(n)];
-    const std::string name = shot.stem().string(), ext = shot.extension().string().substr(shot.extension().empty() ? 0 : 1);
+    std::string name = shot.stem().string();
+    const std::string ext = shot.extension().string().substr(shot.extension().empty() ? 0 : 1);
+    if (!env("MONTAGE_TEST_GPHOTO2_RAM").empty()) {
+        char capt[32];
+        std::snprintf(capt, sizeof capt, "capt%04d", ramCount++);
+        name = capt;
+    }
     std::string out;
     for (size_t i = 0; i < pattern.size(); ++i) {
         if (pattern[i] != '%' || i + 1 == pattern.size()) {
@@ -101,7 +110,8 @@ bool shoot(const std::string& pattern) {
         return false;
     }
     std::printf("Saving file as %s\n", out.c_str());
-    std::printf("Deleting file /store_00020001/DCIM/100TEST/%s on the camera\n", shot.filename().string().c_str());
+    // (without --keep, gphoto2 deletes the camera's copy once it is saved)
+    std::printf("%s file /store_00020001/DCIM/100TEST/%s on the camera\n", keep ? "Keeping" : "Deleting", shot.filename().string().c_str());
     std::fflush(stdout);
     setTaken(n + 1);
     return true;
@@ -133,7 +143,8 @@ int main(int argc, char** argv) {
         return 0;
     }
     if (unplugged()) return gone();
-    if (has("--capture-image-and-download")) return shoot(pattern) ? 0 : 1;
+    const bool keep = has("--keep");
+    if (has("--capture-image-and-download")) return shoot(pattern, keep) ? 0 : 1;
     if (has("--capture-tethered")) {
         std::printf("Waiting for events from camera. Press Ctrl-C to abort.\n");
         std::fflush(stdout);
@@ -142,7 +153,7 @@ int main(int argc, char** argv) {
             for (int i = 0; i < 20 && !interrupted; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(10));
             if (interrupted) break;
             if (unplugged()) return gone();
-            if (taken() < presses && !shoot(pattern)) return 1;
+            if (taken() < presses && !shoot(pattern, keep)) return 1;
         }
         std::printf("Cancelling...\n");
         return 0;

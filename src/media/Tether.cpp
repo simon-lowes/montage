@@ -10,11 +10,13 @@
 #include <QByteArray>
 #include <QDir>
 #include <QElapsedTimer>
+#include <QFile>
 #include <QFileInfo>
 #include <QProcess>
 #include <QRegularExpression>
 #include <QString>
 #include <QStringList>
+#include <QTemporaryDir>
 
 #ifndef _WIN32
 #include <csignal>
@@ -190,7 +192,11 @@ std::map<std::string, std::string> readStillMetadata(const std::string& path, st
     if (!camera.empty()) out["camera"] = camera;
     if (!v.lens.empty()) out["lens"] = v.lens;
     if (v.iso > 0) out["iso"] = std::to_string(v.iso);
-    if (v.exposure > 0) out["shutter"] = v.exposure < 0.95 ? "1/" + std::to_string(std::lround(1 / v.exposure)) : tenths(v.exposure) + " s";
+    if (v.exposure > 0) {
+        // (a fraction of a second as cameras show it, 1/N, where it is one: 0.8 s is "0.8 s", not "1/1")
+        const long n = std::lround(1 / v.exposure);
+        out["shutter"] = n >= 2 && std::fabs(1.0 / double(n) - v.exposure) <= 0.02 * v.exposure ? "1/" + std::to_string(n) : tenths(v.exposure) + " s";
+    }
     if (v.fnumber > 0) out["aperture"] = "f/" + tenths(v.fnumber);
     if (v.focal > 0) out["focal_length"] = tenths(v.focal) + " mm";
     // "2026:12:13 10:04:05" as ISO 8601.
@@ -298,9 +304,23 @@ void TetherSession::addLine(const std::string& line) {
     if (log_.size() > 200) log_.erase(log_.begin());
 }
 
-void TetherSession::shotSaved(const std::string& saved, bool asked) {
+void TetherSession::shotSaved(const std::string& saved, QTemporaryDir& stagingDir, bool asked) {
+    // gphoto2 saves into a folder of its own for each run (`staging`), where a camera that names every shot alike (one
+    // capturing to its memory names each "capt0000" again in each run) cannot overwrite an earlier shot; the shot is
+    // then moved into the shots' folder under a name of its own there (its name, else "-2", "-3"... added).
+    const QString staging = stagingDir.path();
     QString p = QString::fromStdString(saved);
-    if (QFileInfo(p).isRelative()) p = QDir(QString::fromStdString(settings_.folder)).filePath(p);
+    if (QFileInfo(p).isRelative()) p = QDir(staging).filePath(p);
+    if (QDir::cleanPath(QFileInfo(p).absolutePath()) == QDir::cleanPath(QFileInfo(staging).absoluteFilePath())) {
+        const QDir into(QString::fromStdString(settings_.folder));
+        const QFileInfo file(p);
+        const QString base = file.completeBaseName(), ext = file.suffix();
+        QString name = file.fileName();
+        for (int n = 2; QFileInfo::exists(into.filePath(name)); ++n)
+            name = base + QStringLiteral("-%1").arg(n) + (ext.isEmpty() ? QString() : "." + ext);
+        if (QFile::rename(p, into.filePath(name))) p = into.filePath(name);
+        else stagingDir.setAutoRemove(false);  // (kept where it is rather than lost with the folder)
+    }
     TetherShot shot;
     shot.path = QDir::cleanPath(p).toStdString();
     shot.number = ++shots_;
@@ -340,11 +360,18 @@ static QStringList portArguments(const TetherSettings& s) {
 
 // One shot asked for: false when the camera has gone (the session then ends).
 bool TetherSession::runCapture() {
+    QTemporaryDir staging(QDir(QString::fromStdString(settings_.folder)).filePath(QStringLiteral(".montage-incoming-XXXXXX")));
+    if (!staging.isValid()) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        error_ = "The shot failed: " + settings_.folder + " cannot be written to";
+        return true;
+    }
     QProcess proc;
-    proc.setWorkingDirectory(QString::fromStdString(settings_.folder));
+    proc.setWorkingDirectory(staging.path());
     proc.setProcessChannelMode(QProcess::MergedChannels);
+    // (--keep: the camera keeps its own copy of each shot, as a card's copy is the photographer's backup)
     proc.start(QString::fromStdString(settings_.program),
-               portArguments(settings_) << QStringLiteral("--capture-image-and-download") << QStringLiteral("--filename")
+               portArguments(settings_) << QStringLiteral("--capture-image-and-download") << QStringLiteral("--keep") << QStringLiteral("--filename")
                                         << QString::fromStdString(settings_.pattern) << QStringLiteral("--force-overwrite"),
                QIODevice::ReadOnly);
     if (!proc.waitForStarted(10000)) {
@@ -373,7 +400,7 @@ bool TetherSession::runCapture() {
     }
     lines.feed(proc.readAll(), line);
     lines.finish(line);
-    for (const std::string& s : saved) shotSaved(s, true);
+    for (const std::string& s : saved) shotSaved(s, staging, true);
     const bool failed = proc.exitStatus() != QProcess::NormalExit || proc.exitCode() != 0 || saved.empty();
     if (!failed || stop_) return true;
     const std::string why = failure.empty() ? "gphoto2 failed (exit code " + std::to_string(proc.exitCode()) + ")" : reason(failure);
@@ -388,13 +415,15 @@ bool TetherSession::runCapture() {
 
 // The camera tethered (or its live view read) until something else is wanted; "" then, else why the session ends.
 std::string TetherSession::runWatch(bool live) {
+    QTemporaryDir staging(QDir(QString::fromStdString(settings_.folder)).filePath(QStringLiteral(".montage-incoming-XXXXXX")));
+    if (!staging.isValid()) return settings_.folder + " cannot be written to";
     QProcess proc;
-    proc.setWorkingDirectory(QString::fromStdString(settings_.folder));
+    proc.setWorkingDirectory(staging.path());
     QStringList args = portArguments(settings_);
     if (live) args << QStringLiteral("--capture-movie") << QStringLiteral("--stdout");
     else
-        args << QStringLiteral("--capture-tethered") << QStringLiteral("--filename") << QString::fromStdString(settings_.pattern)
-             << QStringLiteral("--force-overwrite");
+        args << QStringLiteral("--capture-tethered") << QStringLiteral("--keep") << QStringLiteral("--filename")
+             << QString::fromStdString(settings_.pattern) << QStringLiteral("--force-overwrite");
     proc.start(QString::fromStdString(settings_.program), args, QIODevice::ReadOnly);
     if (!proc.waitForStarted(10000)) return "gphoto2 could not be started (" + settings_.program + "); is it installed?";
     std::string failure;
@@ -402,7 +431,7 @@ std::string TetherSession::runWatch(bool live) {
     QByteArray frames;
     auto outLine = [&](const std::string& l) {
         addLine(l);
-        if (l.rfind("Saving file as ", 0) == 0) shotSaved(l.substr(15), false);
+        if (l.rfind("Saving file as ", 0) == 0) shotSaved(l.substr(15), staging, false);
         else if (l.find("*** Error") != std::string::npos) failure = l;
     };
     auto errLine = [&](const std::string& l) {
