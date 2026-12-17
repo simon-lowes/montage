@@ -572,11 +572,19 @@ protected:
             sends_.clear();
             if (sampler_) {
                 smp_.assign(size_t(frames) * 2, 0.0f);
+                if (const sampler::KitPtr kit = sampler_->kit())
+                    for (const auto& pad : kit->pads) {
+                        // (a slot played straight to a pair of the device's outputs, past the mixer: on them below)
+                        const int d = pad.settings.deviceOutput;
+                        if (d > 0 && d < channels && std::none_of(sends_.begin(), sends_.end(), [&](const auto& sd) { return sd.device == d; }))
+                            sends_.push_back({0, nullptr, d});
+                    }
                 if (s)
                     if (const sampler::KitPtr kit = sampler_->kit())
                         for (const auto& pad : kit->pads) {
                             const Id to = pad.settings.output;
-                            if (!to || std::any_of(sends_.begin(), sends_.end(), [&](const auto& sd) { return sd.output == to; })) continue;
+                            if (!to || pad.settings.deviceOutput > 0 || std::any_of(sends_.begin(), sends_.end(), [&](const auto& sd) { return sd.output == to; }))
+                                continue;
                             if (std::any_of(s->audioTracks.begin(), s->audioTracks.end(), [&](const Track& t) { return t.id == to; }))
                                 sends_.push_back({to, nullptr});
                         }
@@ -585,6 +593,8 @@ protected:
                     sendBufs_[k].assign(size_t(frames) * 2, 0.0f);
                     sends_[k].out = sendBufs_[k].data();
                 }
+                // (a tempo's beats counted from the sequence's start, while it plays)
+                if (s && !idle) sampler_->setTempoOrigin(samplerClock_ - looped(sample_));
                 sampler_->render(samplerClock_, frames, smp_.data(), sends_.data(), int(sends_.size()));
                 samplerClock_ += frames;
                 if (samplerGain_ != 1.0f)
@@ -592,14 +602,14 @@ protected:
                 // Stopped, the strips are mixed only while something sent to them sounds, and ten seconds on (tails).
                 bool sounding = false;
                 for (size_t k = 0; k < sends_.size() && !sounding; ++k)
-                    sounding = std::any_of(sendBufs_[k].begin(), sendBufs_[k].end(), [](float v) { return v != 0.0f; });
+                    sounding = !sends_[k].device && std::any_of(sendBufs_[k].begin(), sendBufs_[k].end(), [](float v) { return v != 0.0f; });
                 if (sounding) liveTail_ = int64_t(s ? s->sampleRate : 48000) * 10;
                 else liveTail_ = std::max<int64_t>(0, liveTail_ - frames);
             } else {
                 smp_.clear();
                 liveTail_ = 0;
             }
-            liveIdle = idle && s && !sends_.empty() && liveTail_ > 0;
+            liveIdle = idle && s && std::any_of(sends_.begin(), sends_.end(), [](const auto& sd) { return !sd.device; }) && liveTail_ > 0;
             // (In pieces where a loop wraps.)
             for (int done = 0; done < frames;) {
                 const int64_t v = sample_ + done;
@@ -669,10 +679,24 @@ protected:
             if (int16_) {
                 auto* d = reinterpret_cast<int16_t*>(data);
                 for (size_t i = 0; i < out.size(); ++i) d[i] = int16_t(std::lround(std::clamp(out[i], -1.0f, 1.0f) * 32767.0f));
-            } else {
+            } else if (channels == 2) {
                 std::memcpy(data, out.data(), size_t(frames) * 8);
+            } else {
+                // (the device opened wider for a sampler's own outputs: the mix on the first two)
+                auto* d = reinterpret_cast<float*>(data);
+                for (int i = 0; i < frames; ++i)
+                    for (int c = 0; c < channels; ++c) d[size_t(i) * size_t(channels) + size_t(c)] = c < 2 ? out[size_t(i) * 2 + size_t(c)] : 0.0f;
             }
         }
+        // Sampler slots played straight to device outputs: added there, past the mixer and the monitoring section.
+        if (!int16_ && !muted_)
+            for (size_t k = 0; k < sends_.size(); ++k)
+                if (const int dev = sends_[k].device; dev > 0) {
+                    auto* d = reinterpret_cast<float*>(data);
+                    for (int i = 0; i < frames; ++i)
+                        for (int c = 0; c < 2 && dev - 1 + c < channels; ++c)
+                            d[size_t(i) * size_t(channels) + size_t(dev - 1 + c)] += sendBufs_[k][size_t(i) * 2 + size_t(c)] * samplerGain_;
+                }
         if (idle) return qint64(frames) * bytesPerFrame;  // (the meters rest)
         float pl = 0, pr = 0;
         for (int i = 0; i < frames; ++i) {
@@ -1385,7 +1409,9 @@ bool PlaybackController::startDeviceAudio(FrameTime from, bool idle) {
     deviceChosen_ = engine.active();
     if (!deviceChosen_) return false;
     const Sequence* s = sequence();
-    const int channels = monitoring_.on ? monitorOutputs(monitoring_) : 2;
+    int channels = monitoring_.on ? monitorOutputs(monitoring_) : 2;
+    // A sampler's slots may play straight to any of the device's outputs (SamplerSlot::deviceOutput): all of them.
+    if (sampler_) channels = std::max(channels, std::min(engine.status().outputs, 64));
     engine.setPreferredRate(s->sampleRate);
     engine.setOutputChannels(channels);
     engine.setOutputNames(outputNames(channels));
@@ -1443,7 +1469,8 @@ void PlaybackController::setSampler(std::shared_ptr<sampler::Engine> engine) {
     if (engine == sampler_) return;
     sampler_ = engine;
     device_->setSampler(std::move(engine));
-    refreshAudio(false);
+    // (the device's every output for its slots' own outputs: opened again when it has more than are open)
+    refreshAudio(sampler_ && engineOut_ >= 0 && audiodev::Engine::shared().status().outputs > outputChannels_);
 }
 
 int64_t PlaybackController::heardSample(qint64 nsAgo) const {

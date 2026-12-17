@@ -2109,6 +2109,178 @@ private slots:
         for (int i = 0; i < frames * 2; ++i) QCOMPARE(own[size_t(i)], 0.5f);
     }
 
+    void samplerSlotsOwnOutputsAndClock() {
+        using namespace sampler;
+        // Phase 24 #15. A slot set to its own pair of device outputs (SamplerSlot::deviceOutput) is rendered into the
+        // block for those outputs alone, before any track it is sent to; the others as before.
+        const int rate = 48000;
+        auto level = [&](float v) {
+            auto b = std::make_shared<AudioBuffer>();
+            b->sampleRate = rate, b->channels = 2;
+            b->samples.assign(size_t(4800) * 2, v);
+            return AudioBufferPtr(b);
+        };
+        std::map<std::string, AudioBufferPtr> files{{"a", level(0.25f)}, {"b", level(0.5f)}, {"c", level(0.75f)}, {"d", level(1.0f)}};
+        const Loader load = [&](const std::string& path, int, std::string*) { return files.at(path); };
+        auto slot = [&](SamplerSettings& st, int key, const char* sound, int device, Id output = 0, double beats = 0, bool oneShot = true) {
+            SamplerSlot sl;
+            sl.key = key;
+            sl.sounds = {{sound, 0, 0, 1, 127}};
+            sl.deviceOutput = device;
+            sl.output = output;
+            sl.syncBeats = beats;
+            sl.oneShot = oneShot;
+            st.pads.push_back(sl);
+        };
+        {
+            SamplerSettings st;
+            slot(st, 50, "a", 0);
+            slot(st, 51, "b", 3);
+            slot(st, 52, "c", 5);
+            slot(st, 53, "d", 3, 7);  // (its own outputs, though sent to track 7 too)
+            Engine e(rate);
+            e.setKit(loadKit(st, rate, nullptr, load));
+            const int frames = 256;
+            std::vector<float> mix(frames * 2, 0.0f), three(frames * 2, 0.0f), five(frames * 2, 0.0f), seven(frames * 2, 0.0f);
+            const Engine::Send sends[3] = {{0, three.data(), 3}, {0, five.data(), 5}, {7, seven.data(), 0}};
+            auto each = [&](int key, float inMix, float inThree, float inFive) {
+                e.reset();
+                for (auto* v : {&mix, &three, &five, &seven}) std::fill(v->begin(), v->end(), 0.0f);
+                e.noteOn(key, 127, 0);
+                e.render(0, frames, mix.data(), sends, 3);
+                for (int i = 0; i < frames * 2; ++i) {
+                    QCOMPARE(mix[size_t(i)], inMix);
+                    QCOMPARE(three[size_t(i)], inThree);
+                    QCOMPARE(five[size_t(i)], inFive);
+                    QCOMPARE(seven[size_t(i)], 0.0f);
+                }
+            };
+            each(50, 0.25f, 0, 0);
+            each(51, 0, 0.5f, 0);
+            each(52, 0, 0, 0.75f);
+            each(53, 0, 1.0f, 0);
+            // Rendered without a block for its outputs (a pass), it is in the sampler's own.
+            e.reset();
+            std::fill(mix.begin(), mix.end(), 0.0f);
+            e.noteOn(52, 127, 0);
+            e.render(0, frames, mix.data());
+            QCOMPARE(mix[0], 0.75f);
+        }
+
+        // A slot following the sampler's clock starts on its next beat (or part of one); one that does not, as hit.
+        // Each slot is rendered to outputs of its own, so where each starts is seen apart. `onset` is the first
+        // sample sounding on each.
+        struct Played {
+            int64_t mix = -1, three = -1, five = -1;
+        };
+        auto play = [&](Engine& e, int64_t length, const std::function<void(int64_t)>& before = {}) {
+            Played p;
+            const int block = 512;
+            std::vector<float> mix(block * 2), three(block * 2), five(block * 2);
+            const Engine::Send sends[2] = {{0, three.data(), 3}, {0, five.data(), 5}};
+            for (int64_t at = 0; at < length; at += block) {
+                if (before) before(at);
+                for (auto* v : {&mix, &three, &five}) std::fill(v->begin(), v->end(), 0.0f);
+                e.render(at, block, mix.data(), sends, 2);
+                for (int i = 0; i < block; ++i) {
+                    if (p.mix < 0 && mix[size_t(i) * 2] != 0) p.mix = at + i;
+                    if (p.three < 0 && three[size_t(i) * 2] != 0) p.three = at + i;
+                    if (p.five < 0 && five[size_t(i) * 2] != 0) p.five = at + i;
+                }
+            }
+            return p;
+        };
+        {
+            // A tempo of 120 beats a minute: a beat each 24,000 samples from the sequence's start.
+            SamplerSettings st;
+            st.clock = "tempo";
+            st.bpm = 120;
+            slot(st, 60, "a", 0);
+            slot(st, 61, "b", 3, 0, 1);
+            slot(st, 62, "c", 5, 0, 0.5);
+            Engine e(rate);
+            e.setKit(loadKit(st, rate, nullptr, load));
+            for (int k : {60, 61, 62}) e.noteOn(k, 127, 30000);
+            Played p = play(e, 60000);
+            QCOMPARE(p.mix, int64_t(30000));   // as hit
+            QCOMPARE(p.three, int64_t(48000));  // the next beat
+            QCOMPARE(p.five, int64_t(36000));   // the next half beat
+            // Its first beat moved (the sequence's start elsewhere in the render's samples), and a note on a beat.
+            e.reset();
+            e.setTempoOrigin(1000);
+            e.noteOn(61, 127, 30000);
+            e.noteOn(62, 127, 25000);
+            p = play(e, 60000);
+            QCOMPARE(p.three, int64_t(49000));
+            QCOMPARE(p.five, int64_t(25000));
+            // A held slot's key let go before its beat: it sounds on the beat, and its end waits with it.
+            SamplerSettings held = st;
+            held.pads.clear();
+            slot(held, 61, "b", 3, 0, 1, false);
+            Engine h(rate);
+            h.setKit(loadKit(held, rate, nullptr, load));
+            h.noteOn(61, 127, 30000);
+            h.noteOff(61, 31000);
+            std::vector<float> three(512 * 2);
+            int64_t first = -1, last = -1;
+            for (int64_t at = 0; at < 60000; at += 512) {
+                std::fill(three.begin(), three.end(), 0.0f);
+                std::vector<float> mix(512 * 2, 0.0f);
+                const Engine::Send sends[1] = {{0, three.data(), 3}};
+                h.render(at, 512, mix.data(), sends, 1);
+                for (int i = 0; i < 512; ++i)
+                    if (three[size_t(i) * 2] != 0) {
+                        if (first < 0) first = at + i;
+                        last = at + i;
+                    }
+            }
+            QCOMPARE(first, int64_t(48000));
+            QVERIFY2(last < 48000 + 960 + 2, qPrintable(QString::number(last)));  // (its 20 ms release, from the beat)
+        }
+        {
+            // A MIDI clock: Start, then 24 pulses a beat, a pulse each 1,000 samples (a beat each 24,000). Its beats
+            // are placed by the pulses' period, so a note starts on the sample the beat's pulse comes at.
+            SamplerSettings st;
+            st.clock = "midi";
+            slot(st, 60, "a", 0);
+            slot(st, 61, "b", 3, 0, 1);
+            slot(st, 62, "c", 5, 0, 0.5);
+            Engine e(rate);
+            e.setKit(loadKit(st, rate, nullptr, load));
+            // Before any clock: as hit.
+            e.noteOn(61, 127, 2000);
+            Played p = play(e, 4096);
+            QCOMPARE(p.three, int64_t(2000));
+            e.reset();
+            // (pulses given a block ahead, as a MIDI thread hands them on)
+            const int64_t offset = 100000;
+            auto pulses = [&](int64_t at) {
+                if (at == 0) e.clockStart(offset - 1);
+                for (int64_t t = ((at + offset + 999) / 1000) * 1000; t < at + offset + 512; t += 1000) e.clockPulse(t);
+            };
+            for (int k : {60, 61, 62}) e.noteOn(k, 127, offset + 30500);
+            Played q;
+            {
+                const int block = 512;
+                std::vector<float> mix(block * 2), three(block * 2), five(block * 2);
+                const Engine::Send sends[2] = {{0, three.data(), 3}, {0, five.data(), 5}};
+                for (int64_t at = 0; at < 60000; at += block) {
+                    pulses(at);
+                    for (auto* v : {&mix, &three, &five}) std::fill(v->begin(), v->end(), 0.0f);
+                    e.render(offset + at, block, mix.data(), sends, 2);
+                    for (int i = 0; i < block; ++i) {
+                        if (q.mix < 0 && mix[size_t(i) * 2] != 0) q.mix = at + i;
+                        if (q.three < 0 && three[size_t(i) * 2] != 0) q.three = at + i;
+                        if (q.five < 0 && five[size_t(i) * 2] != 0) q.five = at + i;
+                    }
+                }
+            }
+            QCOMPARE(q.mix, int64_t(30500));
+            QCOMPARE(q.three, int64_t(48000));  // pulse 48: the third beat
+            QCOMPARE(q.five, int64_t(36000));   // pulse 36: half a beat on
+        }
+    }
+
     void samplerStreamsLongSounds() {
         using namespace sampler;
         // A ten-minute sound (thirty seconds under valgrind: MONTAGE_TEST_SHORT) streamed from a slow disk, its first second

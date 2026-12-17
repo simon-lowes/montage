@@ -5,6 +5,7 @@
 #include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
+#include <QDoubleSpinBox>
 #include <QStandardItemModel>
 #include <QDir>
 #include <QDragEnterEvent>
@@ -36,6 +37,7 @@
 #include "PlaybackController.h"
 #include "SoundLibraryPanel.h"
 #include "core/TakeLanes.h"
+#include "audio/AudioDevice.h"
 
 namespace montage {
 
@@ -48,7 +50,7 @@ QString keyText(int key) {
     return QStringLiteral("%1 %2%3").arg(key).arg(QLatin1String(names[key % 12])).arg(key / 12 - 1);
 }
 
-enum Column { Key, Name, Sounds, Gain, Attack, Release, OneShot, Choke, Pitch, Level, Curve, Output, Columns };
+enum Column { Key, Name, Sounds, Gain, Attack, Release, OneShot, Choke, Pitch, Level, Curve, Output, DeviceOut, OnBeat, Columns };
 
 }  // namespace
 
@@ -78,13 +80,30 @@ SamplerPanel::SamplerPanel(EditorState* state, PlaybackController* program, QWid
     velocityBox_->setRange(1, 127);
     velocityBox_->setValue(100);
     top->addWidget(velocityBox_);
+    // The clock slots set to play on the beat follow.
+    top->addWidget(new QLabel(tr("Clock:")));
+    clockBox_ = new QComboBox;
+    clockBox_->setObjectName(QStringLiteral("samplerClock"));
+    clockBox_->addItem(tr("None"), QString());
+    clockBox_->addItem(tr("Tempo"), QStringLiteral("tempo"));
+    clockBox_->addItem(tr("MIDI Clock"), QStringLiteral("midi"));
+    clockBox_->setToolTip(tr("What slots set to play on the beat follow: a tempo from the sequence's start, or the MIDI input's clock"));
+    top->addWidget(clockBox_);
+    bpmBox_ = new QDoubleSpinBox;
+    bpmBox_->setObjectName(QStringLiteral("samplerBpm"));
+    bpmBox_->setRange(20, 300);
+    bpmBox_->setDecimals(1);
+    bpmBox_->setSuffix(tr(" BPM"));
+    bpmBox_->setValue(120);
+    top->addWidget(bpmBox_);
     top->addStretch();
     lay->addLayout(top);
 
     table_ = new QTableWidget(0, Columns);
     table_->setObjectName(QStringLiteral("samplerSlots"));
     table_->setHorizontalHeaderLabels({tr("Key"), tr("Name"), tr("Sounds"), tr("Gain (dB)"), tr("Attack (s)"), tr("Release (s)"), tr("One-shot"),
-                                       tr("Choke"), tr("Pitch ±"), tr("Level ±"), tr("Velocity Curve"), tr("Output")});
+                                       tr("Choke"), tr("Pitch ±"), tr("Level ±"), tr("Velocity Curve"), tr("Output"), tr("Device Out"),
+                                       tr("On the Beat")});
     table_->verticalHeader()->hide();
     table_->setSelectionBehavior(QAbstractItemView::SelectRows);
     table_->setSelectionMode(QAbstractItemView::SingleSelection);
@@ -155,6 +174,21 @@ SamplerPanel::SamplerPanel(EditorState* state, PlaybackController* program, QWid
             return edit::Result{};
         });
     });
+    auto setClock = [this] {
+        if (refreshing_) return;
+        const Track* t = audioTrack();
+        const std::string clock = clockBox_->currentData().toString().toStdString();
+        const double bpm = bpmBox_->value();
+        if (!t || (t->sampler.clock == clock && t->sampler.bpm == bpm)) return;
+        state_->apply(tr("Sampler Clock"), [&](Project&, Sequence& s) {
+            if (track_ >= int(s.audioTracks.size())) return edit::Result::fail("No such track");
+            s.audioTracks[size_t(track_)].sampler.clock = clock;
+            s.audioTracks[size_t(track_)].sampler.bpm = bpm;
+            return edit::Result{};
+        });
+    };
+    connect(clockBox_, &QComboBox::activated, this, setClock);
+    connect(bpmBox_, &QDoubleSpinBox::editingFinished, this, setClock);
     connect(table_, &QTableWidget::cellChanged, this, &SamplerPanel::cellEdited);
     connect(add, &QPushButton::clicked, this, [this] {
         const QStringList files = QFileDialog::getOpenFileNames(this, tr("Add Sounds"), QString(), tr("Sounds (*.wav *.aif *.aiff *.flac *.mp3 *.ogg *.m4a *.caf);;All files (*)"));
@@ -230,7 +264,7 @@ void SamplerPanel::reloadKit() {
     const Track* t = audioTrack();
     const int rate = s ? s->sampleRate : 48000;
     const std::vector<SamplerSlot> pads = t ? t->sampler.pads : std::vector<SamplerSlot>{};
-    if (kit_ && pads == loaded_ && rate == loadedRate_) return;
+    if (kit_ && pads == loaded_ && rate == loadedRate_ && (!t || (kit_->clock == t->sampler.clock && kit_->bpm == t->sampler.bpm))) return;
     if (rate != engine_->sampleRate()) {
         auto e = std::make_shared<sampler::Engine>(rate);
         {
@@ -313,9 +347,40 @@ void SamplerPanel::refreshTable() {
             changeSlot(key, [to](SamplerSlot& x) { x.output = to; });
         });
         table_->setCellWidget(r, Output, output);
+        // Straight to a pair of the device's outputs (past the mixer), or through the mix.
+        auto* device = new QComboBox;
+        device->setObjectName(QStringLiteral("samplerDevice%1").arg(sl.key));
+        device->addItem(tr("Mix"), 0);
+        const int outputs = std::max({8, audiodev::Engine::shared().status().outputs, sl.deviceOutput + 1});
+        for (int o = 3; o + 1 <= outputs; o += 2) device->addItem(tr("Out %1-%2").arg(o).arg(o + 1), o);
+        if (device->findData(sl.deviceOutput) < 0) device->addItem(tr("Out %1-%2").arg(sl.deviceOutput).arg(sl.deviceOutput + 1), sl.deviceOutput);
+        device->setCurrentIndex(std::max(0, device->findData(sl.deviceOutput)));
+        connect(device, &QComboBox::activated, this, [this, key = sl.key, device](int i) {
+            const int to = device->itemData(i).toInt();
+            changeSlot(key, [to](SamplerSlot& x) { x.deviceOutput = to; });
+        });
+        table_->setCellWidget(r, DeviceOut, device);
+        // On the clock's beat (or a part or multiple of one), or as played.
+        auto* beat = new QComboBox;
+        beat->setObjectName(QStringLiteral("samplerBeat%1").arg(sl.key));
+        beat->addItem(tr("As Played"), 0.0);
+        beat->addItem(tr("1/16"), 0.25);
+        beat->addItem(tr("1/8"), 0.5);
+        beat->addItem(tr("Beat"), 1.0);
+        beat->addItem(tr("2 Beats"), 2.0);
+        beat->addItem(tr("Bar of 4"), 4.0);
+        if (beat->findData(sl.syncBeats) < 0) beat->addItem(tr("%1 Beats").arg(sl.syncBeats), sl.syncBeats);
+        beat->setCurrentIndex(std::max(0, beat->findData(sl.syncBeats)));
+        connect(beat, &QComboBox::activated, this, [this, key = sl.key, beat](int i) {
+            const double b = beat->itemData(i).toDouble();
+            changeSlot(key, [b](SamplerSlot& x) { x.syncBeats = b; });
+        });
+        table_->setCellWidget(r, OnBeat, beat);
         if (sl.key == key) table_->setCurrentCell(r, Name);
     }
     clipPerHitBox_->setChecked(t && t->sampler.clipPerHit);
+    clockBox_->setCurrentIndex(std::max(0, clockBox_->findData(QString::fromStdString(t ? t->sampler.clock : std::string()))));
+    bpmBox_->setValue(t ? t->sampler.bpm : 120);
     refreshing_ = false;
     refreshCurve();
 }
@@ -695,7 +760,13 @@ bool SamplerPanel::connectMidi(const QString& input, QString* error) {
 }
 
 void SamplerPanel::received(const MidiMessage& m) {
-    // The MIDI thread: the note sounds at once; the GUI records it with the moment it came.
+    // The MIDI thread: the note sounds at once; the GUI records it with the moment it came. The input's clock (its
+    // pulses and Start) goes to the sampler for the slots that play on its beats.
+    if (m.size() == 1 && (m[0] == 0xF8 || m[0] == 0xFA)) {
+        std::lock_guard<std::mutex> lock(inboxMutex_);
+        if (active_) m[0] == 0xF8 ? engine_->clockPulse() : engine_->clockStart();
+        return;
+    }
     if (m.size() < 3) return;
     const int type = m[0] & 0xF0, key = m[1] & 0x7F, velocity = m[2] & 0x7F;
     if (type != 0x90 && type != 0x80) return;

@@ -2786,6 +2786,108 @@ private slots:
         audiodev::setLoopbackOptions({});
     }
 
+    void samplerSlotsOnTheirOwnDeviceOutputs() {
+        // Phase 24 #15: two devices at once (the loopback and its second, outputs 3 and 4 on the second), and a sampler
+        // slot set to outputs 3-4 in the panel: heard there alone, straight from the sampler, stopped and playing; a
+        // slot through the mix on outputs 1-2 alone. Each heard back on its device's own inputs.
+        const int rate = 48000;
+        {
+            WavWriter w;
+            QVERIFY(w.open(dir_.path() + "/own-outputs.wav", rate, 1));
+            const std::vector<float> x(size_t(rate) / 4, 0.5f);
+            w.write(x.data(), int64_t(x.size()));
+            QVERIFY(w.close());
+        }
+        state()->newProject();
+        QVERIFY(QDir(dir_.path()).mkpath(QStringLiteral("sampler-own")));
+        QVERIFY(state()->save(dir_.path() + "/sampler-own/sampler-own.montage"));
+        QVERIFY(state()->edit("Picture", [&](Project& p, Sequence& s) {
+            edit::overwrite(p, s, V1, makeGeneratorClip(p, "color", 600));
+            return true;
+        }));
+        auto* program = win_->findChild<PlaybackController*>("programPlayback");
+        QVERIFY(program);
+        audiodev::setLoopbackOptions({256, 512, 0});
+        audiodev::setSecondLoopbackOptions({256, 512, 0});
+        const QJsonObject second{{"host", "loopback"}, {"output", "loopback-b"}, {"input", "loopback-b"}, {"outputs", 2}, {"inputs", 2}};
+        QJsonObject r = setAudioDevice(QJsonObject{{"host", "loopback"}, {"buffer", 256}, {"sample_rate", 0}, {"inputs", 2}, {"more", QJsonArray{second}}});
+        QVERIFY2(!r.value("isError").toBool(), QJsonDocument(r).toJson().constData());
+        QCOMPARE(audiodev::Engine::shared().status().outputs, 4);
+        QCOMPARE(audiodev::Engine::shared().status().inputs, 4);
+        win_->findChild<QAction*>("showSampler")->trigger();
+        auto* panel = win_->findChild<SamplerPanel*>();
+        QVERIFY(panel);
+        QTRY_VERIFY(panel->isVisible());
+        panel->setTrack(0);
+        for (int key : {48, 50}) QVERIFY(panel->addSounds(key, {dir_.path() + "/own-outputs.wav"}));
+        auto* device = panel->findChild<QComboBox*>(QStringLiteral("samplerDevice50"));
+        QVERIFY(device);
+        const int pair = device->findData(3);
+        QVERIFY(pair > 0);
+        device->setCurrentIndex(pair);
+        emit device->activated(pair);
+        QCOMPARE(state()->sequence()->audioTracks[0].sampler.pads[1].deviceOutput, 3);
+        QTRY_VERIFY(panel->isActive());
+        std::mutex m;
+        std::array<float, 4> peak{};
+        const int tap = audiodev::Engine::shared().addInput(nullptr, rate, [&](const float* in, int channels, int frames, int64_t) {
+            std::lock_guard<std::mutex> lock(m);
+            for (int i = 0; i < frames; ++i)
+                for (int c = 0; c < std::min(channels, 4); ++c) peak[size_t(c)] = std::max(peak[size_t(c)], std::fabs(in[size_t(i) * size_t(channels) + size_t(c)]));
+        });
+        QVERIFY(tap >= 0);
+        bool tapped = true;
+        auto putBack = qScopeGuard([&] {
+            if (tapped) audiodev::Engine::shared().removeInput(tap);
+            program->pause();
+            win_->findChild<QDockWidget*>("sampler")->hide();
+            setAudioDevice(QJsonObject{{"host", "qt"}, {"more", QJsonArray{}}});
+            audiodev::setLoopbackOptions({});
+            audiodev::setSecondLoopbackOptions({});
+        });
+        auto heard = [&](int key) {
+            QElapsedTimer quiet;
+            quiet.start();
+            while (quiet.elapsed() < 300) QTest::qWait(20);
+            {
+                std::lock_guard<std::mutex> lock(m);
+                peak.fill(0);
+            }
+            panel->noteOn(key, 127);
+            QElapsedTimer t;
+            t.start();
+            while (t.elapsed() < 800) QTest::qWait(20);
+            panel->noteOff(key);
+            std::lock_guard<std::mutex> lock(m);
+            return peak;
+        };
+        auto check = [&](const char* when) {
+            const auto mix = heard(48), own = heard(50);
+            const QByteArray what = QStringLiteral("%1: mix %2 %3 %4 %5, own outputs %6 %7 %8 %9")
+                                        .arg(when).arg(mix[0]).arg(mix[1]).arg(mix[2]).arg(mix[3]).arg(own[0]).arg(own[1]).arg(own[2]).arg(own[3]).toUtf8();
+            QVERIFY2(mix[0] > 0.3f && mix[1] > 0.3f && mix[2] < 1e-4f && mix[3] < 1e-4f, what.constData());
+            QVERIFY2(own[2] > 0.3f && own[3] > 0.3f && own[0] < 1e-4f && own[1] < 1e-4f, what.constData());
+        };
+        check("stopped");
+        if (QTest::currentTestFailed()) return;
+        program->seek(0);
+        program->play();
+        QTRY_VERIFY(program->isPlaying());
+        check("playing");
+        if (QTest::currentTestFailed()) return;
+        program->pause();
+        QTRY_VERIFY(!program->isPlaying());
+        audiodev::Engine::shared().removeInput(tap);
+        tapped = false;
+        win_->findChild<QDockWidget*>("sampler")->hide();
+        QTRY_VERIFY(!panel->isActive());
+        putBack.dismiss();
+        r = setAudioDevice(QJsonObject{{"host", "qt"}, {"more", QJsonArray{}}});
+        QVERIFY2(!r.value("isError").toBool(), QJsonDocument(r).toJson().constData());
+        audiodev::setLoopbackOptions({});
+        audiodev::setSecondLoopbackOptions({});
+    }
+
     // Sets the audio device chosen in Monitoring through its tool (montage_audio_device), as the panel does.
     QJsonObject setAudioDevice(const QJsonObject& settings) {
         QJsonObject answer;

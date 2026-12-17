@@ -708,6 +708,12 @@ struct SamplerSlot {
     int velocityCurve = 0;
     std::vector<std::pair<int, int>> velocityPoints;
     Id output = 0;  // the audio track its part of a pass is recorded onto (its own lane and strip); 0 the sampler's own
+    // Played live straight to a pair of the sound device's outputs (the first of them, counted from 1; with several
+    // devices at once, across them all), past the mixer; 0 through its track. Passes are recorded as before.
+    int deviceOutput = 0;
+    // Follows the sampler's clock (SamplerSettings::clock): a note starts on the clock's next multiple of this many
+    // beats (1 a beat, 0.5 an eighth, 4 a bar of four); 0 as it is played.
+    double syncBeats = 0;
     bool operator==(const SamplerSlot&) const = default;
 };
 // A note played: `at` and `length` in samples at the sequence's rate, from the sequence's start.
@@ -729,7 +735,12 @@ struct SamplerSettings {
     std::vector<SamplerSlot> pads;   // by key, at most one a key
     std::vector<SamplerPass> passes;
     bool clipPerHit = false;  // a pass's sound placed as one clip a hit (cut at each note), not one clip
-    bool empty() const { return pads.empty() && passes.empty() && !clipPerHit; }
+    // The clock slots with syncBeats follow: "" none (they play as hit), "tempo" a tempo of its own (`bpm`, its
+    // first beat at the sequence's start), "midi" the clock of the MIDI input it plays from (24 pulses a beat, its
+    // Start the first beat).
+    std::string clock;
+    double bpm = 120;
+    bool empty() const { return pads.empty() && passes.empty() && !clipPerHit && clock.empty(); }
     bool operator==(const SamplerSettings&) const = default;
 };
 
