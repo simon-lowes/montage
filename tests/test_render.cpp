@@ -125,6 +125,7 @@
 #include "render/PerfBudget.h"
 #include "render/FollowFocus.h"
 #include "render/FrameSpread.h"
+#include "render/VideoDepthGpu.h"
 #include "media/Interpret.h"
 #include "core/StageTimes.h"
 #include "render/EncodeCompare.h"
@@ -37657,6 +37658,118 @@ colorspaces:
         qInfo("12 frames of 40 ms: %.0f ms on one device, %.0f ms on two", single, pair);
         QVERIFY(single >= 12 * 40 - 1);
         QVERIFY2(pair > 0 && pair < single * 0.75, qPrintable(QString("%1 ms on two, %2 on one").arg(pair).arg(single)));
+    }
+    // The video depth network on the GPU (render/VideoDepthGpu.h) against ONNX Runtime on the processor, part by part
+    // on the same inputs: a stand-in model (the graphs, weights drawn at random) on pictures of 3 x 4 and 2 x 5 patches
+    // (the fourth feature map halved to 2 x 2 and 1 x 3), each output within 1e-3 of its range (largest less smallest)
+    // of ONNX Runtime's at every value, and within 1e-4 on average. With the real model where it is installed, a
+    // 40-frame analysis (two windows, aligned and blended) on the GPU gives the depth ONNX Runtime gives within 1e-3 of
+    // the run's range.
+    void gpuVideoDepthMatchesOnnx() {
+        std::string why;
+        if (!videoDepthAvailable()) QSKIP("This build has no ONNX Runtime");
+        if (!gpu::initialize(&why)) QSKIP(why.c_str());
+        if (!gpu::runsNets(&why)) QSKIP(why.c_str());
+        qInfo("on %s", gpu::deviceName().c_str());
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const std::string folder = dir.path().toStdString();
+        QVERIFY2(makeVideoDepthStandIn(folder, 7, &why), why.c_str());
+        const auto onnx = videoDepthOnnx(folder, &why);
+        QVERIFY2(onnx, why.c_str());
+        const auto onGpu = videoDepthGpu(folder, &why);
+        QVERIFY2(onGpu, why.c_str());
+        auto close = [](const std::vector<float>& got, const std::vector<float>& want, const char* what) {
+            if (got.size() != want.size()) return QString("%1: %2 values, not %3").arg(what).arg(got.size()).arg(want.size());
+            const auto [lo, hi] = std::minmax_element(want.begin(), want.end());
+            const double range = std::max(1e-6, double(*hi - *lo));
+            double worst = 0, sum = 0;
+            for (size_t i = 0; i < got.size(); ++i) {
+                const double d = std::fabs(double(got[i]) - double(want[i]));
+                if (!std::isfinite(d)) return QString("%1: not finite at %2").arg(what).arg(i);
+                worst = std::max(worst, d), sum += d;
+            }
+            const double mean = sum / double(std::max<size_t>(1, got.size()));
+            qInfo("%s: range %.4g, worst %.3g, mean %.3g of the range", what, range, worst / range, mean / range);
+            return worst <= 1e-3 * range && mean <= 1e-4 * range ? QString() : QString("%1: off by %2 (mean %3) of %4").arg(what).arg(worst).arg(mean).arg(range);
+        };
+        std::mt19937 rng(11);
+        std::normal_distribution<float> normal(0.0f, 1.0f);
+        gpu::resetStats();
+        for (const auto [h, w] : {std::pair{3, 4}, std::pair{2, 5}}) {
+            // The encoder, two frames at once.
+            std::vector<float> frames(size_t(2) * 3 * size_t(14 * h) * size_t(14 * w));
+            for (float& v : frames) v = normal(rng);
+            std::vector<float> want[4], got[4];
+            QVERIFY2(onnx->encode(frames.data(), 2, h, w, want, &why), why.c_str());
+            QVERIFY2(onGpu->encode(frames.data(), 2, h, w, got, &why), why.c_str());
+            for (int k = 0; k < 4; ++k) {
+                const QString off = close(got[k], want[k], qPrintable(QString("layer%1 at %2 x %3").arg(k + 1).arg(h).arg(w)));
+                QVERIFY2(off.isEmpty(), qPrintable(off));
+            }
+            // The temporal modules, on a window of ONNX Runtime's features.
+            std::vector<float> window(size_t(32) * 3 * size_t(14 * h) * size_t(14 * w));
+            for (float& v : window) v = normal(rng);
+            std::vector<float> features[4];
+            QVERIFY2(onnx->encode(window.data(), 32, h, w, features, &why), why.c_str());
+            std::vector<float> path3, path3Gpu;
+            QVERIFY2(onnx->temporal(features[2].data(), features[3].data(), h, w, path3, &why), why.c_str());
+            QVERIFY2(onGpu->temporal(features[2].data(), features[3].data(), h, w, path3Gpu, &why), why.c_str());
+            QString off = close(path3Gpu, path3, qPrintable(QString("path3 at %1 x %2").arg(h).arg(w)));
+            QVERIFY2(off.isEmpty(), qPrintable(off));
+            // The decoder, the window's first two frames.
+            std::vector<float> depth, depthGpu;
+            QVERIFY2(onnx->decode(path3.data(), features[1].data(), features[0].data(), 2, h, w, depth, &why), why.c_str());
+            QVERIFY2(onGpu->decode(path3.data(), features[1].data(), features[0].data(), 2, h, w, depthGpu, &why), why.c_str());
+            QCOMPARE(depth.size(), size_t(2) * size_t(14 * h) * size_t(14 * w));
+            off = close(depthGpu, depth, qPrintable(QString("depth at %1 x %2").arg(h).arg(w)));
+            QVERIFY2(off.isEmpty(), qPrintable(off));
+        }
+        QCOMPARE(gpu::stats().netRuns, 6L);
+        if (!videoDepthModel().installed()) {
+            qInfo("the analysis on the GPU not checked: MONTAGE_VIDEO_DEPTH_MODEL not set to Video Depth Anything Small");
+            return;
+        }
+        // The real model through a whole analysis: a bright disc moving across a gradient, 40 frames at 70.
+        auto frameAt = [](int i, Image& img) {
+            img = Image(112, 70);
+            for (int y = 0; y < 70; ++y)
+                for (int x = 0; x < 112; ++x) {
+                    const double dx = x - (20 + 2.0 * i), dy = y - 35;
+                    const float disc = dx * dx + dy * dy < 15 * 15 ? 0.6f : 0.0f, ground = 0.2f + 0.5f * float(y) / 70;
+                    float* p = img.at(x, y);
+                    p[0] = std::min(1.0f, ground + disc), p[1] = ground * 0.8f + disc * 0.5f, p[2] = 0.3f, p[3] = 1;
+                }
+            return true;
+        };
+        auto analyse = [&](std::vector<std::vector<float>>& out, float& lo, float& hi) {
+            out.assign(40, {});
+            return estimateVideoDepth(40, frameAt, [&](int i, const DepthMap& d) { return out[size_t(i)] = d.values, true; }, lo, hi, 70, {}, &why);
+        };
+        std::vector<std::vector<float>> viaGpu, viaOnnx;
+        float lo1, hi1, lo2, hi2;
+        gpu::resetStats();
+        QElapsedTimer clock;
+        clock.start();
+        QVERIFY2(analyse(viaGpu, lo1, hi1), why.c_str());
+        const qint64 gpuMs = clock.elapsed();
+        QVERIFY(gpu::stats().netRuns >= 40 + 2 + 64);  // (each frame encoded, each window's temporal pass, each frame decoded)
+        gpu::setSplatsForTesting(false);  // (compute refused: the analysis on ONNX Runtime)
+        const auto computeBack = qScopeGuard([] { gpu::setSplatsForTesting(true); });
+        gpu::resetStats();
+        clock.restart();
+        QVERIFY2(analyse(viaOnnx, lo2, hi2), why.c_str());
+        qInfo("40 frames at 70: %lld ms on the GPU, %lld ms on ONNX Runtime", gpuMs, clock.elapsed());
+        QCOMPARE(gpu::stats().netRuns, 0L);
+        const double range = std::max(1e-6f, hi2 - lo2);
+        QVERIFY2(std::fabs(lo1 - lo2) <= 1e-3 * range && std::fabs(hi1 - hi2) <= 1e-3 * range, qPrintable(QString("%1..%2, %3..%4").arg(lo1).arg(hi1).arg(lo2).arg(hi2)));
+        double worst = 0;
+        for (int i = 0; i < 40; ++i) {
+            QCOMPARE(viaGpu[size_t(i)].size(), viaOnnx[size_t(i)].size());
+            for (size_t k = 0; k < viaGpu[size_t(i)].size(); ++k) worst = std::max(worst, double(std::fabs(viaGpu[size_t(i)][k] - viaOnnx[size_t(i)][k])));
+        }
+        qInfo("the analysis: worst %.3g of the range", worst / range);
+        QVERIFY2(worst <= 1e-3 * range, qPrintable(QString::number(worst / range)));
     }
 
     // The depth effects (Lens Blur (Depth) among them: round and bladed, with highlights, a point racked, squeezed with a

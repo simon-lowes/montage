@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <limits>
 #include <cstdlib>
 #include <mutex>
 
@@ -62,6 +63,12 @@ void countSplatsOnCpu(const std::string& why) {
     if (logFallbacks()) std::fprintf(stderr, "montage gpu: splats drawn on the CPU: %s\n", why.c_str());
 }
 
+float NetStep::whole(int v) {
+    float f;
+    std::memcpy(&f, &v, sizeof f);
+    return f;
+}
+
 DeviceScope::DeviceScope(int device) : previous_(tDevice) { tDevice = std::max(0, device); }
 DeviceScope::~DeviceScope() { tDevice = previous_; }
 int currentDevice() { return tDevice; }
@@ -106,6 +113,14 @@ int openDevices(int, std::string* why) {
 }
 int deviceCount() { return 0; }
 std::string deviceName(int) { return {}; }
+bool runNet(const NetProgram&, const std::vector<std::pair<int, const float*>>&, const std::vector<std::pair<int, float*>>&, std::string* why) {
+    if (why) *why = kNoGpu;
+    return false;
+}
+bool runsNets(std::string* why) {
+    if (why) *why = kNoGpu;
+    return false;
+}
 bool execute(const Frame&, Image*, QImage*, std::string*) { return false; }
 std::string mappedHardware() { return {}; }
 void loseDeviceForTesting() {}
@@ -282,6 +297,10 @@ public:
     }
 
     bool draw(const Frame& frame, Image* out, QImage* out8);
+    // A network's steps run (on the GPU's thread, between frames), and whether it can.
+    bool runNet(const NetProgram& program, const std::vector<std::pair<int, const float*>>& inputs,
+                const std::vector<std::pair<int, float*>>& outputs, std::string& why);
+    bool runsNets() const { return computes_; }
     long filterPasses = 0, mixPasses = 0;  // (the last frame's)
     long textureSteps = 0;                 // (texture steps run, the last frame)
     long pictureReadBacks = 0;             // (pictures read back for steps finished from them, the last frame)
@@ -464,6 +483,18 @@ private:
     QRhiTexture* splatDummyPicture_ = nullptr;
     QRhiShaderResourceBindings *sortLayout_ = nullptr, *splatLayout_ = nullptr;
     QRhiComputePipeline* sortPs_ = nullptr;
+    // The network steps' pipeline (made when first asked for), the constants uploaded (by the program's vectors, kept
+    // while they live) and the uniform buffers the steps take.
+    bool computes_ = false;
+    QRhiComputePipeline* netPs_ = nullptr;
+    QRhiShaderResourceBindings* netLayout_ = nullptr;
+    QRhiBuffer* netDummy_ = nullptr;
+    struct NetConstant {
+        std::weak_ptr<const std::vector<float>> values;
+        QRhiBuffer* buf = nullptr;
+    };
+    std::map<const std::vector<float>*, NetConstant> netConstants_;
+    std::vector<QRhiBuffer*> netUniforms_;
     QRhiGraphicsPipeline* splatPointPs_ = nullptr;
     std::vector<SplatBuffers> splatSets_;
     QRhiRenderPassDescriptor *rpFloat_ = nullptr, *rp8_ = nullptr;
@@ -946,6 +977,7 @@ bool Device::create() {
         std::lock_guard lock(brokenMutex_);
         splats_ = noSplats.empty();
         noSplats_ = noSplats;
+        computes_ = rhi_->isFeatureSupported(QRhi::Compute);
     }
     // The texture budget: the Texture budget setting's megabytes (MONTAGE_GPU_MEMORY's when set), or half the card's
     // memory where the device tells it (the rest is the decoders', the display's and other programs'), never under 256 MB.
@@ -1017,6 +1049,12 @@ void Device::destroy() {
     for (QRhiBuffer* b : ubufs_) delete b;
     ubufs_.clear();
     while (!splatSets_.empty()) dropSplatSet(splatSets_.size() - 1);
+    delete netPs_, delete netLayout_, delete netDummy_;
+    netPs_ = nullptr, netLayout_ = nullptr, netDummy_ = nullptr;
+    for (auto& [key, k] : netConstants_) delete k.buf;
+    netConstants_.clear();
+    for (QRhiBuffer* b : netUniforms_) delete b;
+    netUniforms_.clear();
     delete sortPs_, delete splatPointPs_, delete sortLayout_, delete splatLayout_, delete splatDummy_, delete splatDummyPicture_;
     sortPs_ = nullptr, splatPointPs_ = nullptr, sortLayout_ = splatLayout_ = nullptr, splatDummy_ = nullptr, splatDummyPicture_ = nullptr;
     {
@@ -1994,6 +2032,172 @@ bool Device::makeSplatPipelines() {
     return true;
 }
 
+bool Device::runNet(const NetProgram& program, const std::vector<std::pair<int, const float*>>& inputs,
+                    const std::vector<std::pair<int, float*>>& outputs, std::string& why) {
+    using B = QRhiShaderResourceBinding;
+    const auto C = B::ComputeStage;
+    if (!computes_) {
+        why = "the graphics device has no compute shaders (OpenGL below 4.3, or OpenGL ES below 3.1)";
+        return false;
+    }
+    if (!netPs_) {
+        if (!netDummy_) {
+            netDummy_ = rhi_->newBuffer(QRhiBuffer::Static, QRhiBuffer::StorageBuffer, 256);
+            if (!netDummy_->create()) {
+                why = "the graphics device could not make a buffer";
+                return false;
+            }
+        }
+        if (ubufs_.empty()) {
+            QRhiBuffer* b = rhi_->newBuffer(QRhiBuffer::Dynamic, QRhiBuffer::UniformBuffer, kUniformBytes);
+            b->create();
+            ubufs_.push_back(b);
+        }
+        netLayout_ = rhi_->newShaderResourceBindings();
+        netLayout_->setBindings({B::uniformBuffer(0, C, ubufs_[0]), B::bufferLoad(1, C, netDummy_), B::bufferLoad(2, C, netDummy_),
+                                 B::bufferLoad(3, C, netDummy_), B::bufferStore(4, C, netDummy_)});
+        netPs_ = rhi_->newComputePipeline();
+        netPs_->setShaderStage({QRhiShaderStage::Compute, shader(kNetCompQsb, sizeof kNetCompQsb)});
+        netPs_->setShaderResourceBindings(netLayout_);
+        if (!netLayout_->create() || !netPs_->create()) {
+            delete netPs_, delete netLayout_;
+            netPs_ = nullptr, netLayout_ = nullptr;
+            why = "the graphics device cannot build the network's shader";
+            return false;
+        }
+    }
+    const size_t constants = program.constants.size(), count = constants + program.buffers.size();
+    for (const NetStep& st : program.steps) {
+        bool fits = st.out >= int(constants) && st.out < int(count);
+        for (int k : {st.a, st.b, st.c}) fits = fits && k >= -1 && k < int(count) && k != st.out;
+        if (!fits) {
+            why = "a step names a buffer the program does not have, or reads the one it writes";
+            return false;
+        }
+    }
+    for (const auto& [k, p] : inputs)
+        if (k < int(constants) || k >= int(count) || !p) {
+            why = "an input names a buffer the program does not have";
+            return false;
+        }
+    for (const auto& [k, p] : outputs)
+        if (k < int(constants) || k >= int(count) || !p) {
+            why = "an output names a buffer the program does not have";
+            return false;
+        }
+    // The constants on the device: kept from an earlier run while their vectors live, else uploaded now.
+    for (auto it = netConstants_.begin(); it != netConstants_.end();)
+        if (it->second.values.expired()) {
+            delete it->second.buf;
+            it = netConstants_.erase(it);
+        } else {
+            ++it;
+        }
+    std::vector<QRhiBuffer*> bufs(count, nullptr), made;
+    std::vector<std::pair<QRhiBuffer*, const std::vector<float>*>> uploads;
+    auto newBuffer = [&](size_t floats) -> QRhiBuffer* {
+        const size_t bytes = std::max<size_t>(16, (floats * 4 + 15) / 16 * 16);
+        if (bytes > size_t(std::numeric_limits<quint32>::max())) return nullptr;
+        QRhiBuffer* b = rhi_->newBuffer(QRhiBuffer::Static, QRhiBuffer::StorageBuffer, quint32(bytes));
+        if (!b->create()) {
+            delete b;
+            return nullptr;
+        }
+        return b;
+    };
+    auto cleanup = [&] {
+        for (QRhiBuffer* b : made) delete b;
+        for (QRhiShaderResourceBindings* srb : frameSrbs_) delete srb;
+        frameSrbs_.clear();
+        ubufUsed_ = 0;
+    };
+    for (size_t k = 0; k < constants; ++k) {
+        const auto& v = program.constants[k];
+        if (!v) {
+            why = "a constant of the program is missing";
+            cleanup();
+            return false;
+        }
+        auto it = netConstants_.find(v.get());
+        if (it != netConstants_.end() && it->second.values.lock() == v) {
+            bufs[k] = it->second.buf;
+            continue;
+        }
+        if (it != netConstants_.end()) delete it->second.buf, netConstants_.erase(it);
+        QRhiBuffer* b = newBuffer(v->size());
+        if (!b) {
+            why = "the graphics device could not hold the network's weights";
+            cleanup();
+            return false;
+        }
+        netConstants_[v.get()] = {v, b};
+        bufs[k] = b;
+        if (!v->empty()) uploads.push_back({b, v.get()});
+    }
+    for (size_t k = constants; k < count; ++k) {
+        QRhiBuffer* b = newBuffer(program.buffers[k - constants]);
+        if (!b) {
+            why = "the graphics device could not hold the network's working buffers";
+            cleanup();
+            return false;
+        }
+        made.push_back(b);
+        bufs[k] = b;
+    }
+    QRhi::FrameOpResult begun = rhi_->beginOffscreenFrame(&cb_);
+    if (begun != QRhi::FrameOpSuccess) {
+        why = "the graphics device could not begin work";
+        cleanup();
+        return false;
+    }
+    QRhiResourceUpdateBatch* u = rhi_->nextResourceUpdateBatch();
+    for (const auto& [b, v] : uploads) u->uploadStaticBuffer(b, 0, quint32(v->size() * 4), v->data());
+    for (const auto& [k, p] : inputs) u->uploadStaticBuffer(bufs[size_t(k)], 0, quint32(program.buffers[size_t(k) - constants] * 4), p);
+    // (a pass each step: a buffer is read or written within a pass, not both)
+    for (const NetStep& st : program.steps) {
+        if (st.threads == 0) continue;
+        float q[64];
+        std::copy(std::begin(st.p), std::end(st.p), q);
+        const size_t groups = (st.threads + 63) / 64;
+        const int gx = int(std::min<size_t>(groups, 32768)), gy = int((groups + size_t(gx) - 1) / size_t(gx));
+        q[0] = NetStep::whole(st.op), q[1] = NetStep::whole(int(st.threads)), q[2] = NetStep::whole(gx * 64);
+        QRhiBuffer* ub = uniforms(u, q);
+        auto in = [&](int k) { return k >= 0 ? bufs[size_t(k)] : netDummy_; };
+        QRhiShaderResourceBindings* srb = rhi_->newShaderResourceBindings();
+        srb->setBindings({B::uniformBuffer(0, C, ub), B::bufferLoad(1, C, in(st.a)), B::bufferLoad(2, C, in(st.b)),
+                          B::bufferLoad(3, C, in(st.c)), B::bufferStore(4, C, bufs[size_t(st.out)])});
+        srb->create();
+        frameSrbs_.push_back(srb);
+        cb_->beginComputePass(u);
+        cb_->setComputePipeline(netPs_);
+        cb_->setShaderResources(srb);
+        cb_->dispatch(gx, gy, 1);
+        cb_->endComputePass();
+        u = rhi_->nextResourceUpdateBatch();
+    }
+    std::vector<QRhiReadbackResult> reads(outputs.size());
+    for (size_t k = 0; k < outputs.size(); ++k) {
+        const size_t floats = program.buffers[size_t(outputs[k].first) - constants];
+        u->readBackBuffer(bufs[size_t(outputs[k].first)], 0, quint32(floats * 4), &reads[k]);
+    }
+    cb_->resourceUpdate(u);
+    const bool ended = rhi_->endOffscreenFrame() == QRhi::FrameOpSuccess;  // (an offscreen frame waits for the GPU)
+    cleanup();
+    if (!ended) {
+        why = "the graphics device failed running the network";
+        return false;
+    }
+    for (size_t k = 0; k < outputs.size(); ++k) {
+        const size_t floats = program.buffers[size_t(outputs[k].first) - constants];
+        if (size_t(reads[k].data.size()) < floats * 4) {
+            why = "the network's output could not be read back";
+            return false;
+        }
+        std::memcpy(outputs[k].second, reads[k].data.constData(), floats * 4);
+    }
+    return true;
+}
+
 size_t Device::splatSetBytes(size_t splats, size_t entries, int width, int height) {
     const size_t blocks = (entries + 255) / 256, digits = blocks * 16, tiles = size_t((width + 15) / 16) * size_t((height + 15) / 16);
     // (the keys twice and their entries, the splats as uploaded and as drawn, the digits' counts and their scan's sums;
@@ -2922,6 +3126,43 @@ bool takesSplats(std::string* why) {
 }
 
 void setSplatsForTesting(bool take) { gRefuseSplats = !take; }
+
+bool runsNets(std::string* why) {
+    DeviceLock lock;
+    Device* d = scoped();
+    if (!d || !d->ready()) {
+        if (why) *why = d && !d->problem().empty() ? d->problem() : "no GPU compositor";
+        return false;
+    }
+    if (gRefuseSplats) {
+        if (why) *why = "compute turned off for a test";
+        return false;
+    }
+    if (!d->runsNets() && why) *why = "the graphics device has no compute shaders (OpenGL below 4.3, or OpenGL ES below 3.1)";
+    return d->runsNets();
+}
+
+bool runNet(const NetProgram& program, const std::vector<std::pair<int, const float*>>& inputs,
+            const std::vector<std::pair<int, float*>>& outputs, std::string* why) {
+    DeviceLock lock;
+    Device* d = scoped();
+    if (!d || !d->ready() || waitedFor(*d)) {
+        if (why) *why = d && d->ready() ? "busy with a frame" : d && !d->problem().empty() ? d->problem() : "no GPU compositor";
+        return false;
+    }
+    if (gRefuseSplats) {
+        if (why) *why = "compute turned off for a test";
+        return false;
+    }
+    std::string whyNot;
+    const bool ok = d->serve([&] { return d->runNet(program, inputs, outputs, whyNot); });
+    if (!ok && why) *why = whyNot.empty() ? "the graphics device failed running the network" : whyNot;
+    if (ok) {
+        std::lock_guard statsLock(gStatsMutex);
+        ++gStats.netRuns, gStats.netSteps += long(program.steps.size());
+    }
+    return ok;
+}
 
 size_t textureBudget() {
     DeviceLock lock;

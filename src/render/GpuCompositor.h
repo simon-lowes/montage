@@ -262,6 +262,28 @@ struct Frame {
 // could not (`why`, where it knows: the texture budget), so the caller renders on the CPU.
 bool execute(const Frame& frame, Image* out, QImage* out8 = nullptr, std::string* why = nullptr);
 
+// A network's layers on the GPU (render/VideoDepthGpu: the video depth network), on the device in scope: steps on flat
+// buffers of floats (render/shaders/gpunet.comp says each), run in order and waited for. Buffers 0 to constants - 1 are
+// the program's constants (its weights: uploaded once and kept on the device while the program's vectors live), the
+// rest its working buffers, made for the run; `inputs` go into working buffers before the first step, `outputs` are read
+// back after the last. False, with why, where the device has no compute or a buffer could not be made.
+struct NetStep {
+    int op = 0;
+    int a = -1, b = -1, c = -1, out = -1;  // the buffers it reads (-1: none) and the one it writes
+    size_t threads = 0;
+    float p[64] = {};                      // (its settings; whole numbers as ints' bits: NetStep::whole)
+    static float whole(int v);
+};
+struct NetProgram {
+    std::vector<std::shared_ptr<const std::vector<float>>> constants;
+    std::vector<size_t> buffers;  // the working buffers' sizes, in floats
+    std::vector<NetStep> steps;
+};
+bool runNet(const NetProgram& program, const std::vector<std::pair<int, const float*>>& inputs,
+            const std::vector<std::pair<int, float*>>& outputs, std::string* why = nullptr);
+// Whether the device in scope runs them (it has compute).
+bool runsNets(std::string* why = nullptr);
+
 struct Stats {
     long gpuFrames = 0, cpuFrames = 0;  // frames asked of the GPU path: drawn there, or fallen back
     std::vector<long> deviceFrames;     // of those drawn there, how many each device drew (by its number: openDevices)
@@ -271,6 +293,7 @@ struct Stats {
     long shapeLayers = 0;                  // Shape layers drawn on the GPU (Layer::shapes)
     long blurredLayers = 0, blurPlacements = 0;  // layers drawn with their transform's motion blur, and their placements
     long textureSteps = 0;                 // texture steps run (TextureStep: plug-ins drawing into the compositor's textures)
+    long netRuns = 0, netSteps = 0;        // networks run (runNet) and their steps, since resetStats
     // Splat layers sorted and blended on the GPU (Layer::splats), their splats, and the batches they took (one a
     // layer within the budget); and why the last splat clip was drawn on the CPU instead (countSplatsOnCpu).
     long splatLayers = 0, splatsDrawn = 0, splatBatches = 0;
@@ -313,7 +336,7 @@ void setTextureLimitForTesting(size_t bytes);
 void setIdleReleaseForTesting(int ms);
 void countFallback(const std::string& why);  // (render/Compositor's bookkeeping)
 void countSplatsOnCpu(const std::string& why);  // (a splat clip drawn on the CPU, and why: logged with MONTAGE_GPU_LOG)
-// Tests: splats refused as on a device without compute (false), or taken again.
+// Tests: compute refused as on a device without it (false: splats drawn on the CPU, networks run elsewhere), or taken again.
 void setSplatsForTesting(bool take);
 void countLayer(bool onGpu, const std::string& how = {});  // (and with MONTAGE_GPU_LOG, says how it was drawn)
 

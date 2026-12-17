@@ -1,0 +1,191 @@
+#version 440
+// A network's layers on the GPU (render/GpuCompositor.h runNet: the video depth network, render/VideoDepthGpu), one
+// step a dispatch, on flat buffers of floats laid out as the ONNX Runtime graphs lay them out (NCHW pictures, tokens
+// row by row). Whole numbers in the settings are ints' bits (floatBitsToInt), the others floats. p[0].x the step, p[0].y
+// how many threads (an output each, or a row), p[0].z how many a row of workgroups has, the rest the step's:
+//   (Pictures may come several at once, [N, C, H, W]: as many threads as the outputs of them all.)
+//   0  convolution: a [Cin, H, W] by weights b [Cout, Cin, k, k] (+ c[Cout] where flags & 1) into [Cout, Ho, Wo];
+//      p[1] = Cin, H, W, Cout; p[2] = k, stride, pad, flags (2: ReLU on the input first; 4: ReLU on the output);
+//      p[3] = Ho, Wo
+//   1  transposed convolution with its kernel its stride (no overlap): a [Cin, H, W], b [Cin, Cout, k, k], c[Cout],
+//      into [Cout, H k, W k]; p[1] = Cin, H, W, Cout; p[2].x = k
+//   2  bilinear resize, corners aligned: a [C, H, W] into [C, Ho, Wo]; p[1] = C, H, W; p[3] = Ho, Wo
+//   3  linear: a [N, In] by b's rows from p[2].x (b [.., In]) (+ c from p[2].y where flags & 1) into [N, Out];
+//      p[1] = N, In, Out, flags
+//   4  layer norm of each row (a thread a row): a [N, C], b the scale, c the shift; p[1] = N, C; p[2].x = epsilon
+//   5  attention: queries a, keys b, values c, each element (batch, token, head, j) at batch p[2].x + token p[2].y +
+//      head d + j, softmax(q k scaled by p[3].x) v into the same places; p[1] = batches, tokens, heads, d (at most 64)
+//   6  elementwise, p[1].y the kind: 0 a + b; 1 a + b c[i % p[1].z] (a residual through a layer scale); 2 GELU(a);
+//      3 ReLU(a); 4 GEGLU: a's rows [x, gate] of 2 p[1].w into x GELU(gate); 5 a + b[(i / (P C)) C + i % C] (the
+//      temporal positions: P = p[1].w positions, C = p[1].z channels)
+//   7  tokens: the class token b[C] then the patches a [C, HW] (as rows), each plus its position c [1 + HW, C];
+//      p[1].y = HW, p[1].z = C
+//   8  the patches' tokens (a [1 + HW, C], the class token first) as a picture [C, HW]; p[1].y = HW, p[1].z = C
+//   9  [T, C, HW] as [T, HW, C]; p[1].y = C, p[1].z = HW
+//   10 [T, HW, C] as [T, C, HW], plus b (the residual, [T, C, HW]); p[1].y = C, p[1].z = HW
+//   11 group norm's statistics (a thread a group): a [T, C, HW] in G groups, the mean and 1 / deviation of each into
+//      [T, G, 2]; p[1].y = C, p[1].z = HW, p[1].w = G; p[2].x = epsilon
+//   12 group norm applied: a [T, C, HW] by its statistics b, scaled and shifted by c [2 C] (the scale, then the shift);
+//      p[1].y = C, p[1].z = HW, p[1].w = G
+layout(local_size_x = 64) in;
+layout(std140, binding = 0) uniform Params { vec4 p[16]; };
+layout(std430, binding = 1) readonly buffer A { float a[]; };
+layout(std430, binding = 2) readonly buffer B { float b[]; };
+layout(std430, binding = 3) readonly buffer C { float c[]; };
+layout(std430, binding = 4) writeonly buffer O { float o[]; };
+
+int pi(float v) { return floatBitsToInt(v); }
+
+// erf to within 1.2e-7 (Numerical Recipes' erfc by Chebyshev fitting), for GELU as the graphs compute it.
+float erfOf(float x) {
+    const float z = abs(x);
+    const float t = 1.0 / (1.0 + 0.5 * z);
+    const float r = t * exp(-z * z - 1.26551223 + t * (1.00002368 + t * (0.37409196 + t * (0.09678418 + t * (-0.18628806 +
+                    t * (0.27886807 + t * (-1.13520398 + t * (1.48851587 + t * (-0.82215223 + t * 0.17087277)))))))));
+    return x >= 0.0 ? 1.0 - r : r - 1.0;
+}
+float gelu(float x) { return 0.5 * x * (1.0 + erfOf(x * 0.70710678118654752)); }
+
+void main() {
+    const int op = pi(p[0].x), n = pi(p[0].y);
+    const int i = int(gl_GlobalInvocationID.y) * pi(p[0].z) + int(gl_GlobalInvocationID.x);  // (p[0].z: threads a row of workgroups)
+    if (i >= n) return;
+    if (op == 0) {
+        const int Cin = pi(p[1].x), H = pi(p[1].y), W = pi(p[1].z);
+        const int k = pi(p[2].x), stride = pi(p[2].y), pad = pi(p[2].z), flags = pi(p[2].w);
+        const int Cout = pi(p[1].w), Ho = pi(p[3].x), Wo = pi(p[3].y);
+        const int x = i % Wo, y = (i / Wo) % Ho, co = (i / (Wo * Ho)) % Cout, pic = i / (Wo * Ho * Cout);
+        float sum = (flags & 1) != 0 ? c[co] : 0.0;
+        for (int ci = 0; ci < Cin; ++ci) {
+            const int wbase = (co * Cin + ci) * k * k, abase = (pic * Cin + ci) * H * W;
+            for (int ky = 0; ky < k; ++ky) {
+                const int iy = y * stride - pad + ky;
+                if (iy < 0 || iy >= H) continue;
+                for (int kx = 0; kx < k; ++kx) {
+                    const int ix = x * stride - pad + kx;
+                    if (ix < 0 || ix >= W) continue;
+                    float v = a[abase + iy * W + ix];
+                    if ((flags & 2) != 0) v = max(v, 0.0);
+                    sum += v * b[wbase + ky * k + kx];
+                }
+            }
+        }
+        o[i] = (flags & 4) != 0 ? max(sum, 0.0) : sum;
+    } else if (op == 1) {
+        const int Cin = pi(p[1].x), H = pi(p[1].y), W = pi(p[1].z), Cout = pi(p[1].w), k = pi(p[2].x);
+        const int Wo = W * k, Ho = H * k;
+        const int x = i % Wo, y = (i / Wo) % Ho, co = (i / (Wo * Ho)) % Cout, pic = i / (Wo * Ho * Cout);
+        const int sx = x / k, sy = y / k, kx = x % k, ky = y % k;
+        float sum = c[co];
+        for (int ci = 0; ci < Cin; ++ci) sum += a[((pic * Cin + ci) * H + sy) * W + sx] * b[((ci * Cout + co) * k + ky) * k + kx];
+        o[i] = sum;
+    } else if (op == 2) {
+        const int H = pi(p[1].y), W = pi(p[1].z), Ho = pi(p[3].x), Wo = pi(p[3].y);
+        const int x = i % Wo, y = (i / Wo) % Ho, ch = i / (Wo * Ho);
+        const float fy = Ho > 1 ? float(y) * float(H - 1) / float(Ho - 1) : 0.0;
+        const float fx = Wo > 1 ? float(x) * float(W - 1) / float(Wo - 1) : 0.0;
+        const int y0 = min(int(floor(fy)), H - 1), x0 = min(int(floor(fx)), W - 1);
+        const int y1 = min(y0 + 1, H - 1), x1 = min(x0 + 1, W - 1);
+        const float ty = fy - float(y0), tx = fx - float(x0);
+        const int base = ch * H * W;
+        const float top = a[base + y0 * W + x0] * (1.0 - tx) + a[base + y0 * W + x1] * tx;
+        const float bottom = a[base + y1 * W + x0] * (1.0 - tx) + a[base + y1 * W + x1] * tx;
+        o[i] = top * (1.0 - ty) + bottom * ty;
+    } else if (op == 3) {
+        const int In = pi(p[1].y), Out = pi(p[1].z), flags = pi(p[1].w), row0 = pi(p[2].x), bias0 = pi(p[2].y);
+        const int j = i % Out, r = i / Out;
+        float sum = (flags & 1) != 0 ? c[bias0 + j] : 0.0;
+        const int abase = r * In, wbase = (row0 + j) * In;
+        for (int k = 0; k < In; ++k) sum += a[abase + k] * b[wbase + k];
+        o[i] = sum;
+    } else if (op == 4) {
+        const int C = pi(p[1].y);
+        const float eps = p[2].x;
+        const int base = i * C;
+        float mean = 0.0;
+        for (int k = 0; k < C; ++k) mean += a[base + k];
+        mean /= float(C);
+        float var = 0.0;
+        for (int k = 0; k < C; ++k) {
+            const float d = a[base + k] - mean;
+            var += d * d;
+        }
+        const float r = inversesqrt(var / float(C) + eps);
+        for (int k = 0; k < C; ++k) o[base + k] = (a[base + k] - mean) * r * b[k] + c[k];
+    } else if (op == 5) {
+        const int T = pi(p[1].y), heads = pi(p[1].z), d = pi(p[1].w);
+        const int strideB = pi(p[2].x), strideT = pi(p[2].y);
+        const float scale = p[3].x;
+        const int t = i % T, h = (i / T) % heads, bb = i / (T * heads);
+        const int qbase = bb * strideB + t * strideT + h * d;
+        float acc[64];
+        for (int j = 0; j < d; ++j) acc[j] = 0.0;
+        float most = -3.4e38, total = 0.0;
+        for (int s = 0; s < T; ++s) {
+            const int kbase = bb * strideB + s * strideT + h * d;
+            float dot = 0.0;
+            for (int j = 0; j < d; ++j) dot += a[qbase + j] * b[kbase + j];
+            dot *= scale;
+            // (the softmax online: what was summed rescaled whenever a larger score comes)
+            if (dot > most) {
+                const float k = exp(most - dot);
+                total *= k;
+                for (int j = 0; j < d; ++j) acc[j] *= k;
+                most = dot;
+            }
+            const float e = exp(dot - most);
+            total += e;
+            for (int j = 0; j < d; ++j) acc[j] += e * c[kbase + j];
+        }
+        for (int j = 0; j < d; ++j) o[qbase + j] = acc[j] / total;
+    } else if (op == 6) {
+        const int kind = pi(p[1].y), C = pi(p[1].z), P = pi(p[1].w);
+        if (kind == 0) o[i] = a[i] + b[i];
+        else if (kind == 1) o[i] = a[i] + b[i] * c[i % C];
+        else if (kind == 2) o[i] = gelu(a[i]);
+        else if (kind == 3) o[i] = max(a[i], 0.0);
+        else if (kind == 4) {
+            const int inner = P, r = i / inner, j = i % inner;
+            o[i] = a[r * 2 * inner + j] * gelu(a[r * 2 * inner + inner + j]);
+        } else {
+            const int ch = i % C, t = i / (P * C);
+            o[i] = a[i] + b[t * C + ch];
+        }
+    } else if (op == 7) {
+        const int HW = pi(p[1].y), C = pi(p[1].z);
+        const int ch = i % C, t = (i / C) % (1 + HW), pic = i / (C * (1 + HW));
+        o[i] = (t == 0 ? b[ch] : a[(pic * C + ch) * HW + t - 1]) + c[t * C + ch];
+    } else if (op == 8) {
+        const int HW = pi(p[1].y), C = pi(p[1].z);
+        const int hw = i % HW, ch = (i / HW) % C, pic = i / (HW * C);
+        o[i] = a[(pic * (1 + HW) + 1 + hw) * C + ch];
+    } else if (op == 9) {
+        const int C = pi(p[1].y), HW = pi(p[1].z);
+        const int ch = i % C, hw = (i / C) % HW, t = i / (C * HW);
+        o[i] = a[(t * C + ch) * HW + hw];
+    } else if (op == 10) {
+        const int C = pi(p[1].y), HW = pi(p[1].z);
+        const int hw = i % HW, ch = (i / HW) % C, t = i / (C * HW);
+        o[i] = a[(t * HW + hw) * C + ch] + b[i];
+    } else if (op == 11) {
+        const int C = pi(p[1].y), HW = pi(p[1].z), G = pi(p[1].w);
+        const float eps = p[2].x;
+        const int g = i % G, t = i / G, per = C / G;
+        const int base = (t * C + g * per) * HW, count = per * HW;
+        float mean = 0.0;
+        for (int k = 0; k < count; ++k) mean += a[base + k];
+        mean /= float(count);
+        float var = 0.0;
+        for (int k = 0; k < count; ++k) {
+            const float dd = a[base + k] - mean;
+            var += dd * dd;
+        }
+        o[2 * i] = mean;
+        o[2 * i + 1] = inversesqrt(var / float(count) + eps);
+    } else if (op == 12) {
+        const int C = pi(p[1].y), HW = pi(p[1].z), G = pi(p[1].w);
+        const int ch = (i / HW) % C, t = i / (C * HW), g = ch / (C / G);
+        const int s = 2 * (t * G + g);
+        o[i] = (a[i] - b[s]) * b[s + 1] * c[ch] + c[C + ch];
+    }
+}

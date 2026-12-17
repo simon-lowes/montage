@@ -5,9 +5,12 @@
 // where it reaches, and the still model elsewhere.
 #pragma once
 
+#include <cstdint>
 #include <functional>
+#include <map>
 #include <memory>
 #include <string>
+#include <vector>
 
 #include "DepthMap.h"
 #include "ModelFiles.h"
@@ -27,9 +30,42 @@ bool videoDepthAvailable();  // built with ONNX Runtime
 // (nearer is larger, not yet stretched); `lo` and `hi` come back as the whole run's 1st and 99th percentiles, to
 // stretch every frame alike. The short side runs at `size` (a multiple of 14; 518 as trained, less for frames wider
 // than 16:9). `progress` (0..1) may return false to stop.
+// It runs on the GPU where the GPU compositor is set up and has compute (render/VideoDepthGpu.h), else (or should the
+// GPU fail) on ONNX Runtime.
 bool estimateVideoDepth(int count, const std::function<bool(int, Image&)>& frameAt,
                         const std::function<bool(int, const DepthMap&)>& sink, float& lo, float& hi, int size = 518,
                         const std::function<bool(double)>& progress = {}, std::string* error = nullptr);
+
+// ---- The network's parts ----------------------------------------------------------------------------------------
+// The network in its three parts, as estimateVideoDepth runs them, for h x w patches (the picture's sides over 14):
+// the encoder frame by frame, the temporal modules a window of 32 frames at a time, the decoder frame by frame.
+// Pictures are flat floats, [frames, channels, height, width].
+class VideoDepthStages {
+public:
+    virtual ~VideoDepthStages() = default;
+    // `n` frames [n, 3, 14 h, 14 w] (ImageNet-normalised RGB) into the four feature maps [n, 48 | 96 | 192 | 384, h, w].
+    virtual bool encode(const float* frames, int n, int h, int w, std::vector<float> (&layers)[4], std::string* error) = 0;
+    // A window's third and fourth feature maps ([32, 192, h, w], [32, 384, h, w]) into its path3 [32, 64, 2 h, 2 w].
+    virtual bool temporal(const float* layer3, const float* layer4, int h, int w, std::vector<float>& path3, std::string* error) = 0;
+    // `n` frames' path3 [n, 64, 2 h, 2 w], layer2 and layer1 into their disparity [n, 14 h, 14 w].
+    virtual bool decode(const float* path3, const float* layer2, const float* layer1, int n, int h, int w, std::vector<float>& depth,
+                        std::string* error) = 0;
+};
+// The network on ONNX Runtime, from `folder` (the three graphs and the weights' data/ beside them; "" the model's own,
+// unpacked when first asked for). Null, with why, without ONNX Runtime or the model.
+std::shared_ptr<VideoDepthStages> videoDepthOnnx(const std::string& folder = {}, std::string* error = nullptr);
+// The model's folder with its weights unpacked (unpacked now if they are not), or "" with why.
+std::string videoDepthFolder(std::string* error = nullptr);
+// The weights by their names in the graphs ("net.pretrained.blocks.0.attn.qkv.weight", say), each with its shape:
+// read from `folder`'s data/ files, or from a graph where the graphs hold them.
+struct VideoDepthTensor {
+    std::vector<int64_t> dims;
+    std::shared_ptr<const std::vector<float>> values;
+};
+bool videoDepthWeights(const std::string& folder, std::map<std::string, VideoDepthTensor>& weights, std::string* error = nullptr);
+// For tests: a stand-in model in `folder`, the graphs and weights of their sizes drawn at random from `seed` (each
+// tensor scaled to keep the network's values moderate). False, with why, if it could not be written.
+bool makeVideoDepthStandIn(const std::string& folder, unsigned seed, std::string* error = nullptr);
 
 // ---- A clip's depth, analysed and kept --------------------------------------------------------------------------
 // Analyses media seconds `start`..`end` of the video at `path` (every frame, up to 30 a second) and keeps the result

@@ -18,6 +18,8 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <deque>
 #include <map>
@@ -30,6 +32,8 @@
 #include "ImageSequence.h"
 #include "SuperScale.h"
 #include "core/Zip.h"
+#include "render/GpuCompositor.h"
+#include "render/VideoDepthGpu.h"
 
 #ifdef MONTAGE_WITH_ONNXRUNTIME
 #if __has_include(<onnxruntime_cxx_api.h>)
@@ -147,11 +151,211 @@ void inferenceSize(int w, int h, int size, int& iw, int& ih) {
     iw = fit(w * k), ih = fit(h * k);
 }
 
+// ---- The graphs' weights ----------------------------------------------------------------------------------------
+// Each graph's initializers as ONNX writes them (protobuf: a ModelProto's graph, field 7, and its initializers, field 5,
+// TensorProtos): name (8), dims (1), data type (2: 1 is float), the values in the graph (raw_data 9, float_data 4) or
+// a file beside it (external_data 13: "location", "data/<key>").
+struct Initializer {
+    std::string name;
+    std::vector<int64_t> dims;
+    std::string location;       // ("" when the graph holds the values)
+    std::vector<float> values;  // (the graph's own)
+};
+
+struct Proto {
+    const unsigned char* p;
+    const unsigned char* end;
+    bool varint(uint64_t& v) {
+        v = 0;
+        for (int shift = 0; p < end && shift < 64; shift += 7) {
+            const unsigned char c = *p++;
+            v |= uint64_t(c & 0x7f) << shift;
+            if (!(c & 0x80)) return true;
+        }
+        return false;
+    }
+    // The next field: its number, wire type, and (wire type 2) its bytes, or (0) its value.
+    bool next(uint32_t& field, uint32_t& type, Proto& bytes, uint64_t& value) {
+        uint64_t key;
+        if (p >= end || !varint(key)) return false;
+        field = uint32_t(key >> 3), type = uint32_t(key & 7);
+        switch (type) {
+        case 0: return varint(value);
+        case 1:
+            if (end - p < 8) return false;
+            p += 8;
+            return true;
+        case 5:
+            if (end - p < 4) return false;
+            bytes = {p, p + 4};
+            p += 4;
+            return true;
+        case 2: {
+            uint64_t n;
+            if (!varint(n) || uint64_t(end - p) < n) return false;
+            bytes = {p, p + n};
+            p += n;
+            return true;
+        }
+        default: return false;
+        }
+    }
+    std::string text() const { return std::string(reinterpret_cast<const char*>(p), size_t(end - p)); }
+};
+
+bool readInitializer(Proto t, Initializer& out) {
+    uint32_t field, type;
+    Proto bytes{nullptr, nullptr};
+    uint64_t value = 0, dataType = 0;
+    while (t.p < t.end) {
+        if (!t.next(field, type, bytes, value)) return false;
+        if (field == 1 && type == 0) out.dims.push_back(int64_t(value));
+        else if (field == 1 && type == 2)
+            while (bytes.p < bytes.end && bytes.varint(value)) out.dims.push_back(int64_t(value));
+        else if (field == 2 && type == 0) dataType = value;
+        else if (field == 8 && type == 2) out.name = bytes.text();
+        else if ((field == 9 || field == 4) && type == 2) {
+            const size_t n = size_t(bytes.end - bytes.p) / 4;
+            out.values.resize(n);
+            if (n) std::memcpy(out.values.data(), bytes.p, n * 4);
+        } else if (field == 13 && type == 2) {
+            std::string key, val;
+            uint32_t f2, t2;
+            Proto b2{nullptr, nullptr};
+            uint64_t v2;
+            while (bytes.p < bytes.end && bytes.next(f2, t2, b2, v2))
+                if (f2 == 1 && t2 == 2) key = b2.text();
+                else if (f2 == 2 && t2 == 2) val = b2.text();
+            if (key == "location") out.location = val;
+        }
+    }
+    return dataType == 1;
+}
+
+// A graph's float initializers.
+std::vector<Initializer> initializers(const Graph& g) {
+    std::vector<Initializer> out;
+    Proto model{g.bytes, g.bytes + g.size}, bytes{nullptr, nullptr};
+    uint32_t field, type;
+    uint64_t value;
+    while (model.next(field, type, bytes, value)) {
+        if (field != 7 || type != 2) continue;
+        Proto graph = bytes, item{nullptr, nullptr};
+        while (graph.next(field, type, item, value)) {
+            Initializer init;
+            if (field == 5 && type == 2 && readInitializer(item, init)) out.push_back(std::move(init));
+        }
+    }
+    return out;
+}
+
+size_t elements(const std::vector<int64_t>& dims) {
+    size_t n = 1;
+    for (int64_t d : dims) n *= size_t(std::max<int64_t>(0, d));
+    return n;
+}
+
 }  // namespace
+
+std::string videoDepthFolder(std::string* error) {
+    const ModelPack& pack = videoDepthModel();
+    if (!pack.installed()) {
+        if (error) *error = "The video depth model is not downloaded";
+        return {};
+    }
+    static std::mutex m;
+    std::lock_guard lock(m);
+    if (!unpack(error)) return {};
+    return pack.directory();
+}
+
+bool videoDepthWeights(const std::string& folder, std::map<std::string, VideoDepthTensor>& weights, std::string* error) {
+    std::map<std::string, std::shared_ptr<const std::vector<float>>> files;  // (one file may hold several: equal weights)
+    for (const Graph& g : kGraphs)
+        for (Initializer& init : initializers(g)) {
+            if (weights.count(init.name)) continue;
+            VideoDepthTensor t;
+            t.dims = init.dims;
+            const size_t n = elements(init.dims);
+            if (init.location.empty()) {
+                if (init.values.size() != n) {
+                    if (error) *error = "The video depth graphs are damaged (" + init.name + ")";
+                    return false;
+                }
+                t.values = std::make_shared<const std::vector<float>>(std::move(init.values));
+            } else if (auto it = files.find(init.location); it != files.end() && it->second->size() == n) {
+                t.values = it->second;
+            } else {
+                QFile f(QString::fromStdString(folder) + "/" + QString::fromStdString(init.location));
+                if (!f.open(QIODevice::ReadOnly) || f.size() != qint64(n * 4)) {
+                    if (error) *error = "The video depth model's weights are missing or damaged (" + init.location + ")";
+                    return false;
+                }
+                auto v = std::make_shared<std::vector<float>>(n);
+                const QByteArray bytes = f.readAll();
+                if (bytes.size() != qint64(n * 4)) {
+                    if (error) *error = "The video depth model's weights could not be read (" + init.location + ")";
+                    return false;
+                }
+                std::memcpy(v->data(), bytes.constData(), n * 4);
+                files[init.location] = v;
+                t.values = std::move(v);
+            }
+            weights[init.name] = std::move(t);
+        }
+    return true;
+}
+
+bool makeVideoDepthStandIn(const std::string& folder, unsigned seed, std::string* error) {
+    const QString dir = QString::fromStdString(folder);
+    if (!QDir().mkpath(dir + "/data")) {
+        if (error) *error = "Cannot make " + folder;
+        return false;
+    }
+    std::map<std::string, bool> written;
+    uint64_t state = seed * 0x9E3779B97F4A7C15ull + 1;
+    auto uniform = [&] {  // (in [-1, 1))
+        state = state * 6364136223846793005ull + 1442695040888963407ull;
+        return float(double(state >> 11) / double(uint64_t(1) << 53) * 2 - 1);
+    };
+    for (const Graph& g : kGraphs) {
+        if (!writeGraph(dir + "/" + g.file, g)) {
+            if (error) *error = "Cannot write the video depth graphs into " + folder;
+            return false;
+        }
+        for (const Initializer& init : initializers(g)) {
+            if (init.location.empty() || written.count(init.location)) continue;
+            written[init.location] = true;
+            // Scaled as a layer's weights are first drawn: over the square root of what each output sums (its fan-in),
+            // the norms' scales about 1, biases and the rest small.
+            const size_t n = elements(init.dims);
+            const QString name = QString::fromStdString(init.name);
+            const bool scale = name.endsWith(".gamma") || (name.contains("norm") && name.endsWith(".weight"));
+            double k = 0.1;
+            if (init.dims.size() >= 2 && !name.endsWith("pos_embed") && !name.endsWith(".pe") && !name.endsWith("cls_token"))
+                k = 1 / std::sqrt(double(std::max<size_t>(1, n / size_t(std::max<int64_t>(1, init.dims[0])))));
+            if (name.contains("resize_layers.0") || name.contains("resize_layers.1"))  // (transposed: in channels first)
+                k = 1 / std::sqrt(double(std::max<int64_t>(1, init.dims[0])));
+            std::vector<float> v(n);
+            for (float& x : v) x = scale ? 1 + 0.2f * uniform() : float(k * uniform());
+            QFile f(dir + "/" + QString::fromStdString(init.location));
+            if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate) ||
+                f.write(reinterpret_cast<const char*>(v.data()), qint64(n * 4)) != qint64(n * 4)) {
+                if (error) *error = "Cannot write " + f.fileName().toStdString();
+                return false;
+            }
+        }
+    }
+    return true;
+}
 
 #ifndef MONTAGE_WITH_ONNXRUNTIME
 
 bool videoDepthAvailable() { return false; }
+std::shared_ptr<VideoDepthStages> videoDepthOnnx(const std::string&, std::string* error) {
+    if (error) *error = "This build of Montage has no ONNX Runtime";
+    return nullptr;
+}
 bool estimateVideoDepth(int, const std::function<bool(int, Image&)>&, const std::function<bool(int, const DepthMap&)>&, float&, float&, int,
                         const std::function<bool(double)>&, std::string* error) {
     if (error) *error = "This build of Montage has no ONNX Runtime";
@@ -168,39 +372,95 @@ constexpr int kWindow = 32, kOverlap = 10, kInterp = 8, kAlign = kOverlap - kInt
 constexpr int kKeyframes[kOverlap] = {0, 12, 24, 25, 26, 27, 28, 29, 30, 31};
 constexpr int kChannels[4] = {48, 96, 192, 384};
 
-struct Models {
+bool logGpu() {
+    static const bool on = [] {
+        const char* v = std::getenv("MONTAGE_GPU_LOG");
+        return v && *v && std::string(v) != "0";
+    }();
+    return on;
+}
+
+// The network's three parts on ONNX Runtime.
+class OnnxStages : public VideoDepthStages {
+public:
     Ort::Env env{ORT_LOGGING_LEVEL_ERROR, "montage-video-depth"};
-    std::unique_ptr<OrtModel> encoder, temporal, decoder;
+    std::unique_ptr<OrtModel> encoder, temporalModules, decoder;
+
+    bool encode(const float* frames, int n, int h, int w, std::vector<float> (&layers)[4], std::string* error) override {
+        return guarded(error, [&] {
+            const int64_t shape[4] = {n, 3, 14 * h, 14 * w};
+            Ort::Value tensor = Ort::Value::CreateTensor<float>(cpu_, const_cast<float*>(frames), size_t(n) * 3 * size_t(14 * h) * size_t(14 * w), shape, 4);
+            const char* inNames[] = {"frames"};
+            const char* outNames[] = {"layer1", "layer2", "layer3", "layer4"};
+            auto result = encoder->Run(Ort::RunOptions{nullptr}, inNames, &tensor, 1, outNames, 4);
+            for (int k = 0; k < 4; ++k) {
+                const float* d = result[size_t(k)].GetTensorData<float>();
+                layers[k].assign(d, d + size_t(n) * size_t(kChannels[k]) * size_t(h) * size_t(w));
+            }
+        });
+    }
+    bool temporal(const float* layer3, const float* layer4, int h, int w, std::vector<float>& path3, std::string* error) override {
+        return guarded(error, [&] {
+            const size_t grid = size_t(h) * size_t(w);
+            const int64_t s3[4] = {kWindow, kChannels[2], h, w}, s4[4] = {kWindow, kChannels[3], h, w};
+            Ort::Value tin[2] = {Ort::Value::CreateTensor<float>(cpu_, const_cast<float*>(layer3), size_t(kWindow) * kChannels[2] * grid, s3, 4),
+                                 Ort::Value::CreateTensor<float>(cpu_, const_cast<float*>(layer4), size_t(kWindow) * kChannels[3] * grid, s4, 4)};
+            const char* inNames[] = {"layer3", "layer4"};
+            const char* outNames[] = {"path3"};
+            auto out = temporalModules->Run(Ort::RunOptions{nullptr}, inNames, tin, 2, outNames, 1);
+            const float* d = out[0].GetTensorData<float>();
+            path3.assign(d, d + size_t(kWindow) * 64 * grid * 4);
+        });
+    }
+    bool decode(const float* path3, const float* layer2, const float* layer1, int n, int h, int w, std::vector<float>& depth,
+                std::string* error) override {
+        return guarded(error, [&] {
+            const size_t grid = size_t(h) * size_t(w);
+            const int64_t sp[4] = {n, 64, 2 * h, 2 * w}, s1[4] = {n, kChannels[0], h, w}, s2[4] = {n, kChannels[1], h, w};
+            Ort::Value in[3] = {Ort::Value::CreateTensor<float>(cpu_, const_cast<float*>(path3), size_t(n) * 64 * grid * 4, sp, 4),
+                                Ort::Value::CreateTensor<float>(cpu_, const_cast<float*>(layer2), size_t(n) * kChannels[1] * grid, s2, 4),
+                                Ort::Value::CreateTensor<float>(cpu_, const_cast<float*>(layer1), size_t(n) * kChannels[0] * grid, s1, 4)};
+            const char* inNames[] = {"path3", "layer2", "layer1"};
+            const char* outNames[] = {"depth"};
+            auto out = decoder->Run(Ort::RunOptions{nullptr}, inNames, in, 3, outNames, 1);
+            const float* d = out[0].GetTensorData<float>();
+            depth.assign(d, d + size_t(n) * grid * 196);
+        });
+    }
+
+private:
+    Ort::MemoryInfo cpu_ = Ort::MemoryInfo::CreateCpu(OrtArenaAllocator, OrtMemTypeDefault);
+    template <typename F>
+    static bool guarded(std::string* error, F&& f) {
+        try {
+            f();
+            return true;
+        } catch (const Ort::Exception& e) {
+            if (error) *error = std::string("Video depth estimation failed: ") + e.what();
+        } catch (const std::bad_alloc&) {
+            if (error) *error = "Not enough memory for the video depth analysis: try a smaller size";
+        }
+        return false;
+    }
 };
 
-std::shared_ptr<Models> loadModels(std::string* error) {
-    static std::mutex m;
-    static auto* cached = new std::shared_ptr<Models>();  // kept for the session, never torn down
-    std::lock_guard lock(m);
-    if (*cached) return *cached;
+std::shared_ptr<OnnxStages> openOnnx(const std::string& folder, ModelRuns where, std::string* error) {
     if (!ortUsable(error)) return nullptr;
-    const ModelPack& pack = videoDepthModel();
-    if (!pack.installed()) {
-        if (error) *error = "The video depth model is not downloaded";
-        return nullptr;
-    }
-    if (!unpack(error)) return nullptr;
     try {
-        auto models = std::make_shared<Models>();
+        auto stages = std::make_shared<OnnxStages>();
         Ort::SessionOptions so;
         so.SetGraphOptimizationLevel(GraphOptimizationLevel::ORT_ENABLE_ALL);
-        std::unique_ptr<OrtModel>* into[3] = {&models->encoder, &models->temporal, &models->decoder};
+        std::unique_ptr<OrtModel>* into[3] = {&stages->encoder, &stages->temporalModules, &stages->decoder};
         for (int i = 0; i < 3; ++i) {
-            const QString file = QString::fromStdString(pack.directory()) + "/" + kGraphs[i].file;
+            const QString file = QString::fromStdString(folder) + "/" + kGraphs[i].file;
 #ifdef _WIN32
             const std::wstring path = file.toStdWString();
 #else
             const std::string path = file.toStdString();
 #endif
-            *into[i] = openModel(models->env, path.c_str(), so);
+            *into[i] = openModel(stages->env, path.c_str(), so, where);
         }
-        *cached = models;
-        return models;
+        return stages;
     } catch (const Ort::Exception& e) {
         if (error) *error = std::string("The video depth model could not be loaded: ") + e.what();
         return nullptr;
@@ -232,6 +492,20 @@ void scaleAndShift(const std::vector<const std::vector<float>*>& pred, const std
 
 }  // namespace
 
+std::shared_ptr<VideoDepthStages> videoDepthOnnx(const std::string& folder, std::string* error) {
+    // (A folder named, a test's stand-in model, on the processor: what the GPU's are checked against.)
+    if (!folder.empty()) return openOnnx(folder, ModelRuns::OnProcessor, error);
+    static std::mutex m;
+    static auto* cached = new std::shared_ptr<OnnxStages>();  // kept for the session, never torn down
+    std::lock_guard lock(m);
+    if (*cached) return *cached;
+    if (!ortUsable(error)) return nullptr;
+    const std::string dir = videoDepthFolder(error);
+    if (dir.empty()) return nullptr;
+    *cached = openOnnx(dir, ModelRuns::Anywhere, error);
+    return *cached;
+}
+
 bool estimateVideoDepth(int count, const std::function<bool(int, Image&)>& frameAt, const std::function<bool(int, const DepthMap&)>& sink,
                         float& lo, float& hi, int size, const std::function<bool(double)>& progress, std::string* error) {
     lo = 0, hi = 1;
@@ -239,11 +513,27 @@ bool estimateVideoDepth(int count, const std::function<bool(int, Image&)>& frame
         if (error) *error = "No frames";
         return false;
     }
-    auto models = loadModels(error);
-    if (!models) return false;
+    // The GPU's stages where it runs networks, else ONNX Runtime's; should the GPU fail, ONNX Runtime's from there on.
+    std::shared_ptr<VideoDepthStages> onGpu, onnx;
+    if (std::string why; gpu::runsNets(&why)) {
+        const std::string dir = videoDepthFolder(error);
+        if (dir.empty()) return false;
+        onGpu = videoDepthGpu(dir, &why);
+        if (!onGpu && logGpu()) std::fprintf(stderr, "montage gpu: video depth on ONNX Runtime: %s\n", why.c_str());
+    }
+    if (!onGpu && !(onnx = videoDepthOnnx({}, error))) return false;
+    auto run = [&](const std::function<bool(VideoDepthStages&, std::string*)>& stage) {
+        if (onGpu) {
+            std::string why;
+            if (stage(*onGpu, &why)) return true;
+            if (logGpu()) std::fprintf(stderr, "montage gpu: video depth on ONNX Runtime from here: %s\n", why.c_str());
+            onGpu.reset();
+        }
+        if (!onnx && !(onnx = videoDepthOnnx({}, error))) return false;
+        return stage(*onnx, error);
+    };
     int W = 0, H = 0, ph = 0, pw = 0;
     const float mean[3] = {0.485f, 0.456f, 0.406f}, stdev[3] = {0.229f, 0.224f, 0.225f};
-    Ort::MemoryInfo cpu = Ort::MemoryInfo::CreateCpu(OrtArenaAllocator, OrtMemTypeDefault);
     auto cancelled = [&] {
         if (error) *error = "Cancelled";
         return false;
@@ -269,16 +559,7 @@ bool estimateVideoDepth(int count, const std::function<bool(int, Image&)>& frame
                 for (int c = 0; c < 3; ++c)
                     input[size_t(c) * plane + size_t(y) * size_t(W) + size_t(x)] = (std::clamp(p[c] / a, 0.0f, 1.0f) - mean[c]) / stdev[c];
             }
-        const int64_t shape[4] = {1, 3, H, W};
-        Ort::Value tensor = Ort::Value::CreateTensor<float>(cpu, input.data(), input.size(), shape, 4);
-        const char* inNames[] = {"frames"};
-        const char* outNames[] = {"layer1", "layer2", "layer3", "layer4"};
-        auto result = models->encoder->Run(Ort::RunOptions{nullptr}, inNames, &tensor, 1, outNames, 4);
-        for (int k = 0; k < 4; ++k) {
-            const float* d = result[size_t(k)].GetTensorData<float>();
-            out.f[k].assign(d, d + size_t(kChannels[k]) * size_t(ph) * size_t(pw));
-        }
-        return true;
+        return run([&](VideoDepthStages& st, std::string* why) { return st.encode(input.data(), 1, ph, pw, out.f, why); });
     };
     const int step = kWindow - kOverlap;
     const int windows = (count + step - 1) / step;
@@ -323,30 +604,19 @@ bool estimateVideoDepth(int count, const std::function<bool(int, Image&)>& frame
                 std::copy(inputs[size_t(i)].f[2].begin(), inputs[size_t(i)].f[2].end(), l3.begin() + std::ptrdiff_t(size_t(i) * kChannels[2] * grid));
                 std::copy(inputs[size_t(i)].f[3].begin(), inputs[size_t(i)].f[3].end(), l4.begin() + std::ptrdiff_t(size_t(i) * kChannels[3] * grid));
             }
-            const int64_t s3[4] = {kWindow, kChannels[2], ph, pw}, s4[4] = {kWindow, kChannels[3], ph, pw};
-            Ort::Value tin[2] = {Ort::Value::CreateTensor<float>(cpu, l3.data(), l3.size(), s3, 4),
-                                 Ort::Value::CreateTensor<float>(cpu, l4.data(), l4.size(), s4, 4)};
-            const char* tinNames[] = {"layer3", "layer4"};
-            const char* toutNames[] = {"path3"};
-            auto path3 = models->temporal->Run(Ort::RunOptions{nullptr}, tinNames, tin, 2, toutNames, 1);
-            const auto p3dims = path3[0].GetTensorTypeAndShapeInfo().GetShape();
-            const size_t p3frame = size_t(p3dims[1] * p3dims[2] * p3dims[3]);
-            float* p3 = path3[0].GetTensorMutableData<float>();
+            std::vector<float> path3;
+            if (!run([&](VideoDepthStages& st, std::string* why) { return st.temporal(l3.data(), l4.data(), ph, pw, path3, why); }))
+                return false;
+            const size_t p3frame = 64 * grid * 4;
             // Each frame's depth.
             std::vector<DepthMap> depth(kWindow);
             for (int i = 0; i < kWindow; ++i) {
-                const int64_t sp[4] = {1, p3dims[1], p3dims[2], p3dims[3]};
-                const int64_t s1[4] = {1, kChannels[0], ph, pw}, s2[4] = {1, kChannels[1], ph, pw};
                 Features& f = inputs[size_t(i)];
-                Ort::Value din[3] = {Ort::Value::CreateTensor<float>(cpu, p3 + size_t(i) * p3frame, p3frame, sp, 4),
-                                     Ort::Value::CreateTensor<float>(cpu, f.f[1].data(), f.f[1].size(), s2, 4),
-                                     Ort::Value::CreateTensor<float>(cpu, f.f[0].data(), f.f[0].size(), s1, 4)};
-                const char* dinNames[] = {"path3", "layer2", "layer1"};
-                const char* doutNames[] = {"depth"};
-                auto out = models->decoder->Run(Ort::RunOptions{nullptr}, dinNames, din, 3, doutNames, 1);
-                const float* d = out[0].GetTensorData<float>();
+                if (!run([&](VideoDepthStages& st, std::string* why) {
+                        return st.decode(path3.data() + size_t(i) * p3frame, f.f[1].data(), f.f[0].data(), 1, ph, pw, depth[size_t(i)].values, why);
+                    }))
+                    return false;
                 depth[size_t(i)].width = W, depth[size_t(i)].height = H;
-                depth[size_t(i)].values.assign(d, d + size_t(W) * size_t(H));
             }
             // Aligned to what came before, as the authors align windows.
             if (w == 0) {
@@ -380,9 +650,6 @@ bool estimateVideoDepth(int count, const std::function<bool(int, Image&)>& frame
             if (!giveOut(start + kWindow - kInterp)) return false;
         }
         if (!giveOut(count)) return false;
-    } catch (const Ort::Exception& e) {
-        if (error) *error = std::string("Video depth estimation failed: ") + e.what();
-        return false;
     } catch (const std::bad_alloc&) {
         if (error) *error = "Not enough memory for the video depth analysis: try a smaller size";
         return false;
