@@ -24987,11 +24987,23 @@ if __name__ == '__main__':
             QVERIFY2(err.find("xHE-AAC (USAC) sound needs FFmpeg 7.1 or later") != std::string::npos, err.c_str());
             QSKIP("This FFmpeg's AAC decoder does not read xHE-AAC: the decode was checked to say so");
         }
-        // An xHE-AAC encoding of tests/data/jfk.wav (16 kHz mono speech), made where an encoder is (none is
-        // redistributed with FFmpeg): its decode, aligned, against the source below 3.5 kHz (where the core coder keeps
-        // the waveform; above, the bandwidth extension makes its own), within 12 dB SNR, and its level within 1.5 dB.
-        const QByteArray encoded = qgetenv("MONTAGE_TEST_XHE_AAC");
-        if (encoded.isEmpty()) QSKIP("MONTAGE_TEST_XHE_AAC (an xHE-AAC encoding of tests/data/jfk.wav) is not set");
+        // An xHE-AAC encoding of tests/data/jfk.wav (16 kHz mono speech): tests/data/jfk-xhe-aac.m4a (USAC with SBR,
+        // made with an encoder FFmpeg does not carry; see tests/data/README.md), or another named by
+        // MONTAGE_TEST_XHE_AAC. Its decode, aligned, against the source below 3.5 kHz (where the core coder keeps the
+        // waveform; above, the bandwidth extension makes its own), within 12 dB SNR, and its level within 1.5 dB.
+        QByteArray encoded = qgetenv("MONTAGE_TEST_XHE_AAC");
+        if (encoded.isEmpty()) encoded = MONTAGE_TEST_DATA_DIR "/jfk-xhe-aac.m4a";
+        {
+            // (The file's sound really is xHE-AAC: its AudioSpecificConfig states USAC, object type 42.)
+            AVFormatContext* fmt = nullptr;
+            QVERIFY2(avformat_open_input(&fmt, encoded.constData(), nullptr, nullptr) >= 0, encoded.constData());
+            avformat_find_stream_info(fmt, nullptr);
+            const int stream = av_find_best_stream(fmt, AVMEDIA_TYPE_AUDIO, -1, -1, nullptr, 0);
+            const AVCodecParameters* cp = stream >= 0 ? fmt->streams[stream]->codecpar : nullptr;
+            const int type = cp && cp->codec_id == AV_CODEC_ID_AAC ? aacObjectType(cp->extradata, cp->extradata_size) : -1;
+            avformat_close_input(&fmt);
+            QCOMPARE(type, 42);
+        }
         const AudioBufferPtr got = decodeAudio(encoded.toStdString(), 16000, &err);
         QVERIFY2(got, err.c_str());
         const AudioBufferPtr src = decodeAudio(MONTAGE_TEST_DATA_DIR "/jfk.wav", 16000, &err);
