@@ -4488,8 +4488,8 @@ void McpServer::Impl::addTools() {
                 "camera":{"type":"string","enum":["own","solved","file","scene"]},"camera_track":{"type":["string","integer"]},
                 "camera_index":{"type":"integer","minimum":1},"camera_file":{"type":"string"},"fov":{"type":"number"},
                 "frame":{"type":["number","string","null"]},"mix":{"type":"number"},"material":{"type":"integer","minimum":0},
-                "lit":{"type":"boolean"},"hide":{"type":"boolean"}},"required":["track"]}},
-            "surface":{"type":"object","additionalProperties":{"type":["number","string","array"]}},
+                "lit":{"type":"boolean"},"hide":{"type":"boolean"}},"required":["track"]},
+            "surface":{"type":"object","additionalProperties":{"type":["number","string","array"]}}},
             "required":["project"]})json",
         false, [](const QJsonObject& a) {
             Loaded l = open(a);

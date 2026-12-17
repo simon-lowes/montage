@@ -18569,6 +18569,33 @@ const auto seq = [this] { return state()->sequence(); };
         state()->newProject();
     }
 
+    void renamedCommandsKeepTheirKeys() {
+        // Five export commands were renamed. A key saved for one under its old name still lands on it, and a controller
+        // mapping naming the old id still finds it; each new id is a command of its own.
+        QWidget* w = win_.get();
+        keymap::resetAll(w);
+        const std::pair<const char*, const char*> renamed[] = {
+            {"File/Export Final Cut Pro 7 XML (Premiere, Resolve)", "File/Export Final Cut Pro 7 XML"},
+            {"File/Export FCPXML (Final Cut Pro)", "File/Export FCPXML"},
+            {"File/Export AAF (Pro Tools, Fairlight, Media Composer)", "File/Export AAF"},
+            {"File/Export AAF, Sound Only (Pro Tools, Fairlight)", "File/Export AAF, Sound Only"},
+            {"File/Export AAF with Media (Media Composer)", "File/Export AAF with Media"},
+        };
+        const char* keys[] = {"Ctrl+Alt+Shift+F1", "Ctrl+Alt+Shift+F2", "Ctrl+Alt+Shift+F3", "Ctrl+Alt+Shift+F4", "Ctrl+Alt+Shift+F5"};
+        QSettings settings = appSettings();
+        for (size_t i = 0; i < 5; ++i) {
+            QAction* now = keymap::find(w, QString::fromLatin1(renamed[i].second));
+            QVERIFY2(now, renamed[i].second);
+            QCOMPARE(keymap::find(w, QString::fromLatin1(renamed[i].first)), now);
+            settings.setValue(QStringLiteral("keymap/") + QString::fromLatin1(renamed[i].first), QString::fromLatin1(keys[i]));
+        }
+        keymap::load(w);
+        for (size_t i = 0; i < 5; ++i)
+            QCOMPARE(keymap::find(w, QString::fromLatin1(renamed[i].second))->shortcut().toString(QKeySequence::PortableText), QString::fromLatin1(keys[i]));
+        for (const auto& r : renamed) settings.remove(QStringLiteral("keymap/") + QString::fromLatin1(r.first));
+        keymap::resetAll(w);
+    }
+
     void keyboardShortcuts() {
         QWidget* w = win_.get();
         keymap::resetAll(w);

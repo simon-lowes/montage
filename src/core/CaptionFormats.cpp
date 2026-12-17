@@ -32,7 +32,9 @@ std::string xmlEscape(const std::string& s) {
             case '<': out += "&lt;"; break;
             case '>': out += "&gt;"; break;
             case '"': out += "&quot;"; break;
-            default: out += c;
+            // (control characters other than tab and line breaks are not allowed in XML at all, even escaped)
+            default:
+                if (uint8_t(c) >= 0x20 || c == '\t' || c == '\n' || c == '\r') out += c;
         }
     }
     return out;

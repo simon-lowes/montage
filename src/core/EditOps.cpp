@@ -2286,6 +2286,21 @@ Result sortClips(Project& p, Sequence& s, TrackRef tr, const std::vector<Id>& ch
     std::vector<Moving> moving;
     std::set<Id> ids;
     std::set<TrackRef> touched{tr};
+    // Each clip moves with the sorted clip it belongs to: a sorted clip by its own place, and a clip linked to sorted
+    // ones (which may be linked to each other too) with the one it lies alongside most (sound under its picture).
+    auto follows = [&](const Clip& c) -> Id {
+        if (shift.count(c.id)) return c.id;
+        Id best = 0;
+        FrameTime most = -1, nearest = 0;
+        for (const Clip& item : items) {
+            const std::vector<Id> group = linkedClips(s, item.id);
+            if (std::find(group.begin(), group.end(), c.id) == group.end()) continue;
+            const FrameTime overlap = std::max<FrameTime>(0, std::min(c.end(), item.end()) - std::max(c.start, item.start));
+            const FrameTime gap = c.start > item.start ? c.start - item.start : item.start - c.start;
+            if (overlap > most || (overlap == most && gap < nearest)) best = item.id, most = overlap, nearest = gap;
+        }
+        return best;
+    };
     for (const Clip& item : items)
         for (Id id : linkedClips(s, item.id)) {
             const auto l = locate(s, id);
@@ -2293,7 +2308,8 @@ Result sortClips(Project& p, Sequence& s, TrackRef tr, const std::vector<Id>& ch
             const Track* t = trackAt(s, l->track);
             if (t->locked) return Result::fail("A linked clip is on a locked track");
             Clip c = t->clips[l->index];
-            c.start += shift[item.id];
+            const Id lead = follows(c);
+            c.start += shift[lead ? lead : item.id];
             if (c.start < 0) return Result::fail("Clips would move before 0");
             moving.push_back({l->track, c});
             ids.insert(id);

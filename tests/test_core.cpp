@@ -1192,6 +1192,23 @@ private slots:
         QCOMPARE(q.active()->captionTracks, p.active()->captionTracks);
     }
 
+    void captionsWithControlCharacters() {
+        // Captions holding control characters (a bell, a form feed, a NUL from pasted text) export as well-formed XML
+        // in TTML, IMSC 1.3, EBU-TT-D and DCDM subtitles, the characters left out and the words kept.
+        const std::vector<Caption> caps = {{25, 75, std::string("Ring\x07 the\x0c bell") + '\0' + "\tnow"}};
+        const Rational fps{25, 1};
+        DcstInfo info;
+        info.id = "urn:uuid:5a4b3c2d-1e0f-4a1b-8c2d-3e4f5a6b7c8d";
+        for (const std::string& xml : {captionsToTtml(caps, fps, "en", {}), captionsToImsc13(caps, fps), captionsToEbuTtD(caps, fps),
+                                       captionsToDcst(caps, {}, info)}) {
+            QDomDocument doc;
+            const auto parsed = doc.setContent(QByteArray::fromStdString(xml));
+            QVERIFY2(bool(parsed), xml.c_str());
+            const QString text = doc.documentElement().text();
+            QVERIFY2(text.contains(QStringLiteral("Ring")) && text.contains(QStringLiteral("bell")) && text.contains(QStringLiteral("now")), xml.c_str());
+        }
+    }
+
     void captionFormats() {
         const Rational fps{25, 1};
         const std::vector<Caption> caps = {{25, 75, "Caf\xC3\xA9 & <na\xC3\xAFve>\nsecond line"}, {100, 150, "\xE2\x99\xAA Pi\xC3\xB1" "a colada \xC2\xBD"}};
@@ -16393,6 +16410,36 @@ private slots:
             }
         }
         QCOMPARE(exportFcpXml(back, bs), out);
+    }
+
+    void sortClipsLinkedToEachOther() {
+        // Two shots linked to each other, each with its sound under it, and a third shot after them that is not chosen.
+        // Sorted by name, "Shot 1" comes first and "Shot 2" second, each sound under its own picture, back to back, and
+        // the third shot stays where it was.
+        Project p = makeDefaultProject();
+        Sequence& s = *p.active();
+        while (s.audioTracks.empty()) edit::addTrack(p, s, TrackKind::Audio);
+        s.videoTracks[0].clips.clear();
+        s.audioTracks[0].clips.clear();
+        auto put = [&](TrackKind kind, const char* name, FrameTime at, Id group) {
+            Clip c = makeGeneratorClip(p, "color", 10);
+            c.name = name;
+            c.start = at;
+            c.linkGroup = group;
+            (kind == TrackKind::Video ? s.videoTracks[0] : s.audioTracks[0]).clips.push_back(c);
+            return c.id;
+        };
+        const Id two = put(TrackKind::Video, "Shot 2", 0, 7), one = put(TrackKind::Video, "Shot 1", 10, 7);
+        const Id twoSound = put(TrackKind::Audio, "Shot 2 sound", 0, 7), oneSound = put(TrackKind::Audio, "Shot 1 sound", 10, 7);
+        const Id three = put(TrackKind::Video, "Shot 3", 20, 0);
+        const edit::Result r = edit::sortClips(p, s, {TrackKind::Video, 0}, {two, one}, edit::SortKey::Name);
+        QVERIFY2(r.ok, r.error.c_str());
+        auto startOf = [&](Id id) { return edit::clipById(s, id)->start; };
+        QCOMPARE(startOf(one), FrameTime(0));
+        QCOMPARE(startOf(two), FrameTime(10));
+        QCOMPARE(startOf(oneSound), FrameTime(0));
+        QCOMPARE(startOf(twoSound), FrameTime(10));
+        QCOMPARE(startOf(three), FrameTime(20));
     }
 
     void interchangeEasingsAndExpressions() {

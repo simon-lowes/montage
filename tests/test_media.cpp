@@ -37795,6 +37795,10 @@ private slots:
         for (const QJsonValue& t : tools) {
             QVERIFY(t.toObject().value("name").toString().startsWith("montage_"));
             QCOMPARE(t.toObject().value("inputSchema").toObject().value("type").toString(), QString("object"));
+            // (every argument among the properties: one written beside them is not one a client is shown)
+            static const QStringList kSchemaWords = {"type", "properties", "required", "additionalProperties", "description", "oneOf", "anyOf", "allOf"};
+            for (const QString& key : t.toObject().value("inputSchema").toObject().keys())
+                QVERIFY2(kSchemaWords.contains(key), qPrintable(t.toObject().value("name").toString() + ": " + key));
         }
 
         // Build and edit a project.
