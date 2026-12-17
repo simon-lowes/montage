@@ -63723,9 +63723,15 @@ private slots:
         const Clip& clip = s.videoTracks[0].clips.at(0);
         QCOMPARE(clip.duration, FrameTime(N));
         QVERIFY(clipDepthAnalysed(p, s, clip));
-        // Reframed from 360°, it is not (its depth is the view's).
+        // Reframed from 360°, it counts as analysed too, as the view's depth is now its part of the whole sphere's
+        // analysis, and that is this file's (it used to have no analysed depth of its own, the still model's instead).
         Clip reframed = clip;
         reframed.effects.push_back(makeEffect(p, "reframe_360"));
+        QVERIFY(clipDepthAnalysed(p, s, reframed));
+        // It is still its file's analysis that decides: reframed from a file that was never analysed, it is not.
+        MediaItem plain = probeOrFail(p, file);
+        p.media.push_back(plain);
+        reframed.mediaId = plain.id;
         QVERIFY(!clipDepthAnalysed(p, s, reframed));
     }
 
