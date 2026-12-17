@@ -123,6 +123,8 @@
 #include "core/TranscriptEdit.h"
 #include "render/Exporter.h"
 #include "render/PerfBudget.h"
+#include "render/FollowFocus.h"
+#include "media/Interpret.h"
 #include "core/StageTimes.h"
 #include "render/EncodeCompare.h"
 #include "render/Scte35.h"
@@ -48417,6 +48419,275 @@ private slots:
         budget::Budget smaller = *kept;
         smaller.width = 1920, smaller.height = 1080;
         QVERIFY(!budget::check(smaller, {b}).comparable);
+    }
+
+    // A clip's analysed depth follows what it shows: a 360° view takes its part of the sphere's analysis, each eye of
+    // stereo footage its own eye's, a nested sequence its clips' composited as their pictures are (the still model's
+    // where a clip has none), and a clip moved, turned and enlarged (reframed) carries its depth with its picture. Each
+    // is the depth of the same picture analysed as a flat clip of its own, within a resampling's error (2/100 on
+    // average, 12/100 at worst, through the Depth Map effect). The depth is made from each frame's brightness in the
+    // model's place, and the still model stands in as a flat 0.5, which none of them may show.
+    void analysedDepthOfViews() {
+        QTemporaryDir dir;
+        qputenv("MONTAGE_DEPTH_CACHE", (dir.path() + "/depth").toUtf8());
+        const auto cacheOff = qScopeGuard([] { qunsetenv("MONTAGE_DEPTH_CACHE"); });
+        ModelStandIns standIns;
+        standIns.depth = [](const Image&) {
+            auto d = std::make_shared<DepthMap>();
+            d->width = 4, d->height = 4;
+            d->values.assign(16, 0.5f);
+            return std::shared_ptr<const DepthMap>(d);
+        };
+        setModelStandInsForTesting(standIns);
+        const auto standInsOff = qScopeGuard([] { setModelStandInsForTesting({}); });
+        const VideoDepthEstimate fromBrightness = [](int count, const std::function<bool(int, Image&)>& frameAt,
+                                                     const std::function<bool(int, const DepthMap&)>& sink, float& lo, float& hi) {
+            for (int i = 0; i < count; ++i) {
+                Image img;
+                if (!frameAt(i, img)) return false;
+                DepthMap d;
+                d.width = img.width, d.height = img.height;
+                for (int y = 0; y < img.height; ++y)
+                    for (int x = 0; x < img.width; ++x) {
+                        const float* px = img.at(x, y);
+                        d.values.push_back(0.2126f * px[0] + 0.7152f * px[1] + 0.0722f * px[2]);
+                    }
+                if (!sink(i, d)) return false;
+            }
+            lo = 0.05f, hi = 0.95f;
+            return true;
+        };
+        std::string err;
+        Project p = makeDefaultProject();
+        Sequence& s = *p.active();
+        s.width = 96, s.height = 54;
+        const Id main = s.id;
+        const Rational fps = s.fps;  // (`s` moves as sequences are added)
+        // A sequence `q` (its first ten frames) exported as a lossless video (16-bit RGB) and imported.
+        auto exported = [&](const Sequence& q, const QString& name) -> Id {
+            ExportSettings st;
+            st.path = dir.filePath(name).toStdString();
+            st.videoCodec = "ffv1";
+            st.pixFmt = "gbrp16le";
+            st.audioCodec = "none";
+            st.in = 0, st.out = 10;
+            if (!exportSequence(p, q, st, nullptr, nullptr, &err)) return 0;
+            MediaItem m;
+            if (!probeMedia(st.path, m)) return 0;
+            m.id = p.newId();
+            p.media.push_back(m);
+            return m.id;
+        };
+        // A picture, f(u, v) its grey, as such a video w x h.
+        auto video = [&](const QString& name, int w, int h, const std::function<float(double, double)>& f) -> Id {
+            QImage q(w, h, QImage::Format_RGBA64);
+            for (int y = 0; y < h; ++y)
+                for (int x = 0; x < w; ++x) {
+                    const float g = std::clamp(f((x + 0.5) / w, (y + 0.5) / h), 0.0f, 1.0f);
+                    q.setPixelColor(x, y, QColor::fromRgbF(g, g, g, 1.0f));
+                }
+            const QString png = dir.filePath(name + ".png");
+            if (!q.save(png)) return 0;
+            MediaItem still;
+            if (!probeMedia(png.toStdString(), still)) return 0;
+            still.id = p.newId();
+            p.media.push_back(still);
+            Sequence& q2 = p.sequences.emplace_back(makeSequence(p, name.toStdString(), w, h, fps, 1, 0));
+            const Id qid = q2.id;
+            if (!edit::placeMedia(p, q2, still.id, 0, 0, 10, {TrackKind::Video, 0}, {}, false).ok) return 0;
+            return exported(*p.findSequence(qid), name + ".mkv");
+        };
+        auto analyse = [&](Id media) { return analyzeVideoDepth(p.findMedia(media)->path, 0, 10, fromBrightness, 70, &err); };
+        auto seq = [&]() -> Sequence& { return *p.findSequence(main); };
+        auto only = [&](Id media, const std::function<void(Clip&)>& how = {}) -> Id {
+            for (Track& t : seq().videoTracks) t.clips.clear();
+            auto r = edit::placeMedia(p, seq(), media, 0, 0, 10, {TrackKind::Video, 0}, {}, false);
+            if (!r.ok) return 0;
+            if (how) how(*edit::clipById(seq(), r.created[0]));
+            return r.created[0];
+        };
+        auto depthMapOn = [&](Id clip) { edit::clipById(seq(), clip)->effects = {makeEffect(p, "depth_map")}; };
+        auto render = [&](int eye = 0) {
+            RenderOptions o;
+            o.gpu = false;
+            o.eye = eye;
+            return renderProgramFrame(p, seq(), 4, o);
+        };
+        // How far apart two renders are (mean and worst, of the grey, a pixel in from the edges), and how much one varies.
+        auto apart = [](const Image& a, const Image& b, double& mean, double& worst) {
+            mean = worst = 0;
+            int n = 0;
+            for (int y = 2; y < a.height - 2; ++y)
+                for (int x = 2; x < a.width - 2; ++x) {
+                    const double d = std::fabs(double(a.at(x, y)[1]) - b.at(x, y)[1]);
+                    mean += d, worst = std::max(worst, d), ++n;
+                }
+            mean /= std::max(1, n);
+        };
+        auto spread = [](const Image& a) {
+            float lo = 1e9f, hi = -1e9f;
+            for (int y = 2; y < a.height - 2; ++y)
+                for (int x = 2; x < a.width - 2; ++x) lo = std::min(lo, a.at(x, y)[1]), hi = std::max(hi, a.at(x, y)[1]);
+            return double(hi - lo);
+        };
+        auto same = [&](const Image& got, const Image& want, const char* what) {
+            QCOMPARE(got.width, want.width);
+            double mean, worst;
+            apart(got, want, mean, worst);
+            qInfo("%s: %.4f on average, %.4f at worst", what, mean, worst);
+            QVERIFY2(spread(got) > 0.2, what);  // (not the still model's flat depth)
+            QVERIFY2(mean < 0.02 && worst < 0.12, qPrintable(QString("%1: %2 on average, %3 at worst").arg(what).arg(mean).arg(worst)));
+        };
+
+        // A 360° view: the sphere (brighter to the east and the north) analysed whole, against the view exported and
+        // analysed as a flat clip.
+        const Id sphere = video("sphere", 192, 96, [](double u, double v) {
+            return float(0.2 + 0.3 * (1 + std::sin(2 * M_PI * u)) * (1.1 - v) + 0.05 * std::cos(6 * M_PI * v));
+        });
+        QVERIFY2(sphere, err.c_str());
+        QVERIFY2(analyse(sphere), err.c_str());
+        auto viewOf = [&](Clip& c) {
+            Effect vr = makeEffect(p, "reframe_360");
+            vr.params["yaw"] = 50.0, vr.params["pitch"] = 15.0, vr.params["roll"] = 8.0, vr.params["fov"] = 80.0;
+            c.effects = {vr};
+        };
+        Id clip = only(sphere, viewOf);
+        QVERIFY(clip);
+        QVERIFY(clipDepthAnalysed(p, seq(), *edit::clipById(seq(), clip)));
+        const Id view = exported(seq(), "view.mkv");
+        QVERIFY2(view, err.c_str());
+        QVERIFY2(analyse(view), err.c_str());
+        clip = only(view);
+        depthMapOn(clip);
+        const Image viewDepth = render();
+        clip = only(sphere, viewOf);
+        edit::clipById(seq(), clip)->effects.push_back(makeEffect(p, "depth_map"));
+        same(render(), viewDepth, "a 360° view");
+
+        // A clip moved, turned and enlarged: against the reframed picture exported and analysed.
+        const Id left = video("left", 96, 54, [](double u, double v) { return float(0.15 + 0.7 * u + 0.1 * std::sin(5 * v)); });
+        const Id right = video("right", 96, 54, [](double u, double v) { return float(0.85 - 0.7 * v + 0.1 * std::cos(4 * u)); });
+        QVERIFY2(left && right, err.c_str());
+        QVERIFY2(analyse(left) && analyse(right), err.c_str());
+        auto reframe = [](Clip& c) {
+            c.motion.params["scale"] = 150.0, c.motion.params["rotation"] = 6.0, c.motion.params["pos_x"] = 9.0, c.motion.params["pos_y"] = -4.0;
+        };
+        only(left, reframe);
+        const Id moved = exported(seq(), "moved.mkv");
+        QVERIFY2(moved && analyse(moved), err.c_str());
+        depthMapOn(only(moved));
+        const Image movedDepth = render();
+        depthMapOn(only(left, reframe));
+        same(render(), movedDepth, "a reframed clip");
+
+        // Stereo footage, the eyes side by side (the left as `left`, the right as `right`): each eye's depth its own.
+        Sequence& pair = p.sequences.emplace_back(makeSequence(p, "pair", 192, 54, fps, 2, 0));
+        const Id pairId = pair.id;
+        {
+            auto a = edit::placeMedia(p, pair, left, 0, 0, 10, {TrackKind::Video, 0}, {}, false);
+            auto b = edit::placeMedia(p, pair, right, 0, 0, 10, {TrackKind::Video, 1}, {}, false);
+            QVERIFY(a.ok && b.ok);
+            for (auto [id, x] : {std::pair{a.created[0], -48.0}, std::pair{b.created[0], 48.0}}) {
+                Clip* c = edit::clipById(pair, id);
+                c->motion.params["fit"] = 3.0;  // (as it is: 96 x 54, side by side)
+                c->motion.params["pos_x"] = x;
+            }
+        }
+        const Id stereo = exported(*p.findSequence(pairId), "pair.mkv");
+        QVERIFY2(stereo, err.c_str());
+        Interpretation sbs;
+        sbs.stereo = "sbs";
+        QVERIFY(edit::interpretFootage(p, stereo, sbs).ok);
+        QCOMPARE(p.findMedia(stereo)->width, 96);
+        clip = only(stereo);
+        QVERIFY(!clipDepthAnalysed(p, seq(), *edit::clipById(seq(), clip)));
+        QVERIFY2(analyse(stereo), err.c_str());
+        QVERIFY(!clipDepthAnalysed(p, seq(), *edit::clipById(seq(), clip)));  // (the right eye is not yet)
+        QVERIFY2(analyzeVideoDepth(eyePath(p.findMedia(stereo)->path, 1), 0, 10, fromBrightness, 70, &err), err.c_str());
+        QVERIFY(clipDepthAnalysed(p, seq(), *edit::clipById(seq(), clip)));
+        depthMapOn(only(left));
+        const Image leftDepth = render();
+        depthMapOn(only(right));
+        const Image rightDepth = render();
+        clip = only(stereo);
+        depthMapOn(clip);
+        same(render(0), leftDepth, "the left eye");
+        same(render(1), rightDepth, "the right eye");
+        // (swapped by the clip's Stereo 3D effect, the eyes' depths swap with them)
+        Effect swap = makeEffect(p, "stereo_3d");
+        swap.params["swap_eyes"] = 1.0;
+        edit::clipById(seq(), clip)->effects.insert(edit::clipById(seq(), clip)->effects.begin(), swap);
+        same(render(1), leftDepth, "the right eye, swapped");
+
+        // A nested sequence: `left` under `right` made smaller and moved, and a colour (no analysis: the still
+        // model's) over a corner. Its depth is each clip's where it is seen.
+        Sequence& inner = p.sequences.emplace_back(makeSequence(p, "inner", 96, 54, fps, 3, 0));
+        const Id innerId = inner.id;
+        Id smallId = 0;
+        {
+            QVERIFY(edit::placeMedia(p, inner, left, 0, 0, 10, {TrackKind::Video, 0}, {}, false).ok);
+            auto r = edit::placeMedia(p, inner, right, 0, 0, 10, {TrackKind::Video, 1}, {}, false);
+            QVERIFY(r.ok);
+            smallId = r.created[0];
+            Clip* c = edit::clipById(inner, smallId);
+            c->motion.params["scale"] = 50.0, c->motion.params["pos_x"] = 20.0, c->motion.params["pos_y"] = 8.0;
+            Clip colour = makeGeneratorClip(p, "color", 10);
+            colour.motion.params["scale"] = 30.0, colour.motion.params["pos_x"] = -30.0, colour.motion.params["pos_y"] = -16.0;
+            QVERIFY(edit::overwrite(p, inner, {TrackKind::Video, 2}, colour).ok);
+        }
+        MediaItem nestedMedia;
+        nestedMedia.id = p.newId();
+        nestedMedia.kind = MediaKind::Sequence;
+        nestedMedia.sequenceId = innerId;
+        nestedMedia.hasVideo = true;
+        nestedMedia.width = 96, nestedMedia.height = 54;
+        p.media.push_back(nestedMedia);
+        // What each shows on its own, its depth through the Depth Map effect: the left whole, the right where it is
+        // in the nested sequence, and the colour's (the still model's).
+        depthMapOn(only(left));
+        const Image under = render();
+        depthMapOn(only(right, [](Clip& c) { c.motion.params["scale"] = 50.0, c.motion.params["pos_x"] = 20.0, c.motion.params["pos_y"] = 8.0; }));
+        const Image over = render();
+        Image want = under;
+        for (int y = 0; y < want.height; ++y)
+            for (int x = 0; x < want.width; ++x) {
+                // (the right's frame: 48 x 27 at (20, 8) from the middle; the colour's 28.8 x 16.2 at (-30, -16))
+                const double rx = x + 0.5 - (48 + 20), ry = y + 0.5 - (27 + 8), cx = x + 0.5 - (48 - 30), cy = y + 0.5 - (27 - 16);
+                if (std::fabs(cx) < 14.4 && std::fabs(cy) < 8.1) std::fill(want.at(x, y), want.at(x, y) + 3, -1.0f);  // (below)
+                else if (std::fabs(rx) < 24 && std::fabs(ry) < 13.5) std::copy(over.at(x, y), over.at(x, y) + 4, want.at(x, y));
+            }
+        const Id nestedClip = only(nestedMedia.id);
+        QVERIFY(nestedClip);
+        depthMapOn(nestedClip);
+        const Image got = render();
+        // The colour's corner shows the still model's 0.5; the rest each clip's own analysed depth (away from the edges
+        // between them, where either may be sampled).
+        Clip standInColour = makeGeneratorClip(p, "color", 10);
+        for (Track& t : seq().videoTracks) t.clips.clear();
+        QVERIFY(edit::overwrite(p, seq(), {TrackKind::Video, 0}, standInColour).ok);
+        depthMapOn(seq().videoTracks[0].clips[0].id);
+        const float flat = render().at(48, 27)[1];
+        double mean = 0, worst = 0;
+        int n = 0;
+        for (int y = 2; y < got.height - 2; ++y)
+            for (int x = 2; x < got.width - 2; ++x) {
+                bool edge = false;  // (within two pixels of a boundary)
+                for (int dy = -2; dy <= 2 && !edge; ++dy)
+                    for (int dx = -2; dx <= 2 && !edge; ++dx) {
+                        const bool a = want.at(x, y)[0] < 0, b = want.at(x + dx, y + dy)[0] < 0;
+                        const bool ra = std::fabs(x + 0.5 - 68) < 24 && std::fabs(y + 0.5 - 35) < 13.5;
+                        const bool rb = std::fabs(x + dx + 0.5 - 68) < 24 && std::fabs(y + dy + 0.5 - 35) < 13.5;
+                        edge = a != b || ra != rb;
+                    }
+                if (edge) continue;
+                const double w = want.at(x, y)[0] < 0 ? flat : want.at(x, y)[1];
+                const double d = std::fabs(got.at(x, y)[1] - w);
+                mean += d, worst = std::max(worst, d), ++n;
+            }
+        mean /= std::max(1, n);
+        qInfo("a nested sequence: %.4f on average, %.4f at worst", mean, worst);
+        QVERIFY2(spread(got) > 0.2, "a nested sequence");
+        QVERIFY2(mean < 0.02 && worst < 0.12, qPrintable(QString("a nested sequence: %1 on average, %2 at worst").arg(mean).arg(worst)));
     }
 };
 

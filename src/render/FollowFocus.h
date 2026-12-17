@@ -32,7 +32,9 @@ bool followFocus(const Project& p, const Sequence& seq, const Clip& c, const Eff
 
 // The media file and seconds a video clip shows (its first and last frames' media times, whichever way it plays).
 bool clipMediaRange(const Project& p, const Sequence& seq, const Clip& c, std::string& path, double& from, double& to);
-// Analyses the depth of what the clip shows (media/VideoDepth.h analyzeVideoDepth), so its depth effects are steady.
+// Analyses the depth of what the clip shows (media/VideoDepth.h analyzeVideoDepth), so its depth effects are steady:
+// its file's (the whole sphere's, for a view reframed from 360°, each view taking its part) and, for stereo footage,
+// the right eye's picture's as well.
 bool analyzeClipDepth(const Project& p, const Sequence& seq, const Clip& c, int size = 518, const std::function<bool(double)>& progress = {},
                       std::string* error = nullptr);
 // Whether that analysis covers the clip.

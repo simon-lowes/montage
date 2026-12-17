@@ -57,8 +57,9 @@ std::string analysedDepthStamp(const std::string& path);
 std::shared_ptr<const DepthMap> analysedDepth(const std::string& path, double seconds);
 
 // A frame's depth for the effects that use it: the analysis's at media time `seconds` of `path` where there is one,
-// else the still model's on `img` (cachedDepth) when it is installed; null when neither. `path` "" (a generator, a
-// nested sequence, a reframed view) always takes the still model's.
+// else the still model's on `img` (cachedDepth) when it is installed; null when neither. `path` "" (a generator, say)
+// always takes the still model's. (The compositor finds a clip's own: the right eye's analysis for a stereo clip's
+// right eye, a 360° view's part of the sphere's, a nested sequence's clips' composited.)
 std::shared_ptr<const DepthMap> frameDepth(const Image& img, const std::string& path, double seconds);
 
 // The folder kept analyses are in ($MONTAGE_DEPTH_CACHE, or "depth" in the app's cache folder).
