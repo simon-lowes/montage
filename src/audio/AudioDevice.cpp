@@ -231,6 +231,14 @@ thread_local int64_t tBlockNs = 0;
 }
 void setBlockTime(int64_t steadyNs) { tBlockNs = steadyNs; }
 int64_t blockTime() { return tBlockNs; }
+
+int64_t BlockClock::due(int64_t nowNs, double lag) {
+    if (!std::isfinite(lag) || std::fabs(lag) > 1.0) return 0;
+    if (seen_ == 0 || lag < least_) least_ = lag;
+    const double onTime = had_ ? std::min(least_, before_) : least_;
+    if (++seen_ >= kWindow) before_ = least_, had_ = true, seen_ = 0;
+    return nowNs - int64_t(std::llround((lag - onTime) * 1e9));
+}
 }  // namespace detail
 
 // ---------------------------------------------------------------------------

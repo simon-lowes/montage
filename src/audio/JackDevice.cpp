@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cstdlib>
 #include <cstring>
 #include <mutex>
@@ -55,6 +56,9 @@ struct JackApi {
     void (*free_)(void*) = nullptr;
     int (*connect)(jack_client_t*, const char*, const char*) = nullptr;
     float (*cpu_load)(jack_client_t*) = nullptr;
+    // (the cycle's start by the server's clock, in its microseconds, and that clock now)
+    int (*get_cycle_times)(const jack_client_t*, jack_nframes_t*, uint64_t*, uint64_t*, float*) = nullptr;
+    uint64_t (*get_time)() = nullptr;
 
     template <typename F>
     bool get(F& f, const char* name) {
@@ -78,6 +82,8 @@ struct JackApi {
         get(port_set_name, "jack_port_set_name");
         get(port_get_latency_range, "jack_port_get_latency_range");
         get(cpu_load, "jack_cpu_load");
+        get(get_cycle_times, "jack_get_cycle_times");
+        get(get_time, "jack_get_time");
         // (the library's own messages, "cannot connect to server" each time one is looked for, kept off the console:
         // what went wrong is in the engine's status)
         void (*setError)(void (*)(const char*)) = nullptr;
@@ -277,7 +283,32 @@ private:
             const float* src = static_cast<const float*>(self->api_->port_get_buffer(self->ins_[size_t(c)], n));
             for (int i = 0; i < frames; ++i) self->in_[size_t(i) * size_t(ni) + size_t(c)] = src[i];
         }
+        // The block's due time (AudioDeviceInternal.h): when the server began the cycle, by its clock, however late this
+        // callback began in it.
+        int64_t due = 0;
+        if (self->api_->get_cycle_times && self->api_->get_time) {
+            jack_nframes_t at = 0;
+            uint64_t began = 0, next = 0;
+            float period = 0;
+            if (self->api_->get_cycle_times(self->client_, &at, &began, &next, &period) == 0 && began > 0 && period > 0) {
+                // (a cycle the server itself began late it gives its real start, and the next one its start on
+                // schedule, which can be earlier: so a cycle that follows the last one began when that one said the
+                // next would, where that is earlier, and the blocks' times go on a period at a time)
+                const bool follows = self->framesSeen_ && at == self->nextFrame_;
+                const uint64_t begun = follows && self->lastNext_ > 0 && self->lastNext_ < began ? self->lastNext_ : began;
+                self->nextFrame_ = at + n;
+                self->lastNext_ = next;
+                self->framesSeen_ = true;
+                // (microseconds. The server's start is its own smoothed estimate, steady from cycle to cycle, and can
+                // be a little after the callback began where the callback came early on it)
+                const int64_t since = int64_t(self->api_->get_time()) - int64_t(begun);
+                if (since > -1000000 && since < 1000000)
+                    due = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count() - since * 1000;
+            }
+        }
+        detail::setBlockTime(due);
         if (self->cb_.process) self->cb_.process(self->in_.data(), ni, self->out_.data(), no, frames);
+        detail::setBlockTime(0);
         for (int c = 0; c < no; ++c) {
             float* dst = static_cast<float*>(self->api_->port_get_buffer(self->outs_[size_t(c)], n));
             for (int i = 0; i < frames; ++i) dst[i] = self->out_[size_t(i) * size_t(no) + size_t(c)];
@@ -315,6 +346,11 @@ private:
     std::vector<jack_port_t*> outs_, ins_;
     std::vector<float> in_, out_;
     int capacity_ = 0;
+    // (the frame the next callback's block begins at, and when the server said the next cycle would begin: on the
+    // process thread alone)
+    jack_nframes_t nextFrame_ = 0;
+    uint64_t lastNext_ = 0;
+    bool framesSeen_ = false;
 };
 
 }  // namespace

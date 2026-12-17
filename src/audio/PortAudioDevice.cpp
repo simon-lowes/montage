@@ -229,7 +229,7 @@ public:
     double load() const override { return stream_ ? Pa_GetStreamCpuLoad(stream_) : -1; }
 
 private:
-    static int callback(const void* input, void* output, unsigned long frames, const PaStreamCallbackTimeInfo*, PaStreamCallbackFlags flags,
+    static int callback(const void* input, void* output, unsigned long frames, const PaStreamCallbackTimeInfo* time, PaStreamCallbackFlags flags,
                         void* arg) {
         auto* self = static_cast<PaStreamBox*>(arg);
         const rtguard::Scope scope;
@@ -247,12 +247,21 @@ private:
             in = self->in_.data();
         }
         float* out = static_cast<float*>(output);
+        // The block's due time (AudioDeviceInternal.h), where the host gives its times: how far the callback began
+        // after its first sample came in, or before its first sample goes out (both by the stream's clock). A host
+        // that gives none (all 0) leaves the aggregate to follow the device by when its callbacks begin.
+        int64_t due = 0;
+        if (time && (time->outputBufferDacTime != 0 || time->inputBufferAdcTime != 0) && time->currentTime != 0)
+            due = self->clock_.due(ns, time->currentTime - (out && time->outputBufferDacTime != 0 ? time->outputBufferDacTime : time->inputBufferAdcTime));
+        setBlockTime(due);
         if (!out) {
             // (an input-only stream: the outputs go nowhere; a block longer than the stream was opened for is passed over)
             if (self->cb_.process && size_t(frames) * 2 <= self->none_.size()) self->cb_.process(in, self->inputs_, self->none_.data(), 0, int(frames));
+            setBlockTime(0);
             return paContinue;
         }
         if (self->cb_.process) self->cb_.process(in, self->inputs_, out, self->outputs_, int(frames));
+        setBlockTime(0);
         return paContinue;
     }
 
@@ -267,6 +276,7 @@ private:
     std::atomic<int> rate_{0};
     int buffer_ = 0, inputs_ = 0, outputs_ = 0;
     RateWatch watch_;  // (the audio thread's)
+    BlockClock clock_;  // (the audio thread's)
     Latency latency_;
     std::string name_;
     std::vector<float> in_, none_;

@@ -39,6 +39,7 @@
 
 #include "audio/AraHost.h"
 #include "audio/AudioDevice.h"
+#include "audio/AudioDeviceInternal.h"
 #include "audio/PluginEffect.h"
 #include "audio/RtGuard.h"
 #include "audio/PluginHost.h"
@@ -5258,6 +5259,97 @@ private slots:
         e.removeOutput(out);
         e.setSettings(audiodev::DeviceSettings{});
         quit();
+    }
+
+    void blockClockFromDriverTimes() {
+        // A driver that gives each callback the time of its block by its own clock (a fixed 10 ms before its first
+        // sample goes out): callbacks every 256 frames at 48 kHz, most of them late by up to 3 ms, one in 50 on time.
+        // Each block's due time comes out as when it was due, however late its callback began; a driver that gives no
+        // sensible time gives none.
+        audiodev::detail::BlockClock clock;
+        const int64_t period = 5333333, start = int64_t(1e12);
+        uint32_t dice = 7;
+        int64_t worst = 0;
+        for (int k = 0; k < 3000; ++k) {
+            dice = dice * 1664525u + 1013904223u;
+            const int64_t due = start + k * period, late = k % 50 == 0 ? 0 : int64_t((dice >> 8) % 3000000);
+            const double lag = double(late) * 1e-9 - 0.010;  // (now, by the driver's clock, less its first sample's time out)
+            const int64_t got = clock.due(due + late, lag);
+            if (k >= 50) worst = std::max<int64_t>(worst, std::llabs(got - due));
+            QVERIFY2(got <= due + late, qPrintable(QString::number(k)));
+        }
+        QVERIFY2(worst < 1000, qPrintable(QString::number(worst)));  // (within a microsecond)
+        QCOMPARE(clock.due(start, std::nan("")), int64_t(0));
+        QCOMPARE(clock.due(start, 5.0), int64_t(0));
+    }
+
+    void jackBlocksDueByTheServersCycle() {
+        // Under JACK's dummy driver: each block's due time is the server's cycle start, given to the callback (and so
+        // to the aggregate, AudioDeviceInternal.h) for every block, never more than a period after the callback began,
+        // each later than the last and most a period after it.
+        const QString python = QStandardPaths::findExecutable(QStringLiteral("python3"));
+        if (python.isEmpty()) QSKIP("No python3 to drive the JACK server");
+        const QString server = QStringLiteral("montage-due-%1").arg(QCoreApplication::applicationPid());
+        qputenv("JACK_DEFAULT_SERVER", server.toUtf8());
+        qputenv("JACK_NO_AUDIO_RESERVATION", "1");
+        QProcess jack;
+        jack.start(python, {"-c", QString::fromUtf8(kJackServerScript), server});
+        QVERIFY(jack.waitForStarted(5000));
+        auto quit = qScopeGuard([&] {
+            jack.write("quit\n");
+            jack.closeWriteChannel();
+            if (!jack.waitForFinished(5000)) {
+                jack.kill();
+                jack.waitForFinished(2000);
+            }
+        });
+        const QString started = scriptLine(jack, 15000);
+        if (started != QLatin1String("started"))
+            QSKIP(qPrintable(QStringLiteral("No JACK server on the dummy driver here (%1)").arg(started.isEmpty() ? QStringLiteral("no answer") : started)));
+        if (audiodev::jackLibrary().empty()) QSKIP("No JACK library loads here");
+        audiodev::DeviceSettings s;
+        s.host = audiodev::Host::Jack;
+        s.bufferFrames = 256;
+        s.autoConnect = false;
+        struct Seen {
+            std::mutex m;
+            std::vector<std::pair<int64_t, int64_t>> blocks;  // (due, when the callback began)
+        } seen;
+        audiodev::StreamCallbacks cb;
+        cb.process = [&](const float*, int, float* out, int outputs, int frames) {
+            const int64_t now = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+            std::fill(out, out + size_t(frames) * size_t(outputs), 0.0f);
+            std::lock_guard<std::mutex> lock(seen.m);
+            if (seen.blocks.size() < 400) seen.blocks.emplace_back(audiodev::detail::blockTime(), now);
+        };
+        std::string err;
+        std::unique_ptr<audiodev::Stream> st;
+        QElapsedTimer t;
+        t.start();
+        while (!(st = audiodev::openStream(s, 0, 0, 2, {"L", "R"}, cb, &err)) && t.elapsed() < 10000) QThread::msleep(200);
+        QVERIFY2(st, err.c_str());
+        const int rate = st->sampleRate(), buffer = st->bufferFrames();
+        QVERIFY(rate > 0 && buffer > 0);
+        QVERIFY(eventually([&] {
+            std::lock_guard<std::mutex> lock(seen.m);
+            return seen.blocks.size() >= 400;
+        }, 20000));
+        st.reset();
+        const double periodNs = 1e9 * buffer / rate;
+        std::lock_guard<std::mutex> lock(seen.m);
+        int steady = 0;
+        for (size_t k = 0; k < seen.blocks.size(); ++k) {
+            const auto [due, began] = seen.blocks[k];
+            // (the server's start of the cycle is its own smoothed estimate: at most a period after the callback began)
+            QVERIFY2(due > 0 && due <= began + int64_t(periodNs) && began - due < int64_t(1e9),
+                     qPrintable(QStringLiteral("%1: %2 %3").arg(k).arg(due).arg(began)));
+            if (k == 0) continue;
+            const double step = double(due - seen.blocks[k - 1].first);
+            QVERIFY2(step > 0, qPrintable(QString::number(k)));
+            if (std::fabs(step - periodNs) < 0.25 * periodNs) ++steady;
+        }
+        // (most cycles a period after the last: the dummy driver keeps to its timer)
+        QVERIFY2(steady > int(seen.blocks.size()) / 2, qPrintable(QString::number(steady)));
     }
 
     void callbackGuardCounts() {
