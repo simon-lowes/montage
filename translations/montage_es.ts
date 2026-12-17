@@ -32555,10 +32555,6 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
         <translation type="unfinished">Su corriente:</translation>
     </message>
     <message>
-        <source>A note at the playhead</source>
-        <translation type="unfinished">Una nota en el cabeza de juego</translation>
-    </message>
-    <message>
         <source>Send</source>
         <translation type="unfinished">Enviar</translation>
     </message>
@@ -32581,6 +32577,14 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message>
         <source>Stop</source>
         <translation type="unfinished">Detener</translation>
+    </message>
+    <message>
+        <source>A note at the frame shown as you begin it</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>at %1</source>
+        <translation type="unfinished"></translation>
     </message>
 </context>
 <context>

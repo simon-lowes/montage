@@ -33547,10 +33547,6 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
         <translation type="unfinished">جدولهم:</translation>
     </message>
     <message>
-        <source>A note at the playhead</source>
-        <translation type="unfinished">ملاحظة في لعبة الرأس</translation>
-    </message>
-    <message>
         <source>Send</source>
         <translation type="unfinished">أرسل</translation>
     </message>
@@ -33573,6 +33569,14 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message>
         <source>Stop</source>
         <translation type="unfinished">توقف</translation>
+    </message>
+    <message>
+        <source>A note at the frame shown as you begin it</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>at %1</source>
+        <translation type="unfinished"></translation>
     </message>
 </context>
 <context>

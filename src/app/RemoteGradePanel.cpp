@@ -306,12 +306,19 @@ void RemoteGradeController::paintOverlay(QPainter& p, const QRectF& picture) con
     p.restore();
 }
 
-void RemoteGradeController::sendNote(const QString& text) {
+int64_t RemoteGradeController::playhead() const { return program_ ? program_->position() : 0; }
+
+QString RemoteGradeController::timecode(int64_t frame) const {
+    const Sequence* s = state_->project().active();
+    return s ? qs(formatTimecode(frame, s->fps)) : QString();
+}
+
+void RemoteGradeController::sendNote(const QString& text, int64_t frame) {
     if (mode_ != Mode::Following || text.trimmed().isEmpty()) return;
     output::RemoteMarker m;
     const Sequence* s = state_->project().active();
     m.sequence = s ? s->id : 0;
-    m.frame = program_ ? program_->position() : 0;
+    m.frame = frame >= 0 ? frame : playhead();
     if (s) m.timecode = formatTimecode(m.frame, s->fps);
     m.text = text.trimmed().toStdString();
     m.author = settings_.name;
@@ -496,17 +503,28 @@ RemoteGradePanel::RemoteGradePanel(RemoteGradeController* controller, QWidget* p
     joinForm->addRow(tr("Their stream:"), stream_);
     note_ = new QLineEdit(joinPage);
     note_->setObjectName(QStringLiteral("remoteGradeNote"));
-    note_->setPlaceholderText(tr("A note at the playhead"));
+    note_->setPlaceholderText(tr("A note at the frame shown as you begin it"));
     send_ = new QPushButton(tr("Send"), joinPage);
     send_->setObjectName(QStringLiteral("remoteGradeSend"));
+    // A note stays on the frame shown when it was begun, wherever the colourist moves the playhead while it is
+    // written; emptied, the next is begun afresh.
+    noteAt_ = new QLabel(joinPage);
+    noteAt_->setObjectName(QStringLiteral("remoteGradeNoteAt"));
+    const auto noteBegun = [this](const QString& text) {
+        if (text.trimmed().isEmpty()) noteFrame_ = -1;
+        else if (noteFrame_ < 0) noteFrame_ = controller_->playhead();
+        noteAt_->setText(noteFrame_ < 0 ? QString() : tr("at %1").arg(controller_->timecode(noteFrame_)));
+    };
+    connect(note_, &QLineEdit::textChanged, this, noteBegun);
     auto sendNote = [this] {
-        controller_->sendNote(note_->text());
+        controller_->sendNote(note_->text(), noteFrame_);
         note_->clear();
     };
     connect(send_, &QPushButton::clicked, this, sendNote);
     connect(note_, &QLineEdit::returnPressed, this, sendNote);
     auto* noteRow = new QHBoxLayout;
     noteRow->addWidget(note_, 1);
+    noteRow->addWidget(noteAt_);
     noteRow->addWidget(send_);
     joinForm->addRow(tr("Note:"), noteRow);
     auto* joinHint = new QLabel(tr("Your project is replaced by the colourist's while you follow (your media files are kept). Alt+click the "

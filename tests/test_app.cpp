@@ -36951,6 +36951,41 @@ print("added " + ui["name"])
             10000);
         QVERIFY(notes[0].text == "Looks good" && notes[0].author == "Me" && notes[0].frame == 9);
         if (r.width() > 0) QVERIFY(std::abs(pointers[0].x - 0.5) < 0.05 && std::abs(pointers[0].y - 0.5) < 0.05);
+        // (Phase 25 #6) A note typed in the panel stays on the frame shown when it was begun while the colourist moves
+        // the playhead on; the next is begun where the playhead is then.
+        win_->findChild<QAction*>("remoteGrade")->trigger();
+        auto* panel = win_->findChild<QDialog*>("remoteGradeDialog");
+        QVERIFY(panel);
+        panel->findChild<QTabWidget*>("remoteGradeTabs")->setCurrentIndex(1);
+        auto* noteField = panel->findChild<QLineEdit*>("remoteGradeNote");
+        auto* noteAt = panel->findChild<QLabel*>("remoteGradeNoteAt");
+        QVERIFY(noteField && noteAt);
+        QTRY_VERIFY_WITH_TIMEOUT(noteField->isEnabled(), 5000);
+        QVERIFY(noteAt->text().isEmpty());
+        QTest::keyClicks(noteField, QStringLiteral("Warmer here"));
+        const QString at9 = tr("at %1").arg(controller->timecode(9));
+        QCOMPARE(noteAt->text(), at9);
+        view.playhead = 30;
+        host.setView(view);
+        QTRY_VERIFY_WITH_TIMEOUT(program->position() == 30, 10000);
+        QCOMPARE(noteField->text(), QStringLiteral("Warmer here"));
+        QCOMPARE(noteAt->text(), at9);
+        panel->findChild<QPushButton*>("remoteGradeSend")->click();
+        QVERIFY(noteField->text().isEmpty() && noteAt->text().isEmpty());
+        QTest::keyClicks(noteField, QStringLiteral("And here"));
+        QCOMPARE(noteAt->text(), tr("at %1").arg(controller->timecode(30)));
+        QTest::keyClick(noteField, Qt::Key_Return);
+        notes.clear();
+        QTRY_VERIFY_WITH_TIMEOUT(
+            [&] {
+                for (auto& n : host.takeNotes()) notes.push_back(n);
+                return notes.size() == 2;
+            }(),
+            10000);
+        QVERIFY(notes[0].text == "Warmer here" && notes[0].frame == 9 && notes[0].author == "Me");
+        QCOMPARE(QString::fromStdString(notes[0].timecode), controller->timecode(9));
+        QVERIFY(notes[1].text == "And here" && notes[1].frame == 30);
+        panel->close();
         // The shot whose media is missing here shows the colourist's stream instead.
         QVERIFY(!controller->showingStream());
         view.playhead = 45;

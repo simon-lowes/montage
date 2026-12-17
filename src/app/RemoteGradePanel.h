@@ -57,8 +57,12 @@ public:
     remote::GradeSettings settings() const { return settings_; }
     QString stream() const { return stream_; }
     QString status() const;
-    // Following: a note at the playhead, and a pointer at a place on the picture (0..1 across it).
-    void sendNote(const QString& text);
+    // Following: a note at the playhead (or at `frame`, where it was begun: the colourist may have moved on since), and
+    // a pointer at a place on the picture (0..1 across it).
+    void sendNote(const QString& text, int64_t frame = -1);
+    // Following: the frame the playhead is on now.
+    int64_t playhead() const;
+    QString timecode(int64_t frame) const;
     void point(double x, double y);
     // Hosting: the client's pointers of the last few seconds, and how faded each is (1 new, 0 gone).
     struct ShownPointer {
@@ -144,6 +148,8 @@ private:
     QLineEdit* name_;
     QLineEdit* stream_;
     QLineEdit* note_;
+    QLabel* noteAt_;          // the frame the note being written is on
+    int64_t noteFrame_ = -1;  // (pinned when it was begun; -1 none begun)
     QPushButton* send_;
     QLabel* status_;
     QPushButton* start_;

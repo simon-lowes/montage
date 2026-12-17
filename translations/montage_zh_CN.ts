@@ -32344,10 +32344,6 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
         <translation type="unfinished">对方视频流：</translation>
     </message>
     <message>
-        <source>A note at the playhead</source>
-        <translation type="unfinished">在播放头处添加备注</translation>
-    </message>
-    <message>
         <source>Send</source>
         <translation type="unfinished">发送</translation>
     </message>
@@ -32370,6 +32366,14 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message>
         <source>Stop</source>
         <translation type="unfinished">停止</translation>
+    </message>
+    <message>
+        <source>A note at the frame shown as you begin it</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>at %1</source>
+        <translation type="unfinished"></translation>
     </message>
 </context>
 <context>

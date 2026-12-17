@@ -32803,10 +32803,6 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
         <translation type="unfinished">Их поток:</translation>
     </message>
     <message>
-        <source>A note at the playhead</source>
-        <translation type="unfinished">Записка в плей-хеде</translation>
-    </message>
-    <message>
         <source>Send</source>
         <translation type="unfinished">Отправить</translation>
     </message>
@@ -32829,6 +32825,14 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message>
         <source>Stop</source>
         <translation type="unfinished">Стой</translation>
+    </message>
+    <message>
+        <source>A note at the frame shown as you begin it</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>at %1</source>
+        <translation type="unfinished"></translation>
     </message>
 </context>
 <context>
