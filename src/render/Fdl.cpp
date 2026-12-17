@@ -301,7 +301,8 @@ bool attachContext(MediaItem& m, const FdlDocument& doc, const QJsonObject& root
 
 // The JSON object holding the key at `key` in `text` (the innermost whose braces are open there, looked for from at
 // most 1 MB before it), or "" if there is none. One pass over the text, its braces' places held as it goes: crafted
-// text (a megabyte of "{" before the key) costs no more than any other.
+// text (a megabyte of "{" before the key) costs no more than any other. Bytes before the object that JSON cannot have
+// (a file's binary data) start the pass again after them, so a stray quote or brace there is not taken for JSON.
 std::string enclosingObject(const QByteArray& text, qsizetype key) {
     const qsizetype from = text.indexOf('{', std::max<qsizetype>(0, key - (1 << 20)));
     if (from < 0 || from >= key) return {};
@@ -314,6 +315,16 @@ std::string enclosingObject(const QByteArray& text, qsizetype key) {
             holding = open.size();
         }
         const char c = text[i];
+        const unsigned char u = static_cast<unsigned char>(c);
+        if (u < 0x20 && (inString || (c != '\t' && c != '\n' && c != '\r'))) {
+            // (a byte no JSON has here, in a string or between its tokens: what came before, a container's binary
+            // data or other text, is no part of the object, so its quotes and braces are forgotten. Past the key, the
+            // object holding it is not JSON)
+            if (holding) return {};
+            open.clear();
+            inString = escaped = false;
+            continue;
+        }
         if (inString) {
             if (escaped) escaped = false;
             else if (c == '\\') escaped = true;

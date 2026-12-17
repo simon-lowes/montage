@@ -18713,6 +18713,20 @@ colorspaces:
             QVERIFY2(clock.elapsed() < 30000, qPrintable(QString::number(clock.elapsed())));  // (before: some 1e12 steps)
             QVERIFY(found.empty());
         }
+        // A file's binary data before its FDL holding a brace and a lone quote, as compressed pictures do: the FDL found
+        // all the same (it was taken for text inside a string, and nothing was found).
+        {
+            QByteArray noisy("mdat{\"\x01\x02\x03", 9);
+            for (int k = 0; k < 4; ++k)
+                for (int b = 0; b < 256; ++b) noisy += char(b);
+            noisy += QByteArray("\0\0\0\x01", 4) + QByteArray::fromStdString(json) + QByteArray(2, '\0');
+            const QString file = dir.filePath("noisy.bin");
+            QFile f(file);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(noisy);
+            f.close();
+            QCOMPARE(embeddedFdl(file.toStdString()), json.substr(0, json.rfind('}') + 1));
+        }
 #endif
     }
 
@@ -23558,6 +23572,9 @@ colorspaces:
             s.fps = {m.fps.num * 2, m.fps.den};
             Scheduler sched(dev);
             QVERIFY2(sched.start(d, m, s, cfg, &why), why.c_str());
+            // (its first frame out, parked, before it plays, however slowly its thread starts: else that frame would be
+            // the first played, and the pair's timecode would run on from it)
+            QVERIFY(dev->waitSent(1));
             QCOMPARE(dev->openMode().height, m.height);
             QVERIFY(dev->openSignal().matrix == video::YcbcrMatrix::Bt601);
             QVERIFY(QString::fromStdString(ndiColorInfo(dev->openSignal())).contains("matrix=\"bt_601\" primaries=\"bt_709\""));
@@ -23635,10 +23652,20 @@ colorspaces:
                 sched.submit(t, grey(t));
                 for (int i = 0; i < 1000 && !sched.ready(t); ++i) QThread::msleep(2);
             }
+            // (The device's clock woken three frame times late once, as a busy machine's can be: the frames after go out
+            // a frame time apart all the same, not early to make up for it. Counted from the one sent late.)
             std::atomic<FrameTime> at{0};
-            const size_t from = paced->sent().size();
-            paced->setOnSent([&] { sched.setPosition(at += 2, 1); });
+            std::atomic<int> late{-1};
+            paced->setOnSent([&] {
+                if (late < 0) {
+                    late = int(paced->sent().size());
+                    QThread::msleep(int(3000 / m.fps.toDouble()));
+                }
+                sched.setPosition(at += 2, 1);
+            });
             sched.setPosition(0, 1);
+            QVERIFY(paced->waitSent(1, 5000) && QTest::qWaitFor([&] { return late >= 0; }, 5000));
+            const size_t from = size_t(late.load());
             QVERIFY(paced->waitSent(from + 13, 5000));
             paced->setOnSent({});
             sched.stop();

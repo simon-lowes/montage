@@ -8,6 +8,7 @@
 
 #include "core/Cea708.h"
 #include "core/History.h"
+#include <sys/prctl.h> // EXP
 #include "render/ColorSpace.h"
 #include "render/MonitorCalibration.h"
 
@@ -302,7 +303,7 @@ bool Scheduler::start(const Device& device, const Mode& mode, const Sequence& s,
     }
     running_ = true;
     packer_ = std::thread([this] { packLoop(); });
-    sender_ = std::thread([this] { sendLoop(); });
+    sender_ = std::thread([this] { if (std::getenv("EXP_SENDER_FINE")) prctl(PR_SET_TIMERSLACK, 1UL, 0, 0, 0); sendLoop(); }); // EXP
     return true;
 }
 
@@ -666,6 +667,7 @@ bool VirtualBackend::send(const VideoFrame& frame, const Audio& a) {
     s.data.assign(frame.data, frame.data + frameBytes(frame.format, frame.width, frame.height));
     s.audioFrames = a.frames;
     s.at = std::chrono::steady_clock::now();
+    const auto at = s.at;
     sent_.push_back(std::move(s));
     if (sent_.size() > kept_) sent_[sent_.size() - kept_ - 1].data.clear();  // (only the last few frames' pictures kept)
     if (a.samples) audio_.insert(audio_.end(), a.samples, a.samples + size_t(a.frames) * size_t(a.channels));
@@ -682,7 +684,12 @@ bool VirtualBackend::send(const VideoFrame& frame, const Audio& a) {
         cv_.wait(lock, [&] { return permits_ > 0 || woken_ || !open_; });
         if (permits_ > 0) --permits_;
     } else {
-        next_ += std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>(1.0 / frame.fps.toDouble()));
+        // (a frame each frame time by the device's clock; one given it more than a frame time late goes out at once and
+        // the clock goes on from it, as a device's frame times that pass with nothing given are gone, not made up by
+        // sending the next ones early)
+        const auto period = std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>(1.0 / frame.fps.toDouble()));
+        if (at - next_ > period) next_ = at;
+        next_ += period;
         cv_.wait_until(lock, next_, [&] { return woken_ || !open_; });
     }
     return !woken_ && open_;

@@ -901,6 +901,7 @@ struct Live {
     bool failed = false, done = false;
     std::atomic<bool> stop{false};
     std::chrono::steady_clock::time_point lastAsked = std::chrono::steady_clock::now();
+    uint64_t askedAs = 0;  // (the count of live frames asked for, of every graphic, when this one was last: gLiveMutex's)
     std::thread worker;
 
     static constexpr int kAhead = 12;
@@ -967,6 +968,7 @@ struct Live {
 };
 
 std::mutex gLiveMutex;
+uint64_t gLiveAsks = 0;  // (live frames asked for so far, of every graphic: gLiveMutex's)
 struct LiveRegistry {
     std::map<std::string, std::shared_ptr<Live>> lives;
     ~LiveRegistry() { stopAll(); }
@@ -1013,15 +1015,16 @@ QImage liveFrame(const OGrafJob& job, const std::string& key, int i, bool again 
         }
         auto& slot = lives[key];
         if (!slot) {
-            // Three kept that are not being shown; those asked for in the last two seconds (on screen together) kept as
-            // well, up to eight in all, so several graphics at once do not each start a browser again every frame.
+            // Three kept that are not being shown; those asked for in the last two seconds or among the last eight
+            // frames asked for (on screen together, however long each took to start) kept as well, up to eight in all,
+            // so several graphics at once do not each start a browser again every frame.
             const auto now = std::chrono::steady_clock::now();
             while (lives.size() > 3) {
                 auto oldest = lives.end();
                 bool idle = false;
                 for (auto it = lives.begin(); it != lives.end(); ++it) {
                     if (it->first == key) continue;
-                    const bool itIdle = now - it->second->lastAsked > std::chrono::seconds(2);
+                    const bool itIdle = now - it->second->lastAsked > std::chrono::seconds(2) && gLiveAsks - it->second->askedAs >= 8;
                     if (oldest == lives.end() || (itIdle && !idle) || (itIdle == idle && it->second->lastAsked < oldest->second->lastAsked))
                         oldest = it, idle = itIdle;
                 }
@@ -1038,6 +1041,7 @@ QImage liveFrame(const OGrafJob& job, const std::string& key, int i, bool again 
             slot->worker = std::thread([l] { l->run(); });
         }
         live = slot;
+        live->askedAs = ++gLiveAsks;
     }
     for (auto& f : finished)
         if (f->worker.joinable()) f->worker.join();
