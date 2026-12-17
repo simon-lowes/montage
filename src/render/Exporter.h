@@ -50,6 +50,11 @@ struct ExportSettings {
     double fps = 0;                      // GIF frame rate; 0 = 15 (or the sequence's, if lower)
     int crf = 18;
     int gop = 0;                         // keyframe interval in frames; 0 = 2 seconds
+    // Long-GOP structure as broadcast ingest fixes it (render/IngestProfile.h), MPEG-2, H.264 and HEVC (x264, x265):
+    // every GOP closed and `gop` pictures long, with no keyframe put in at a scene change and the B-pictures between
+    // anchors fixed; and how many B-pictures go between each two anchors (-1: the encoder's own choice).
+    bool closedGop = false;
+    int bFrames = -1;
     int64_t videoBitrate = 0;            // bits/s; 0 = constant quality (crf)
     // H.264 and H.265 at a bitrate coded in two passes: the first measures the pictures (at constant quality), the
     // second spends the bits where they are needed.

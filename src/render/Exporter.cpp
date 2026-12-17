@@ -1274,6 +1274,8 @@ bool exportImpl(const Project& p, const Sequence& seq, const ExportSettings& s, 
         if (jxsOut) o.vctx->pix_fmt = jxsFormat;
         o.vctx->gop_size = s.gop > 0 ? s.gop : std::max(1, int(std::lround(dseq.fpsValue() * 2)));
         if (s.gop == 1) o.vctx->max_b_frames = 0;
+        if (s.bFrames >= 0 && s.gop != 1) o.vctx->max_b_frames = s.bFrames;
+        if (s.closedGop) o.vctx->flags |= AV_CODEC_FLAG_CLOSED_GOP;
         const ColorTags tags = colorTags(outSpace);
         o.vctx->color_primaries = tags.primaries;
         o.vctx->color_trc = tags.trc;
@@ -1341,7 +1343,13 @@ bool exportImpl(const Project& p, const Sequence& seq, const ExportSettings& s, 
             o.vctx->rc_buffer_size = int(vbv.buffer);
             o.vctx->rc_initial_buffer_occupancy = s.vbvInit > 0 ? int(std::clamp(s.vbvInit, 0.05, 1.0) * double(vbv.buffer)) : int(vbv.buffer);
             o.vctx->gop_size = exportMpeg2Gop(s, dseq.fps);
-            o.vctx->max_b_frames = 2;
+            o.vctx->max_b_frames = s.bFrames >= 0 ? s.bFrames : 2;
+            // (a fixed structure: no I-picture put in at a scene change, and every GOP `gop` pictures long, the last
+            // anchor coming sooner when a closed GOP's length is not a whole number of anchor spacings: IBBPBBPBBPBP)
+            if (s.closedGop) {
+                av_dict_set(&opts, "sc_threshold", "1000000000", 0);
+                av_dict_set(&opts, "mpv_flags", "+strict_gop", 0);
+            }
             o.vctx->intra_dc_precision = 2;
             o.vctx->qmin = 1;
             o.vctx->qmax = 28;  // the non-linear scale's largest code (a quantiser of 112)
@@ -1378,10 +1386,13 @@ bool exportImpl(const Project& p, const Sequence& seq, const ExportSettings& s, 
                 std::string params;
                 if (s.parameterSetId > 0) params = "sps-id=" + std::to_string(std::min(s.parameterSetId, 31));
                 if (hrdCbr || hrdVbr) params += std::string(params.empty() ? "" : ":") + "nal-hrd=" + (hrdCbr && pass != 1 ? "cbr" : "vbr");
+                if (s.closedGop) params += std::string(params.empty() ? "" : ":") + "scenecut=0:open-gop=0:b-adapt=0";
                 if (!params.empty()) av_dict_set(&opts, "x264-params", params.c_str(), 0);
             }
             if (c == "libx265") {
                 std::string params = "log-level=error";
+                if (s.closedGop) params += ":scenecut=0:open-gop=0:b-adapt=0";
+                if (s.bFrames >= 0 && s.gop != 1) params += ":bframes=" + std::to_string(s.bFrames);
                 if (hrdCbr || hrdVbr) {
                     // (kbit/s and kbit, as x265 takes them; strict-cbr pads with filler at a constant rate)
                     params += ":hrd=1:vbv-maxrate=" + std::to_string(hrdRate / 1000) + ":vbv-bufsize=" + std::to_string(hrdBuffer / 1000);

@@ -93,6 +93,7 @@
 #include "render/RateConversion.h"
 #include "media/ContentCredentials.h"
 #include "render/HrdCheck.h"
+#include "render/IngestProfile.h"
 #include "render/Iab.h"
 #include "render/ImageSubtitles.h"
 #include "media/TextReader.h"
@@ -41949,6 +41950,139 @@ private slots:
         for (int i = 0; i < uris.size(); ++i) {
             QCOMPARE(uris[i], QString("seg%1.ts").arg(sequence + i, 5, 10, QChar('0')));
             QCOMPARE(gap[i], i == 1 || i == 2);
+        }
+    }
+
+    // Phase 24 #9: broadcasters' ingest profiles for long-GOP joins. A sequence of two shots (an edit at frame 30) is
+    // delivered in each profile Montage knows as two files split at the edit. Each file passes the profile's checks:
+    // its codec, profile, sampling and size; every GOP closed and N pictures long, anchors M apart; a constant rate and
+    // buffer as stated, kept. The second file's buffer starts where the first left it, so the two played one after
+    // the other (their pictures as one stream, as a playout server joins them) still keep the buffer model; and the
+    // join decodes with no broken picture: every picture as each file decodes alone, none lost, no decoder error. An
+    // MPEG-2 file coded with open GOPs is refused by the same check.
+    void ingestProfilesJoinAtEdits() {
+        QCOMPARE(int(ingestProfiles().size()), 3);
+        auto decodeHashes = [](const std::string& file, int& errors) {
+            std::vector<QByteArray> hashes;
+            errors = 0;
+            AVFormatContext* fmt = nullptr;
+            if (avformat_open_input(&fmt, file.c_str(), nullptr, nullptr) < 0) {
+                errors = 1;
+                return hashes;
+            }
+            avformat_find_stream_info(fmt, nullptr);
+            const int v = av_find_best_stream(fmt, AVMEDIA_TYPE_VIDEO, -1, -1, nullptr, 0);
+            const AVCodec* codec = v >= 0 ? avcodec_find_decoder(fmt->streams[v]->codecpar->codec_id) : nullptr;
+            AVCodecContext* ctx = codec ? avcodec_alloc_context3(codec) : nullptr;
+            if (ctx) {
+                avcodec_parameters_to_context(ctx, fmt->streams[v]->codecpar);
+                ctx->err_recognition = AV_EF_CRCCHECK | AV_EF_EXPLODE;
+                ctx->thread_count = 1;
+            }
+            if (ctx && avcodec_open2(ctx, codec, nullptr) >= 0) {
+                AVPacket* pkt = av_packet_alloc();
+                AVFrame* fr = av_frame_alloc();
+                auto take = [&] {
+                    while (avcodec_receive_frame(ctx, fr) >= 0) {
+                        if (fr->decode_error_flags || (fr->flags & AV_FRAME_FLAG_CORRUPT)) ++errors;
+                        QCryptographicHash h(QCryptographicHash::Md5);
+                        const AVPixFmtDescriptor* d = av_pix_fmt_desc_get(AVPixelFormat(fr->format));
+                        const int bytes = d->comp[0].depth > 8 ? 2 : 1;
+                        for (int pl = 0; pl < 3; ++pl) {
+                            const int w = (pl ? AV_CEIL_RSHIFT(fr->width, d->log2_chroma_w) : fr->width) * bytes;
+                            const int hh = pl ? AV_CEIL_RSHIFT(fr->height, d->log2_chroma_h) : fr->height;
+                            for (int y = 0; y < hh; ++y) h.addData(QByteArrayView(reinterpret_cast<const char*>(fr->data[pl] + ptrdiff_t(y) * fr->linesize[pl]), w));
+                        }
+                        hashes.push_back(h.result());
+                        av_frame_unref(fr);
+                    }
+                };
+                while (av_read_frame(fmt, pkt) >= 0) {
+                    if (pkt->stream_index == v && avcodec_send_packet(ctx, pkt) < 0) ++errors;
+                    av_packet_unref(pkt);
+                    take();
+                }
+                avcodec_send_packet(ctx, nullptr);
+                take();
+                av_frame_free(&fr);
+                av_packet_free(&pkt);
+            } else {
+                ++errors;
+            }
+            avcodec_free_context(&ctx);
+            avformat_close_input(&fmt);
+            return hashes;
+        };
+        QTemporaryDir dir;
+        for (const IngestProfile& prof : ingestProfiles()) {
+            const QByteArray id = QByteArray::fromStdString(prof.id);
+            Project p = makeDefaultProject();
+            Sequence& s = *p.active();
+            s.width = prof.width, s.height = prof.height, s.fps = Rational{25, 1};
+            // Two shots: a turning gradient with grain under a ball rolling across, then bars with a box moving down.
+            Clip grad = makeGeneratorClip(p, "gradient", 30);
+            grad.generator.params["angle"].addKey(0, 0.0);
+            grad.generator.params["angle"].addKey(29, 90.0);
+            Effect grain = makeEffect(p, "film_grain");
+            grain.params["amount"] = 0.04;
+            grad.effects.push_back(grain);
+            edit::overwrite(p, s, {TrackKind::Video, 0}, grad);
+            Clip bars = makeGeneratorClip(p, "bars", 30);
+            bars.start = 30;
+            edit::overwrite(p, s, {TrackKind::Video, 0}, bars);
+            edit::addTrack(p, s, TrackKind::Video);
+            Clip ball = makeGeneratorClip(p, "shape", 60);
+            ball.generator.params["shape"] = 1.0;
+            ball.generator.params["width"] = 200.0;
+            ball.generator.params["height"] = 200.0;
+            ball.generator.params["pos_x"].addKey(0, -600.0);
+            ball.generator.params["pos_x"].addKey(59, 600.0);
+            edit::overwrite(p, s, {TrackKind::Video, 1}, ball);
+            QCOMPARE(s.duration(), FrameTime(60));
+            ExportSettings base;
+            base.audioCodec = "none";
+            base.preset = prof.codec == "libx264" ? "superfast" : "ultrafast";
+            IngestDelivery d;
+            std::string err;
+            QVERIFY2(deliverIngest(p, s, prof, base, {30}, dir.filePath(QString::fromLatin1(id)).toStdString(), "show", d, &err), err.c_str());
+            QCOMPARE(int(d.files.size()), 2);
+            QCOMPARE(d.starts[1], FrameTime(30));
+            for (const IngestCheck& c : d.checks) {
+                std::string problems;
+                for (const std::string& pr : c.problems) problems += pr + "; ";
+                qInfo("%s: GOPs %s, M %d, buffer %s, starts waiting %.4f s, leaves %.4f s", id.constData(),
+                      [&] { std::string g; for (int n : c.gopLengths) g += std::to_string(n) + " "; return g; }().c_str(), c.anchorSpacing,
+                      c.hrd.summary().c_str(), c.startDelay, c.joinDelay);
+                QVERIFY2(c.passes(), (prof.id + ": " + c.error + problems).c_str());
+                QCOMPARE(c.anchorSpacing, prof.bFrames + 1);
+                QCOMPARE(c.gopLengths.front(), prof.gopFor(s.fps));
+            }
+            // The second file's first picture waits as long as the first file leaves it (within a frame).
+            QVERIFY2(std::abs(d.checks[1].startDelay - d.checks[0].joinDelay) < 0.04,
+                     qPrintable(QStringLiteral("%1: %2 against %3").arg(id.constData()).arg(d.checks[1].startDelay).arg(d.checks[0].joinDelay)));
+            // Joined: the buffer model kept across the join, and no broken picture.
+            const std::string joined = dir.filePath(QString::fromLatin1(id) + (prof.codec == "mpeg2video" ? "/joined.m2v" : prof.codec == "libx264" ? "/joined.h264" : "/joined.hevc")).toStdString();
+            QVERIFY2(joinIngestFiles(d.files, joined, &err), err.c_str());
+            const HrdReport r = checkHrd(joined);
+            QVERIFY2(r.checked && r.conforms(), (prof.id + " joined: " + r.summary()).c_str());
+            QCOMPARE(r.frames, int64_t(60));
+            int errorsA = 0, errorsB = 0, errorsJoined = 0;
+            const std::vector<QByteArray> a = decodeHashes(d.files[0], errorsA), b = decodeHashes(d.files[1], errorsB), j = decodeHashes(joined, errorsJoined);
+            QCOMPARE(int(a.size()), 30);
+            QCOMPARE(int(b.size()), 30);
+            QCOMPARE(int(j.size()), 60);
+            QCOMPARE(errorsA + errorsB + errorsJoined, 0);
+            for (int i = 0; i < 60; ++i) QVERIFY2(j[size_t(i)] == (i < 30 ? a[size_t(i)] : b[size_t(i - 30)]), qPrintable(QStringLiteral("%1 picture %2").arg(id.constData()).arg(i)));
+            if (prof.codec != "mpeg2video") continue;
+            // Open GOPs (MPEG-2's GOPs after the first referring back across their start) are refused.
+            ExportSettings open = ingestExportSettings(prof, base, s.fps);
+            open.closedGop = false;
+            open.in = 0, open.out = 30;
+            open.path = dir.filePath("open.mxf").toStdString();
+            QVERIFY2(exportSequence(p, s, open, nullptr, nullptr, &err), err.c_str());
+            const IngestCheck oc = checkIngest(open.path, prof);
+            QVERIFY(oc.read && !oc.everyGopClosed && oc.firstClosed);
+            QVERIFY(std::find(oc.problems.begin(), oc.problems.end(), "A GOP is open") != oc.problems.end());
         }
     }
 
