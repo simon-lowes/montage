@@ -428,22 +428,21 @@ private slots:
             }
         std::string why;
         const bool allowed = st::bypass::supported(&why);
-        if (dest.empty()) {
-            // (no address but the loopback's: asked for on an interface there is none of, the sender says so and
-            // sends through its sockets)
-            const Run fallback = run(true, "127.0.0.1", true, "192.0.2.254");
+        if (dest.empty() || !allowed) {
+            // Where kernel bypass is not to be had, or there is no address but the loopback's (asked for on an
+            // interface there is none of): the sender says why and sends through its sockets, here to the loopback
+            // address (Windows sends nothing from a socket on the loopback interface to another of its addresses).
+            const Run fallback = run(true, "127.0.0.1", true, dest.empty() ? "192.0.2.254" : "203.0.113.7");
             QVERIFY2(!fallback.bypassing && !fallback.note.empty(), qPrintable(summary(fallback)));
             QVERIFY2(fallback.received >= frames - 2 && fallback.exact == fallback.received, qPrintable(summary(fallback)));
+            if (!allowed) {
+                QVERIFY2(fallback.note == why, qPrintable(summary(fallback)));
+                QVERIFY2(keepsNarrow(fallback.sentFrames, fallback.sentSteady, fallback.sentFit, fallback.sentWithin), qPrintable(summary(fallback)));
+            }
             return;
         }
         const Run bypass = run(true, dest, true, "203.0.113.7");
-        QCOMPARE(bypass.bypassing, allowed);
-        if (!allowed) {
-            QVERIFY2(!bypass.note.empty() && bypass.note == why, qPrintable(summary(bypass)));
-            QVERIFY2(bypass.received >= frames - 2 && bypass.exact == bypass.received, qPrintable(summary(bypass)));
-            QVERIFY2(keepsNarrow(bypass.sentFrames, bypass.sentSteady, bypass.sentFit, bypass.sentWithin), qPrintable(summary(bypass)));
-            return;
-        }
+        QVERIFY2(bypass.bypassing, bypass.note.c_str());
         QVERIFY2(bypass.note.empty(), bypass.note.c_str());
         // (the SDP's source filter names the address written into the packets)
         QVERIFY2(bypass.sdp.find("203.0.113.7") != std::string::npos, bypass.sdp.c_str());
