@@ -1471,11 +1471,6 @@ bool exportImpl(const Project& p, const Sequence& seq, const ExportSettings& s, 
             if (!s.preset.empty()) av_dict_set(&opts, "preset", s.preset.c_str(), 0);
             // The profile from the pictures: FFmpeg 8.0's wrapper leaves OpenAPV at 4:2:2 10-bit unless told (later
             // ones choose it themselves, the same).
-        } else if (c == "libvvenc") {
-            // VVenC: a QP (s.crf, 0-63) unless a bitrate is set, its speed preset, and its own threads.
-            if (s.videoBitrate <= 0) av_dict_set_int(&opts, "qp", std::clamp(s.crf, 0, 63), 0);
-            av_dict_set(&opts, "preset", s.preset.empty() ? "fast" : s.preset.c_str(), 0);
-            o.vctx->thread_count = std::clamp(int(std::thread::hardware_concurrency()), 1, 16);
             const std::string profile = std::string(d->nb_components == 1 ? "400" : d->log2_chroma_w ? "422" : (d->flags & AV_PIX_FMT_FLAG_ALPHA) ? "4444" : "444") +
                                         (d->comp[0].depth > 10 ? "-12" : "-10");
             av_dict_set(&opts, "oapv-params", ("profile=" + profile).c_str(), 0);
@@ -1484,6 +1479,11 @@ bool exportImpl(const Project& p, const Sequence& seq, const ExportSettings& s, 
             // APV's chroma sits with the first luma sample (FFmpeg's decoder says so of every APV picture), so it is
             // made there (see the conversion below).
             o.vctx->chroma_sample_location = AVCHROMA_LOC_TOPLEFT;
+        } else if (c == "libvvenc") {
+            // VVenC: a QP (s.crf, 0-63) unless a bitrate is set, its speed preset, and its own threads.
+            if (s.videoBitrate <= 0) av_dict_set_int(&opts, "qp", std::clamp(s.crf, 0, 63), 0);
+            av_dict_set(&opts, "preset", s.preset.empty() ? "fast" : s.preset.c_str(), 0);
+            o.vctx->thread_count = std::clamp(int(std::thread::hardware_concurrency()), 1, 16);
         } else if (c == "ffv1") {
             // The archival settings (as the Library of Congress recommends): version 3, intra-only, per-slice CRCs.
             av_dict_set(&opts, "level", "3", 0);
