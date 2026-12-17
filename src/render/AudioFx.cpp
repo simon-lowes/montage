@@ -339,10 +339,14 @@ void ParametricEq::process(float* buf, int frames, const float* key, float* gain
                 if (!(gains && replay)) {
                     double peak = 0;
                     for (int ch = 0; ch < 2; ++ch) {
-                        const double x = st.detectorAll ? double(in[ch]) : double(st.detector.process(ch, in[ch]));
+                        // (a sample that is not a number, in the key above all, heard as silence: else the detector and
+                        // the band's level stay not a number, the band held at its full range until it is made again)
+                        const float heardIn = std::isfinite(in[ch]) ? in[ch] : 0.0f;
+                        const double x = st.detectorAll ? double(heardIn) : double(st.detector.process(ch, heardIn));
                         peak = std::max(peak, x * x);
                     }
                     st.power += (peak - st.power) * st.detectorK;
+                    if (!std::isfinite(st.power)) st.power = 0;
                 }
                 if (at >= 0) {
                     double want;

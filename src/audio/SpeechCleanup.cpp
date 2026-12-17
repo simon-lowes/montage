@@ -9,6 +9,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <new>
 #include <numeric>
 #include <thread>
 
@@ -723,16 +724,34 @@ AudioBufferPtr alignedTracks(const std::string& key, const AudioBufferPtr& mix, 
     const std::string file = audioKeyFile(key);
     std::vector<std::vector<float>> tracks;
     int total = 0;
-    const bool read = decodeSourceChannels(
-        file, mix->sampleRate, 1e12,
-        [&](int channel, int count, const float* samples, size_t frames) {
-            if (channel + count > int(tracks.size())) tracks.resize(size_t(channel + count));
-            for (int c = 0; c < count; ++c) {
-                std::vector<float>& t = tracks[size_t(channel + c)];
-                for (size_t i = 0; i < frames; ++i) t.push_back(samples[i * size_t(count) + size_t(c)]);
-            }
-        },
-        &total, nullptr, cancel);
+    // (every track of the file is held while it is lined up: past a budget, 2^29 samples (2 GB) in all, or where
+    // memory runs out, the effect is left to work on the mix, as it does on a stereo file, rather than end Montage)
+    constexpr size_t kBudget = size_t(1) << 29;
+    size_t held = 0;
+    bool tooBig = false;
+    bool read = false;
+    try {
+        read = decodeSourceChannels(
+            file, mix->sampleRate, 1e12,
+            [&](int channel, int count, const float* samples, size_t frames) {
+                if (tooBig || (held += frames * size_t(std::max(0, count))) > kBudget) {
+                    tooBig = true;
+                    return;
+                }
+                if (channel + count > int(tracks.size())) tracks.resize(size_t(channel + count));
+                for (int c = 0; c < count; ++c) {
+                    std::vector<float>& t = tracks[size_t(channel + c)];
+                    for (size_t i = 0; i < frames; ++i) t.push_back(samples[i * size_t(count) + size_t(c)]);
+                }
+            },
+            &total, nullptr, cancel);
+    } catch (const std::bad_alloc&) {
+        tooBig = true;
+    }
+    if (tooBig) {
+        std::fprintf(stderr, "Azimuth on every channel: %s is too large to hold its tracks; worked on the mix instead\n", file.c_str());
+        return nullptr;
+    }
     if (!read || tracks.size() < 3 || (cancel && cancel->load())) return nullptr;
     const size_t n = size_t(mix->frames()), N = tracks.size();
     auto at = [&](size_t c, size_t i) { return i < tracks[c].size() ? double(tracks[c][i]) : 0.0; };
@@ -871,7 +890,13 @@ AudioBufferPtr cleanedAudio(const std::string& path, const AudioBufferPtr& sourc
         // then not again on the mix).
         for (auto it = copies.begin(); it != copies.end(); ++it)
             if (it->type == "azimuth" && it->p("all_channels", 0, 0) > 0.5) {
-                if (AudioBufferPtr lined = alignedTracks(path, source, *it, &job->cancel)) {
+                AudioBufferPtr lined;
+                try {
+                    lined = alignedTracks(path, source, *it, &job->cancel);
+                } catch (const std::bad_alloc&) {
+                    lined = nullptr;  // (the mix lined up instead, as on a stereo file)
+                }
+                if (lined) {
                     r = lined;
                     copies.erase(it);
                 }

@@ -27866,6 +27866,30 @@ colorspaces:
         rig.playing = true;
         QThread::msleep(3000);
         // (a slow runner shows fewer pictures a second: played on until 30 have been read)
+        {
+            // (nightly 13 Dec) Decimal commas are refused, not read as more numbers; a flood of lines is taken as it
+            // comes, and a line that never ends is held to its first 4 KB.
+            QVERIFY(!parseProbeResult("Result is XYZ: 95,047 100,000 108,883\n", xyz));
+            QVERIFY(!parseProbeResult("Result is XYZ: 95,047000 100,000000 108,883000, D50 Lab: 100 0 0\n", xyz));
+            QVERIFY(parseProbeResult("Result is XYZ: 95.047, 100, 108.883\n", xyz) && xyz[1] == 100 && xyz[2] == 108.883);
+            ProbeOutput flood;
+            std::string lines;
+            for (int i = 0; i < 200000; ++i) lines += "reading patch\n";
+            QElapsedTimer took;
+            took.start();
+            flood.feed(lines.data(), lines.size());  // (in one read, as a stalled pipe gives it)
+            const std::string res = "Result is XYZ: 1 2 3\n";
+            flood.feed(res.data(), res.size());
+            QVERIFY(flood.result(xyz) && xyz[2] == 3);
+            QVERIFY2(took.elapsed() < 2000, qPrintable(QString::number(took.elapsed())));
+            ProbeOutput endless;
+            const std::string chunk(1 << 20, 'x');
+            for (int i = 0; i < 64; ++i) endless.feed(chunk.data(), chunk.size());
+            endless.feed("\n", 1);
+            QCOMPARE(int(endless.lastLine().size()), 4096);
+            endless.feed(res.data(), res.size());
+            QVERIFY(endless.result(xyz) && xyz[0] == 1);
+        }
         tab.until("__montage.checks.filter(c => c.code >= 0 && c.tag >= 0).length >= 30", 20);
         rig.playing = false;
         int worst = 0, read = 0;
@@ -38991,6 +39015,24 @@ private slots:
         for (size_t i = 0; i < back.size(); ++i) {
             QVERIFY(back[i].start == entries[i].start && back[i].end == entries[i].end);
             QVERIFY(back[i].grain.sameParameters(entries[i].grain) && back[i].grain.seed == entries[i].grain.seed);
+        // A key with a sample that is not a number (nightly 13 Dec): heard as silence there, so the band comes back as
+        // the key goes quiet, as with a clean key, rather than staying at its full range; and the output stays numbers.
+        {
+            std::vector<float> key = burst(1000, -60, -10, 0.2, 0.4, 1.2), keyNan = key;
+            keyNan[size_t(0.3 * sr) * 2] = std::numeric_limits<float>::quiet_NaN();
+            keyNan[size_t(0.3 * sr) * 2 + 1] = std::numeric_limits<float>::infinity();
+            const std::vector<float> tone = burst(1000, -20, -20, 0, 0, 1.2);
+            fx::ParametricEq clean, dirty;
+            clean.set(sr, {dynamicBell(1000, fx::EqDynamics::Above, -30, -9)}, 0);
+            dirty.set(sr, {dynamicBell(1000, fx::EqDynamics::Above, -30, -9)}, 0);
+            const Run c = run(clean, tone, &key), d = run(dirty, tone, &keyNan);
+            QVERIFY2(c.gainDb[stepAt(0.35)] < -8.9 && d.gainDb[stepAt(0.35)] < -8.9, qPrintable(QString::number(d.gainDb[stepAt(0.35)])));
+            QCOMPARE(d.gainDb[stepAt(1.0)], 0.0);
+            QCOMPARE(c.gainDb[stepAt(1.0)], 0.0);
+            QVERIFY(std::all_of(d.out.begin(), d.out.end(), [](float v) { return std::isfinite(v); }));
+            QVERIFY2(std::fabs(heard(tone, d.out, 0.9, 1.2)) < 0.01, qPrintable(QString::number(heard(tone, d.out, 0.9, 1.2))));
+        }
+
         }
         QVERIFY(!parseAv1FilmGrainTable("filmgrn1\nE 0 10 1 7 1\nnonsense", back, &why));
         // Out of what a header may carry: refused.
