@@ -33828,11 +33828,11 @@ montage-cli farm-server --database FILE, which prints its address with its key</
     </message>
     <message>
         <source>Farm server: %1</source>
-        <translation type="unfinished">Serveur agricole : %1</translation>
+        <translation type="unfinished">Serveur agricole&#xa0;: %1</translation>
     </message>
     <message>
         <source>Waiting: %1</source>
-        <translation type="unfinished">Attendre : %1</translation>
+        <translation type="unfinished">Attendre&#xa0;: %1</translation>
     </message>
 </context>
 <context>
