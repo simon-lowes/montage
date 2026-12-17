@@ -8,7 +8,6 @@
 
 #include "core/Cea708.h"
 #include "core/History.h"
-#include <sys/prctl.h> // EXP
 #include "render/ColorSpace.h"
 #include "render/MonitorCalibration.h"
 
@@ -303,7 +302,7 @@ bool Scheduler::start(const Device& device, const Mode& mode, const Sequence& s,
     }
     running_ = true;
     packer_ = std::thread([this] { packLoop(); });
-    sender_ = std::thread([this] { if (std::getenv("EXP_SENDER_FINE")) prctl(PR_SET_TIMERSLACK, 1UL, 0, 0, 0); sendLoop(); }); // EXP
+    sender_ = std::thread([this] { sendLoop(); });
     return true;
 }
 
