@@ -784,8 +784,11 @@ QJsonObject interpretationJson(const MediaItem& m) {
         for (const PulldownStretch& x : st) {
             static const char* letters[5] = {"A", "B", "C", "D", "D2"};
             QJsonObject so{{"from_frame", double(x.start)}, {"field_order", x.topFirst ? "upper" : "lower"}};
+            // (a cadence other than 2:3 named, its place a frame number in its cycle)
+            if (x.cadence != PulldownCadence::TwoThree) so["cadence"] = QString::fromStdString(pulldownCadenceName(x.cadence));
             if (x.position < 0) so["video"] = true;
-            else so["starts_on"] = letters[x.position];
+            else if (x.cadence == PulldownCadence::TwoThree) so["starts_on"] = letters[x.position];
+            else so["starts_at"] = x.position;
             stretches.append(so);
         }
         o["pulldown_removed"] = stretches;
@@ -4485,8 +4488,8 @@ void McpServer::Impl::addTools() {
                 "camera":{"type":"string","enum":["own","solved","file","scene"]},"camera_track":{"type":["string","integer"]},
                 "camera_index":{"type":"integer","minimum":1},"camera_file":{"type":"string"},"fov":{"type":"number"},
                 "frame":{"type":["number","string","null"]},"mix":{"type":"number"},"material":{"type":"integer","minimum":0},
-                "lit":{"type":"boolean"},"hide":{"type":"boolean"}},"required":["track"]}},
-            "surface":{"type":"object","additionalProperties":{"type":["number","string","array"]}},
+                "lit":{"type":"boolean"},"hide":{"type":"boolean"}},"required":["track"]},
+            "surface":{"type":"object","additionalProperties":{"type":["number","string","array"]}}},
             "required":["project"]})json",
         false, [](const QJsonObject& a) {
             Loaded l = open(a);
@@ -7046,7 +7049,10 @@ void McpServer::Impl::addTools() {
         "beside the project, put on a new take lane and given to the comp, its notes kept. revoice renders a pass's notes "
         "again through the slots as they are now, with the same timing. A slot's velocity_curve (linear, soft, hard, or "
         "drawn through velocity_points, [in, out] pairs 1-127) shapes how the force played comes out; its output (a track, "
-        "\"\" this one) records its part of each pass onto that track's own lane; clip_per_hit (play) places a pass as "
+        "\"\" this one) records its part of each pass onto that track's own lane; device_output (the first of a pair of the "
+        "sound device's outputs, 0 the mix) plays it live straight to those outputs; sync_beats starts its notes on the "
+        "sampler's clock's next multiple of that many beats (clock: \"\" none, tempo at bpm from the sequence's start, or midi, "
+        "the MIDI input's clock; set with load); clip_per_hit (play) places a pass as "
         "one clip a note. load without files changes a slot's settings. Sounds longer than 20 seconds are streamed from "
         "disk as they play, their first second in memory.",
         R"json({"type":"object","properties":{"project":{"type":"string"},"track":{"type":"string","default":"A1"},
@@ -7064,6 +7070,10 @@ void McpServer::Impl::addTools() {
             "clip_per_hit":{"type":"boolean","description":"play: one clip a note (kept for the track's later passes)"},
             "sensitivity":{"type":"number","default":50},"min_gap":{"type":"number","default":0.05},
             "notes":{"type":"array","items":{"type":"object","properties":{"key":{"type":"integer"},"velocity":{"type":"integer","default":100},
+            "device_output":{"type":"integer","description":"The first of the pair of device outputs the slot plays live straight to (3 for outputs 3-4), 0 the mix"},
+            "sync_beats":{"type":"number","description":"Notes start on the clock's next multiple of this many beats (0.25, 0.5, 1, 2, 4); 0 as played"},
+            "clock":{"type":"string","enum":["","tempo","midi"],"description":"load: the clock the track's following slots start on"},
+            "bpm":{"type":"number","description":"load: the tempo clock's beats a minute"},
                 "at":{"type":["number","string"]},"length":{"type":"number","default":0.1}},"required":["key","at"]}},
             "seed":{"type":"integer","description":"play: the hits' random variation (default 1)"},
             "lane":{"type":["number","string"],"description":"revoice: the pass's lane, by id or name"}},"required":["project","action"]})json",
@@ -7133,7 +7143,8 @@ void McpServer::Impl::addTools() {
                                              {"attack", sl.attack}, {"release", sl.release}, {"one_shot", sl.oneShot}, {"choke", sl.choke},
                                              {"pitch_variation", sl.pitchVariation}, {"level_variation", sl.levelVariation},
                                              {"velocity_curve", QString::fromLatin1(curveNames[std::clamp(sl.velocityCurve, 0, 3)])},
-                                             {"velocity_points", points(sl)}, {"output", outputName(sl.output)}});
+                                             {"velocity_points", points(sl)}, {"output", outputName(sl.output)},
+                                             {"device_output", sl.deviceOutput}, {"sync_beats", sl.syncBeats}});
                     text += QStringLiteral("Key %1 %2: %3 sound(s)%4\n").arg(sl.key).arg(QString::fromStdString(sl.name)).arg(sl.sounds.size())
                                 .arg(sl.choke ? QStringLiteral(", choke group %1").arg(sl.choke) : QString());
                 }
@@ -7147,7 +7158,7 @@ void McpServer::Impl::addTools() {
                     text += QStringLiteral("Pass %1: %2 note(s)\n").arg(ln ? QString::fromStdString(ln->name) : QString::number(ps.lane)).arg(ps.notes.size());
                 }
                 if (text.isEmpty()) text = QStringLiteral("No sampler slots on %1").arg(trackName);
-                return ok(text.trimmed(), {{"slots", pads}, {"passes", passes}});
+                return ok(text.trimmed(), {{"slots", pads}, {"passes", passes}, {"clock", QString::fromStdString(t0.sampler.clock)}, {"bpm", t0.sampler.bpm}});
             }
             if (action == "load") {
                 const int key = keyArg();
@@ -7199,6 +7210,14 @@ void McpServer::Impl::addTools() {
                 check(sampler::setSlot(s, track, sl));
                 kit();  // (every sound readable)
                 save(l);
+                if (a.contains("device_output")) sl.deviceOutput = std::clamp(a.value("device_output").toInt(), 0, 255);
+                if (a.contains("sync_beats")) sl.syncBeats = std::clamp(a.value("sync_beats").toDouble(), 0.0, 64.0);
+                if (a.contains("clock")) {
+                    const QString c = str(a, "clock");
+                    if (!c.isEmpty() && c != "tempo" && c != "midi") throw ArgError{QStringLiteral("\"clock\" is \"\", tempo or midi")};
+                    trackAt(s, track)->sampler.clock = c.toStdString();
+                }
+                if (a.contains("bpm")) trackAt(s, track)->sampler.bpm = std::clamp(a.value("bpm").toDouble(), 20.0, 300.0);
                 return ok(QStringLiteral("Key %1 \"%2\": %3 sound(s)").arg(key).arg(QString::fromStdString(sl.name)).arg(sl.sounds.size()),
                           {{"key", key}, {"sounds", int(sl.sounds.size())}});
             }
@@ -10844,10 +10863,19 @@ void McpServer::Impl::addTools() {
         "with any audio objects rendered into it; an ambisonic one (first to third order; a higher order's first "
         "three) a scene, a substream per "
         "component. The mix presentation carries the loudness measured in the layout and in stereo (BS.1770 integrated, "
-        "sample and true peak) and plays binaurally on headphones unless `binaural` is false. FLAC (lossless) or 24-bit "
-        "PCM, 48 kHz. Returns what the file holds, read back.",
+        "sample and true peak) and plays binaurally on headphones unless `binaural` is false. FLAC (lossless), 24-bit "
+        "PCM, Opus or AAC-LC (`bitrate` a channel), 48 kHz. A bed can be scalable: `layers` lists lower layouts carried "
+        "below it (lowest first: stereo, 3.1.2, 5.1, 5.1.2, 5.1.4, 7.1, 7.1.2), each a downmix by IAMF's rules with the "
+        "demixing parameters (`demix_mode`) a decoder takes the upper ones back apart by, so a player plays the layer "
+        "its speakers have; the loudness is given for each. `picture` puts the sequence's picture in the same MP4, coded "
+        "by an export preset (`picture_preset`, H.264, H.265, AV1 or VP9). Returns what the file holds, read back.",
         R"json({"type":"object","properties":{"project":{"type":"string"},"path":{"type":"string","description":"The .mp4, .m4a or .iamf to write"},
-            "codec":{"type":"string","enum":["flac","lpcm"],"default":"flac"},
+            "codec":{"type":"string","enum":["flac","lpcm","opus","aac"],"default":"flac"},
+            "bitrate":{"type":"integer","minimum":0,"default":0,"description":"Opus and AAC: bits a second for each channel (0: 64000 for Opus, 96000 for AAC)"},
+            "layers":{"type":"array","items":{"type":"string","enum":["stereo","3.1.2","5.1","5.1.2","5.1.4","7.1","7.1.2"]},"description":"A scalable bed's lower layers, lowest first"},
+            "demix_mode":{"type":"integer","enum":[0,1,2,4,5,6],"default":0,"description":"How the lower layers are downmixed (IAMF's demixing mode)"},
+            "picture":{"type":"boolean","default":false,"description":"The sequence's picture in the same MP4"},
+            "picture_preset":{"type":"string","default":"H.264 - High Quality","description":"The export preset the picture is coded by (montage_list_presets)"},
             "binaural":{"type":"boolean","default":true,"description":"On headphones: rendered binaurally (false: as stereo)"},
             "title":{"type":"string"},"in_out":{"type":"boolean","default":false,"description":"Only In to Out"}},
             "required":["project","path"]})json",
@@ -10856,7 +10884,19 @@ void McpServer::Impl::addTools() {
             const Sequence& s = l.seq();
             IamfSettings st;
             st.codec = str(a, "codec", "flac").toStdString();
-            if (st.codec != "flac" && st.codec != "lpcm") throw ArgError{"\"codec\" must be \"flac\" or \"lpcm\""};
+            if (st.codec != "flac" && st.codec != "lpcm" && st.codec != "opus" && st.codec != "aac")
+                throw ArgError{"\"codec\" must be \"flac\", \"lpcm\", \"opus\" or \"aac\""};
+            st.bitrate = std::max(0, a.value("bitrate").toInt());
+            for (const QJsonValue v : a.value("layers").toArray()) st.layers.push_back(v.toString().toStdString());
+            st.demixMode = a.value("demix_mode").toInt(0);
+            if (IamfDemixFactors f; !iamfDemixFactors(st.demixMode, f)) throw ArgError{"\"demix_mode\" is 0, 1, 2, 4, 5 or 6"};
+            if (std::string why; !st.layers.empty() && !iamfLayersValid(st.layers, s.audioLayout, &why)) throw ArgError{QString::fromStdString(why)};
+            st.picture = a.value("picture").toBool();
+            if (st.picture) {
+                const ExportPreset* pr = findExportPreset(str(a, "picture_preset", "H.264 - High Quality").toStdString());
+                if (!pr) throw ArgError{"Unknown picture_preset (see montage_list_presets)"};
+                st.video = pr->settings;
+            }
             st.binaural = a.value("binaural").toBool(true);
             st.title = str(a, "title", QString::fromStdString(s.name)).toStdString();
             st.inOut = a.value("in_out").toBool();
@@ -10867,6 +10907,14 @@ void McpServer::Impl::addTools() {
                 return fail(QString::fromStdString(err));
             IamfInfo info;
             if (!readIamfInfo(r.path, info, &err)) return fail(QString::fromStdString(err));
+            QJsonArray layers;
+            for (const IamfInfo::Layer& ly : info.layers)
+                layers.append(QJsonObject{{"layout", QString::fromStdString(iamfLayoutName(ly.loudspeakerLayout))}, {"substreams", ly.substreams},
+                                          {"output_gain_db", ly.outputGainDb}});
+            QJsonObject picture;
+            if (!info.videoCodec.empty())
+                picture = QJsonObject{{"codec", QString::fromStdString(info.videoCodec)}, {"width", info.videoWidth}, {"height", info.videoHeight},
+                                      {"frames", double(info.videoFrames)}, {"seconds", info.videoSeconds}};
             QJsonArray loudness;
             for (const IamfLoudness& m : info.loudness)
                 loudness.append(QJsonObject{{"layout", QString::fromStdString(m.layout)}, {"integrated_lufs", m.integrated},
@@ -10875,7 +10923,9 @@ void McpServer::Impl::addTools() {
                       QJsonObject{{"path", path}, {"layout", QString::fromStdString(r.layout)}, {"codec", QString::fromStdString(r.codec)},
                                   {"scene_based", info.sceneBased}, {"channels", r.channels}, {"substreams", info.substreams},
                                   {"coupled", info.coupled}, {"seconds", double(r.samples) / 48000.0}, {"frames", info.frames},
-                                  {"binaural", info.headphonesMode == 1}, {"loudness", loudness}});
+                                  {"binaural", info.headphonesMode == 1}, {"loudness", loudness}, {"layers", layers},
+                                  {"codec_delay", r.codecDelay}, {"demix_modes", int(info.demixModes.size())},
+                                  {"picture", picture}});
         });
 
     add("montage_super_scale", "Super Scale a file",
@@ -12661,7 +12711,8 @@ void McpServer::Impl::addTools() {
         "its sound with it, at the new speed or with keep_pitch time-stretched); pixel_aspect replaces the file's (2 for "
         "a 2x anamorphic lens, 1.33, 1.5, 1.8, 0.9 for DV NTSC, 1 for square); alpha reads its transparency as straight, "
         "premultiplied, ignore (opaque) or invert; field_order forces progressive, upper (top field first) or lower "
-        "(bottom field first) whatever the frames are flagged; remove_pulldown undoes 2:3 pulldown (29.97 to 23.976); sdr_expand "
+        "(bottom field first) whatever the frames are flagged; remove_pulldown undoes pulldown (2:3, 2:3:3:2 or 2:2:2:4, 29.97 to "
+        "23.976; Euro pulldown, 25 to 24); sdr_expand "
         "says how SDR footage is shown in an HDR sequence. Arguments left out keep their current setting; 0 or "
         "\"file\" goes back to the file's own; reset puts everything back. Clips keep starting on the same frame and keep "
         "their timeline length (shortened where the footage no longer reaches); subclips, clip markers and transcripts "
@@ -12674,7 +12725,7 @@ void McpServer::Impl::addTools() {
             "field_order":{"type":"string","enum":["file","progressive","upper","lower"]},
             "chroma_siting":{"type":"string","enum":["file","left","center","topleft"],"description":"Where a subsampled picture's colour samples sit: file (as the file says: untagged 4:2:2 as left, untagged 4:2:0 as center), left, center or topleft"},
             "keep_pitch":{"type":"boolean","description":"A conformed sound keeps its pitch"},
-            "remove_pulldown":{"type":"string","enum":["off","auto","A","B","C","D"],"description":"29.97 or 30 frame video carrying 23.976 or 24 frame pictures with 2:3 pulldown: woven back into those frames (it then plays at 23.976 or 24, with no combed or repeated frames). auto finds the cadence from the fields, stretch by stretch (an edit made after the pulldown breaks it); A to D say which frame of the cadence the file starts on (A A, B B, B C, C D), the fields in field_order (or as the file says)"},
+            "remove_pulldown":{"type":"string","enum":["off","auto","A","B","C","D","2:3:3:2","2:2:2:4","euro"],"description":"29.97 or 30 frame video carrying 23.976 or 24 frame pictures with 2:3, 2:3:3:2 or 2:2:2:4 pulldown, or 25 frame video carrying 24 with Euro pulldown: woven back into those frames (it then plays at 23.976 or 24, with no combed or repeated frames). auto finds the cadence from the fields, stretch by stretch (an edit made after the pulldown breaks it); A to D say which frame of a 2:3 cadence the file starts on (A A, B B, B C, C D); 2:3:3:2, 2:2:2:4 and euro, that cadence starting on its first frame; the fields in field_order (or as the file says)"},
             "raw_exposure":{"type":"number","description":"Camera RAW, CinemaDNG, ProRes RAW and Magic Lantern Video: exposure in stops (-5 to 5)"},
             "raw_temperature":{"type":["number","string"],"description":"Camera RAW: the light's colour temperature in kelvin (2000 to 25000), or \"as_shot\""},
             "raw_tint":{"type":"number","description":"Camera RAW: tint, + magenta, - green (-150 to 150)"},
@@ -12731,8 +12782,10 @@ void McpServer::Impl::addTools() {
                         i.pulldown = pulldownValue(st);
                     } else if (pd.size() == 1 && pd[0] >= 'A' && pd[0] <= 'D') {
                         i.pulldown = pulldownStartingAt(pd[0].toLatin1() - 'A', i.fields.empty() ? fileTopFieldFirst(uninterpretedPath(m->path)) : i.fields != "lower");
+                    } else if (PulldownCadence c; parsePulldownCadence(pd.toStdString(), c) && c != PulldownCadence::TwoThree) {
+                        i.pulldown = pulldownStartingAt(0, i.fields.empty() ? fileTopFieldFirst(uninterpretedPath(m->path)) : i.fields != "lower", c);
                     } else {
-                        throw ArgError{"\"remove_pulldown\" is off, auto or A to D"};
+                        throw ArgError{"\"remove_pulldown\" is off, auto, A to D, 2:3:3:2, 2:2:2:4 or euro"};
                     }
                 }
                 if (a.contains("raw_exposure")) i.rawExposure = a.value("raw_exposure").toDouble();
@@ -14149,13 +14202,15 @@ void McpServer::Impl::addTools() {
     add("montage_export_dcp", "Export a DCP",
         "Make a Digital Cinema Package of the active sequence for cinemas and festivals: SMPTE (Bv2.1), 2K or 4K JPEG 2000 "
         "pictures in DCI X'Y'Z' in the Flat, Scope or full container (the frame fitted on black), both eyes of a "
-        "stereoscopic sequence with `stereo` (2K), 24-bit 48 kHz sound in "
+        "stereoscopic sequence with `stereo` (2K or 4K), 24-bit 48 kHz sound in "
         "5.1 (7.1 DS from a 7.1 sequence; a stereo mix on left and right), a composition playlist, packing list with "
         "hashes and asset map, in a folder under `folder` named by the Digital Cinema Naming Convention. 23.976 plays at "
         "24. `subtitles` names a caption track to send as SMPTE subtitles (or closed captions, or burned in). `encrypt` "
         "encrypts the track files and keeps their keys in a DKDM, from which montage_make_kdm makes KDMs for cinemas. "
         "The package is checked when done (as montage_verify_dcp); returns its name, folder, anything the check found and "
-        "what Bv2.1 advises, and the sound's Leq(M) (a trailer or teaser over 85, or an advertisement over 82, is a problem).",
+        "what Bv2.1 advises, and the sound's Leq(M) (a trailer or teaser over 85, or an advertisement over 82, is a problem). "
+        "`standard` interop makes the older Interop package instead (24, 25 or 48 fps, unencrypted, no IAB; subtitles as "
+        "XML with their font) for servers and festivals that ask for it.",
         R"json({"type":"object","properties":{"project":{"type":"string"},"folder":{"type":"string","description":"Where to make the DCP folder"},
             "title":{"type":"string"},"kind":{"type":"string","enum":["feature","short","trailer","teaser","advertisement","test","rating","psa"],"default":"feature"},
             "container":{"type":"string","enum":["flat","scope","full"],"description":"Default: Scope for sequences 2:1 or wider, else Flat"},
@@ -14164,7 +14219,8 @@ void McpServer::Impl::addTools() {
             "issuer":{"type":"string"},"studio":{"type":"string"},"facility":{"type":"string"},
             "in_out":{"type":"boolean","default":false,"description":"Only In to Out"},
             "resolution":{"type":"string","enum":["2k","4k"],"default":"2k"},
-            "stereo":{"type":"boolean","default":false,"description":"Stereoscopic 3D: both eyes (the sequence must be stereoscopic; 2K)"},
+            "stereo":{"type":"boolean","default":false,"description":"Stereoscopic 3D: both eyes (the sequence must be stereoscopic; 2K or 4K)"},
+            "standard":{"type":"string","enum":["smpte","interop"],"default":"smpte","description":"SMPTE, or the older Interop packaging"},
             "subtitles":{"type":"string","description":"A caption track, by name or language, to go with it"},
             "subtitles_as":{"type":"string","enum":["subtitles","closed_captions","burn_in"],"default":"subtitles"},
             "subtitle_language":{"type":"string","description":"RFC 5646; default: the caption track's"},
@@ -14182,6 +14238,8 @@ void McpServer::Impl::addTools() {
             st.stereo = a.value("stereo").toBool();
             st.encrypt = a.value("encrypt").toBool();
             st.immersive = a.value("iab").toBool();
+            st.standard = str(a, "standard", "smpte").toStdString();
+            if (st.standard != "smpte" && st.standard != "interop") throw ArgError{"\"standard\" is smpte or interop"};
             const QString as = str(a, "subtitles_as", "subtitles");
             if (as != QLatin1String("subtitles") && as != QLatin1String("closed_captions") && as != QLatin1String("burn_in"))
                 throw ArgError{"subtitles_as is subtitles, closed_captions or burn_in"};
@@ -14240,6 +14298,7 @@ void McpServer::Impl::addTools() {
                                   {"width", r.width}, {"height", r.height}, {"channels", r.channels},
                                   {"dci_profile", r.cinemaProfile}, {"stereo", r.stereo}, {"encrypted", r.encrypted},
                                   {"signed", r.signedPackage}, {"subtitles", r.subtitleCount},
+                                  {"standard", r.interop ? QStringLiteral("interop") : QStringLiteral("smpte")},
                                   {"dkdm", r.dkdm.empty() ? QJsonValue() : QJsonValue(QString::fromStdString(r.dkdm))},
                                   {"leqm", std::round(r.leqm * 10) / 10},
                                   {"leqm_limit", r.leqmLimit > 0 ? QJsonValue(r.leqmLimit) : QJsonValue()},
@@ -14384,8 +14443,13 @@ void McpServer::Impl::addTools() {
         "with mastering display metadata), 24-bit 48 kHz sound in stereo, 5.1 or 7.1 DS with multichannel labels, a "
         "composition playlist with the essence descriptors, packing list with hashes and asset map, in a new folder under "
         "`folder`. The package is checked when done (as montage_verify_imf). `htj2k` codes the pictures as High-Throughput "
-        "JPEG 2000 instead (ST 2067-21:2023, lossless), far faster to code and decode; the 2026 edition takes pictures to "
-        "8192 x 6224 (`size` 8k: 7680 x 4320) in its 8K profiles. With it the sequence's markers (`events`, on by default; "
+        "JPEG 2000 instead (ST 2067-21:2023), far faster to code and decode: lossless, or with `lossless` false lossy within "
+        "`megabits_per_second` (each frame's quantisation searched for until it fills 92 to 100 % of its share of the "
+        "rate). `segments_at_chapters` or `segment_starts` makes the composition in several segments (reels or acts), every "
+        "track cut where each starts (at 29.97 and 59.94 a multiple of five frames from the first); `replace_segment` with "
+        "`supplement_of` makes a supplemental that replaces that segment of the earlier composition with its new version "
+        "(the active sequence holding the whole programme), the other segments playing the earlier files. The 2026 edition "
+        "takes pictures to 8192 x 6224 (`size` 8k: 7680 x 4320) in its 8K profiles. With it the sequence's markers (`events`, on by default; "
         "Application #2E to the 2026 edition only) go in as event-based metadata (ST 2067-206: a Simple Scheme timed events track related to "
         "the picture), each with its frame, duration, name, comment, colour and kind, and come back as markers when the "
         "package is imported; a supplemental carries only the events that changed. Versions: `sounds` makes a sound "
@@ -14435,19 +14499,33 @@ void McpServer::Impl::addTools() {
             "segmented_fields":{"type":"boolean","default":false,"description":"With fields: both fields the halves of one picture (PsF), as a progressive programme delivered interlaced"},
             "ycbcr444":{"type":"boolean","default":false,"description":"Application ProRes: 4444 described as Y'CbCr 4:4:4, not R'G'B'"},
             "full_range":{"type":"boolean","default":false,"description":"Application ProRes: 4:4:4 R'G'B' over the full range (QE.2)"},
-            "graded":{"type":"boolean","default":true,"description":"Application #5: with the grade (false: the shots before it)"},
+            "graded":{"type":"boolean","default":true,"description":"Application #5: with the grade (false: the shots before it, rendered scene-referred so camera RAW and other scene footage keep their light above white)"},
             "target_frames":{"type":"array","items":{"type":"integer","minimum":0},"description":"Application #5: sequence frames to add as delivered reference stills"},
             "iab":{"type":"boolean","default":false,"description":"Immersive sound as well: the programme's beds and objects as an IABSequence (ST 2067-201) in `language`"},
             "sadm":{"type":"boolean","default":false,"description":"Immersive sound as S-ADM: the same beds and objects as a Metadata-Guided Audio track file with an S-ADM frame each edit unit (ITU-R BS.2125), an MGASADMSignalSequence (ST 2067-203)"},
             "adm":{"type":"boolean","default":false,"description":"Immersive sound as ADM: the same beds and objects as an ADM audio track file, the sound with its axml and chna (ST 2067-204, ST 2131), an ADMAudioSequence"},
             "farm":{"type":"string","description":"A render farm folder: send the package (Application #2E, not supplemental) there instead of making it now, in `segments` (each node codes its share of the pictures, one wraps them with the sound and the rest); returns the join's job id. `folder` is where the nodes make it (each maps paths to its own)"},
-            "segments":{"type":"integer","minimum":1,"maximum":256,"default":4,"description":"With farm: how many shares of the pictures"}},
+            "segments":{"type":"integer","minimum":1,"maximum":256,"default":4,"description":"With farm: how many shares of the pictures"},
+            "segments_at_chapters":{"type":"boolean","default":false,"description":"The composition in segments (reels or acts), each starting at a chapter marker (named after it)"},
+            "segment_starts":{"type":"array","description":"The composition in segments starting at these sequence frames (within what is exported)","items":{"type":"object","properties":{
+                "frame":{"type":"integer","minimum":0},"name":{"type":"string","description":"The segment's annotation"}},"required":["frame"]}},
+            "replace_segment":{"type":"integer","minimum":1,"description":"With supplement_of: replace this segment of the earlier composition (1 the first) with its new version; the sequence holds the whole programme"}},
             "required":["project","folder"]})json",
         false, [this](const QJsonObject& a) {
             Loaded l = open(a);
             const Sequence& s = l.seq();
             if (s.duration() == 0) return fail("The sequence is empty");
             ImfSettings st;
+            st.segmentsAtChapters = a.value("segments_at_chapters").toBool();
+            for (const QJsonValue& v : a.value("segment_starts").toArray()) {
+                const QJsonObject o = v.toObject();
+                if (!wholeJsonNumber(o.value("frame")) || o.value("frame").toDouble() < 0) throw ArgError{"Each of segment_starts has a whole \"frame\""};
+                st.segments.push_back({FrameTime(o.value("frame").toDouble()), str(o, "name").toStdString()});
+            }
+            if (a.contains("replace_segment")) {
+                if (!wholeJsonNumber(a.value("replace_segment")) || a.value("replace_segment").toDouble() < 1) throw ArgError{"\"replace_segment\" is 1 or more"};
+                st.replaceSegment = int(a.value("replace_segment").toDouble());
+            }
             st.title = str(a, "title", QFileInfo(need(a, "project")).completeBaseName()).toStdString();
             st.kind = str(a, "kind", a.value("application").toString() == "dpp_prores" ? "programme" : "feature").toStdString();
             st.colour = str(a, "colour").toStdString();
@@ -14547,6 +14625,10 @@ void McpServer::Impl::addTools() {
             out["advice"] = advised;
             if (r.supplemental) out["carried_event_tracks"] = r.carriedEventTracks, out["left_event_tracks"] = r.leftEventTracks;
             if (r.application == 2) out["edition"] = r.edition;
+            QJsonArray starts;
+            for (int64_t k : r.segmentStarts) starts.append(double(k));
+            out["segment_starts"] = starts;
+            if (r.replacedSegment) out["replaced_segment"] = r.replacedSegment;
             if (r.application == 45 || r.application == 59) {
                 out["application"] = r.application == 45 ? "prores" : "dpp_prores";
                 out["prores_profile"] = QString::fromStdString(r.prores);
@@ -14639,7 +14721,8 @@ void McpServer::Impl::addTools() {
         "Render the active sequence (or its in-out range) to a file with an export preset (default \"H.264 - High Quality\"), "
         "optionally normalising the mix's loudness for where it is going. Broadcast deliveries: the XDCAM HD422, AVC-Intra 100 "
         "and DNxHR MXF presets write MXF OP1a with each sound channel a mono track; start_timecode sets the file's timecode. "
-        "rate_change delivers it at another frame rate: 2:3 pulldown, a PAL speed change or a standards conversion. "
+        "rate_change delivers it at another frame rate: pulldown (2:3, 2:3:3:2, 2:2:2:4 or Euro), a PAL speed change or a "
+        "standards conversion. "
         "Smart rendering: where the preset codes video as the footage is (ProRes, DNxHR; H.264, HEVC and XDCAM HD422 a GOP "
         "at a time), untouched pictures are copied from the source; the result's copied_frames says how many.",
         R"json({"type":"object","properties":{"project":{"type":"string","description":"The project (not with streaming.live)"},"output":{"type":"string"},
@@ -14684,12 +14767,13 @@ void McpServer::Impl::addTools() {
             "audio_name":{"type":"string","description":"The mix stream's title"},"audio_language":{"type":"string","description":"The mix stream's language (ISO 639-1)"},
             "start_timecode":{"type":"string","description":"The file's starting timecode (MXF and MOV), e.g. 10:00:00:00 as broadcasters ask"},
             "mono_tracks":{"type":"integer","description":"Write the mix (then each audio stream) as mono tracks, padded with silence to this many, as broadcast MXF takes it; the MXF presets set 8, 4 or 2"},
-            "interlaced":{"type":"boolean","default":false,"description":"Code the video as interlaced fields, top first, as 1080i deliveries ask: MPEG-2, AVC-Intra, ProRes; each field rendered at its own moment"},
+            "interlaced":{"type":"boolean","default":false,"description":"Code the video as interlaced fields, top first (or bottom_field_first), as 1080i deliveries ask: MPEG-2, AVC-Intra, ProRes; each field rendered at its own moment"},
+            "bottom_field_first":{"type":"boolean","default":false,"description":"With interlaced, or pulldown into fields: the bottom field first (each picture's first field in its odd lines), the file and frames flagged so, as DV and most 480i and 576i video is"},
             "segmented_fields":{"type":"boolean","default":false,"description":"With interlaced: both fields the halves of one picture (PsF), as a progressive programme delivered interlaced"},
             "bits":{"type":"integer","enum":[10,12],"description":"ProRes 4444 and 4444 XQ: 12 bits a sample (the presets' depth) or 10"},
-            "rate_change":{"type":"string","enum":["none","pulldown","speed","convert"],"default":"none","description":"Deliver at another frame rate: pulldown (a 23.976 or 24 sequence with 2:3 or 2:2:2:4 pulldown, into fields at 29.97 or 30, coded interlaced: MPEG-2, AVC-Intra or H.264, ProRes, FFV1; or as repeated frames at 59.94 or 60); speed (each frame shown once at frame_rate, the programme faster or slower, as PAL's 25 from 24 is 4 % shorter, its sound sped with it, captions and markers with it); convert (a standards conversion to frame_rate, keeping its length: each new frame made from the two nearest by optical flow, or RIFE where installed, never blended across a cut)"},
-            "frame_rate":{"type":["number","string"],"description":"With rate_change: the rate delivered (23.976, 24, 25, 29.97, 30, 50, 59.94, 60...); pulldown's default is 29.97 (30 from 24)"},
-            "pulldown_cadence":{"type":"string","enum":["2:3","2:2:2:4"],"default":"2:3","description":"With pulldown: 2:3 (A A, B B, B C, C D, D D) or 2:2:2:4 (no frame of mixed fields)"},
+            "rate_change":{"type":"string","enum":["none","pulldown","speed","convert"],"default":"none","description":"Deliver at another frame rate: pulldown (a 23.976 or 24 sequence with 2:3, 2:3:3:2 or 2:2:2:4 pulldown, into fields at 29.97 or 30, coded interlaced: MPEG-2, AVC-Intra or H.264, ProRes, FFV1; or as repeated frames at 59.94 or 60; a 24 one with Euro pulldown, into fields at 25 or repeated frames at 50, its length kept); speed (each frame shown once at frame_rate, the programme faster or slower, as PAL's 25 from 24 is 4 % shorter, its sound sped with it, captions and markers with it); convert (a standards conversion to frame_rate, keeping its length: each new frame made from the two nearest by optical flow, or RIFE where installed, never blended across a cut)"},
+            "frame_rate":{"type":["number","string"],"description":"With rate_change: the rate delivered (23.976, 24, 25, 29.97, 30, 50, 59.94, 60...); pulldown's default is 29.97 (30 from 24; with euro, 25)"},
+            "pulldown_cadence":{"type":"string","enum":["2:3","2:3:3:2","2:2:2:4","euro"],"default":"2:3","description":"With pulldown: 2:3 (A A, B B, B C, C D, D D), 2:3:3:2 (A A, B B, B C, C C, D D: one frame of mixed fields), 2:2:2:4 (no frame of mixed fields), or euro (24 as 25: two fields a picture, every twelfth three)"},
             "keep_pitch":{"type":"boolean","default":true,"description":"With speed: the sound keeps its pitch (time-stretched); false plays it faster and higher (varispeed), as a telecine's PAL speed-up"},
             "mxf_delivery":{"type":"string","enum":["op1a","rdd9","as11-dpp","as11-x2","as11-x8"],"default":"op1a","description":"Broadcast MXF by the book (rewrapped with the EBU's bmx): rdd9 = RDD 9 (the MPEG-2 HD 4:2:2 MXF preset); AS-11 with its descriptive metadata and parts: as11-dpp (UK DPP HD: the AVC-Intra 100 preset at 25 fps, coded 1080i25), as11-x2 (AVC-Intra HD), as11-x8 (MPEG-2 HD 4:2:2 in RDD 9, the NABA's)"},
             "as11":{"type":"object","additionalProperties":{"type":["string","number","boolean"]},"description":"AS-11 metadata by the names AS-11 gives them: core (SeriesTitle, ProgrammeTitle, EpisodeTitleNumber, ShimName, ShimVersion, AudioTrackLayout, PrimaryAudioLanguage, ClosedCaptionsPresent/Type/Language) and UK DPP (ProductionNumber, Synopsis, Originator, CopyrightYear, Distributor, PSEPass, SecondaryAudioLanguage, LineUpStart, IdentClockStart, CompletionDate, ContactEmail, ContactTelephoneNumber...). Unset ones come from the sequence: its name, languages, captions; line-up and clock from markers named Line-up and Clock, parts from markers with a duration named Part ..."},
@@ -14820,6 +14904,7 @@ void McpServer::Impl::addTools() {
                 throw ArgError{"\"two_pass\" is for H.264 and H.265 (software) with a \"bitrate\""};
             st.interlaced = a.value("interlaced").toBool(st.interlaced);
             st.segmentedFields = a.value("segmented_fields").toBool(st.segmentedFields);
+            st.bottomFieldFirst = a.value("bottom_field_first").toBool(st.bottomFieldFirst);
             if (a.contains("bits")) {
                 const int bits = a.value("bits").toInt();
                 if (bits != 10 && bits != 12) throw ArgError{"\"bits\" is 10 or 12"};
@@ -17182,22 +17267,33 @@ void McpServer::Impl::addTools() {
         "their custom columns as metadata, its sequences as an AAF of them would come in, the first opened; Media "
         "Composer's MXF media found by mob ID under any \"Avid MediaFiles\" folder), or an IMF package (its folder, asset map or a composition playlist: the "
         "pictures, each sound track by language and kind with the first programme heard, the timed text as caption "
-        "tracks; a supplemental's track files found in the packages beside it).",
+        "tracks, immersive sound (ADM, S-ADM or IAB) as a track for each bed speaker and object; a supplemental's track "
+        "files found in the packages beside it).",
         R"json({"type":"object","properties":{"input":{"type":"string"},"project":{"type":"string","description":"The .montage file to write"},
-            "fps":{"type":"number","description":"Frame rate for an EDL (default 30)"}},"required":["input","project"]})json",
+            "fps":{"type":"number","description":"Frame rate for an EDL (default 30)"},
+            "programme":{"type":"string","description":"An IMF package's ADM or S-ADM sound: the programme to bring in (its audioProgrammeID; default the first). The result lists them all under adm_programmes"}},
+            "required":["input","project"]})json",
         false, [](const QJsonObject& a) {
             std::string in = absolute(need(a, "input")).toStdString();
             const MediaProber prober = [](const std::string& file, MediaItem& m) { return probeMedia(file, m, nullptr); };
             if (isImfPackage(in)) {
                 Loaded l;
                 l.path = absolute(need(a, "project"));
-                const ImportResult r = importImf(l.project, in, prober);
+                const std::vector<std::pair<std::string, std::string>> programmes = imfAdmProgrammes(in);
+                const std::string programme = str(a, "programme").toStdString();
+                if (!programme.empty() && std::none_of(programmes.begin(), programmes.end(), [&](const auto& pr) { return pr.first == programme; }))
+                    throw ArgError{QStringLiteral("The package's immersive sound has no programme %1").arg(QString::fromStdString(programme))};
+                const ImportResult r = importImf(l.project, in, prober, programme);
                 if (!r.ok) return fail(QString::fromStdString(r.error));
                 save(l);
                 QString note = QStringLiteral("Opened the IMF composition as %1 in %2").arg(QString::fromStdString(l.seq().name), l.path);
                 for (const auto& o : r.offline) note += "\nOffline: " + QString::fromStdString(o);
                 for (const auto& w : r.warnings) note += "\nWarning: " + QString::fromStdString(w);
-                return ok(note, projectJson(l.project));
+                QJsonObject out = projectJson(l.project);
+                QJsonArray listed;
+                for (const auto& [id, name] : programmes) listed.append(QJsonObject{{"id", QString::fromStdString(id)}, {"name", QString::fromStdString(name)}});
+                out["adm_programmes"] = listed;
+                return ok(note, out);
             }
             if (std::filesystem::is_directory(in)) in += "/Info.fcpxml";
             std::ifstream f(in, std::ios::binary);

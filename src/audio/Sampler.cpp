@@ -349,6 +349,8 @@ KitPtr kitFor(const KitPtr& kit, Id output) {
     if (!kit) return nullptr;
     auto part = std::make_shared<Kit>();
     part->sampleRate = kit->sampleRate;
+    part->clock = kit->clock;
+    part->bpm = kit->bpm;
     for (const Kit::Slot& sl : kit->pads)
         if (sl.settings.output == output && sl.settings.key >= 0 && sl.settings.key < 128) {
             part->pads.push_back(sl);
@@ -361,6 +363,8 @@ KitPtr loadKit(const SamplerSettings& settings, int sampleRate, std::vector<std:
                const StreamOptions& stream) {
     auto kit = std::make_shared<Kit>();
     kit->sampleRate = sampleRate;
+    kit->clock = settings.clock;
+    kit->bpm = std::clamp(settings.bpm, 1.0, 999.0);
     const int64_t streamOver = stream.longerThan > 0 ? int64_t(stream.longerThan * sampleRate) : -1;
     const int64_t headFrames = std::max<int64_t>(1024, int64_t(stream.headSeconds * sampleRate));
     for (const SamplerSlot& sl : settings.pads) {
@@ -527,6 +531,7 @@ Engine::Engine(int sampleRate) : rate_(std::max(1, sampleRate)), chokeLen_(std::
     robinTurns_.reserve(kRobinCapacity);
     queued_.reserve(kEventCapacity);
     due_.reserve(kEventCapacity);
+    held_.reserve(kEventCapacity);
     retired_.reserve(4);
 }
 
@@ -590,6 +595,92 @@ void Engine::noteOff(int key, int64_t at, uint64_t id) {
     queued_.push_back({false, key, 0, at, 0, order_++, id});
 }
 
+void Engine::clockPulse(int64_t at) {
+    std::lock_guard<std::mutex> lock(eventMutex_);
+    if (queued_.size() + 256 >= kEventCapacity) return;
+    Event e{true, 0, 0, at, 0, order_++, 0};
+    e.clock = 1;
+    queued_.push_back(e);
+}
+
+void Engine::clockStart(int64_t at) {
+    std::lock_guard<std::mutex> lock(eventMutex_);
+    if (queued_.size() + 256 >= kEventCapacity) return;
+    Event e{true, 0, 0, at, 0, order_++, 0};
+    e.clock = 2;
+    queued_.push_back(e);
+}
+
+int64_t Engine::onBeat(int64_t at, double beats) const {
+    if (beats <= 0 || !kit_) return at;
+    if (kit_->clock == "tempo") {
+        const double len = double(rate_) * 60.0 / kit_->bpm * beats;
+        const int64_t origin = tempoOrigin_.load(std::memory_order_relaxed);
+        const double k = std::ceil((double(at - origin) - 0.5) / len);
+        return std::max(at, origin + int64_t(std::llround(k * len)));
+    }
+    if (kit_->clock == "midi" && pulses_ >= 0) {
+        // (a beat is 24 pulses: the next pulse whose number is a multiple of the slot's, placed by the period)
+        const int64_t unit = std::max<int64_t>(1, std::llround(24 * beats));
+        if (pulses_ % unit == 0 && at <= pulseAt_) return pulseAt_;
+        if (period_ <= 0) return at;  // (one pulse so far: where the next falls is not known)
+        int64_t m = (pulses_ / unit + 1) * unit;
+        double t = double(pulseAt_) + double(m - pulses_) * period_;
+        // (a clock that has stopped, past a second without pulses: as hit)
+        if (double(at - pulseAt_) > double(rate_)) return at;
+        while (t < double(at) - 0.5) t += double(unit) * period_;
+        return std::max(at, int64_t(std::llround(t)));
+    }
+    return at;
+}
+
+void Engine::handle(const Event& e, int64_t now) {
+    if (e.clock == 2) {
+        pulses_ = -1, period_ = 0;
+        return;
+    }
+    if (e.clock == 1) {
+        if (pulses_ >= 0 && now > pulseAt_) {
+            const double dt = double(now - pulseAt_);
+            // (the period followed smoothly, so one late pulse barely moves the beats; a new tempo within a few)
+            period_ = period_ <= 0 || std::abs(dt - period_) > period_ * 0.5 ? dt : period_ + (dt - period_) * 0.25;
+        }
+        pulseAt_ = now;
+        ++pulses_;
+        return;
+    }
+    const Kit::Slot* slot = kit_ ? kit_->slot(e.key) : nullptr;
+    if (e.on) {
+        // A following slot's note waits for its beat.
+        if (slot && slot->settings.syncBeats > 0 && !e.held) {
+            const int64_t t = onBeat(now, slot->settings.syncBeats);
+            if (t > now && held_.size() < held_.capacity()) {
+                Event w = e;
+                w.at = t;
+                w.held = true;
+                held_.insert(std::upper_bound(held_.begin(), held_.end(), w,
+                                              [](const Event& a, const Event& b) { return a.at != b.at ? a.at < b.at : a.order < b.order; }),
+                             w);
+                return;
+            }
+        }
+        startVoice(e, kit_);
+        return;
+    }
+    // A key let go before its note's beat: the note's end waits with it.
+    for (auto it = held_.rbegin(); it != held_.rend(); ++it)
+        if (it->on && it->key == e.key && (!e.id || it->id == e.id) && held_.size() < held_.capacity()) {
+            Event w = e;
+            w.at = it->at;
+            w.held = true;
+            held_.insert(std::upper_bound(held_.begin(), held_.end(), w,
+                                          [](const Event& a, const Event& b) { return a.at != b.at ? a.at < b.at : a.order < b.order; }),
+                         w);
+            return;
+        }
+    release(e.key, e.id);
+}
+
 void Engine::allNotesOff() {
     std::lock_guard<std::mutex> lock(eventMutex_);
     if (queued_.size() + 128 > kEventCapacity)  // (full: the notes waiting are let go, as all of them end anyway)
@@ -648,6 +739,7 @@ void Engine::startVoice(const Event& e, const KitPtr& kit) {
     v.id = e.id;
     v.choke = st.choke;
     v.output = st.output;
+    v.device = st.deviceOutput;
     v.oneShot = st.oneShot;
     v.step = pitch != 0 ? std::pow(2.0, pitch / 12.0) : 1.0;
     v.gain = float(std::pow(10.0, (st.gainDb + level) / 20.0) * velocity / 127.0);
@@ -696,12 +788,19 @@ void Engine::renderVoices(float* own, int offset, int frames) {
     for (Voice& v : voices_) {
         // Where it is heard: its slot's send, when the render has one for that track.
         float* out = own;
-        if (v.output)
+        if (v.device) {
             for (int k = 0; k < sendCount_; ++k)
-                if (sends_[k].output == v.output && sends_[k].out) {
+                if (sends_[k].device == v.device && sends_[k].out) {
                     out = sends_[k].out;
                     break;
                 }
+        } else if (v.output) {
+            for (int k = 0; k < sendCount_; ++k)
+                if (sends_[k].output == v.output && !sends_[k].device && sends_[k].out) {
+                    out = sends_[k].out;
+                    break;
+                }
+        }
         out += size_t(offset) * 2;
         const Kit::Sound& s = *v.sound;
         const float* src = s.buffer->samples.data();
@@ -791,7 +890,7 @@ void Engine::render(int64_t start, int frames, float* out, const Send* sends, in
     if (std::unique_lock<std::mutex> lock(eventMutex_, std::try_to_lock); lock.owns_lock()) {
         if (resetPending_) {
             for (Voice& v : voices_) letGo(v);
-            voices_.clear(), due_.clear(), robinKeys_.clear(), robinTurns_.clear();
+            voices_.clear(), due_.clear(), held_.clear(), robinKeys_.clear(), robinTurns_.clear();
             resetPending_ = false;
         }
         if (due_.empty()) std::swap(due_, queued_);  // (buffers traded, not copied)
@@ -802,7 +901,7 @@ void Engine::render(int64_t start, int frames, float* out, const Send* sends, in
             queued_.erase(queued_.begin(), queued_.begin() + std::ptrdiff_t(n));
         }
     }
-    if (due_.empty() && voices_.empty()) return;  // (silent: nothing to do)
+    if (due_.empty() && voices_.empty() && held_.empty()) return;  // (silent: nothing to do)
     // In time order (as played, for notes at the same sample; `order` makes it total, so no stable sort's buffer).
     std::sort(due_.begin(), due_.end(), [&](const Event& a, const Event& b) {
         const int64_t ta = a.at < 0 ? start : std::max(a.at, start), tb = b.at < 0 ? start : std::max(b.at, start);
@@ -813,12 +912,23 @@ void Engine::render(int64_t start, int frames, float* out, const Send* sends, in
     int done = 0;
     size_t used = 0;
     while (done < frames) {
-        while (used < due_.size() && dueAt(due_[used]) <= start + done) {
-            const Event& e = due_[used++];
-            if (e.on) startVoice(e, kit_);
-            else release(e.key, e.id);
+        // (the notes due and those that waited for their beat, in time order; a note put off joins the waiting)
+        for (;;) {
+            const int64_t now = start + done;
+            const bool queuedDue = used < due_.size() && dueAt(due_[used]) <= now;
+            const bool heldDue = !held_.empty() && std::max(held_.front().at, start) <= now;
+            if (!queuedDue && !heldDue) break;
+            const int64_t th = heldDue ? std::max(held_.front().at, start) : 0, tq = queuedDue ? dueAt(due_[used]) : 0;
+            if (heldDue && (!queuedDue || th < tq || (th == tq && held_.front().order < due_[used].order))) {
+                const Event e = held_.front();
+                held_.erase(held_.begin());  // (taken out before it is handled, which may hold more)
+                handle(e, now);
+            } else {
+                handle(due_[used++], now);
+            }
         }
-        const int64_t next = used < due_.size() ? std::min(dueAt(due_[used]), end) : end;
+        int64_t next = used < due_.size() ? std::min(dueAt(due_[used]), end) : end;
+        if (!held_.empty()) next = std::min(next, std::max(held_.front().at, start + done + 1));
         renderVoices(out, done, int(next - start - done));
         done = int(next - start);
     }

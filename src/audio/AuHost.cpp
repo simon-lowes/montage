@@ -1,5 +1,7 @@
 // Audio Unit hosting on macOS, through the AudioComponent (AUv2) API that
 // every Audio Unit answers, including AUv3 extensions bridged by the system.
+// A unit with a second input bus takes it as its key (sidechain), as Audio Unit
+// hosts give a dynamics unit's key: fed what setSidechain() gives, else silence.
 #include <AudioToolbox/AudioToolbox.h>
 #include <CoreFoundation/CoreFoundation.h>
 
@@ -72,15 +74,7 @@ public:
         // Stereo in and out if the unit takes it, else mono.
         channels_ = 0;
         for (UInt32 ch : {2u, 1u}) {
-            AudioStreamBasicDescription f{};
-            f.mSampleRate = sampleRate;
-            f.mFormatID = kAudioFormatLinearPCM;
-            f.mFormatFlags = kAudioFormatFlagsNativeFloatPacked | kAudioFormatFlagIsNonInterleaved;
-            f.mBytesPerPacket = 4;
-            f.mFramesPerPacket = 1;
-            f.mBytesPerFrame = 4;
-            f.mChannelsPerFrame = ch;
-            f.mBitsPerChannel = 32;
+            AudioStreamBasicDescription f = floatFormat(sampleRate, ch);
             if (AudioUnitSetProperty(unit_, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Input, 0, &f, sizeof f) == noErr &&
                 AudioUnitSetProperty(unit_, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Output, 0, &f, sizeof f) == noErr) {
                 channels_ = int(ch);
@@ -88,6 +82,23 @@ public:
             }
         }
         if (!channels_) return false;
+        // A second input bus is the key: stereo if the unit takes it, else mono.
+        keyChannels_ = 0;
+        UInt32 buses = 1, busesSize = sizeof buses;
+        if (AudioUnitGetProperty(unit_, kAudioUnitProperty_ElementCount, kAudioUnitScope_Input, 0, &buses, &busesSize) == noErr &&
+            buses >= 2) {
+            for (UInt32 ch : {2u, 1u}) {
+                AudioStreamBasicDescription f = floatFormat(sampleRate, ch);
+                if (AudioUnitSetProperty(unit_, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Input, 1, &f, sizeof f) == noErr) {
+                    keyChannels_ = int(ch);
+                    break;
+                }
+            }
+            AURenderCallbackStruct key{&AuInstance::pullKey, this};
+            if (keyChannels_ &&
+                AudioUnitSetProperty(unit_, kAudioUnitProperty_SetRenderCallback, kAudioUnitScope_Input, 1, &key, sizeof key) != noErr)
+                keyChannels_ = 0;
+        }
         UInt32 maxSlice = UInt32(maxFrames_);
         AudioUnitSetProperty(unit_, kAudioUnitProperty_MaximumFramesPerSlice, kAudioUnitScope_Global, 0, &maxSlice,
                              sizeof maxSlice);
@@ -98,6 +109,7 @@ public:
         initialized_ = true;
         in_.assign(size_t(channels_) * size_t(maxFrames_), 0.0f);
         out_.assign(size_t(channels_) * size_t(maxFrames_), 0.0f);
+        keyIn_.assign(size_t(keyChannels_) * size_t(maxFrames_), 0.0f);
         abl_.resize(sizeof(AudioBufferList) + sizeof(AudioBuffer) * size_t(channels_));
         return true;
     }
@@ -112,6 +124,18 @@ public:
                     for (int i = 0; i < n; ++i) dst[i] = 0.5f * (channels[0][offset + i] + channels[1][offset + i]);
                 } else {
                     std::memcpy(dst, channels[std::min(c, numChannels - 1)] + offset, size_t(n) * sizeof(float));
+                }
+            }
+            // The key for this slice: what was given (a stereo key to a mono bus as its mid, a mono key to both
+            // sides), else silence.
+            for (int c = 0; c < keyChannels_; ++c) {
+                float* dst = &keyIn_[size_t(c) * size_t(maxFrames_)];
+                if (keyCount_ <= 0 || !key_) {
+                    std::fill(dst, dst + n, 0.0f);
+                } else if (keyChannels_ == 1 && keyCount_ >= 2) {
+                    for (int i = 0; i < n; ++i) dst[i] = 0.5f * (key_[0][offset + i] + key_[1][offset + i]);
+                } else {
+                    std::memcpy(dst, key_[std::min(c, keyCount_ - 1)] + offset, size_t(n) * sizeof(float));
                 }
             }
             pullFrames_ = n;
@@ -134,6 +158,13 @@ public:
                 std::memcpy(channels[c] + offset, src, size_t(n) * sizeof(float));
             }
         }
+    }
+
+    bool hasSidechain() override { return keyChannels_ > 0; }
+    // (Read during the next process() only.)
+    void setSidechain(const float* const* channels, int numChannels) override {
+        key_ = channels;
+        keyCount_ = channels ? numChannels : 0;
     }
 
     std::vector<ParamInfo> parameters() override {
@@ -216,13 +247,34 @@ public:
     }
 
 private:
-    // The unit pulls its input through this callback during AudioUnitRender.
+    static AudioStreamBasicDescription floatFormat(double sampleRate, UInt32 channels) {
+        AudioStreamBasicDescription f{};
+        f.mSampleRate = sampleRate;
+        f.mFormatID = kAudioFormatLinearPCM;
+        f.mFormatFlags = kAudioFormatFlagsNativeFloatPacked | kAudioFormatFlagIsNonInterleaved;
+        f.mBytesPerPacket = 4;
+        f.mFramesPerPacket = 1;
+        f.mBytesPerFrame = 4;
+        f.mChannelsPerFrame = channels;
+        f.mBitsPerChannel = 32;
+        return f;
+    }
+
+    // The unit pulls its input through this callback during AudioUnitRender (bus 0), and its key through pullKey (bus 1).
     static OSStatus pullInput(void* ref, AudioUnitRenderActionFlags*, const AudioTimeStamp*, UInt32, UInt32 frames,
                               AudioBufferList* io) {
         auto* self = static_cast<AuInstance*>(ref);
-        const UInt32 n = std::min<UInt32>(frames, UInt32(self->pullFrames_));
+        return self->hand(self->in_, self->channels_, frames, io);
+    }
+    static OSStatus pullKey(void* ref, AudioUnitRenderActionFlags*, const AudioTimeStamp*, UInt32, UInt32 frames, AudioBufferList* io) {
+        auto* self = static_cast<AuInstance*>(ref);
+        return self->hand(self->keyIn_, self->keyChannels_, frames, io);
+    }
+    OSStatus hand(std::vector<float>& from, int channels, UInt32 frames, AudioBufferList* io) {
+        if (channels <= 0) return kAudioUnitErr_NoConnection;
+        const UInt32 n = std::min<UInt32>(frames, UInt32(pullFrames_));
         for (UInt32 b = 0; b < io->mNumberBuffers; ++b) {
-            float* src = &self->in_[size_t(std::min<int>(int(b), self->channels_ - 1)) * size_t(self->maxFrames_)];
+            float* src = &from[size_t(std::min<int>(int(b), channels - 1)) * size_t(maxFrames_)];
             if (!io->mBuffers[b].mData) {
                 io->mBuffers[b].mData = src;  // the unit asked for our buffer
             } else {
@@ -239,9 +291,12 @@ private:
     double sampleRate_ = 48000;
     int maxFrames_ = 1024;
     int channels_ = 2;
+    int keyChannels_ = 0;  // the key bus's channels (0: the unit has none)
+    const float* const* key_ = nullptr;
+    int keyCount_ = 0;
     int pullFrames_ = 0;
     Float64 sampleTime_ = 0;
-    std::vector<float> in_, out_;
+    std::vector<float> in_, out_, keyIn_;
     std::vector<char> abl_;
 };
 

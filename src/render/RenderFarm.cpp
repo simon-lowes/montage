@@ -224,6 +224,7 @@ void visitSettings(S& s, V& v) {
     v("startTimecode", s.startTimecode);
     v("extraCaptions", s.extraCaptions);
     v("interlaced", s.interlaced);
+    v("bottomFieldFirst", s.bottomFieldFirst);
     v("rateChange", s.rateChange);
     v("rateNum", s.rate.num);
     v("rateDen", s.rate.den);
@@ -274,6 +275,8 @@ void visitImf(S& s, V& v) {
     v("codestreams", s.codestreams);
     v("codeFrom", s.codeFrom);
     v("codeTo", s.codeTo);
+    v("segmentsAtChapters", s.segmentsAtChapters);
+    v("replaceSegment", s.replaceSegment);
 }
 template <class S, class V>
 void visitDcp(S& s, V& v) {
@@ -299,6 +302,7 @@ void visitDcp(S& s, V& v) {
     v("certificates", s.certificates);
     v("dkdms", s.dkdms);
     v("immersive", s.immersive);
+    v("standard", s.standard);
     v("codestreams", s.codestreams);
     v("codeFrom", s.codeFrom);
     v("codeTo", s.codeTo);
@@ -323,6 +327,9 @@ QJsonObject imfToJson(const ImfSettings& s) {
     QJsonArray targets;
     for (FrameTime f : s.targetFrames) targets.append(double(f));
     if (!targets.isEmpty()) o["targetFrames"] = targets;
+    QJsonArray segments;
+    for (const ImfSegmentStart& x : s.segments) segments.append(QJsonObject{{"at", double(x.at)}, {"name", qs(x.name)}});
+    if (!segments.isEmpty()) o["segments"] = segments;
     return o;
 }
 bool imfFromJson(const QJsonObject& o, ImfSettings& s, std::string* error) {
@@ -352,6 +359,18 @@ bool imfFromJson(const QJsonObject& o, ImfSettings& s, std::string* error) {
     }
     s.targetFrames.clear();
     for (const QJsonValue& v : o.value("targetFrames").toArray()) s.targetFrames.push_back(FrameTime(v.toDouble()));
+    s.segments.clear();
+    for (const QJsonValue& v : o.value("segments").toArray()) {
+        const QJsonObject x = v.toObject();
+        ImfSegmentStart seg;
+        FromJson xr{x, {}};
+        int64_t at = 0;
+        xr("at", at);
+        xr("name", seg.name);
+        seg.at = FrameTime(at);
+        if (r.error.empty()) r.error = xr.error;
+        s.segments.push_back(std::move(seg));
+    }
     if (!r.error.empty() && error) *error = r.error;
     return r.error.empty();
 }

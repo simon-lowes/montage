@@ -2786,6 +2786,108 @@ private slots:
         audiodev::setLoopbackOptions({});
     }
 
+    void samplerSlotsOnTheirOwnDeviceOutputs() {
+        // Phase 24 #15: two devices at once (the loopback and its second, outputs 3 and 4 on the second), and a sampler
+        // slot set to outputs 3-4 in the panel: heard there alone, straight from the sampler, stopped and playing; a
+        // slot through the mix on outputs 1-2 alone. Each heard back on its device's own inputs.
+        const int rate = 48000;
+        {
+            WavWriter w;
+            QVERIFY(w.open(dir_.path() + "/own-outputs.wav", rate, 1));
+            const std::vector<float> x(size_t(rate) / 4, 0.5f);
+            w.write(x.data(), int64_t(x.size()));
+            QVERIFY(w.close());
+        }
+        state()->newProject();
+        QVERIFY(QDir(dir_.path()).mkpath(QStringLiteral("sampler-own")));
+        QVERIFY(state()->save(dir_.path() + "/sampler-own/sampler-own.montage"));
+        QVERIFY(state()->edit("Picture", [&](Project& p, Sequence& s) {
+            edit::overwrite(p, s, V1, makeGeneratorClip(p, "color", 600));
+            return true;
+        }));
+        auto* program = win_->findChild<PlaybackController*>("programPlayback");
+        QVERIFY(program);
+        audiodev::setLoopbackOptions({256, 512, 0});
+        audiodev::setSecondLoopbackOptions({256, 512, 0});
+        const QJsonObject second{{"host", "loopback"}, {"output", "loopback-b"}, {"input", "loopback-b"}, {"outputs", 2}, {"inputs", 2}};
+        QJsonObject r = setAudioDevice(QJsonObject{{"host", "loopback"}, {"buffer", 256}, {"sample_rate", 0}, {"inputs", 2}, {"more", QJsonArray{second}}});
+        QVERIFY2(!r.value("isError").toBool(), QJsonDocument(r).toJson().constData());
+        QCOMPARE(audiodev::Engine::shared().status().outputs, 4);
+        QCOMPARE(audiodev::Engine::shared().status().inputs, 4);
+        win_->findChild<QAction*>("showSampler")->trigger();
+        auto* panel = win_->findChild<SamplerPanel*>();
+        QVERIFY(panel);
+        QTRY_VERIFY(panel->isVisible());
+        panel->setTrack(0);
+        for (int key : {48, 50}) QVERIFY(panel->addSounds(key, {dir_.path() + "/own-outputs.wav"}));
+        auto* device = panel->findChild<QComboBox*>(QStringLiteral("samplerDevice50"));
+        QVERIFY(device);
+        const int pair = device->findData(3);
+        QVERIFY(pair > 0);
+        device->setCurrentIndex(pair);
+        emit device->activated(pair);
+        QCOMPARE(state()->sequence()->audioTracks[0].sampler.pads[1].deviceOutput, 3);
+        QTRY_VERIFY(panel->isActive());
+        std::mutex m;
+        std::array<float, 4> peak{};
+        const int tap = audiodev::Engine::shared().addInput(nullptr, rate, [&](const float* in, int channels, int frames, int64_t) {
+            std::lock_guard<std::mutex> lock(m);
+            for (int i = 0; i < frames; ++i)
+                for (int c = 0; c < std::min(channels, 4); ++c) peak[size_t(c)] = std::max(peak[size_t(c)], std::fabs(in[size_t(i) * size_t(channels) + size_t(c)]));
+        });
+        QVERIFY(tap >= 0);
+        bool tapped = true;
+        auto putBack = qScopeGuard([&] {
+            if (tapped) audiodev::Engine::shared().removeInput(tap);
+            program->pause();
+            win_->findChild<QDockWidget*>("sampler")->hide();
+            setAudioDevice(QJsonObject{{"host", "qt"}, {"more", QJsonArray{}}});
+            audiodev::setLoopbackOptions({});
+            audiodev::setSecondLoopbackOptions({});
+        });
+        auto heard = [&](int key) {
+            QElapsedTimer quiet;
+            quiet.start();
+            while (quiet.elapsed() < 300) QTest::qWait(20);
+            {
+                std::lock_guard<std::mutex> lock(m);
+                peak.fill(0);
+            }
+            panel->noteOn(key, 127);
+            QElapsedTimer t;
+            t.start();
+            while (t.elapsed() < 800) QTest::qWait(20);
+            panel->noteOff(key);
+            std::lock_guard<std::mutex> lock(m);
+            return peak;
+        };
+        auto check = [&](const char* when) {
+            const auto mix = heard(48), own = heard(50);
+            const QByteArray what = QStringLiteral("%1: mix %2 %3 %4 %5, own outputs %6 %7 %8 %9")
+                                        .arg(when).arg(mix[0]).arg(mix[1]).arg(mix[2]).arg(mix[3]).arg(own[0]).arg(own[1]).arg(own[2]).arg(own[3]).toUtf8();
+            QVERIFY2(mix[0] > 0.3f && mix[1] > 0.3f && mix[2] < 1e-4f && mix[3] < 1e-4f, what.constData());
+            QVERIFY2(own[2] > 0.3f && own[3] > 0.3f && own[0] < 1e-4f && own[1] < 1e-4f, what.constData());
+        };
+        check("stopped");
+        if (QTest::currentTestFailed()) return;
+        program->seek(0);
+        program->play();
+        QTRY_VERIFY(program->isPlaying());
+        check("playing");
+        if (QTest::currentTestFailed()) return;
+        program->pause();
+        QTRY_VERIFY(!program->isPlaying());
+        audiodev::Engine::shared().removeInput(tap);
+        tapped = false;
+        win_->findChild<QDockWidget*>("sampler")->hide();
+        QTRY_VERIFY(!panel->isActive());
+        putBack.dismiss();
+        r = setAudioDevice(QJsonObject{{"host", "qt"}, {"more", QJsonArray{}}});
+        QVERIFY2(!r.value("isError").toBool(), QJsonDocument(r).toJson().constData());
+        audiodev::setLoopbackOptions({});
+        audiodev::setSecondLoopbackOptions({});
+    }
+
     // Sets the audio device chosen in Monitoring through its tool (montage_audio_device), as the panel does.
     QJsonObject setAudioDevice(const QJsonObject& settings) {
         QJsonObject answer;
@@ -11049,7 +11151,7 @@ private slots:
         QVERIFY(QDir().mkpath(card));
         // A small JPEG of one colour with an Exif block: the camera, the lens, the ISO, 1/125 s at f/5.6, 50 mm, and
         // the second it was taken.
-        auto jpeg = [](QColor colour, int iso, int second) {
+        auto jpeg = [](QColor colour, int iso, int second, uint32_t exposureNum = 1, uint32_t exposureDen = 125) {
             QImage img(64, 48, QImage::Format_RGB32);
             img.fill(colour);
             QByteArray plain;
@@ -11071,7 +11173,7 @@ private slots:
             auto rational = [&](uint32_t num, uint32_t den) { return le(num, 4) + le(den, 4); };
             const QByteArray taken = QStringLiteral("2026:12:13 10:04:%1").arg(second, 2, 10, QLatin1Char('0')).toLatin1();
             const std::vector<Entry> ifd0 = {{0x010F, 2, 10, ascii("TestMaker")}, {0x0110, 2, 20, ascii("Test Camera Mark II")}, {0x8769, 4, 1, {}}};
-            const std::vector<Entry> exif = {{0x829A, 5, 1, rational(1, 125)}, {0x829D, 5, 1, rational(56, 10)}, {0x8827, 3, 1, le(uint32_t(iso), 2)},
+            const std::vector<Entry> exif = {{0x829A, 5, 1, rational(exposureNum, exposureDen)}, {0x829D, 5, 1, rational(56, 10)}, {0x8827, 3, 1, le(uint32_t(iso), 2)},
                                              {0x9003, 2, 20, taken + QByteArray(1, '\0')}, {0x920A, 5, 1, rational(50, 1)},
                                              {0xA434, 2, 13, ascii("RF 50mm F1.8")}};
             // Two directories one after the other, each followed by the values too long to fit in it.
@@ -11119,6 +11221,18 @@ private slots:
         QCOMPARE(QString::fromStdString(meta.at("focal_length")), QStringLiteral("50 mm"));
         QCOMPARE(QString::fromStdString(meta.at("lens")), QStringLiteral("RF 50mm F1.8"));
         QCOMPARE(QString::fromStdString(created), QStringLiteral("2026-12-13T10:04:03"));
+        // Slower shutters as cameras show them: a fraction of a second where it is one, else seconds.
+        const std::tuple<uint32_t, uint32_t, const char*> slow[] = {{8, 10, "0.8 s"}, {6, 10, "0.6 s"}, {1, 2, "1/2"}, {1, 3, "1/3"}, {13, 10, "1.3 s"}};
+        for (const auto& [num, den, shown] : slow) {
+            const QString file = dir.filePath(QStringLiteral("slow.jpg"));
+            {
+                QFile f(file);
+                QVERIFY(f.open(QIODevice::WriteOnly));
+                f.write(jpeg(Qt::gray, 100, 1, num, den));
+            }
+            QCOMPARE(QString::fromStdString(readStillMetadata(file.toStdString()).at("shutter")), QString::fromLatin1(shown));
+            QVERIFY(QFile::remove(file));
+        }
 
         qputenv("MONTAGE_TEST_GPHOTO2_CARD", card.toLocal8Bit());
         qputenv("MONTAGE_TEST_GPHOTO2_STATE", dir.filePath(QStringLiteral("taken.txt")).toLocal8Bit());
@@ -11198,6 +11312,124 @@ private slots:
         for (const char* v : {"MONTAGE_TEST_GPHOTO2_CARD", "MONTAGE_TEST_GPHOTO2_STATE", "MONTAGE_TEST_GPHOTO2_PREVIEW", "MONTAGE_TEST_GPHOTO2_PRESSES",
                               "MONTAGE_TEST_GPHOTO2_UNPLUG"})
             qunsetenv(v);
+        dlg->close();
+    }
+
+    void tetheredCaptureKeepsEveryShot() {
+        // A camera capturing to its own memory names every shot "capt0000.jpg", counting afresh in each run of gphoto2,
+        // and Montage runs gphoto2 once a shot: three shots taken from here are still three files, each with its own
+        // picture, in the shots' folder (nothing left beside them), and gphoto2 is asked each time to keep the
+        // camera's copy.
+        QTemporaryDir dir;
+        const QString card = dir.filePath(QStringLiteral("card")), shots = dir.filePath(QStringLiteral("shots")), log = dir.filePath(QStringLiteral("log.txt"));
+        QVERIFY(QDir().mkpath(card));
+        const QColor colours[] = {Qt::red, Qt::green, Qt::blue};
+        for (int i = 0; i < 3; ++i) {
+            QImage img(32, 24, QImage::Format_RGB32);
+            img.fill(colours[i]);
+            QVERIFY(img.save(card + QStringLiteral("/IMG_%1.JPG").arg(i + 1, 4, 10, QLatin1Char('0')), "JPEG", 95));
+        }
+        qputenv("MONTAGE_TEST_GPHOTO2_CARD", card.toLocal8Bit());
+        qputenv("MONTAGE_TEST_GPHOTO2_STATE", dir.filePath(QStringLiteral("taken.txt")).toLocal8Bit());
+        qputenv("MONTAGE_TEST_GPHOTO2_LOG", log.toLocal8Bit());
+        qputenv("MONTAGE_TEST_GPHOTO2_RAM", "1");
+        qunsetenv("MONTAGE_TEST_GPHOTO2_PRESSES");
+        qunsetenv("MONTAGE_TEST_GPHOTO2_UNPLUG");
+        qunsetenv("MONTAGE_TEST_GPHOTO2_PREVIEW");
+        win_->findChild<QAction*>("tetheredCapture")->trigger();
+        auto* dlg = win_->findChild<TetherDialog*>("tetherDialog");
+        QVERIFY(dlg && dlg->isVisible());
+        dlg->setProgram(QStringLiteral(MONTAGE_TEST_GPHOTO2));
+        dlg->setFolder(shots);
+        dlg->setBin(QStringLiteral("Memory"));
+        const size_t before = state()->project().media.size();
+        const size_t importedBefore = dlg->imported().size();
+        QVERIFY2(dlg->start(), qPrintable(dlg->statusText()));
+        for (int i = 1; i <= 3; ++i) {
+            dlg->capture();
+            QTRY_COMPARE_WITH_TIMEOUT(dlg->shots(), i, 10000);
+        }
+        dlg->stop();
+        QTRY_VERIFY(!dlg->running());
+        QCOMPARE(state()->project().media.size(), before + 3);
+        std::set<QString> paths;
+        for (int i = 0; i < 3; ++i) {
+            const MediaItem* m = state()->project().findMedia(dlg->imported()[importedBefore + size_t(i)]);
+            QVERIFY(m);
+            const QString file = QString::fromStdString(m->path);
+            paths.insert(file);
+            QCOMPARE(QFileInfo(file).absolutePath(), QFileInfo(shots).absoluteFilePath());
+            const QImage got(file);
+            QVERIFY2(!got.isNull(), qPrintable(file));
+            const QRgb px = got.pixel(16, 12), want = colours[i].rgb();
+            QVERIFY2(std::abs(qRed(px) - qRed(want)) < 40 && std::abs(qGreen(px) - qGreen(want)) < 40 && std::abs(qBlue(px) - qBlue(want)) < 40,
+                     qPrintable(QStringLiteral("shot %1 at %2 is not its own picture").arg(i + 1).arg(file)));
+        }
+        QCOMPARE(paths.size(), size_t(3));
+        QCOMPARE(QDir(shots).entryList(QDir::Files | QDir::Dirs | QDir::Hidden | QDir::NoDotAndDotDot).size(), 3);
+        QFile l(log);
+        QVERIFY(l.open(QIODevice::ReadOnly));
+        int captures = 0;
+        for (const QByteArray& line : l.readAll().split('\n'))
+            if (line.contains("--capture-image-and-download") || line.contains("--capture-tethered")) {
+                QVERIFY2(line.contains("--keep"), line.constData());
+                if (line.contains("--capture-image-and-download")) ++captures;
+            }
+        QCOMPARE(captures, 3);
+        // Undone, the three come out of the bin again (each one undo step), leaving the project as it was.
+        for (int i = 0; i < 3; ++i) state()->undo();
+        QCOMPARE(state()->project().media.size(), before);
+        for (const char* v : {"MONTAGE_TEST_GPHOTO2_CARD", "MONTAGE_TEST_GPHOTO2_STATE", "MONTAGE_TEST_GPHOTO2_LOG", "MONTAGE_TEST_GPHOTO2_RAM"}) qunsetenv(v);
+        dlg->close();
+    }
+
+    void tetheredCaptureProgramNotFromAgentLink() {
+        // The agent link cannot name the program tethered capture runs: asked with one, it refuses, runs nothing, and
+        // the program the person chose (kept for their next session) stays as it was. Started over the link with the
+        // person's own program, the folder it gave is not kept for their next session either.
+        QTemporaryDir dir;
+        const QString log = dir.filePath(QStringLiteral("ran.txt"));
+        qputenv("MONTAGE_TEST_GPHOTO2_LOG", log.toLocal8Bit());
+        QSettings st = appSettings();
+        const QVariant savedProgram = st.value(QStringLiteral("tether/program")), savedFolder = st.value(QStringLiteral("tether/folder"));
+        st.setValue(QStringLiteral("tether/program"), QStringLiteral("gphoto2"));
+        st.setValue(QStringLiteral("tether/folder"), dir.filePath(QStringLiteral("mine")));
+        QVERIFY(!TetherDialog::toolJson().contains("\"program\":{"));
+        win_->findChild<QAction*>("tetheredCapture")->trigger();
+        auto* dlg = win_->findChild<TetherDialog*>("tetherDialog");
+        QVERIFY(dlg);
+        dlg->setProgram(QStringLiteral("gphoto2"));
+        for (const char* action : {"detect", "start"}) {
+            QJsonObject structured;
+            bool isError = false;
+            const QString said = dlg->runTool({{"action", action}, {"program", QStringLiteral(MONTAGE_TEST_GPHOTO2)}, {"folder", dir.filePath(QStringLiteral("elsewhere"))}},
+                                              structured, isError);
+            QVERIFY2(isError && said.contains(QStringLiteral("Tethered Capture")), qPrintable(said));
+            QVERIFY(!dlg->running());
+        }
+        QVERIFY2(!QFileInfo::exists(log), "the program named over the agent link was run");
+        QCOMPARE(appSettings().value(QStringLiteral("tether/program")).toString(), QStringLiteral("gphoto2"));
+        // The person's own program (the stand-in here), started over the link: the link's folder is used, not kept.
+        qputenv("MONTAGE_TEST_GPHOTO2_CARD", dir.filePath(QStringLiteral("card")).toLocal8Bit());
+        qputenv("MONTAGE_TEST_GPHOTO2_STATE", dir.filePath(QStringLiteral("taken.txt")).toLocal8Bit());
+        QVERIFY(QDir().mkpath(dir.filePath(QStringLiteral("card"))));
+        dlg->setProgram(QStringLiteral(MONTAGE_TEST_GPHOTO2));
+        {
+            QJsonObject structured;
+            bool isError = false;
+            const QString said = dlg->runTool({{"action", "start"}, {"folder", dir.filePath(QStringLiteral("linked"))}}, structured, isError);
+            QVERIFY2(!isError, qPrintable(said));
+            dlg->stop();
+            QTRY_VERIFY(!dlg->running());
+        }
+        QVERIFY(QFileInfo(dir.filePath(QStringLiteral("linked"))).isDir());
+        QCOMPARE(appSettings().value(QStringLiteral("tether/folder")).toString(), dir.filePath(QStringLiteral("mine")));
+        QCOMPARE(appSettings().value(QStringLiteral("tether/program")).toString(), QStringLiteral("gphoto2"));
+        for (const char* v : {"MONTAGE_TEST_GPHOTO2_LOG", "MONTAGE_TEST_GPHOTO2_CARD", "MONTAGE_TEST_GPHOTO2_STATE"}) qunsetenv(v);
+        if (savedProgram.isValid()) st.setValue(QStringLiteral("tether/program"), savedProgram);
+        else st.remove(QStringLiteral("tether/program"));
+        if (savedFolder.isValid()) st.setValue(QStringLiteral("tether/folder"), savedFolder);
+        else st.remove(QStringLiteral("tether/folder"));
         dlg->close();
     }
 
@@ -18337,6 +18569,33 @@ const auto seq = [this] { return state()->sequence(); };
         state()->newProject();
     }
 
+    void renamedCommandsKeepTheirKeys() {
+        // Five export commands were renamed. A key saved for one under its old name still lands on it, and a controller
+        // mapping naming the old id still finds it; each new id is a command of its own.
+        QWidget* w = win_.get();
+        keymap::resetAll(w);
+        const std::pair<const char*, const char*> renamed[] = {
+            {"File/Export Final Cut Pro 7 XML (Premiere, Resolve)", "File/Export Final Cut Pro 7 XML"},
+            {"File/Export FCPXML (Final Cut Pro)", "File/Export FCPXML"},
+            {"File/Export AAF (Pro Tools, Fairlight, Media Composer)", "File/Export AAF"},
+            {"File/Export AAF, Sound Only (Pro Tools, Fairlight)", "File/Export AAF, Sound Only"},
+            {"File/Export AAF with Media (Media Composer)", "File/Export AAF with Media"},
+        };
+        const char* keys[] = {"Ctrl+Alt+Shift+F1", "Ctrl+Alt+Shift+F2", "Ctrl+Alt+Shift+F3", "Ctrl+Alt+Shift+F4", "Ctrl+Alt+Shift+F5"};
+        QSettings settings = appSettings();
+        for (size_t i = 0; i < 5; ++i) {
+            QAction* now = keymap::find(w, QString::fromLatin1(renamed[i].second));
+            QVERIFY2(now, renamed[i].second);
+            QCOMPARE(keymap::find(w, QString::fromLatin1(renamed[i].first)), now);
+            settings.setValue(QStringLiteral("keymap/") + QString::fromLatin1(renamed[i].first), QString::fromLatin1(keys[i]));
+        }
+        keymap::load(w);
+        for (size_t i = 0; i < 5; ++i)
+            QCOMPARE(keymap::find(w, QString::fromLatin1(renamed[i].second))->shortcut().toString(QKeySequence::PortableText), QString::fromLatin1(keys[i]));
+        for (const auto& r : renamed) settings.remove(QStringLiteral("keymap/") + QString::fromLatin1(r.first));
+        keymap::resetAll(w);
+    }
+
     void keyboardShortcuts() {
         QWidget* w = win_.get();
         keymap::resetAll(w);
@@ -23127,6 +23386,88 @@ const auto seq = [this] { return state()->sequence(); };
         QCOMPARE(ExportDialog(state(), win_.get()).findChild<QComboBox*>("exportRate")->currentData().toString(), QString());
         appSettings().remove("export/ratePitch");
         appSettings().setValue("export/preset", rememberedPreset);
+        state()->newProject();
+    }
+
+    void exportCadencesAndDcpStandard() {
+        // Phase 24 #2 and #3 in the dialogs: Export offers 2:3:3:2 and, for a 24 frame sequence, Euro pulldown, and the
+        // bottom field first for deliveries in fields; Export DCP offers the Interop standard (unencrypted, without
+        // immersive sound or 30 fps) and both eyes at 4K.
+        state()->newProject();
+        QVERIFY(state()->edit("Rate", [](Project& p, Sequence& s) {
+            s.fps = Rational{24, 1};
+            s.width = 64, s.height = 36;
+            s.stereo3d = true;
+            edit::overwrite(p, s, {TrackKind::Video, 0}, makeGeneratorClip(p, "bars", 48));
+            return true;
+        }));
+        RenderQueue* queue = win_->renderQueue();
+        const size_t jobs = queue->jobs().size();
+        const QVariant rememberedPreset = appSettings().value("export/preset"), rememberedBottom = appSettings().value("export/bottomFieldFirst"),
+                       rememberedInterlaced = appSettings().value("export/interlaced");
+        auto restore = qScopeGuard([&] {
+            for (const auto& [key, value] : {std::pair{"export/preset", rememberedPreset}, std::pair{"export/bottomFieldFirst", rememberedBottom},
+                                             std::pair{"export/interlaced", rememberedInterlaced}})
+                value.isValid() ? appSettings().setValue(key, value) : appSettings().remove(key);
+        });
+        {
+            ExportDialog ed(state(), win_.get());
+            ed.setQueue(queue);
+            auto* preset = ed.findChild<QComboBox*>("exportPreset");
+            auto* rate = ed.findChild<QComboBox*>("exportRate");
+            auto* interlaced = ed.findChild<QCheckBox*>("exportInterlaced");
+            auto* bottom = ed.findChild<QCheckBox*>("exportBottomFieldFirst");
+            QVERIFY(preset && rate && interlaced && bottom);
+            preset->setCurrentIndex(preset->findText("ProRes 422 HQ"));
+            QVERIFY(preset->currentIndex() >= 0);
+            const int euro = rate->findData("pulldown|25/1|euro"), euro50 = rate->findData("pulldown|50/1|euro");
+            QVERIFY(euro > 0 && euro50 > 0 && rate->findData("pulldown|30/1|2:3:3:2") > 0 && rate->findData("pulldown|60/1|2:3:3:2") > 0);
+            // The bottom field first: for interlaced pictures, or pulldown into fields; not for repeated frames.
+            rate->setCurrentIndex(0);
+            interlaced->setChecked(false);
+            QVERIFY(!bottom->isEnabled());
+            interlaced->setChecked(true);
+            QVERIFY(bottom->isEnabled());
+            interlaced->setChecked(false);
+            rate->setCurrentIndex(euro50);
+            QVERIFY(!bottom->isEnabled());
+            rate->setCurrentIndex(euro);
+            QVERIFY(bottom->isEnabled() && !interlaced->isEnabled());
+            bottom->setChecked(true);
+            ed.findChild<QLineEdit*>("exportPath")->setText(dir_.filePath("euro.mov"));
+            ed.findChild<QPushButton*>("addToQueue")->click();
+            QCOMPARE(ed.result(), int(QDialog::Accepted));
+            QCOMPARE(queue->jobs().size(), jobs + 1);
+            const RenderQueue::Job& job = queue->jobs().back();
+            QVERIFY(job.settings.rateChange == "pulldown" && job.settings.cadence == "euro" && job.settings.rate == (Rational{25, 1}));
+            QVERIFY(job.settings.bottomFieldFirst);
+            queue->remove(job.id);
+        }
+        // Remembered for the next export.
+        QVERIFY(ExportDialog(state(), win_.get()).findChild<QCheckBox*>("exportBottomFieldFirst")->isChecked());
+        bool offered = false;
+        QTimer::singleShot(0, this, [&] {
+            auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if (!dlg || dlg->objectName() != QLatin1String("exportDcpDialog")) return;
+            auto* standard = dlg->findChild<QComboBox*>("dcpStandard");
+            auto* resolution = dlg->findChild<QComboBox*>("dcpResolution");
+            auto* stereo = dlg->findChild<QCheckBox*>("dcpStereo");
+            auto* encrypt = dlg->findChild<QCheckBox*>("dcpEncrypt");
+            auto* iab = dlg->findChild<QCheckBox*>("dcpImmersive");
+            auto* fps = dlg->findChild<QComboBox*>("dcpRate");
+            if (!standard || !resolution || !stereo || !encrypt || !iab || !fps) return dlg->reject();
+            resolution->setCurrentIndex(resolution->findData("4k"));
+            const bool fourKStereo = stereo->isEnabled() && stereo->isChecked();
+            standard->setCurrentIndex(standard->findData("interop"));
+            auto* model = qobject_cast<QStandardItemModel*>(fps->model());
+            offered = fourKStereo && standard->count() == 2 && !encrypt->isEnabled() && !iab->isEnabled() && model &&
+                      !model->item(fps->findData(30))->isEnabled() && model->item(fps->findData(25))->isEnabled();
+            standard->setCurrentIndex(standard->findData("smpte"));
+            offered = offered && model->item(fps->findData(30))->isEnabled() && encrypt->isEnabled() == dcp::securityAvailable();
+            dlg->reject();
+        });
+        win_->exportDcpDialog();
+        QVERIFY(offered);
         state()->newProject();
     }
 

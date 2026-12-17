@@ -24,6 +24,7 @@
 
 class QCheckBox;
 class QComboBox;
+class QDoubleSpinBox;
 class QLabel;
 class QPushButton;
 class QSpinBox;
@@ -161,6 +162,8 @@ private:
     VelocityCurveView* curveView_;
     QPushButton* recordButton_;
     QCheckBox* clipPerHitBox_;
+    QComboBox* clockBox_;
+    QDoubleSpinBox* bpmBox_;
     QComboBox* passBox_;
     QLabel* status_;
 };

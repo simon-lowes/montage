@@ -466,11 +466,16 @@ QImage patchImage(const CalibrationPatch& p, int width, int height, const Lut3D*
 // ---- Measuring a display with a probe ---------------------------------------------------------------------------
 
 void ProbeOutput::feed(const char* data, size_t size) {
-    pending_.append(data, size);
-    size_t at;
-    while ((at = pending_.find_first_of("\r\n")) != std::string::npos) {
-        line(pending_.substr(0, at));
-        pending_.erase(0, at + 1);
+    // (each line handled as its end arrives, so many short lines cost no more than their bytes; a line that does not
+    // end is kept to its first kLongestLine bytes, the rest of it passed over until it ends)
+    for (size_t from = 0; from < size;) {
+        size_t at = from;
+        while (at < size && data[at] != '\r' && data[at] != '\n') ++at;
+        if (pending_.size() < kLongestLine) pending_.append(data + from, std::min(at - from, kLongestLine - pending_.size()));
+        if (at == size) break;
+        line(pending_);
+        pending_.clear();
+        from = at + 1;
     }
 }
 
@@ -498,7 +503,8 @@ void ProbeOutput::line(const std::string& l) {
         for (double& x : v) {
             char* end = nullptr;
             x = std::strtod(p, &end);
-            if (end == p || !std::isfinite(x)) {
+            // (a comma straight after a number's digits is a decimal comma, "95,047": refused, not read as two numbers)
+            if (end == p || !std::isfinite(x) || (*end == ',' && end[1] >= '0' && end[1] <= '9')) {
                 ok = false;
                 break;
             }

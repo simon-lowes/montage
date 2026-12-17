@@ -376,9 +376,9 @@ bool DeckController::startChase(const QString& input, int channel, int64_t offse
         // channel counted across them.
         const audiodev::DeviceSettings ds = engine.settings();
         int k = channel;
-        for (int i = 0; i < ds.inputs; ++i)
+        for (int i = 0; i < audiodev::totalInputs(ds); ++i)
             if (QString::fromStdString(audiodev::inputName(ds, i)) == input) k = i;
-        if (k < 0 || k >= std::max(0, ds.inputs)) {
+        if (k < 0 || k >= std::max(0, audiodev::totalInputs(ds))) {
             if (error) *error = tr("The audio device has no input %1 to read LTC from").arg(k + 1);
             return false;
         }
@@ -924,7 +924,7 @@ DeckDialog::DeckDialog(DeckController* deck, EditorState* state, QWidget* parent
     if (audiodev::Engine::shared().active()) {
         // (the audio device chosen in Monitoring › Audio device: its inputs, by their port names)
         const audiodev::DeviceSettings ds = audiodev::Engine::shared().settings();
-        for (int i = 0; i < ds.inputs; ++i) {
+        for (int i = 0; i < audiodev::totalInputs(ds); ++i) {
             const QString name = QString::fromStdString(audiodev::inputName(ds, i));
             chaseInput_->addItem(name, name);
         }

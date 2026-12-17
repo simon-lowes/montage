@@ -68,7 +68,7 @@ struct Biquad {
     // that most processors work on many times slower; called after each block, silence leaves it at zero instead.
     void flushTiny() {
         for (double* z : {z1, z1 + 1, z2, z2 + 1})
-            if (std::fabs(*z) < 1e-20) *z = 0;
+            if (!(std::fabs(*z) >= 1e-20) || std::isinf(*z)) *z = 0;  // (tiny, or not a number: the filter starts afresh)
     }
 
 private:

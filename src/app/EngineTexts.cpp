@@ -1707,6 +1707,8 @@ const char* const kTexts[] = {
     QT_TRANSLATE_NOOP("Engine", "Use Depth"),
     QT_TRANSLATE_NOOP("Engine", "VHS"),
     QT_TRANSLATE_NOOP("Engine", "VP9 (WebM)"),
+    QT_TRANSLATE_NOOP("Engine", "VVC / H.266 10-bit"),
+    QT_TRANSLATE_NOOP("Engine", "VVC through VVenC: smaller than HEVC at the same quality, slow to encode"),
     QT_TRANSLATE_NOOP("Engine", "Values Are Depth"),
     QT_TRANSLATE_NOOP("Engine", "Varispeed"),
     QT_TRANSLATE_NOOP("Engine", "Vertical"),

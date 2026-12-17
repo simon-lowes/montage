@@ -12,6 +12,38 @@ namespace {
 
 bool near(Rational r, double v) { return r.valid() && std::fabs(r.toDouble() - v) < 1e-3; }
 
+// Where each picture of a pulldown cycle starts, in fields from the cycle's start, and the picture each field is of.
+struct Cycle {
+    std::vector<int> starts, picture;
+    int pictures = 4, frames = 5;  // pictures in the cycle, and frames (its fields over two)
+};
+const Cycle& cycleOf(PulldownCadence c) {
+    static const auto make = [](PulldownCadence c) {
+        Cycle out;
+        int at = 0;
+        for (int n : pulldownFieldCounts(c)) {
+            out.starts.push_back(at);
+            for (int k = 0; k < n; ++k) out.picture.push_back(int(out.starts.size()) - 1);
+            at += n;
+        }
+        out.pictures = int(out.starts.size());
+        out.frames = at / 2;
+        return out;
+    };
+    static const Cycle twoThree = make(PulldownCadence::TwoThree), twoThreeThreeTwo = make(PulldownCadence::TwoThreeThreeTwo),
+                       twoTwoTwoFour = make(PulldownCadence::TwoTwoTwoFour), euro = make(PulldownCadence::Euro);
+    switch (c) {
+        case PulldownCadence::TwoThree: return twoThree;
+        case PulldownCadence::TwoThreeThreeTwo: return twoThreeThreeTwo;
+        case PulldownCadence::TwoTwoTwoFour: return twoTwoTwoFour;
+        case PulldownCadence::Euro: return euro;
+    }
+    return twoThree;
+}
+
+// Floor division (programme frames before the range's start are negative).
+int64_t floorDiv(int64_t a, int64_t b) { return a >= 0 ? a / b : -((-a + b - 1) / b); }
+
 // a * b / c for programme and delivered frame counts (rounded to the nearest).
 int64_t scaled(int64_t v, int64_t mul, int64_t div) {
     if (div <= 0) return v;
@@ -49,9 +81,16 @@ bool planRateConversion(const Sequence& seq, const ExportSettings& s, RateConver
         out.mode = RateConversion::Mode::Pulldown;
         const bool film = near(seq.fps, 24000.0 / 1001.0) || near(seq.fps, 24.0);
         if (!film) return fail("Pulldown is added to 23.976 or 24 frame sequences");
-        if (s.cadence != "2:3" && s.cadence != "2:2:2:4") return fail("The pulldown cadence is 2:3 or 2:2:2:4");
-        out.cadence2224 = s.cadence == "2:2:2:4";
+        if (!parsePulldownCadence(s.cadence, out.cadence)) return fail("The pulldown cadence is 2:3, 2:3:3:2, 2:2:2:4 or euro");
         const double f = seq.fps.toDouble();
+        if (out.cadence == PulldownCadence::Euro) {
+            // Euro pulldown: 24 as 25 interlaced or 50 progressive, the programme's length kept.
+            if (!near(seq.fps, 24.0)) return fail("Euro pulldown is added to 24 frame sequences");
+            if (!out.to.valid()) out.to = Rational{25, 1};
+            if (near(out.to, 25.0)) out.fields = true;
+            else if (!near(out.to, 50.0)) return fail("With Euro pulldown a 24 sequence goes out at 25 (interlaced) or 50");
+            return true;
+        }
         if (!out.to.valid()) out.to = near(seq.fps, 24.0) ? Rational{30, 1} : Rational{30000, 1001};
         if (std::fabs(out.to.toDouble() - f * 1.25) < 1e-3) out.fields = true;
         else if (std::fabs(out.to.toDouble() - f * 2.5) >= 1e-3)
@@ -76,7 +115,10 @@ int64_t deliveredFrames(const RateConversion& c, int64_t frames) {
     switch (c.mode) {
         case RateConversion::Mode::None:
         case RateConversion::Mode::Speed: return frames;
-        case RateConversion::Mode::Pulldown: return c.fields ? scaled(frames, 5, 4) : scaled(frames, 5, 2);
+        case RateConversion::Mode::Pulldown: {
+            const Cycle& k = cycleOf(c.cadence);
+            return c.fields ? scaled(frames, k.frames, k.pictures) : scaled(frames, 2 * k.frames, k.pictures);
+        }
         case RateConversion::Mode::Convert:
             return std::max<int64_t>(1, scaled(frames, int64_t(c.to.num) * c.from.den, int64_t(c.to.den) * c.from.num));
     }
@@ -88,11 +130,12 @@ int64_t deliveredFrameOf(const RateConversion& c, int64_t f) {
         case RateConversion::Mode::None:
         case RateConversion::Mode::Speed: return f;
         case RateConversion::Mode::Pulldown: {
-            // The first delivered frame showing it (in fields A A, B B, B C, C D: each the frame where its first field is).
-            const int64_t g = f >= 0 ? f / 4 : -((-f + 3) / 4), r = f - g * 4;
-            if (c.fields) return g * 5 + r;
-            static const int64_t at23[4] = {0, 2, 5, 7}, at2224[4] = {0, 2, 4, 6};
-            return g * 10 + (c.cadence2224 ? at2224[r] : at23[r]);
+            // The first delivered frame showing it (in fields A A, B B, B C, C D: each the frame where its first field is;
+            // repeated frames: the field's own).
+            const Cycle& k = cycleOf(c.cadence);
+            const int64_t g = floorDiv(f, k.pictures), r = f - g * k.pictures;
+            const int64_t field = k.starts[size_t(r)];
+            return c.fields ? g * k.frames + field / 2 : g * 2 * k.frames + field;
         }
         case RateConversion::Mode::Convert: return scaled(f, int64_t(c.to.num) * c.from.den, int64_t(c.to.den) * c.from.num);
     }
@@ -107,23 +150,18 @@ DeliveredPicture deliveredPicture(const RateConversion& c, int64_t o, int64_t fr
         case RateConversion::Mode::None:
         case RateConversion::Mode::Speed: d.a = d.b = clampTo(o); break;
         case RateConversion::Mode::Pulldown: {
+            const Cycle& k = cycleOf(c.cadence);
             if (c.fields) {
-                const int64_t base = (o / 5) * 4;
-                const int j = int(o % 5);
-                if (c.cadence2224) {
-                    d.a = d.b = clampTo(base + std::min(j, 3));  // A A, B B, C C, D D, D D
-                } else {
-                    static const int first[5] = {0, 1, 1, 2, 3}, second[5] = {0, 1, 2, 3, 3};  // A A, B B, B C, C D, D D
-                    d.a = clampTo(base + first[j]);
-                    d.b = clampTo(base + second[j]);
-                    d.woven = d.a != d.b;
-                }
+                // Its first field's picture and its second's (2:3: A A, B B, B C, C D, D D).
+                const int64_t base = (o / k.frames) * k.pictures;
+                const int j = int(o % k.frames);
+                d.a = clampTo(base + k.picture[size_t(2 * j)]);
+                d.b = clampTo(base + k.picture[size_t(2 * j + 1)]);
+                d.woven = d.a != d.b;
             } else {
-                // Each frame repeated: 2, 3, 2, 3 times (2:3) or 2, 2, 2, 4.
-                static const int at23[10] = {0, 0, 1, 1, 1, 2, 2, 3, 3, 3}, at2224[10] = {0, 0, 1, 1, 2, 2, 3, 3, 3, 3};
-                const int64_t base = (o / 10) * 4;
-                const int j = int(o % 10);
-                d.a = d.b = clampTo(base + (c.cadence2224 ? at2224[j] : at23[j]));
+                // Each frame repeated as often as its fields: 2, 3, 2, 3 times (2:3), 2, 3, 3, 2, or 2, 2, 2, 4.
+                const int64_t base = (o / (2 * k.frames)) * k.pictures;
+                d.a = d.b = clampTo(base + k.picture[size_t(o % (2 * k.frames))]);
             }
             break;
         }

@@ -98,6 +98,7 @@ public:
 
 private:
     void line(const std::string& l);
+    static constexpr size_t kLongestLine = 4096;
     std::string pending_, last_;
     double xyz_[3] = {0, 0, 0};
     bool has_ = false;

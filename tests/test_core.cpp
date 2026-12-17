@@ -63,6 +63,10 @@
 #include "core/Effects.h"
 #include "core/History.h"
 #include "core/Interchange.h"
+#include "core/InterchangeCurves.h"
+#include "core/DawProject.h"
+#include "core/Expression.h"
+#include "render/Expressions.h"
 #include "render/XmlCanonical.h"
 #include "core/MarkerList.h"
 #include "core/ReviewPage.h"
@@ -1188,6 +1192,23 @@ private slots:
         QCOMPARE(q.active()->captionTracks, p.active()->captionTracks);
     }
 
+    void captionsWithControlCharacters() {
+        // Captions holding control characters (a bell, a form feed, a NUL from pasted text) export as well-formed XML
+        // in TTML, IMSC 1.3, EBU-TT-D and DCDM subtitles, the characters left out and the words kept.
+        const std::vector<Caption> caps = {{25, 75, std::string("Ring\x07 the\x0c bell") + '\0' + "\tnow"}};
+        const Rational fps{25, 1};
+        DcstInfo info;
+        info.id = "urn:uuid:5a4b3c2d-1e0f-4a1b-8c2d-3e4f5a6b7c8d";
+        for (const std::string& xml : {captionsToTtml(caps, fps, "en", {}), captionsToImsc13(caps, fps), captionsToEbuTtD(caps, fps),
+                                       captionsToDcst(caps, {}, info)}) {
+            QDomDocument doc;
+            const auto parsed = doc.setContent(QByteArray::fromStdString(xml));
+            QVERIFY2(bool(parsed), xml.c_str());
+            const QString text = doc.documentElement().text();
+            QVERIFY2(text.contains(QStringLiteral("Ring")) && text.contains(QStringLiteral("bell")) && text.contains(QStringLiteral("now")), xml.c_str());
+        }
+    }
+
     void captionFormats() {
         const Rational fps{25, 1};
         const std::vector<Caption> caps = {{25, 75, "Caf\xC3\xA9 & <na\xC3\xAFve>\nsecond line"}, {100, 150, "\xE2\x99\xAA Pi\xC3\xB1" "a colada \xC2\xBD"}};
@@ -2103,6 +2124,178 @@ private slots:
         e.noteOn(41, 127, 0);
         e.render(0, frames, own.data());
         for (int i = 0; i < frames * 2; ++i) QCOMPARE(own[size_t(i)], 0.5f);
+    }
+
+    void samplerSlotsOwnOutputsAndClock() {
+        using namespace sampler;
+        // Phase 24 #15. A slot set to its own pair of device outputs (SamplerSlot::deviceOutput) is rendered into the
+        // block for those outputs alone, before any track it is sent to; the others as before.
+        const int rate = 48000;
+        auto level = [&](float v) {
+            auto b = std::make_shared<AudioBuffer>();
+            b->sampleRate = rate, b->channels = 2;
+            b->samples.assign(size_t(4800) * 2, v);
+            return AudioBufferPtr(b);
+        };
+        std::map<std::string, AudioBufferPtr> files{{"a", level(0.25f)}, {"b", level(0.5f)}, {"c", level(0.75f)}, {"d", level(1.0f)}};
+        const Loader load = [&](const std::string& path, int, std::string*) { return files.at(path); };
+        auto slot = [&](SamplerSettings& st, int key, const char* sound, int device, Id output = 0, double beats = 0, bool oneShot = true) {
+            SamplerSlot sl;
+            sl.key = key;
+            sl.sounds = {{sound, 0, 0, 1, 127}};
+            sl.deviceOutput = device;
+            sl.output = output;
+            sl.syncBeats = beats;
+            sl.oneShot = oneShot;
+            st.pads.push_back(sl);
+        };
+        {
+            SamplerSettings st;
+            slot(st, 50, "a", 0);
+            slot(st, 51, "b", 3);
+            slot(st, 52, "c", 5);
+            slot(st, 53, "d", 3, 7);  // (its own outputs, though sent to track 7 too)
+            Engine e(rate);
+            e.setKit(loadKit(st, rate, nullptr, load));
+            const int frames = 256;
+            std::vector<float> mix(frames * 2, 0.0f), three(frames * 2, 0.0f), five(frames * 2, 0.0f), seven(frames * 2, 0.0f);
+            const Engine::Send sends[3] = {{0, three.data(), 3}, {0, five.data(), 5}, {7, seven.data(), 0}};
+            auto each = [&](int key, float inMix, float inThree, float inFive) {
+                e.reset();
+                for (auto* v : {&mix, &three, &five, &seven}) std::fill(v->begin(), v->end(), 0.0f);
+                e.noteOn(key, 127, 0);
+                e.render(0, frames, mix.data(), sends, 3);
+                for (int i = 0; i < frames * 2; ++i) {
+                    QCOMPARE(mix[size_t(i)], inMix);
+                    QCOMPARE(three[size_t(i)], inThree);
+                    QCOMPARE(five[size_t(i)], inFive);
+                    QCOMPARE(seven[size_t(i)], 0.0f);
+                }
+            };
+            each(50, 0.25f, 0, 0);
+            each(51, 0, 0.5f, 0);
+            each(52, 0, 0, 0.75f);
+            each(53, 0, 1.0f, 0);
+            // Rendered without a block for its outputs (a pass), it is in the sampler's own.
+            e.reset();
+            std::fill(mix.begin(), mix.end(), 0.0f);
+            e.noteOn(52, 127, 0);
+            e.render(0, frames, mix.data());
+            QCOMPARE(mix[0], 0.75f);
+        }
+
+        // A slot following the sampler's clock starts on its next beat (or part of one); one that does not, as hit.
+        // Each slot is rendered to outputs of its own, so where each starts is seen apart. `onset` is the first
+        // sample sounding on each.
+        struct Played {
+            int64_t mix = -1, three = -1, five = -1;
+        };
+        auto play = [&](Engine& e, int64_t length, const std::function<void(int64_t)>& before = {}) {
+            Played p;
+            const int block = 512;
+            std::vector<float> mix(block * 2), three(block * 2), five(block * 2);
+            const Engine::Send sends[2] = {{0, three.data(), 3}, {0, five.data(), 5}};
+            for (int64_t at = 0; at < length; at += block) {
+                if (before) before(at);
+                for (auto* v : {&mix, &three, &five}) std::fill(v->begin(), v->end(), 0.0f);
+                e.render(at, block, mix.data(), sends, 2);
+                for (int i = 0; i < block; ++i) {
+                    if (p.mix < 0 && mix[size_t(i) * 2] != 0) p.mix = at + i;
+                    if (p.three < 0 && three[size_t(i) * 2] != 0) p.three = at + i;
+                    if (p.five < 0 && five[size_t(i) * 2] != 0) p.five = at + i;
+                }
+            }
+            return p;
+        };
+        {
+            // A tempo of 120 beats a minute: a beat each 24,000 samples from the sequence's start.
+            SamplerSettings st;
+            st.clock = "tempo";
+            st.bpm = 120;
+            slot(st, 60, "a", 0);
+            slot(st, 61, "b", 3, 0, 1);
+            slot(st, 62, "c", 5, 0, 0.5);
+            Engine e(rate);
+            e.setKit(loadKit(st, rate, nullptr, load));
+            for (int k : {60, 61, 62}) e.noteOn(k, 127, 30000);
+            Played p = play(e, 60000);
+            QCOMPARE(p.mix, int64_t(30000));   // as hit
+            QCOMPARE(p.three, int64_t(48000));  // the next beat
+            QCOMPARE(p.five, int64_t(36000));   // the next half beat
+            // Its first beat moved (the sequence's start elsewhere in the render's samples), and a note on a beat.
+            e.reset();
+            e.setTempoOrigin(1000);
+            e.noteOn(61, 127, 30000);
+            e.noteOn(62, 127, 25000);
+            p = play(e, 60000);
+            QCOMPARE(p.three, int64_t(49000));
+            QCOMPARE(p.five, int64_t(25000));
+            // A held slot's key let go before its beat: it sounds on the beat, and its end waits with it.
+            SamplerSettings held = st;
+            held.pads.clear();
+            slot(held, 61, "b", 3, 0, 1, false);
+            Engine h(rate);
+            h.setKit(loadKit(held, rate, nullptr, load));
+            h.noteOn(61, 127, 30000);
+            h.noteOff(61, 31000);
+            std::vector<float> three(512 * 2);
+            int64_t first = -1, last = -1;
+            for (int64_t at = 0; at < 60000; at += 512) {
+                std::fill(three.begin(), three.end(), 0.0f);
+                std::vector<float> mix(512 * 2, 0.0f);
+                const Engine::Send sends[1] = {{0, three.data(), 3}};
+                h.render(at, 512, mix.data(), sends, 1);
+                for (int i = 0; i < 512; ++i)
+                    if (three[size_t(i) * 2] != 0) {
+                        if (first < 0) first = at + i;
+                        last = at + i;
+                    }
+            }
+            QCOMPARE(first, int64_t(48000));
+            QVERIFY2(last < 48000 + 960 + 2, qPrintable(QString::number(last)));  // (its 20 ms release, from the beat)
+        }
+        {
+            // A MIDI clock: Start, then 24 pulses a beat, a pulse each 1,000 samples (a beat each 24,000). Its beats
+            // are placed by the pulses' period, so a note starts on the sample the beat's pulse comes at.
+            SamplerSettings st;
+            st.clock = "midi";
+            slot(st, 60, "a", 0);
+            slot(st, 61, "b", 3, 0, 1);
+            slot(st, 62, "c", 5, 0, 0.5);
+            Engine e(rate);
+            e.setKit(loadKit(st, rate, nullptr, load));
+            // Before any clock: as hit.
+            e.noteOn(61, 127, 2000);
+            Played p = play(e, 4096);
+            QCOMPARE(p.three, int64_t(2000));
+            e.reset();
+            // (pulses given a block ahead, as a MIDI thread hands them on)
+            const int64_t offset = 100000;
+            auto pulses = [&](int64_t at) {
+                if (at == 0) e.clockStart(offset - 1);
+                for (int64_t t = ((at + offset + 999) / 1000) * 1000; t < at + offset + 512; t += 1000) e.clockPulse(t);
+            };
+            for (int k : {60, 61, 62}) e.noteOn(k, 127, offset + 30500);
+            Played q;
+            {
+                const int block = 512;
+                std::vector<float> mix(block * 2), three(block * 2), five(block * 2);
+                const Engine::Send sends[2] = {{0, three.data(), 3}, {0, five.data(), 5}};
+                for (int64_t at = 0; at < 60000; at += block) {
+                    pulses(at);
+                    for (auto* v : {&mix, &three, &five}) std::fill(v->begin(), v->end(), 0.0f);
+                    e.render(offset + at, block, mix.data(), sends, 2);
+                    for (int i = 0; i < block; ++i) {
+                        if (q.mix < 0 && mix[size_t(i) * 2] != 0) q.mix = at + i;
+                        if (q.three < 0 && three[size_t(i) * 2] != 0) q.three = at + i;
+                        if (q.five < 0 && five[size_t(i) * 2] != 0) q.five = at + i;
+                    }
+                }
+            }
+            QCOMPARE(q.mix, int64_t(30500));
+            QCOMPARE(q.three, int64_t(48000));  // pulse 48: the third beat
+            QCOMPARE(q.five, int64_t(36000));   // pulse 36: half a beat on
+        }
     }
 
     void samplerStreamsLongSounds() {
@@ -5149,6 +5342,81 @@ private slots:
         many.clear();
         for (int k = 0; k < 16; ++k) many += "uniform float p" + std::to_string(k) + ";\n";
         QCOMPARE(shader::compile(many + "void main() {}\n")->line, 16);
+    }
+
+    void shaderPowOfNegatives() {
+        // pow of a negative number: to a whole power as arithmetic has it (the square of uv.x - 0.5 in a vignette),
+        // to any other power 0, the same on the CPU as the GPU's code says.
+        auto red = [](const std::string& expression) {
+            const auto c = shader::compile("void main() {\n    fragColor = vec4(" + expression + ");\n}\n");
+            if (!c->ok) {
+                qWarning("%s", c->error.c_str());
+                return -100.0f;
+            }
+            std::vector<float> out(4, -100.0f);
+            if (!shader::run(*c, {}, shader::valueBlock(*c, {}, 1, 1, 0, 0), 1, 1, 0, 1, out.data())) return -100.0f;
+            return out[0];
+        };
+        QVERIFY(std::fabs(red("pow(-0.3, 2.0)") - 0.09f) < 1e-6f);
+        QVERIFY(std::fabs(red("pow(-0.5, 3.0)") + 0.125f) < 1e-6f);
+        QVERIFY(std::fabs(red("pow(-2.0, -1.0)") + 0.5f) < 1e-6f);
+        QCOMPARE(red("pow(-0.5, 2.5) + 1.0"), 1.0f);
+        QVERIFY(std::fabs(red("pow(vec2(-0.5, 0.25), vec2(2.0, 0.5)).y") - 0.5f) < 1e-6f);
+        QVERIFY(std::fabs(red("pow(vec2(-0.5, 0.25), vec2(2.0, 0.5)).x") - 0.25f) < 1e-6f);
+        QVERIFY(std::fabs(red("pow(0.25, 0.5)") - 0.5f) < 1e-6f);
+        const auto c = shader::compile("void main() {\n    fragColor = vec4(pow(-0.3, 2.0));\n}\n");
+        QVERIFY(c->ok && c->glsl.find("montagePow(") != std::string::npos);
+    }
+
+    void shaderProgramDeepCode() {
+        // Code nested or chained past what a program needs is refused with a message, read on a thread with a small
+        // stack (a worker's) without running out of it: brackets, blocks and signs 300 deep, and an expression joining
+        // 5,000 terms, or 600 through a function it calls. As deep as real code goes, it reads and runs.
+        auto compiled = [](const std::string& body, const std::string& head = {}) {
+            std::shared_ptr<const shader::Compiled> c;
+            QThread* t = QThread::create([&] { c = shader::compile(head + "void main() {\n" + body + "\n}\n"); });
+            t->setStackSize(512 * 1024);
+            t->start();
+            t->wait();
+            delete t;
+            return c;
+        };
+        auto refused = [&](const std::string& body, const char* why, const std::string& head = {}) {
+            const auto c = compiled(body, head);
+            if (!c || c->ok || c->error.find(why) == std::string::npos) {
+                qWarning("%s", c ? c->error.c_str() : "(nothing)");
+                return false;
+            }
+            return true;
+        };
+        auto red = [&](const std::string& body, const std::string& head = {}) {
+            const auto c = compiled(body, head);
+            if (!c || !c->ok) {
+                qWarning("%s", c ? c->error.c_str() : "(nothing)");
+                return -1.0f;
+            }
+            std::vector<float> out(4, -1.0f);
+            if (!shader::run(*c, {}, shader::valueBlock(*c, {}, 1, 1, 0, 0), 1, 1, 0, 1, out.data())) return -1.0f;
+            return out[0];
+        };
+        auto repeat = [](const std::string& s, int n) {
+            std::string out;
+            for (int i = 0; i < n; ++i) out += s;
+            return out;
+        };
+        QVERIFY(refused("fragColor = vec4(" + repeat("(", 300) + "0.5" + repeat(")", 300) + ");", "nests more than 64"));
+        QVERIFY(refused("fragColor = vec4(" + repeat("(", 20000) + "0.5" + repeat(")", 20000) + ");", "nests more than 64"));
+        QVERIFY(refused(repeat("{", 300) + repeat("}", 300), "nests more than 64"));
+        QVERIFY(refused("fragColor = vec4(" + repeat("- ", 300) + "0.5);", "nests more than 64"));
+        QVERIFY(refused("float x = 0.001;\nfragColor = vec4(x" + repeat(" + x", 5000) + ");", "joins more than 512"));
+        QVERIFY(refused("vec4 v = vec4(0.0);\nfragColor = v" + repeat(".xyzw", 600) + ";", "joins more than 512"));
+        const std::string sum = "float f(float x) {\n    return x" + repeat(" + x", 300) + ";\n}\n";
+        QVERIFY(refused("fragColor = vec4(f(0.001)" + repeat(" + 0.001", 300) + ");", "joins more than 512", sum));
+        // What real code does: 30 deep, 400 terms, a function of 300 called within 100 more.
+        QCOMPARE(red("fragColor = vec4(" + repeat("(", 30) + "0.5" + repeat(")", 30) + ");"), 0.5f);
+        QVERIFY(std::fabs(red("float x = 0.001;\nfragColor = vec4(x" + repeat(" + x", 399) + ");") - 0.4f) < 1e-4f);
+        QVERIFY(std::fabs(red("fragColor = vec4(f(0.001)" + repeat(" + 0.001", 100) + ");", sum) - 0.401f) < 1e-4f);
+        QCOMPARE(red(repeat("{", 30) + "fragColor = vec4(0.25);" + repeat("}", 30)), 0.25f);
     }
 
     void compositeGraphEdits() {
@@ -16142,6 +16410,387 @@ private slots:
             }
         }
         QCOMPARE(exportFcpXml(back, bs), out);
+    }
+
+    void sortClipsLinkedToEachOther() {
+        // Two shots linked to each other, each with its sound under it, and a third shot after them that is not chosen.
+        // Sorted by name, "Shot 1" comes first and "Shot 2" second, each sound under its own picture, back to back, and
+        // the third shot stays where it was.
+        Project p = makeDefaultProject();
+        Sequence& s = *p.active();
+        while (s.audioTracks.empty()) edit::addTrack(p, s, TrackKind::Audio);
+        s.videoTracks[0].clips.clear();
+        s.audioTracks[0].clips.clear();
+        auto put = [&](TrackKind kind, const char* name, FrameTime at, Id group) {
+            Clip c = makeGeneratorClip(p, "color", 10);
+            c.name = name;
+            c.start = at;
+            c.linkGroup = group;
+            (kind == TrackKind::Video ? s.videoTracks[0] : s.audioTracks[0]).clips.push_back(c);
+            return c.id;
+        };
+        const Id two = put(TrackKind::Video, "Shot 2", 0, 7), one = put(TrackKind::Video, "Shot 1", 10, 7);
+        const Id twoSound = put(TrackKind::Audio, "Shot 2 sound", 0, 7), oneSound = put(TrackKind::Audio, "Shot 1 sound", 10, 7);
+        const Id three = put(TrackKind::Video, "Shot 3", 20, 0);
+        const edit::Result r = edit::sortClips(p, s, {TrackKind::Video, 0}, {two, one}, edit::SortKey::Name);
+        QVERIFY2(r.ok, r.error.c_str());
+        auto startOf = [&](Id id) { return edit::clipById(s, id)->start; };
+        QCOMPARE(startOf(one), FrameTime(0));
+        QCOMPARE(startOf(two), FrameTime(10));
+        QCOMPARE(startOf(oneSound), FrameTime(0));
+        QCOMPARE(startOf(twoSound), FrameTime(10));
+        QCOMPARE(startOf(three), FrameTime(20));
+    }
+
+    void interchangeEasingsAndExpressions() {
+        // A picture clip whose position bounces, opacity eases, rotation springs and scale eases under an expression,
+        // and a sound clip whose gain eases under an expression with its pan springing: written to FCPXML (1.15 and
+        // 1.10) and OpenTimelineIO and read back, every setting is within 1e-4 of its range of what the clip played, at
+        // every frame. FCPXML keeps the easings it has and carries the rest as linear keys along the curve; OpenTimelineIO
+        // keeps Montage's own keys, easings and expressions as they were, beside the curve for other readers.
+        Project p = makeDefaultProject();
+        Sequence& s = *p.active();
+        s.fps = {25, 1};
+        auto addMedia = [&](const char* name, bool video) {
+            MediaItem m;
+            m.id = p.newId();
+            m.kind = video ? MediaKind::Video : MediaKind::Audio;
+            m.name = name;
+            m.path = std::string("/nonexistent/") + name;
+            m.duration = 60.0;
+            m.width = video ? 1920 : 0;
+            m.height = video ? 1080 : 0;
+            m.fps = {25, 1};
+            m.hasVideo = video;
+            m.hasAudio = !video;
+            p.media.push_back(m);
+            return p.media.back();
+        };
+        const MediaItem plate = addMedia("plate.mov", true), dialogue = addMedia("dialogue.wav", false);
+        Clip v = makeClip(p, plate, TrackKind::Video, s);
+        v.start = 10, v.duration = 75, v.sourceIn = 0;
+        v.motion.params["pos_x"].addKey(0, 0, Interp::BounceOut);
+        v.motion.params["pos_x"].addKey(50, 600);
+        v.motion.params["opacity"].addKey(0, 0, Interp::Smooth);
+        v.motion.params["opacity"].addKey(20, 100);
+        v.motion.params["rotation"].addKey(10, 0, Interp::ElasticOut);
+        v.motion.params["rotation"].addKey(40, 90);
+        v.motion.params["scale"].addKey(0, 100);
+        v.motion.params["scale"].addKey(74, 140, Interp::ExpoInOut);
+        s.videoTracks.at(0).clips.push_back(v);
+        Clip a = makeClip(p, dialogue, TrackKind::Audio, s);
+        a.start = 0, a.duration = 100, a.sourceIn = 0;
+        a.audio.params["gain_db"].addKey(0, -12, Interp::ExpoIn);
+        a.audio.params["gain_db"].addKey(30, -3);
+        a.audio.params["pan"].addKey(0, -0.5, Interp::ElasticOut);  // (its overshoot stays within the pan's range)
+        a.audio.params["pan"].addKey(60, 0.5);
+        s.audioTracks.at(0).clips.push_back(a);
+        const bool lua = expressionsAvailable();
+        if (lua) {
+            QVERIFY(edit::setExpression(p, s, v.id, 0, "scale", "value + 10 * math.sin(time * 4)").ok);
+            QVERIFY(edit::setExpression(p, s, a.id, a.audio.id, "gain_db", "value + wiggle(3, 4)").ok);
+        }
+        const Sequence original = s;  // (`s` may move: each import adds a sequence)
+        const Clip& ov = original.videoTracks.at(0).clips.at(0);
+        const Clip& oa = original.audioTracks.at(0).clips.at(0);
+        if (lua) QVERIFY(!ov.motion.params.at("scale").expr.empty() && !oa.audio.params.at("gain_db").expr.empty());
+
+        // Every frame of the clip within a ten-thousandth of the value's span over it.
+        auto close = [&](const Clip& want, const Effect& wantFx, const Effect& gotFx, const char* name, const char* where) {
+            ExpressionScope scope(&p, &original, &want);
+            std::vector<double> truth;
+            for (FrameTime f = 0; f <= want.duration; ++f) truth.push_back(wantFx.pAt(name, double(f)));
+            const auto [lo, hi] = std::minmax_element(truth.begin(), truth.end());
+            const double tol = 1e-4 * (*hi - *lo) + 1e-9 * std::max(std::fabs(*lo), std::fabs(*hi)) + 1e-9;
+            QVERIFY2(*hi - *lo > 0, qPrintable(QString("%1 %2 moves").arg(where, name)));
+            for (FrameTime f = 0; f <= want.duration; ++f) {
+                const double got = gotFx.pAt(name, double(f));
+                QVERIFY2(std::fabs(got - truth[size_t(f)]) <= tol,
+                         qPrintable(QString("%1 %2 at %3: %4 for %5").arg(where, name).arg(f).arg(got).arg(truth[size_t(f)])));
+            }
+        };
+        for (const char* version : {"1.15", "1.10"}) {
+            const std::string xml = exportFcpXml(p, original, version);
+            ImportResult r = importXmlTimeline(p, xml);
+            QVERIFY2(r.ok, r.error.c_str());
+            const Sequence& back = *p.findSequence(r.sequence);
+            QCOMPARE(back.videoTracks.at(0).clips.size(), size_t(1));
+            const Clip& bv = back.videoTracks.at(0).clips.at(0);
+            const Clip* ba = nullptr;
+            for (const Track& t : back.audioTracks)
+                for (const Clip& c : t.clips)
+                    if (c.mediaId && p.findMedia(c.mediaId)->name == "dialogue.wav") ba = &c;
+            QVERIFY(ba);
+            for (const char* n : {"pos_x", "opacity", "rotation", "scale"}) close(ov, ov.motion, bv.motion, n, version);
+            for (const char* n : {"gain_db", "pan"}) close(oa, oa.audio, ba->audio, n, version);
+            // The ease FCPXML has: its two keys, eased; the bounce it has not: keys between, linear.
+            const Param& opacity = bv.motion.params.at("opacity");
+            QCOMPARE(opacity.keys.size(), size_t(2));
+            QCOMPARE(int(opacity.keys[0].interp), int(Interp::Smooth));
+            QVERIFY(bv.motion.params.at("pos_x").keys.size() > 2);
+            for (const Keyframe& k : bv.motion.params.at("pos_x").keys) QVERIFY(k.interp == Interp::Linear);
+            // (no expression comes back: what it gave is in the keys)
+            QVERIFY(bv.motion.params.at("scale").expr.empty() && ba->audio.params.at("gain_db").expr.empty());
+        }
+
+        const std::string otio = exportOtio(p, original);
+        const QJsonObject root = QJsonDocument::fromJson(QByteArray::fromStdString(otio)).object();
+        ImportResult r = importOtio(p, otio);
+        QVERIFY2(r.ok, r.error.c_str());
+        const Sequence& back = *p.findSequence(r.sequence);
+        const Clip& bv = back.videoTracks.at(0).clips.at(0);
+        const Clip& ba = back.audioTracks.at(0).clips.at(0);
+        for (const char* n : {"pos_x", "opacity", "rotation", "scale"}) {
+            const Param& want = ov.motion.params.at(n);
+            const Param& got = bv.motion.params.at(n);
+            QVERIFY2(got.keys == want.keys && got.expr == want.expr && got.exprSeed == want.exprSeed && got.exprFrom == want.exprFrom, n);
+        }
+        for (const char* n : {"gain_db", "pan"}) {
+            const Param& want = oa.audio.params.at(n);
+            const Param& got = ba.audio.params.at(n);
+            QVERIFY2(got.keys == want.keys && got.expr == want.expr && got.exprSeed == want.exprSeed, n);
+        }
+        // The lanes for other readers: each setting's [frame, value] points as straight lines.
+        int lanes = 0;
+        for (const QJsonValue& tv : root.value("tracks").toObject().value("children").toArray())
+            for (const QJsonValue& cv : tv.toObject().value("children").toArray())
+                for (const QJsonValue& ev : cv.toObject().value("effects").toArray()) {
+                    const QJsonObject own = ev.toObject().value("metadata").toObject().value("montage").toObject();
+                    const QJsonObject keyframes = own.value("keyframes").toObject();
+                    const bool picture = own.value("slot").toString() == "transform";
+                    const Clip& want = picture ? ov : oa;
+                    for (auto it = keyframes.begin(); it != keyframes.end(); ++it) {
+                        Effect played;
+                        Param& q = played.params[it.key().toStdString()];
+                        for (const QJsonValue& pt : it.value().toArray())
+                            q.addKeyAt(pt.toArray().at(0).toDouble(), pt.toArray().at(1).toDouble(),
+                                       pt.toArray().at(2).toString() == "hold" ? Interp::Hold : Interp::Linear);
+                        close(want, picture ? want.motion : want.audio, played, it.key().toUtf8().constData(), "OpenTimelineIO lane");
+                        ++lanes;
+                    }
+                }
+        QCOMPARE(lanes, 6);
+        // The checker agrees: a curve written for FCPXML's interpolations plays within the error it keeps to.
+        {
+            ExpressionScope scope(&p, &original, &ov);
+            const Param& q = ov.motion.params.at("pos_x");
+            const auto values = [&](double t) { return std::vector<double>{q.atTime(t)}; };
+            const std::vector<CurvePoint> pts = interchangeCurve(values, curveKeys({&q}), double(ov.duration),
+                                                                 [](Interp i) { return i == Interp::Linear ? std::optional<Interp>(i) : std::nullopt; });
+            QVERIFY(interchangeCurveError(pts, values, double(ov.duration)) <= kInterchangeCurveError);
+            QVERIFY(pts.size() < size_t(ov.duration));  // (fewer points than frames: the straight stretches need none)
+        }
+    }
+
+    // Phase 24 #7: a sequence's sound as an open DAW session (DAWproject) and back. Two dialogue clips crossfading (a
+    // linear crossfade), the second fading out, the first starting a quarter of a frame in, its volume easing up and
+    // the second panned; music on a second track, muted, fading in, its volume set and the track's fader automated with
+    // an easing; two markers, one between frames. Written, the session's XML holds the two tracks and the master, the
+    // three clips with their fades and the crossfade as an overlap, in seconds. Read back as a new sequence, it is clip
+    // for clip the same (place to the sample, length, where in the file, fades, crossfade, every frame of each envelope
+    // and of the automation within a ten-thousandth of its span, the faders, mute and markers). Taken back onto the
+    // sequence unchanged, it changes nothing; with the music moved two seconds later and its gain lowered to -8 dB in
+    // the session, those two changes and nothing else come onto the sequence, and one undo step puts it back.
+    void dawSessionBothWays() {
+        // Two dialogue clips with a crossfade, a gain curve, a pan and a fade out on one track, music faded in on
+        // another, the tracks' levels, pans, mute and volume automation, and two markers: written as a DAW session, the
+        // session reads back clip for clip. Taken back unchanged it changes nothing; with the music moved and its gain
+        // changed in the session, the update makes those two changes and nothing else, in one undo step.
+        QTemporaryDir dir;
+        Project p = makeDefaultProject();
+        Sequence& s = *p.active();
+        s.fps = {25, 1};
+        s.sampleRate = 48000;
+        auto addMedia = [&](const char* name, double seconds) {
+            MediaItem m;
+            m.id = p.newId();
+            m.kind = MediaKind::Audio;
+            m.name = name;
+            m.path = std::string("/nonexistent/") + name;
+            m.duration = seconds;
+            m.hasAudio = true;
+            m.channels = 2;
+            m.sampleRate = 48000;
+            p.media.push_back(m);
+            return p.media.back();
+        };
+        const MediaItem dialogue = addMedia("dialogue.wav", 30), music = addMedia("music.wav", 60);
+        while (s.audioTracks.size() < 2) edit::addTrack(p, s, TrackKind::Audio);
+        auto place = [&](int track, const MediaItem& m, FrameTime at, FrameTime len, double in) -> Clip& {
+            Clip c = makeClip(p, m, TrackKind::Audio, s);
+            c.start = at, c.duration = len, c.sourceIn = in;
+            s.audioTracks[size_t(track)].clips.push_back(c);
+            return s.audioTracks[size_t(track)].clips.back();
+        };
+        Id a = 0, b = 0, mu = 0;
+        {
+            Clip& c = place(0, dialogue, 0, 50, 25);
+            c.head = 0.25;  // (480 samples)
+            c.audio.params["gain_db"].addKey(0, -6, Interp::SineIn);
+            c.audio.params["gain_db"].addKey(40, 0);
+            a = c.id;
+        }
+        {
+            Clip& c = place(0, dialogue, 50, 60, 150);
+            c.audio.params["pan"] = Param(0.3);
+            b = c.id;
+        }
+        {
+            Clip& c = place(1, music, 20, 100, 0);
+            c.audio.params["gain_db"] = Param(-3.5);
+            mu = c.id;
+        }
+        auto transition = [&](int track, Id from, Id to, FrameTime len, const char* type) {
+            Transition t;
+            t.id = p.newId();
+            t.type = type;
+            t.clipA = from, t.clipB = to, t.duration = len;
+            s.audioTracks[size_t(track)].transitions.push_back(t);
+        };
+        transition(0, a, b, 10, "crossfade_linear");
+        transition(0, b, 0, 12, "crossfade");
+        transition(1, 0, mu, 15, "crossfade");
+        s.audioTracks[0].name = "Dialogue";
+        s.audioTracks[0].volumeDb = -2;
+        s.audioTracks[0].pan = -0.2;
+        s.audioTracks[1].name = "Music";
+        s.audioTracks[1].muted = true;
+        s.audioTracks[1].volumeAuto.addKey(0, 0, Interp::ExpoOut);
+        s.audioTracks[1].volumeAuto.addKey(100, -10);
+        s.audioTracks[1].automation = int(AutomationMode::Read);
+        Marker scene;
+        scene.t = 30, scene.name = "Scene 2";
+        Marker hit;
+        hit.t = 77, hit.sub = 0.5, hit.name = "Hit", hit.comment = "door";
+        s.markers = {scene, hit};
+        const Sequence original = s;
+        const Project before = p;
+
+        const std::string path = dir.filePath("reel.dawproject").toStdString();
+        DawExportResult ex;
+        std::string err;
+        QVERIFY2(exportDawProject(p, s, path, &ex, &err), err.c_str());
+        const int trackCount = int(s.audioTracks.size());  // (every audio track, the empty ones too, keeping their order)
+        QCOMPARE(ex.tracks, trackCount);
+        QCOMPARE(ex.clips, 3);
+        QCOMPARE(ex.crossfades, 1);
+        ZipReader zip;
+        QVERIFY(zip.openFile(path));
+        std::string xml, meta;
+        QVERIFY(zip.read("project.xml", xml) && zip.read("metadata.xml", meta));
+        QDomDocument doc;
+        QVERIFY(doc.setContent(QByteArray::fromStdString(xml)));
+        QCOMPARE(doc.documentElement().tagName(), QString("Project"));
+        QCOMPARE(doc.elementsByTagName("Track").count(), trackCount + 1);  // (and the master)
+        QCOMPARE(doc.elementsByTagName("Audio").count(), 3);
+        // The crossfade as an overlap: the first dialogue clip runs on 5 frames past the cut, the second starts 5 before.
+        const QDomNodeList clips = doc.elementsByTagName("Clip");
+        QCOMPARE(clips.count(), 3);
+        const QDomElement first = clips.at(0).toElement(), second = clips.at(1).toElement();
+        QVERIFY(std::fabs(first.attribute("time").toDouble() - 0.25 / 25) < 1e-12);
+        QVERIFY(std::fabs(first.attribute("time").toDouble() + first.attribute("duration").toDouble() - 55.0 / 25) < 1e-12);
+        QVERIFY(std::fabs(second.attribute("time").toDouble() - 45.0 / 25) < 1e-12);
+        QVERIFY(std::fabs(first.attribute("fadeOutTime").toDouble() - 0.4) < 1e-12 && std::fabs(second.attribute("fadeInTime").toDouble() - 0.4) < 1e-12);
+        QVERIFY(std::fabs(second.attribute("fadeOutTime").toDouble() - 12.0 / 25) < 1e-12);
+        QVERIFY(std::fabs(first.attribute("playStart").toDouble() - 25.25 / 25) < 1e-12);
+
+        // Read back as a new sequence: clip for clip.
+        ImportResult r = importDawProject(p, path, {25, 1});
+        QVERIFY2(r.ok, r.error.c_str());
+        const Sequence& back = *p.findSequence(r.sequence);
+        QVERIFY(back.audioTracks.size() >= 2);
+        for (size_t ti = 0; ti < 2; ++ti) {
+            const Track& want = original.audioTracks[ti];
+            const Track& got = back.audioTracks[ti];
+            QCOMPARE(got.name, want.name);
+            QVERIFY(std::fabs(got.volumeDb - want.volumeDb) < 1e-9 && std::fabs(got.pan - want.pan) < 1e-9);
+            QCOMPARE(got.muted, want.muted);
+            QCOMPARE(got.clips.size(), want.clips.size());
+            for (size_t i = 0; i < want.clips.size(); ++i) {
+                const Clip& w = want.clips[i];
+                const Clip& g = got.clips[i];
+                QCOMPARE(g.start, w.start);
+                QCOMPARE(g.duration, w.duration);
+                QVERIFY2(std::fabs(g.head - w.head) < 1e-9 && std::fabs(g.tail - w.tail) < 1e-9, w.name.c_str());
+                QVERIFY2(std::fabs(g.sourceIn - w.sourceIn) < 1e-6, qPrintable(QString("%1: %2 %3").arg(w.name.c_str()).arg(g.sourceIn).arg(w.sourceIn)));
+                QCOMPARE(p.findMedia(g.mediaId)->path, p.findMedia(w.mediaId)->path);
+                for (const char* n : {"gain_db", "pan"}) {
+                    std::vector<double> truth;
+                    for (FrameTime f = 0; f <= w.duration; ++f) truth.push_back(w.audio.pAt(n, double(f)));
+                    const auto [lo, hi] = std::minmax_element(truth.begin(), truth.end());
+                    for (FrameTime f = 0; f <= w.duration; ++f)
+                        QVERIFY2(std::fabs(g.audio.pAt(n, double(f)) - truth[size_t(f)]) <= 1e-4 * (*hi - *lo) + 1e-9,
+                                 qPrintable(QString("%1 %2 at %3").arg(w.name.c_str(), n).arg(f)));
+                }
+            }
+            QCOMPARE(got.transitions.size(), want.transitions.size());
+            for (const Transition& wt : want.transitions) {
+                FrameTime wa = 0, wb = 0;
+                QVERIFY(edit::transitionRange(want, wt, wa, wb));
+                bool found = false;
+                for (const Transition& gt : got.transitions) {
+                    FrameTime ga = 0, gb = 0;
+                    if (edit::transitionRange(got, gt, ga, gb) && ga == wa && gb == wb && (gt.clipA != 0) == (wt.clipA != 0) && (gt.clipB != 0) == (wt.clipB != 0))
+                        found = true;
+                }
+                QVERIFY2(found, qPrintable(QString("transition %1..%2 on track %3").arg(wa).arg(wb).arg(ti)));
+            }
+        }
+        for (FrameTime f = 0; f <= 120; ++f)
+            QVERIFY(std::fabs(back.audioTracks[1].volumeAuto.atTime(double(f)) - original.audioTracks[1].volumeAuto.atTime(double(f))) <= 1e-4 * 10 + 1e-9);
+        QCOMPARE(back.markers.size(), size_t(2));
+        QCOMPARE(back.markers[1].t, FrameTime(77));
+        QVERIFY(std::fabs(back.markers[1].sub - 0.5) < 1e-9);
+        QCOMPARE(back.markers[1].comment, std::string("door"));
+
+        // Taken back unchanged: nothing changes.
+        Sequence& seq = *p.findSequence(original.id);
+        DawUpdateResult same = updateFromDawProject(p, seq, path);
+        QVERIFY2(same.ok, same.error.c_str());
+        QVERIFY(!same.changed());
+        QVERIFY(*p.findSequence(original.id) == original);
+
+        // Edited in the session: the music two seconds later, its gain -8 dB.
+        for (int i = 0; i < clips.count(); ++i) {
+            QDomElement c = clips.at(i).toElement();
+            if (c.attribute("name") != "music.wav") continue;
+            c.setAttribute("time", QString::number(c.attribute("time").toDouble() + 2, 'g', 17));
+            QDomElement gain = c.firstChildElement("Lanes").firstChildElement("Points").firstChildElement("RealPoint");
+            QVERIFY(!gain.isNull());
+            gain.setAttribute("value", "-8");
+        }
+        {
+            ZipWriter out;
+            out.add("project.xml", doc.toString().toStdString());
+            out.add("metadata.xml", meta);
+            QFile f(QString::fromStdString(path));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            const std::string bytes = out.finish();
+            f.write(bytes.data(), qint64(bytes.size()));
+        }
+        Project beforeUpdate = p;
+        History history;
+        DawUpdateResult upd = updateFromDawProject(p, *p.findSequence(original.id), path);
+        history.push("Update from DAW Session", beforeUpdate);
+        QVERIFY2(upd.ok, upd.error.c_str());
+        QCOMPARE(upd.moved, 1);
+        QCOMPARE(upd.gains, 1);
+        QCOMPARE(upd.trimmed + upd.pans + upd.fades + upd.added + upd.removed + upd.tracks + upd.markers, 0);
+        const Sequence& now = *p.findSequence(original.id);
+        const Clip* m2 = edit::clipById(now, mu);
+        QVERIFY(m2);
+        QCOMPARE(m2->start, FrameTime(70));
+        QCOMPARE(m2->duration, FrameTime(100));
+        QVERIFY(std::fabs(m2->audio.p("gain_db", 0) + 8) < 1e-9);
+        // Everything else as it was (the music's fade in moved with it).
+        Sequence expect = original;
+        Clip* m1 = edit::clipById(expect, mu);
+        m1->start = 70;
+        m1->audio.params["gain_db"] = Param(-8);
+        QVERIFY(now == expect);
+        QVERIFY(history.undo(p));
+        QVERIFY(*p.findSequence(original.id) == original);
+        Q_UNUSED(before);
     }
 
     void fcpxml115CarriedThrough() {

@@ -17,15 +17,65 @@ extern "C" {
 
 namespace montage {
 
+namespace {
+
+// The picture each field of a cadence's cycle belongs to (its fields counted from the cycle's first).
+std::vector<int> pictureOfField(PulldownCadence c) {
+    std::vector<int> out;
+    const std::vector<int>& counts = pulldownFieldCounts(c);
+    for (size_t k = 0; k < counts.size(); ++k) out.insert(out.end(), size_t(counts[k]), int(k));
+    return out;
+}
+
+// The frames of file frames [s, e) of a stretch of any cadence but 2:3 (whose own rules pulldownFrames keeps). Fields
+// are counted from the cadence's first: frame i holds fields 2 (position + i - s) and the one after. Each picture is
+// made from the fields of it there are: whole from a frame holding two of them, else woven from the frame where its
+// first field (in parity) is and the one before; a picture with one field there (at a break) from that field alone.
+void cadenceFrames(const PulldownStretch& st, int64_t s, int64_t e, std::vector<PulldownFrame>& out) {
+    const bool tf = st.topFirst;
+    const int cycle = pulldownCycleFrames(st.cadence);
+    if (st.position < 0) {
+        // Video with no pulldown: a frame a cycle left out, so it keeps time.
+        for (int64_t i = s; i < e; ++i)
+            if ((i - s) % cycle != cycle - 1) out.push_back({i, i, tf});
+        return;
+    }
+    const std::vector<int>& counts = pulldownFieldCounts(st.cadence);
+    const int64_t g0 = 2 * int64_t(st.position), g1 = 2 * (int64_t(st.position) + (e - s));  // the fields there are
+    auto frameOf = [&](int64_t g) { return s + g / 2 - st.position; };
+    int64_t a = 0;
+    for (int64_t k = 0; a < g1; ++k) {
+        const int64_t b = a + counts[size_t(k % int64_t(counts.size()))];
+        const int64_t lo = std::max(a, g0), hi = std::min(b, g1);
+        a = b;
+        if (hi <= lo) continue;
+        // A frame holding two of its fields (the first field even), else the first field from the frame after the one
+        // its earlier field ends, else one field alone.
+        int64_t whole = -1;
+        for (int64_t g = lo; g + 1 < hi && whole < 0; ++g)
+            if (g % 2 == 0) whole = g;
+        if (whole >= 0) out.push_back({frameOf(whole), frameOf(whole), tf});
+        else if (hi - lo >= 2) out.push_back({frameOf(lo + 1), frameOf(lo), tf});  // (lo odd: a second field, then a first)
+        else if (lo % 2 == 0) out.push_back({frameOf(lo), -1, tf});
+        else out.push_back({-1, frameOf(lo), tf});
+    }
+}
+
+}  // namespace
+
 std::vector<PulldownFrame> pulldownFrames(const std::vector<PulldownStretch>& stretches, int64_t fileFrames) {
     std::vector<PulldownFrame> out;
     if (fileFrames <= 0) return out;
-    out.reserve(size_t(fileFrames * 4 / 5 + 4));
+    out.reserve(size_t(fileFrames * 24 / 25 + 4));
     for (size_t k = 0; k < stretches.size(); ++k) {
         const PulldownStretch& st = stretches[k];
         const int64_t s = std::min(st.start, fileFrames);
         const int64_t e = k + 1 < stretches.size() ? std::min(stretches[k + 1].start, fileFrames) : fileFrames;
         const bool tf = st.topFirst;
+        if (st.cadence != PulldownCadence::TwoThree) {
+            cadenceFrames(st, s, e, out);
+            continue;
+        }
         for (int64_t i = s; i < e; ++i) {
             if (st.position < 0) {
                 // Video with no pulldown: every fifth frame left out, so it keeps time with the rest.
@@ -60,16 +110,17 @@ PulldownMap pulldownMap(const std::vector<PulldownStretch>& stretches, int64_t f
         const int64_t s = std::min(st.start, fileFrames);
         const int64_t e = k + 1 < stretches.size() ? std::min(stretches[k + 1].start, fileFrames) : fileFrames;
         if (e <= s) continue;
-        std::vector<PulldownFrame> part = pulldownFrames({{0, st.position, st.topFirst}}, e - s);
+        std::vector<PulldownFrame> part = pulldownFrames({{0, st.position, st.topFirst, st.cadence}}, e - s);
         PulldownMap::Stretch x;
         x.fileStart = s;
         x.first = int64_t(m.frames.size());
         x.count = int64_t(part.size());
         // The cadence's A A frame (where its four pictures start) is `position` frames before the stretch; its first
-        // frame is the cadence's picture 0 (A), 1 (B: from B B, or B C's lone field), 2 (C D's lone C) or 3 (D).
+        // frame is the cadence's picture 0 (A), 1 (B: from B B, or B C's lone field), 2 (C D's lone C) or 3 (D): the
+        // picture the stretch's first field is of.
         const int j = std::max(0, st.position);
-        static const int picture[5] = {0, 1, 1, 2, 3};
-        x.origin = double(s - j) * 0.8 + picture[j];
+        m.ratio = double(pulldownCyclePictures(st.cadence)) / pulldownCycleFrames(st.cadence);
+        x.origin = double(s - j) * m.ratio + pictureOfField(st.cadence)[size_t(2 * j)];
         for (PulldownFrame& f : part) {
             if (f.first >= 0) f.first += s;
             if (f.second >= 0) f.second += s;
@@ -88,25 +139,40 @@ int64_t PulldownMap::frameAt(double fileFrame) const {
     if (it != stretches.begin()) --it;
     const Stretch& x = *it;
     if (x.count == 0) return std::clamp<int64_t>(x.first - 1, 0, int64_t(frames.size()) - 1);
-    const int64_t picture = int64_t(std::floor(std::max(fileFrame, double(x.fileStart)) * 0.8 + 1e-6 - x.origin));
+    const int64_t picture = int64_t(std::floor(std::max(fileFrame, double(x.fileStart)) * ratio + 1e-6 - x.origin));
     return x.first + std::clamp<int64_t>(picture, 0, x.count - 1);
 }
 
 double PulldownMap::startOf(int64_t n) const {
     for (const Stretch& x : stretches)
-        if (n >= x.first && n < x.first + x.count) return std::max(double(x.fileStart), (x.origin + double(n - x.first)) / 0.8);
+        if (n >= x.first && n < x.first + x.count) return std::max(double(x.fileStart), (x.origin + double(n - x.first)) / ratio);
     return 0;
 }
 
-std::string pulldownStartingAt(int position, bool topFirst) { return pulldownValue({{0, std::clamp(position, 0, 4), topFirst}}); }
+std::string pulldownStartingAt(int position, bool topFirst, PulldownCadence cadence) {
+    return pulldownValue({{0, std::clamp(position, 0, pulldownCycleFrames(cadence) - 1), topFirst, cadence}});
+}
 
-Rational pulldownRate(Rational fileFps) {
+PulldownCadence pulldownCadenceOf(const std::string& pulldown) {
+    std::vector<PulldownStretch> st;
+    return parsePulldown(pulldown, st) && !st.empty() ? st.front().cadence : PulldownCadence::TwoThree;
+}
+
+Rational pulldownRate(Rational fileFps, PulldownCadence cadence) {
+    if (cadence == PulldownCadence::Euro) {
+        if (fileFps == Rational{25, 1}) return Rational{24, 1};
+        return Rational{fileFps.num * 24, fileFps.den * 25};
+    }
     if (fileFps == Rational{30000, 1001}) return Rational{24000, 1001};
     if (fileFps == Rational{30, 1}) return Rational{24, 1};
     return Rational{fileFps.num * 4, fileFps.den * 5};
 }
 
-Rational pulldownFileRate(Rational removedFps) {
+Rational pulldownFileRate(Rational removedFps, PulldownCadence cadence) {
+    if (cadence == PulldownCadence::Euro) {
+        if (removedFps == Rational{24, 1}) return Rational{25, 1};
+        return Rational{removedFps.num * 25, removedFps.den * 24};
+    }
     if (removedFps == Rational{24000, 1001}) return Rational{30000, 1001};
     if (removedFps == Rational{24, 1}) return Rational{30, 1};
     return Rational{removedFps.num * 5, removedFps.den * 4};
@@ -127,7 +193,8 @@ bool fileTopFieldFirst(const std::string& path) {
     return top;
 }
 
-bool pulldownRateValid(Rational fileFps) {
+bool pulldownRateValid(Rational fileFps, PulldownCadence cadence) {
+    if (cadence == PulldownCadence::Euro) return fileFps.valid() && std::fabs(fileFps.toDouble() - 25.0) < 1e-3;
     return fileFps.valid() && (std::fabs(fileFps.toDouble() - 30000.0 / 1001.0) < 1e-3 || std::fabs(fileFps.toDouble() - 30.0) < 1e-3);
 }
 
@@ -261,7 +328,7 @@ bool detectPulldown(const std::string& path, std::vector<PulldownStretch>& out, 
     if (dec.isStill()) return fail("Pulldown is removed from video, not stills");
     const double fps = dec.fps();
     const int64_t frames = int64_t(std::floor(dec.duration() * fps + 1e-6));
-    if (frames < 5) return fail("It is too short to find its cadence");
+    if (frames < 5 || (std::fabs(fps - 25.0) < 0.01 && frames < 25)) return fail("It is too short to find its cadence");
     const int w = std::max(16, std::min(480, dec.displayWidth())), h = dec.displayHeight();
     if (h < 8) return fail("The picture is too small to find its cadence");
     std::vector<Fields> f;
@@ -313,62 +380,94 @@ bool detectPulldown(const std::string& path, std::vector<PulldownStretch>& out, 
         if (hi < 0.3 || hi < lo * 1.1) return 0.5;
         return a / (a + b);  // high when the frame itself is the combed one
     };
-    // How combed the frame itself is against the clean frames round it (the median of nine, of which at most four are
-    // combed in a cadence): 0 clean .. 1 combed; 0.5 where nothing moves.
+    // The cadences a file at its rate can carry: 2:3, 2:3:3:2 and 2:2:2:4 at 29.97 or 30 (2:3 first, so it is taken
+    // where the fields cannot tell them apart), Euro pulldown at 25.
+    const bool euroFile = std::fabs(fps - 25.0) < 0.01;
+    const std::vector<PulldownCadence> cadences =
+        euroFile ? std::vector<PulldownCadence>{PulldownCadence::Euro}
+                 : std::vector<PulldownCadence>{PulldownCadence::TwoThree, PulldownCadence::TwoThreeThreeTwo, PulldownCadence::TwoTwoTwoFour};
+    const int cycle = pulldownCycleFrames(cadences.front());
+    // How combed the frame itself is against the clean frames round it (a low share of the frames within a cycle either
+    // side, more of which are clean in any cadence: the median of nine for five frame cycles, of which at most four
+    // are combed; the sixth lowest of 25 for Euro pulldown, of which at most 12 are): 0 clean .. 1 combed; 0.5 where
+    // nothing moves.
+    const int reach = euroFile ? 12 : 4;
     std::vector<double> combed(static_cast<size_t>(n));
+    std::vector<double> near(size_t(2 * reach + 1));
     for (int64_t i = 0; i < n; ++i) {
-        std::array<double, 9> near{};
         int c = 0;
-        for (int64_t k = std::max<int64_t>(0, i - 4); k <= std::min(n - 1, i + 4); ++k) near[size_t(c++)] = f[size_t(k)].own;
+        for (int64_t k = std::max<int64_t>(0, i - reach); k <= std::min(n - 1, i + reach); ++k) near[size_t(c++)] = f[size_t(k)].own;
         std::sort(near.begin(), near.begin() + c);
-        const double base = near[size_t((c - 1) / 3)], own = f[size_t(i)].own;
+        const double base = near[size_t(euroFile ? (c - 1) / 4 : (c - 1) / 3)], own = f[size_t(i)].own;
         combed[size_t(i)] = std::max(own, base) < 0.3 ? 0.5 : std::clamp(own / std::max(base, 1e-9) - 1.0, 0.0, 1.0);
     }
-    // States: (order, cadence position) for positions 0..4, then video with no pulldown (one per order, alike).
-    constexpr int kStates = 12;
-    auto order = [](int s) { return s < 5 ? true : s < 10 ? false : s == 10; };
-    auto position = [](int s) { return s < 10 ? s % 5 : -1; };
-    // What the frame itself says: B C and C D are of two pictures, the others (and video's frames, each like the
-    // frames round it) of one.
+    // What each place in each cadence's cycle is: a frame of two pictures' fields; its first field of the same picture
+    // as the frame before's second; its first or second field a repeat of the frame before's (the same picture).
+    struct Place {
+        bool mixed = false, withPrev = false, firstAgain = false, secondAgain = false;
+    };
+    std::vector<std::vector<Place>> places;
+    for (PulldownCadence c : cadences) {
+        const std::vector<int> pic = pictureOfField(c);
+        const int fields = int(pic.size());
+        auto at = [&](int g) { return pic[size_t(((g % fields) + fields) % fields)]; };
+        std::vector<Place> v(static_cast<size_t>(cycle));
+        for (int j = 0; j < cycle; ++j) {
+            v[size_t(j)].mixed = at(2 * j) != at(2 * j + 1);
+            v[size_t(j)].withPrev = at(2 * j) == at(2 * j - 1);
+            v[size_t(j)].firstAgain = at(2 * j) == at(2 * j - 2);
+            v[size_t(j)].secondAgain = at(2 * j + 1) == at(2 * j - 1);
+        }
+        places.push_back(std::move(v));
+    }
+    // States: (cadence, order, place in its cycle), then video with no pulldown (one per order, alike).
+    const int perCadence = 2 * cycle, video = int(cadences.size()) * perCadence, kStates = video + 2;
+    auto order = [&](int s) { return s < video ? s % perCadence < cycle : s == video; };
+    auto position = [&](int s) { return s < video ? s % cycle : -1; };
+    auto cadenceOf = [&](int s) { return s < video ? cadences[size_t(s / perCadence)] : cadences.front(); };
+    auto placeOf = [&](int s) -> const Place& { return places[size_t(s / perCadence)][size_t(s % cycle)]; };
+    // What the frame itself says: one of two pictures' fields (2:3's B C and C D), or of one (as video's frames are,
+    // each like the frames round it).
     auto ownCost = [&](int64_t i, int s) {
-        const int j = position(s);
-        return j == 2 || j == 3 ? 1 - combed[size_t(i)] : combed[size_t(i)];
+        if (s >= video) return combed[size_t(i)];
+        return placeOf(s).mixed ? 1 - combed[size_t(i)] : combed[size_t(i)];
     };
     // What it says with the frame before, when the cadence goes on from it (at a break the frame before is of another
     // stretch, so says nothing).
     auto linkCost = [&](int64_t i, int s) {
         const bool tf = order(s);
-        const int j = position(s);
         const double p = cleanerP(i, tf);  // (the first field: top when the top is first)
         double cost = 0;
-        if (j < 0) return 0.15 + 0.8 * p;  // video: its own fields always belong together (a little dearer, so a still
-                                           // stretch stays as it was)
-        if (j == 0 || j == 1) cost += p;
-        else if (j == 2 || j == 3) cost += 1 - p;
-        else cost += std::fabs(p - 0.5) * 2;  // D D: the frame and its first field with C D's second are the same
-        if (j == 2) cost += repeatScore(i, tf);   // B's first field again
-        if (j == 4) cost += repeatScore(i, !tf);  // D's second field again
+        if (s >= video) return 0.15 + 0.8 * p;  // video: its own fields always belong together (a little dearer, so a still
+                                                // stretch stays as it was)
+        const Place& pl = placeOf(s);
+        if (!pl.mixed && !pl.withPrev) cost += p;             // (2:3's A A and B B)
+        else if (pl.mixed && pl.withPrev) cost += 1 - p;      // (B C and C D)
+        else cost += std::fabs(p - 0.5) * 2;                  // (D D: the frame and its first field with C D's second are the same)
+        if (pl.firstAgain) cost += repeatScore(i, tf);        // (B's first field again)
+        if (pl.secondAgain) cost += repeatScore(i, !tf);      // (D's second field again)
         return cost;
     };
     auto next = [&](int s) {
-        if (s >= 10) return s;
-        return (s / 5) * 5 + (s % 5 + 1) % 5;
+        if (s >= video) return s;
+        return (s / cycle) * cycle + (s % cycle + 1) % cycle;
     };
     constexpr double kBreak = 4.0;  // the cost of the cadence changing
-    std::vector<std::array<uint8_t, kStates>> from(static_cast<size_t>(n));
-    std::array<double, kStates> cost{};
+    std::vector<std::vector<uint8_t>> from(static_cast<size_t>(n), std::vector<uint8_t>(size_t(kStates)));
+    std::vector<double> cost(static_cast<size_t>(kStates)), now(static_cast<size_t>(kStates));
     for (int s = 0; s < kStates; ++s) cost[size_t(s)] = ownCost(0, s) + (position(s) < 0 ? 0.15 : 0.0);
+    // (each state's one predecessor in the cadence)
+    std::vector<int> before(size_t(kStates), -1);
+    for (int q = 0; q < kStates; ++q)
+        if (next(q) != q || q >= video) before[size_t(next(q))] = q;
     for (int64_t i = 1; i < n; ++i) {
         if (cancel && cancel->load()) return fail("Cancelled");
         int best = 0;
         for (int s = 1; s < kStates; ++s)
             if (cost[size_t(s)] < cost[size_t(best)]) best = s;
-        std::array<double, kStates> now{};
         for (int s = 0; s < kStates; ++s) {
             // Continuing the cadence (the state before this one), or breaking it from the best state.
-            int cont = -1;
-            for (int q = 0; q < kStates; ++q)
-                if (next(q) == s) cont = q;  // (one predecessor each)
+            const int cont = before[size_t(s)];
             double c = cont >= 0 ? cost[size_t(cont)] + linkCost(i, s) : std::numeric_limits<double>::infinity();
             int pick = cont;
             const double broken = cost[size_t(best)] + kBreak + (position(s) < 0 ? 0.15 : 0.0);
@@ -376,7 +475,7 @@ bool detectPulldown(const std::string& path, std::vector<PulldownStretch>& out, 
             now[size_t(s)] = c + ownCost(i, s);
             from[size_t(i)][size_t(s)] = uint8_t(pick);
         }
-        cost = now;
+        std::swap(cost, now);
     }
     int s = 0;
     for (int k = 1; k < kStates; ++k)
@@ -387,20 +486,27 @@ bool detectPulldown(const std::string& path, std::vector<PulldownStretch>& out, 
         if (i > 0) s = from[size_t(i)][size_t(s)];
     }
     bool any = false;
+    // A cadence with no frame of two pictures' fields (2:2:2:4) shows nothing of its field order (each frame comes out
+    // whole either way): it is the one the file says.
+    const bool fileTop = fileTopFieldFirst(uninterpretedPath(path));
+    auto mixes = [&](int st) {
+        const std::vector<Place>& v = places[size_t(st / perCadence)];
+        return std::any_of(v.begin(), v.end(), [](const Place& pl) { return pl.mixed; });
+    };
     for (int64_t i = 0; i < n; ++i) {
         const int st = best[size_t(i)];
         const bool continues = i > 0 && next(best[size_t(i - 1)]) == st;
         if (!continues) {
             // (video is one stretch whichever field the states call first)
-            if (i > 0 && st >= 10 && best[size_t(i - 1)] >= 10) continue;
-            out.push_back({i, position(st), order(st)});
+            if (i > 0 && st >= video && best[size_t(i - 1)] >= video) continue;
+            out.push_back({i, position(st), st < video && !mixes(st) ? fileTop : order(st), cadenceOf(st)});
         }
-        any |= st < 10;
+        any |= st < video;
     }
     if (progress) progress(1.0);
     if (!any) {
         out.clear();
-        return fail("No 2:3 pulldown was found in it");
+        return fail(euroFile ? "No Euro pulldown was found in it" : "No 2:3, 2:3:3:2 or 2:2:2:4 pulldown was found in it");
     }
     return true;
 }

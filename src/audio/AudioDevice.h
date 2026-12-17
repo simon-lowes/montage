@@ -49,6 +49,17 @@ std::vector<DeviceInfo> devices(Host h, std::string* error = nullptr);
 constexpr int kMinBuffer = 32, kMaxBuffer = 2048;
 int clampBuffer(int frames);  // to a power of two from 32 to 2048
 
+// Another device used at once with the first (DeviceSettings::more): its outputs and inputs follow the first device's in
+// the engine's channels, in the order the devices are listed. The first device is the clock; this one follows it, its
+// sound resampled to keep in step however far its own clock runs from the first's (audio/AggregateDevice.cpp).
+struct MoreDevice {
+    Host host = Host::Qt;  // (Qt Multimedia's devices cannot be one: a host of this layer)
+    std::string output, input;  // device ids, as DeviceSettings's
+    int outputs = 2, inputs = 0;  // channels opened on it (0 to 64 each)
+    std::string clock;          // "" the device's own
+    bool operator==(const MoreDevice&) const = default;
+};
+
 struct DeviceSettings {
     Host host = Host::Qt;
     std::string output, input;  // device ids ("" the host's default; JACK: the client whose physical ports are joined)
@@ -56,6 +67,10 @@ struct DeviceSettings {
     int bufferFrames = 256;     // 32 to 2048 (JACK: asked of the server)
     std::string clock;          // "" the device's own
     int inputs = 2;             // input channels opened (0 to 64)
+    // Output channels opened on the first device when others are used at once (`more`): theirs follow these. 0: two.
+    // (Alone, a device opens as many as the monitoring section needs.)
+    int outputs = 0;
+    std::vector<MoreDevice> more;  // other devices used at once, each following the first's clock
     std::vector<std::string> inputNames;  // the inputs' port names ("" or missing: "In N")
     bool autoConnect = true;    // JACK: ports joined to the physical ones in order
     // A loopback the user measured (output to input by a cable): the round trip in frames, and the rate and buffer it
@@ -70,6 +85,8 @@ struct DeviceSettings {
 
 // An input's port name: its own, else "In N" (from 1).
 std::string inputName(const DeviceSettings& s, int index);
+// The input channels across every device the settings open (the first's, then each other's).
+int totalInputs(const DeviceSettings& s);
 
 struct Latency {
     int input = 0, output = 0;  // device frames, as the device reports them
@@ -109,6 +126,17 @@ private:
 // ---------------------------------------------------------------------------
 // One open device: a duplex callback, interleaved float.
 
+// Another device's part of a stream of several (DeviceSettings::more), as it runs.
+struct LinkStatus {
+    std::string device;
+    int rate = 0;
+    int outputs = 0, inputs = 0;
+    int firstOutput = 0, firstInput = 0;  // its first channels among the engine's (from 0)
+    double ppm = 0;                       // how far its clock runs from the first device's, as followed
+    int64_t underruns = 0, overruns = 0;  // its rings run dry or full
+    int64_t resyncs = 0;                  // gaps of more than 64 frames closed at once (it was held up, or ran dry)
+};
+
 struct StreamCallbacks {
     std::function<void(const float* in, int inputs, float* out, int outputs, int frames)> process;  // the audio thread
     std::function<void(int rate)> rateChanged;  // the device now runs at `rate` (any thread)
@@ -136,6 +164,8 @@ public:
     virtual std::string clock() const { return {}; }
     // How busy the callback keeps the device (0..1, -1 not known).
     virtual double load() const { return -1; }
+    // Several devices at once: the others, as they run (none for one device).
+    virtual std::vector<LinkStatus> links() const { return {}; }
 };
 
 // Opens `s.host` at `rate` (0: the device's own) with that many channels; the output ports named `outputNames`
@@ -159,9 +189,15 @@ struct LoopbackOptions {
     // The device named ("loopback") gone, as an interface unplugged while the computer's own sound stays: the one open
     // by that name is lost and none opens by it, while the host's default (no device named) still opens.
     bool away = false;
+    // Its clock this many parts per million fast (negative: slow), as two interfaces' clocks differ.
+    double ppm = 0;
 };
 void setLoopbackOptions(const LoopbackOptions& o);
 LoopbackOptions loopbackOptions();
+// A second loopback, "loopback-b" (its devices' id; the first is "loopback"), to be used beside the first as another
+// device at once: options of its own (its own clock among them), and its own counts.
+void setSecondLoopbackOptions(const LoopbackOptions& o);
+LoopbackOptions secondLoopbackOptions();
 // The loopback open now: runs at `rate` from its next period (as a server whose rate is changed), reporting
 // `reportedOutput` frames of output latency from then on (-1: as it did), or holds its next callback back for `ms`
 // (an overload).
@@ -201,6 +237,7 @@ struct EngineStatus {
     std::string clock;
     std::vector<std::string> clocks;
     double load = -1;
+    std::vector<LinkStatus> more;  // the other devices used at once, as they run
 };
 
 class Engine {

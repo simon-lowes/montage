@@ -11,6 +11,7 @@
 #include <limits>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <set>
 #include <sstream>
 
@@ -207,6 +208,7 @@ struct Function {
     int frameBase = 0, slots = 0;
     Exec body;
     std::string glsl;  // its name in GLSL
+    int weight = 0;    // how deep its body runs: the most nesting and joined operations it reads (its calls' counted in)
 };
 
 bool numeric(const Type& t) { return t.base == Base::Int || t.base == Base::Float; }
@@ -268,6 +270,38 @@ private:
     int loops_ = 0;
     std::string globalsGlsl_, functionsGlsl_, initGlsl_;
     int frameTop_ = 0;
+    // How deep statements and expressions are within each other, and how many operators the expression being read
+    // joins: both limited, since each is a step deeper both in reading the program and in running it for a pixel.
+    static constexpr int kMaxNesting = 64, kMaxJoins = 512;
+    int nesting_ = 0, expressionDepth_ = 0;
+    mutable int joins_ = 0;
+    class Nested {
+    public:
+        Nested(Checker& c, int line, bool expression) : c_(c), expression_(expression) {
+            if (expression_ && c_.expressionDepth_++ == 0) c_.joins_ = 0;
+            if (++c_.nesting_ > kMaxNesting) c_.fail("The program nests more than " + std::to_string(kMaxNesting) + " deep", line);
+            c_.weigh();
+        }
+        ~Nested() {
+            --c_.nesting_;
+            if (expression_) --c_.expressionDepth_;
+        }
+        Nested(const Nested&) = delete;
+        Nested& operator=(const Nested&) = delete;
+
+    private:
+        Checker& c_;
+        bool expression_;
+    };
+    // An operation joined to the expression being read (a call counting as all its function runs).
+    void joined(int line, int count = 1) const {
+        joins_ += count;
+        if (joins_ > kMaxJoins) fail("An expression joins more than " + std::to_string(kMaxJoins) + " operations (counting the functions it calls): split it up", line);
+        weigh();
+    }
+    void weigh() const {
+        if (current_) current_->weight = std::max(current_->weight, joins_ + nesting_);
+    }
 
     // -- tokens
     const Token& peek(size_t ahead = 0) const { return tokens_[std::min(at_ + ahead, tokens_.size() - 1)]; }
@@ -563,6 +597,7 @@ private:
     Exec statement(std::string& out, int indent) {
         const std::string pad(size_t(indent) * 4, ' ');
         const int line = peek().line;
+        const Nested nested(*this, line, false);
         if (is("{")) return block(out, true, indent);
         if (accept(";")) return [](Context&) { return int(kNext); };
         if (accept("if")) {
@@ -760,6 +795,7 @@ private:
 
     Expr assignment() {
         const int line = peek().line;
+        const Nested nested(*this, line, true);
         Expr left = conditional();
         static const std::vector<std::string> kOps = {"=", "+=", "-=", "*=", "/="};
         for (const std::string& op : kOps)
@@ -813,6 +849,7 @@ private:
     }
 
     Expr logical(const std::string& op, Expr a, Expr b, int line) const {
+        joined(line);
         if (!(a.type == kBool) || !(b.type == kBool)) fail(op + " needs bools", line);
         Expr out;
         out.type = kBool;
@@ -850,6 +887,7 @@ private:
         return e;
     }
     Expr compare(const std::string& op, Expr a, Expr b, int line) const {
+        joined(line);
         Type t = unify(a.type, b.type, line, op);
         const bool order = op != "==" && op != "!=";
         if (order && (!numeric(t) || t.n != 1)) fail(op + " compares two numbers, not " + typeName(t), line);
@@ -905,6 +943,7 @@ private:
     // + - * / %: numbers of one kind (an int taken as a float beside a float), component by component, a scalar
     // standing for each component of a vector.
     Expr arithmetic(const std::string& op, Expr a, Expr b, int line) const {
+        joined(line);
         if (!numeric(a.type) || !numeric(b.type)) fail(op + " needs numbers, given " + typeName(a.type) + " and " + typeName(b.type), line);
         const Base base = a.type.base == Base::Float || b.type.base == Base::Float ? Base::Float : Base::Int;
         if (a.type.n != b.type.n && a.type.n != 1 && b.type.n != 1)
@@ -990,6 +1029,9 @@ private:
 
     Expr unary() {
         const int line = peek().line;
+        // (a sign before a sign before... is a step deeper each; a bracket is counted as the expression in it)
+        std::optional<Nested> nested;
+        if (is("-") || is("+") || is("!") || is("++") || is("--")) nested.emplace(*this, line, false);
         if (accept("-")) {
             Expr e = unary();
             if (!numeric(e.type)) fail("- needs a number, given " + typeName(e.type), line);
@@ -1042,6 +1084,7 @@ private:
         Expr e = primary();
         for (;;) {
             const int line = peek().line;
+            if (is(".") || is("[") || is("++") || is("--")) joined(line);
             if (accept(".")) {
                 const std::string sw = name("components after \".\"");
                 e = swizzle(e, sw, line);
@@ -1286,6 +1329,7 @@ private:
             fail("\"" + n + "\" is not a function declared before here", line);
         }
         const Function& f = it->second;
+        joined(line, f.weight + 1);
         std::vector<Expr> args = arguments();
         if (args.size() != f.params.size())
             fail(n + " takes " + std::to_string(f.params.size()) + " values, given " + std::to_string(args.size()), line);
@@ -1472,7 +1516,14 @@ private:
             if (args.size() == 1) return perComponent(1, "atan", [](const float* x) { return std::atan(x[0]); });
             return perComponent(2, "atan", [](const float* x) { return std::atan2(x[0], x[1]); });
         }
-        if (n == "pow") return perComponent(2, "pow", [](const float* x) { return std::pow(x[0], x[1]); });
+        // (a negative number to a whole power as arithmetic has it, to any other 0: GLSL leaves both undefined)
+        if (n == "pow")
+            return perComponent(2, "montagePow", [](const float* x) {
+                if (x[0] >= 0) return std::pow(x[0], x[1]);
+                if (x[1] != std::floor(x[1])) return 0.0f;
+                const float m = std::pow(-x[0], x[1]);
+                return std::fmod(x[1], 2.0f) == 0 ? m : -m;
+            });
         if (n == "exp") return perComponent(1, "exp", [](const float* x) { return std::exp(x[0]); });
         if (n == "log") return perComponent(1, "log", [](const float* x) { return std::log(x[0]); });
         if (n == "exp2") return perComponent(1, "exp2", [](const float* x) { return std::exp2(x[0]); });
@@ -1644,6 +1695,14 @@ private:
             s += t + " montageRound(" + t + " x) { return floor(x + 0.5); }\n";
             s += t + " montageInverseSqrt(" + t + " x) { return 1.0 / sqrt(x); }\n";
             s += t + " montageModF(" + t + " x, " + t + " y) { return x - y * floor(x / y); }\n";
+            if (n == 1) {
+                s += "float montagePow(float x, float y) { if (x >= 0.0) return pow(x, y); if (y != floor(y)) return 0.0; "
+                     "float m = pow(-x, y); return mod(y, 2.0) == 0.0 ? m : -m; }\n";
+            } else {
+                std::string each;
+                for (int k = 0; k < n; ++k) each += std::string(k ? ", " : "") + "montagePow(x." + kXyzw[k] + ", y." + kXyzw[k] + ")";
+                s += t + " montagePow(" + t + " x, " + t + " y) { return " + t + "(" + each + "); }\n";
+            }
             s += t + " montageClamp(" + t + " x, " + t + " a, " + t + " b) { return min(max(x, a), b); }\n";
             s += t + " montageMix(" + t + " x, " + t + " y, " + t + " a) { return x * (1.0 - a) + y * a; }\n";
             // (step: 0 where x < e, as the CPU has it)

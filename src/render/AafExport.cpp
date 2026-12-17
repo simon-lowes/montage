@@ -22,6 +22,7 @@
 #include "core/History.h"
 #include "core/Interpretation.h"
 #include "core/EditOps.h"
+#include "core/Expression.h"
 #include "media/Decoder.h"
 #include "media/ImageSequence.h"
 #include "media/Psd.h"
@@ -371,8 +372,20 @@ Obj laneParameter(const char* parameterDef, Lane lane, int64_t length) {
     return v;
 }
 
+// The keys a lane is written from: a setting's own, or with an expression, its keys and the clip's ends, linear (the
+// lane then follows what the expression gives at every frame between them, as it does a curve).
+std::vector<Keyframe> laneKeys(const Param& q, int64_t offset, int64_t length) {
+    if (q.expr.empty()) return q.keys;
+    Param anchors;
+    for (const Keyframe& k : q.keys) anchors.addKeyAt(k.time(), k.v);
+    for (const double f : {double(-offset), double(length - offset)})
+        if (!anchors.keyAt(FrameTime(f))) anchors.addKey(FrameTime(f), q.atTime(f));
+    return anchors.keys;
+}
+
 // A clip's gain over an operation from `offset` frames before the clip for `length` frames (`extra` dB on top at each
-// clip frame: a track's volume baked in); null when it is 0 dB throughout.
+// clip frame: a track's volume baked in); null when it is 0 dB throughout. An expression's values are carried as a
+// curve's are (the clip's own expression scope set by the caller).
 Obj gainParameter(const Clip& c, int64_t offset, int64_t length, int* curves, const std::function<double(double)>& extra = {}) {
     auto it = c.audio.params.find("gain_db");
     const Param* gp = it == c.audio.params.end() ? nullptr : &it->second;
@@ -389,11 +402,11 @@ Obj gainParameter(const Clip& c, int64_t offset, int64_t length, int* curves, co
         return laneParameter(kAmplitude, lane, length);
     }
     if (!gp) return nullptr;
-    if (!gp->animated()) {
+    if (!gp->varies()) {
         if (std::fabs(gp->value) < 0.01) return nullptr;
         return laneParameter(kAmplitude, Lane{true, false, {{0.0, amplitudeOf(gp->value)}}}, length);
     }
-    const Lane lane = lanePoints(gp->keys, double(offset), [&](double f) { return gp->atTime(f - double(offset)); }, amplitudeOf, gainBand);
+    const Lane lane = lanePoints(laneKeys(*gp, offset, length), double(offset), [&](double f) { return gp->atTime(f - double(offset)); }, amplitudeOf, gainBand);
     if (lane.curved && curves) ++*curves;
     return laneParameter(kAmplitude, lane, length);
 }
@@ -403,11 +416,11 @@ Obj panParameter(const Clip& c, int64_t offset, int64_t length, int* curves) {
     auto it = c.audio.params.find("pan");
     if (it == c.audio.params.end()) return nullptr;
     const Param& pp = it->second;
-    if (!pp.animated()) {
+    if (!pp.varies()) {
         if (std::fabs(pp.value) < 1e-4) return nullptr;
         return laneParameter(kPan, Lane{true, false, {{0.0, panOf(pp.value)}}}, length);
     }
-    const Lane lane = lanePoints(pp.keys, double(offset), [&](double f) { return pp.atTime(f - double(offset)); }, panOf, panBand);
+    const Lane lane = lanePoints(laneKeys(pp, offset, length), double(offset), [&](double f) { return pp.atTime(f - double(offset)); }, panOf, panBand);
     if (lane.curved && curves) ++*curves;
     return laneParameter(kPan, lane, length);
 }
@@ -1245,13 +1258,14 @@ bool exportAaf(const Project& p, const Sequence& seq, const std::string& path, A
                 std::function<double(double)> baked;
                 if (bakeVolume) baked = [t, at = pc.clip->start](double f) { return trackVolumeAt(*t, double(at) + f); };
                 Obj segment = std::move(clip);
+                ExpressionScope expressions(&p, &seq, pc.clip);  // (its gain's and pan's expressions, as the clip plays them)
                 if (Obj gain = gainParameter(*pc.clip, pc.clip->start - start, length, ch == 0 ? &res.curves : nullptr, baked))
                     segment = operation(kAudioGain, kAmplitude, length, std::move(segment), std::move(gain));
                 if (channels == 1)
                     if (Obj pan = panParameter(*pc.clip, pc.clip->start - start, length, &res.curves))
                         segment = operation(kAudioPan, kPan, length, std::move(segment), std::move(pan));
                 if (channels > 1 && ch == 0 && pc.clip->audio.params.count("pan") &&
-                    (pc.clip->audio.params.at("pan").animated() || std::fabs(pc.clip->audio.params.at("pan").value) > 1e-4))
+                    (pc.clip->audio.params.at("pan").varies() || std::fabs(pc.clip->audio.params.at("pan").value) > 1e-4))
                     ++stereoPans;
                 sequence->add(0x1001, "Components", std::move(segment));
                 cursor = start + length;

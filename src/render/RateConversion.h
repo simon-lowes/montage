@@ -1,7 +1,9 @@
 // Montage — a programme delivered at another frame rate (as a standards converter does):
 //  - Pulldown: a 23.976 (or 24) programme as 29.97 (or 30) interlaced video, each four frames spread over five as
-//    fields, 2:3 (A A, B B, B C, C D, D D) or 2:2:2:4 (A A, B B, C C, D D, D D: no frame of mixed fields); or as 59.94
-//    (or 60) progressive frames, each repeated in the same pattern.
+//    fields, 2:3 (A A, B B, B C, C D, D D), 2:3:3:2 (A A, B B, B C, C C, D D: one frame of mixed fields) or 2:2:2:4
+//    (A A, B B, C C, D D, D D: none); or as 59.94 (or 60) progressive frames, each repeated in the same pattern. A 24
+//    programme as 25 frame interlaced video with Euro pulldown (two fields a frame, every twelfth three: 24 frames in
+//    25, the programme's length and sound kept), or as 50 progressive frames repeated in that pattern.
 //  - Speed change: each frame shown once at the new rate, the programme faster or slower (PAL's 25 from 24 is 4 %
 //    shorter), its sound sped with it, its pitch kept (WSOLA) or not (varispeed), its captions and markers with it.
 //  - Standards conversion (25 to 29.97, 50 to 59.94 and back, or any rates): the programme keeps its length, each new
@@ -14,6 +16,7 @@
 #include <string>
 #include <vector>
 
+#include "core/Interpretation.h"
 #include "core/Model.h"
 #include "media/Image.h"
 
@@ -25,8 +28,8 @@ struct RateConversion {
     enum class Mode { None, Pulldown, Speed, Convert };
     Mode mode = Mode::None;
     Rational from{0, 1}, to{0, 1};
-    bool fields = false;       // pulldown into fields (29.97 or 30, interlaced), not repeated frames
-    bool cadence2224 = false;  // 2:2:2:4 rather than 2:3
+    bool fields = false;       // pulldown into fields (29.97 or 30, or 25, interlaced), not repeated frames
+    PulldownCadence cadence = PulldownCadence::TwoThree;  // pulldown's (core/Interpretation.h)
     bool keepPitch = true;     // a speed change's sound keeps its pitch
     bool active() const { return mode != Mode::None; }
     // Programme seconds per delivered second: more than 1 for a speed-up (25 / 24); 1 for the others.

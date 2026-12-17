@@ -27,11 +27,19 @@ void imfPictureCoding(uint16_t rsiz, uint8_t out[16]);
 bool encodeJpeg2000(const uint16_t* rgb, int width, int height, int bits, uint16_t rsiz, size_t maxBytes, std::vector<uint8_t>& out,
                     std::string* error = nullptr);
 // High-Throughput JPEG 2000 (ISO 15444-15) through OpenJPH (built with OpenEXR): the HTJ2K coding IMF Application #2E
-// takes since ST 2067-21:2023, lossless only (OpenJPH has no rate control): the reversible 5-3 wavelet and component
-// transform, 32 x 32 code-blocks, 128 x 128 precincts at the lowest resolution and 256 x 256 above, CPRL, a tile-part per
-// component with a TLM marker, Rsiz 0x4000 and a CAP marker. OpenJPEG's decoder reads it back.
+// takes since ST 2067-21:2023: 32 x 32 code-blocks, 128 x 128 precincts at the lowest resolution and 256 x 256 above,
+// CPRL, a tile-part per component with a TLM marker, Rsiz 0x4000 and a CAP marker. Lossless (`maxBytes` 0): the
+// reversible 5-3 wavelet and component transform. Lossy: the irreversible 9-7 ones, with rate control, as OpenJPH has
+// none of its own: each frame's quantisation step is searched for (from `qstep`, the step the frame before took, which
+// receives this one's) until the codestream lands between kHtj2kFill of `maxBytes` and `maxBytes` (never above it; a
+// picture too simple to fill it gets the finest step). OpenJPEG's decoder reads it back.
+constexpr double kHtj2kFill = 0.92;
 bool htj2kAvailable();
-bool encodeHtj2k(const uint16_t* rgb, int width, int height, int bits, std::vector<uint8_t>& out, std::string* error = nullptr);
+bool encodeHtj2k(const uint16_t* rgb, int width, int height, int bits, std::vector<uint8_t>& out, std::string* error = nullptr,
+                 size_t maxBytes = 0, float* qstep = nullptr);
+// Whether a codestream's main header gives the reversible 5-3 wavelet (lossless), from its COD marker; false when it
+// cannot be read.
+bool j2kReversible(const uint8_t* data, size_t size);
 // The HTJ2K picture coding label (ST 422: HTJ2KPictureCodingSchemeGeneric).
 void htj2kPictureCoding(uint8_t out[16]);
 // Decodes a codestream to interleaved samples (up to four components).

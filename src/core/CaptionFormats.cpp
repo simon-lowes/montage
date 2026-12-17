@@ -32,7 +32,9 @@ std::string xmlEscape(const std::string& s) {
             case '<': out += "&lt;"; break;
             case '>': out += "&gt;"; break;
             case '"': out += "&quot;"; break;
-            default: out += c;
+            // (control characters other than tab and line breaks are not allowed in XML at all, even escaped)
+            default:
+                if (uint8_t(c) >= 0x20 || c == '\t' || c == '\n' || c == '\r') out += c;
         }
     }
     return out;
@@ -941,9 +943,14 @@ std::string argb(double r, double g, double b) {
 
 }  // namespace
 
-std::string captionsToDcst(const std::vector<Caption>& captions, const CaptionStyle& style, const DcstInfo& info) {
+namespace {
+
+// The subtitle list both kinds share: one Font with the track's look, a Subtitle per caption and a Text per line.
+// `interop`: Interop DCSubtitle's spelling (Id, Underlined, VAlign and so on, no Direction) and times in 4 ms ticks;
+// `indent`, the Font's.
+std::string dcstSubtitles(const std::vector<Caption>& captions, const CaptionStyle& style, const DcstInfo& info, bool interop, const std::string& indent) {
     const int rate = std::max(1, info.editRate);
-    // ST 428-7 sizes are points of a screen 11 inches high.
+    // ST 428-7 sizes are points of a screen 11 inches high (Interop's the same).
     const int points = std::clamp(int(std::lround(style.size * 11 * 72)), 10, 200);
     const double line = std::clamp(style.size, 0.02, 0.2) * 100 * 1.2;  // percent of the height from line to line
     const double margin = std::clamp((1 - style.position) * 100, 2.0, 40.0);
@@ -951,6 +958,64 @@ std::string captionsToDcst(const std::vector<Caption>& captions, const CaptionSt
     if (style.outline > 0) effect = "border", effectColour = argb(style.outlineR, style.outlineG, style.outlineB);
     else if (style.shadow > 0) effect = "shadow";
     else if (style.boxOpacity > 0) effect = "border", effectColour = argb(style.boxR, style.boxG, style.boxB);
+    // Interop's times: HH:MM:SS:TTT in ticks of 4 ms, a frame's start to the nearest tick.
+    auto time = [&](int64_t frames) {
+        if (!interop) return dcstTime(frames, rate);
+        const int64_t ticks = std::llround(double(std::max<int64_t>(0, frames)) * 250.0 / rate);
+        char buf[32];
+        std::snprintf(buf, sizeof buf, "%02lld:%02lld:%02lld:%03lld", (long long)(ticks / 900000), (long long)(ticks / 15000 % 60),
+                      (long long)(ticks / 250 % 60), (long long)(ticks % 250));
+        return std::string(buf);
+    };
+    std::string out;
+    out += indent + "<Font " + (interop ? "Id" : "ID") + "=\"" + xmlEscape(info.fontId) + "\" Size=\"" + std::to_string(points) + "\" Color=\"" +
+           argb(style.textR, style.textG, style.textB) + "\" Effect=\"" + effect + "\" EffectColor=\"" + effectColour +
+           "\" Weight=\"" + (style.bold ? "bold" : "normal") + "\" Italic=\"no\" Script=\"normal\"" +
+           (interop ? " Underlined=\"no\">\n" : " AspectAdjust=\"1.0\" Underline=\"no\">\n");
+    int spot = 0;
+    char num[32];
+    const std::string fade = interop ? "0" : "00:00:00:00";
+    for (const Caption& c : captions) {
+        QStringList lines = captionLines(c.text);
+        if (lines.isEmpty() || c.end <= c.start) continue;
+        if (style.allCaps)
+            for (QString& l : lines) l = l.toUpper();
+        out += indent + "  <Subtitle SpotNumber=\"" + std::to_string(++spot) + "\" TimeIn=\"" + time(c.start) + "\" TimeOut=\"" + time(c.end) +
+               "\" FadeUpTime=\"" + fade + "\" FadeDownTime=\"" + fade + "\">\n";
+        const int n = int(lines.size());
+        for (int i = 0; i < n; ++i) {
+            // Each line's place: counted up from the bottom, down from the top, or around the middle.
+            std::string valign;
+            double v = 0;
+            if (c.vertical == kCaptionTop) valign = "top", v = margin + line * (i + 1);
+            else if (c.vertical == kCaptionMiddle) valign = "top", v = 50 + line * (i + 1 - n / 2.0);
+            else valign = "bottom", v = margin + line * (n - 1 - i);
+            std::snprintf(num, sizeof num, "%.1f", std::clamp(v, 1.0, 99.0));
+            const char* va = interop ? "VAlign" : "Valign";
+            const char* vp = interop ? "VPosition" : "Vposition";
+            const char* ha = interop ? "HAlign" : "Halign";
+            const char* hp = interop ? "HPosition" : "Hposition";
+            std::string place = std::string(va) + "=\"" + valign + "\" " + vp + "=\"" + num + "\"";
+            if (c.align == kCaptionLeft) place += std::string(" ") + ha + "=\"left\" " + hp + "=\"10\"";
+            else if (c.align == kCaptionRight) place += std::string(" ") + ha + "=\"right\" " + hp + "=\"10\"";
+            else place += std::string(" ") + ha + "=\"center\" " + hp + "=\"0\"";
+            const std::string text = xmlEscape(lines[i].toStdString());
+            std::string font;
+            if (c.italic) font += " Italic=\"yes\"";
+            if (int r, g, b; captionColour(c, r, g, b)) font += " Color=\"" + argb(r / 255.0, g / 255.0, b / 255.0) + "\"";
+            out += indent + "    <Text " + place + (interop ? "" : " Direction=\"ltr\"") + ">" +
+                   (font.empty() ? text : "<Font" + font + ">" + text + "</Font>") + "</Text>\n";
+        }
+        out += indent + "  </Subtitle>\n";
+    }
+    out += indent + "</Font>\n";
+    return out;
+}
+
+}  // namespace
+
+std::string captionsToDcst(const std::vector<Caption>& captions, const CaptionStyle& style, const DcstInfo& info) {
+    const int rate = std::max(1, info.editRate);
     std::string out = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n";
     out += "<SubtitleReel xmlns=\"http://www.smpte-ra.org/schemas/428-7/2014/DCST\">\n";  // one namespace only (Bv2.1)
     out += "  <Id>urn:uuid:" + xmlEscape(info.id) + "</Id>\n";
@@ -964,41 +1029,22 @@ std::string captionsToDcst(const std::vector<Caption>& captions, const CaptionSt
     out += "  <StartTime>00:00:00:00</StartTime>\n";
     out += "  <LoadFont ID=\"" + xmlEscape(info.fontId) + "\">urn:uuid:" + xmlEscape(info.fontUuid) + "</LoadFont>\n";
     out += "  <SubtitleList>\n";
-    out += "    <Font ID=\"" + xmlEscape(info.fontId) + "\" Size=\"" + std::to_string(points) + "\" Color=\"" +
-           argb(style.textR, style.textG, style.textB) + "\" Effect=\"" + effect + "\" EffectColor=\"" + effectColour +
-           "\" Weight=\"" + (style.bold ? "bold" : "normal") + "\" Italic=\"no\" Script=\"normal\" AspectAdjust=\"1.0\" Underline=\"no\">\n";
-    int spot = 0;
-    char num[32];
-    for (const Caption& c : captions) {
-        QStringList lines = captionLines(c.text);
-        if (lines.isEmpty() || c.end <= c.start) continue;
-        if (style.allCaps)
-            for (QString& l : lines) l = l.toUpper();
-        out += "      <Subtitle SpotNumber=\"" + std::to_string(++spot) + "\" TimeIn=\"" + dcstTime(c.start, rate) + "\" TimeOut=\"" +
-               dcstTime(c.end, rate) + "\" FadeUpTime=\"00:00:00:00\" FadeDownTime=\"00:00:00:00\">\n";
-        const int n = int(lines.size());
-        for (int i = 0; i < n; ++i) {
-            // Each line's place: counted up from the bottom, down from the top, or around the middle.
-            std::string valign;
-            double v = 0;
-            if (c.vertical == kCaptionTop) valign = "top", v = margin + line * (i + 1);
-            else if (c.vertical == kCaptionMiddle) valign = "top", v = 50 + line * (i + 1 - n / 2.0);
-            else valign = "bottom", v = margin + line * (n - 1 - i);
-            std::snprintf(num, sizeof num, "%.1f", std::clamp(v, 1.0, 99.0));
-            std::string place = "Valign=\"" + valign + "\" Vposition=\"" + num + "\"";
-            if (c.align == kCaptionLeft) place += " Halign=\"left\" Hposition=\"10\"";
-            else if (c.align == kCaptionRight) place += " Halign=\"right\" Hposition=\"10\"";
-            else place += " Halign=\"center\" Hposition=\"0\"";
-            const std::string text = xmlEscape(lines[i].toStdString());
-            std::string font;
-            if (c.italic) font += " Italic=\"yes\"";
-            if (int r, g, b; captionColour(c, r, g, b)) font += " Color=\"" + argb(r / 255.0, g / 255.0, b / 255.0) + "\"";
-            out += "        <Text " + place + " Direction=\"ltr\">" + (font.empty() ? text : "<Font" + font + ">" + text + "</Font>") +
-                   "</Text>\n";
-        }
-        out += "      </Subtitle>\n";
-    }
-    out += "    </Font>\n  </SubtitleList>\n</SubtitleReel>\n";
+    out += dcstSubtitles(captions, style, info, false, "    ");
+    out += "  </SubtitleList>\n</SubtitleReel>\n";
+    return out;
+}
+
+std::string captionsToInteropSubtitle(const std::vector<Caption>& captions, const CaptionStyle& style, const DcstInfo& info,
+                                      const std::string& fontFile) {
+    std::string out = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n";
+    out += "<DCSubtitle Version=\"1.0\">\n";
+    out += "  <SubtitleID>" + xmlEscape(info.id) + "</SubtitleID>\n";
+    out += "  <MovieTitle>" + xmlEscape(info.title.empty() ? "Untitled" : info.title) + "</MovieTitle>\n";
+    out += "  <ReelNumber>" + std::to_string(std::max(1, info.reel)) + "</ReelNumber>\n";
+    out += "  <Language>" + xmlEscape(info.language.empty() ? "en" : info.language) + "</Language>\n";
+    out += "  <LoadFont Id=\"" + xmlEscape(info.fontId) + "\" URI=\"" + xmlEscape(fontFile) + "\"/>\n";
+    out += dcstSubtitles(captions, style, info, true, "  ");
+    out += "</DCSubtitle>\n";
     return out;
 }
 

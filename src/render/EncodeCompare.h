@@ -7,8 +7,8 @@
 //    difference seen), on the light each picture shows: PQ as coded, HLG on a 1000-nit display, SDR with white at
 //    100 nits;
 //  - VMAF through libvmaf (built with Montage, MONTAGE_WITH_VMAF): Netflix's v1 model for SDR, built into libvmaf, and
-//    its HDR v1 model for PQ and HLG where libvmaf has it built in or it is in the VMAF models folder (libvmaf v3.2.1
-//    has none, so HDR encodes are compared without VMAF until then).
+//    its HDR v1 model (hdr_vmaf_v1.1.8) for PQ and HLG, carried by Montage until a libvmaf release has it, both
+//    pictures made into the ICtCp the model was trained on as libvmaf's own conversion makes them (VmafTarget).
 // The two are aligned first by a search over ±N frames on small pictures. The encode is compared in its own format:
 // the reference is converted to it (size, sampling, bit depth and matrix) where it differs.
 #pragma once
@@ -86,6 +86,29 @@ std::string vmafVersion();
 bool vmafModelBuiltIn(const std::string& version);
 // Whether VMAF can measure a picture of this layout: Y′CbCr 4:2:0, 4:2:2 or 4:4:4.
 bool vmafMeasures(const QualityPicture& p);
+
+// What a model that declares a conversion target (libvmaf's `conversion_target`, as the HDR v1 models do: PQ, BT.2020,
+// ICtCp, limited range, 4:2:0, 16 bits, the shorter side at 1080 or 2160) was trained on. VmafMeter makes both
+// pictures of each pair into it (render/VmafConvert.cpp) before libvmaf sees them.
+struct VmafTarget {
+    bool enabled = false;
+    std::string transfer = "pq", primaries = "bt2020", matrix = "ictcp";  // matrix: ictcp, bt2020nc or bt709
+    bool fullRange = false;
+    int log2ChromaW = 1, log2ChromaH = 1, bits = 16;
+    int display = 0;  // the shorter side the pictures are scaled to (0: kept)
+};
+// The target a model's JSON declares; false (and `t` not enabled) when it declares none, as the SDR models.
+bool vmafTargetFromJson(const std::string& json, VmafTarget& t);
+// The size a w x h picture is scaled to for `display` (its shorter side made `display`, the longer in proportion and
+// rounded to an even number; kept when already so). False when it is wider than 4:1 at that size.
+bool vmafDisplaySize(int w, int h, int display, int& ow, int& oh);
+// A picture made into the target at outW x outH (its light by nitsOfSignal, as its tags say).
+QualityPicture vmafConvertPicture(const QualityPicture& p, const VmafTarget& t, int outW, int outH);
+// The models Montage carries besides libvmaf's built-in ones (the HDR v1 models, hdr_vmaf_v1.1.8_3d0h and its 2160,
+// 5d0h and 1d5h_2160 forms, BSD-2-Clause-Patent, from libvmaf's repository at a pinned commit, as no release has them
+// yet), by version; and a model's JSON text (built in, carried, or a file's).
+std::vector<std::string> vmafCarriedModels();
+std::string vmafModelJson(const std::string& model);
 
 // VMAF through libvmaf: pairs of pictures (of one layout) fed in order, each pair's score read at the end. Also used
 // by the per-shot streaming ladders' trial encodes (render/StreamingPackage).

@@ -19,6 +19,8 @@
 
 #include <QImage>
 
+class QTemporaryDir;
+
 namespace montage {
 
 struct TetherCamera {
@@ -81,7 +83,7 @@ private:
     bool runCapture();
     std::string runWatch(bool live);
     void addLine(const std::string& line);
-    void shotSaved(const std::string& path, bool asked);
+    void shotSaved(const std::string& path, QTemporaryDir& staging, bool asked);
 
     TetherSettings settings_;
     std::thread thread_;

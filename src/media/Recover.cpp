@@ -786,6 +786,10 @@ bool readReference(const u8* d, int64_t n, Reference& ref, QString* error) {
         t.trak = QByteArray(reinterpret_cast<const char*>(d + tb.start), int(tb.end - tb.start));
         t.stsd = QByteArray(reinterpret_cast<const char*>(d + stsd->start), int(stsd->end - stsd->start));
         t.timescale = be32(d + mdhd->body + (d[mdhd->body] == 1 ? 20 : 12));
+        if (!t.timescale) {  // (a track whose times have no unit: nothing in it can be placed)
+            *error = QObject::tr("The reference clip's index gives a track no time scale; choose a clip that plays");
+            return false;
+        }
         t.ctts = child(sc, fcc("ctts")) != nullptr;
         t.stss = child(sc, fcc("stss")) != nullptr;
         if (t.video || sound) readSampleEntry(d, *stsd, t);
@@ -1356,7 +1360,7 @@ bool repairMovie(const QString& damaged, const QString& reference, const QString
     // The timecode track, its one sample lasting as long as the pictures, which name it.
     if (tcFrame >= 0)
         for (TrackOut& o : outs)
-            if (o.ref == v && tc->timescale) {
+            if (o.ref == v && tc->timescale && v->timescale) {
                 const uint64_t length = o.presented * tc->timescale / v->timescale;
                 QByteArray stbl = tc->stsd, t;
                 put32(t, 1), put32(t, 1), put32(t, uint32_t(std::min<uint64_t>(length, 0xffffffffu)));
@@ -1673,7 +1677,8 @@ bool readMxf(const u8* d, int64_t n, MxfLayout& m, QString* error) {
     };
     std::vector<Segment> segments;  // the file's own VBR index segments
     int blockAlign = 0;             // a sound descriptor's bytes per sample (all channels)
-    // Whether the header partition names a clip-wrapped sound container (BWF or AES3, SMPTE 382: byte 14 is 2).
+    // Whether the header partition names a clip-wrapped sound container (SMPTE 382's, byte 13 6: byte 14 2 for
+    // Broadcast Wave, 4 for AES3).
     auto clipSound = [&] {
         if (m.parts.empty() || m.parts.front().pack.size() < 17 + 88) return false;
         Klv pk;
@@ -1683,7 +1688,7 @@ bool readMxf(const u8* d, int64_t n, MxfLayout& m, QString* error) {
         const int64_t count = be32(v + 80), size = be32(v + 84);
         for (int64_t i = 0; size == 16 && i < count && pk.value + 88 + 16 * (i + 1) <= pk.end; ++i) {
             const u8* ul = v + 88 + 16 * i;
-            if (be32(ul) == 0x060e2b34 && be32(ul + 8) == 0x0d010301 && ul[12] == 0x02 && (ul[13] == 0x06 || ul[13] == 0x03) && ul[14] == 0x02)
+            if (be32(ul) == 0x060e2b34 && be32(ul + 8) == 0x0d010301 && ul[12] == 0x02 && ul[13] == 0x06 && (ul[14] == 0x02 || ul[14] == 0x04))
                 return true;
         }
         return false;

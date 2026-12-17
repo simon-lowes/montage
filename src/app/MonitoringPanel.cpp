@@ -75,6 +75,20 @@ QJsonObject statusJson(const audiodev::EngineStatus& st) {
                   {"clocks", clocks}};
     if (!st.error.empty()) o["error"] = QString::fromStdString(st.error);
     if (st.load >= 0) o["load"] = st.load;
+    // The further devices played and recorded with the first, following its clock.
+    QJsonArray more;
+    for (const audiodev::LinkStatus& l : st.more)
+        more.append(QJsonObject{{"device", QString::fromStdString(l.device)},
+                                {"sample_rate", l.rate},
+                                {"outputs", l.outputs},
+                                {"inputs", l.inputs},
+                                {"first_output", l.firstOutput},
+                                {"first_input", l.firstInput},
+                                {"ppm", l.ppm},
+                                {"underruns", double(l.underruns)},
+                                {"overruns", double(l.overruns)},
+                                {"resyncs", double(l.resyncs)}});
+    if (!more.isEmpty()) o["more"] = more;
     return o;
 }
 
@@ -167,6 +181,25 @@ MonitoringPanel::MonitoringPanel(EditorState* state, PlaybackController* program
     inRow->addWidget(deviceInputs_);
     inRow->addWidget(inputNames_, 1);
     df->addRow(tr("Inputs"), inRow);
+    // A further device played and recorded at once, after the first's channels, kept to its clock.
+    moreDevice_ = new QComboBox(deviceBox);
+    moreDevice_->setObjectName(QStringLiteral("monitorDeviceMore"));
+    language::keepUntranslated(moreDevice_);
+    moreDevice_->setToolTip(tr("Another device of the same driver, played and recorded with this one: its outputs and inputs "
+                               "come after this device's, its sound resampled to follow this device's clock"));
+    moreOutputs_ = new QSpinBox(deviceBox);
+    moreOutputs_->setObjectName(QStringLiteral("monitorDeviceMoreOutputs"));
+    moreOutputs_->setRange(0, 64);
+    moreOutputs_->setPrefix(tr("Out "));
+    moreInputs_ = new QSpinBox(deviceBox);
+    moreInputs_->setObjectName(QStringLiteral("monitorDeviceMoreInputs"));
+    moreInputs_->setRange(0, 64);
+    moreInputs_->setPrefix(tr("In "));
+    auto* moreRow = new QHBoxLayout;
+    moreRow->addWidget(moreDevice_, 1);
+    moreRow->addWidget(moreOutputs_);
+    moreRow->addWidget(moreInputs_);
+    df->addRow(tr("With"), moreRow);
     loopOut_ = new QSpinBox(deviceBox);
     loopOut_->setObjectName(QStringLiteral("monitorLoopOutput"));
     loopOut_->setRange(1, 64);
@@ -402,8 +435,9 @@ MonitoringPanel::MonitoringPanel(EditorState* state, PlaybackController* program
     connect(talk_, &QToolButton::released, this, [this] { program_->setTalkback(false); });
     connect(program_, &PlaybackController::monitoringChanged, this, &MonitoringPanel::refresh);
     connect(state_, &EditorState::projectChanged, this, &MonitoringPanel::refresh);
-    for (QComboBox* c : {driver_, deviceOut_, deviceIn_, deviceRate_, deviceBuffer_, deviceClock_})
+    for (QComboBox* c : {driver_, deviceOut_, deviceIn_, deviceRate_, deviceBuffer_, deviceClock_, moreDevice_})
         connect(c, qOverload<int>(&QComboBox::currentIndexChanged), this, &MonitoringPanel::deviceEdited);
+    for (QSpinBox* b : {moreOutputs_, moreInputs_}) connect(b, qOverload<int>(&QSpinBox::valueChanged), this, &MonitoringPanel::deviceEdited);
     // The device chosen again while the system's own stands in for it (it went away): asked for again now, rather than
     // at the next retry (nightly 27 Nov: choosing it again did nothing).
     for (QComboBox* c : {deviceOut_, deviceIn_})
@@ -475,6 +509,17 @@ void MonitoringPanel::deviceEdited() {
     s.sampleRate = deviceRate_->currentData().toInt();
     s.bufferFrames = deviceBuffer_->currentData().toInt();
     s.inputs = deviceInputs_->value();
+    // (the further device: its outputs and inputs, those it has)
+    s.more.clear();
+    if (const QString more = moreDevice_->currentData().toString(); host == listedHost_ && !more.isEmpty()) {
+        audiodev::MoreDevice m;
+        m.host = s.host;
+        m.outputs = moreOutputs_->value();
+        m.inputs = moreInputs_->value();
+        if (m.outputs > 0) m.output = more.toStdString();
+        if (m.inputs > 0) m.input = more.toStdString();
+        if (m.outputs + m.inputs > 0) s.more.push_back(m);
+    }
     s.inputNames.clear();
     for (const QString& n : inputNames_->text().split(QLatin1Char(','), Qt::SkipEmptyParts)) s.inputNames.push_back(n.trimmed().toStdString());
     if (s == audiodev::Engine::shared().settings()) return;
@@ -496,10 +541,22 @@ void MonitoringPanel::refreshDevice() {
         deviceIn_->clear();
         deviceOut_->addItem(tr("Default"), QString());
         deviceIn_->addItem(tr("Default"), QString());
+        moreDevice_->clear();
+        moreDevice_->addItem(tr("No other device"), QString());
         for (const audiodev::DeviceInfo& d : audiodev::devices(s.host)) {
             if (d.outputs > 0) deviceOut_->addItem(QString::fromStdString(d.name), QString::fromStdString(d.id));
             if (d.inputs > 0) deviceIn_->addItem(QString::fromStdString(d.name), QString::fromStdString(d.id));
+            moreDevice_->addItem(QString::fromStdString(d.name), QString::fromStdString(d.id));
         }
+    }
+    {
+        // (the first further device; more are set over MCP)
+        const audiodev::MoreDevice m = s.more.empty() ? audiodev::MoreDevice{} : s.more.front();
+        const QString want = QString::fromStdString(!m.output.empty() ? m.output : m.input);
+        if (!want.isEmpty() && moreDevice_->findData(want) < 0) moreDevice_->addItem(want, want);
+        moreDevice_->setCurrentIndex(std::max(0, moreDevice_->findData(want)));
+        moreOutputs_->setValue(s.more.empty() ? 2 : m.outputs);
+        moreInputs_->setValue(s.more.empty() ? 2 : m.inputs);
     }
     for (auto [combo, id] : {std::pair{deviceOut_, s.output}, std::pair{deviceIn_, s.input}}) {
         const QString want = QString::fromStdString(id);
@@ -519,7 +576,7 @@ void MonitoringPanel::refreshDevice() {
     for (const std::string& n : s.inputNames) names << QString::fromStdString(n);
     inputNames_->setText(names.join(QStringLiteral(", ")));
     for (QWidget* w : std::initializer_list<QWidget*>{deviceOut_, deviceIn_, deviceRate_, deviceBuffer_, deviceClock_, deviceInputs_, inputNames_,
-                                                       loopOut_, loopIn_, measure_, forget_, resetXruns_})
+                                                       moreDevice_, moreOutputs_, moreInputs_, loopOut_, loopIn_, measure_, forget_, resetXruns_})
         w->setEnabled(device);
     forget_->setEnabled(device && s.loopbackFrames > 0);
     // The talkback microphone: one of the device's inputs, or of the system's.
@@ -559,6 +616,8 @@ void MonitoringPanel::showDeviceStatus() {
         if (st.underruns > 0) text += tr("; ran out of sound %n time(s)", nullptr, int(std::min<int64_t>(st.underruns, 1000000)));
         if (st.inputsLost > 0) text += tr("; %n block(s) of input lost", nullptr, int(std::min<int64_t>(st.inputsLost, 1000000)));
         if (st.rateChanges > 0) text += tr("; the rate changed %n time(s)", nullptr, st.rateChanges);
+        for (const audiodev::LinkStatus& l : st.more)
+            text += tr("; with %1 (out %2, in %3) at %4 ppm").arg(QString::fromStdString(l.device)).arg(l.firstOutput + 1).arg(l.firstInput + 1).arg(l.ppm, 0, 'f', 0);
         if (st.standIn) text = tr("The device chosen is not there (%1). Standing in: %2").arg(QString::fromStdString(st.error), text);
     }
     if (deviceStatus_->text() != text) deviceStatus_->setText(text);
@@ -574,7 +633,9 @@ QByteArray MonitoringPanel::deviceToolJson() {
          "every recording is moved earlier by, from a measured loopback where one was run; xruns, rate_changes, ports: JACK's "
          "port names) and the hosts this build has; \"devices\" of a host; \"set\" (settings merged: host qt/jack/alsa/"
          "coreaudio/wasapi/wasapi_exclusive, output, input (device ids from \"devices\"; JACK: the client whose physical ports "
-         "are joined), sample_rate (0 the sequence's), buffer (32 to 2048), clock, inputs, input_names, auto_connect); "
+         "are joined), sample_rate (0 the sequence's), buffer (32 to 2048), clock, inputs, input_names, auto_connect, outputs "
+         "(the first device's, when more follow), more: further devices played and recorded at once, each {host, output, "
+         "input, outputs, inputs, clock}, their channels after the first device's and resampled to its clock); "
          "\"measure\" a loopback (a cable from output to input, channels from 0: a click played and listened for); "
          "\"reset_xruns\"."},
         {"inputSchema",

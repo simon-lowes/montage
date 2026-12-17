@@ -50,6 +50,11 @@ struct ExportSettings {
     double fps = 0;                      // GIF frame rate; 0 = 15 (or the sequence's, if lower)
     int crf = 18;
     int gop = 0;                         // keyframe interval in frames; 0 = 2 seconds
+    // Long-GOP structure as broadcast ingest fixes it (render/IngestProfile.h), MPEG-2, H.264 and HEVC (x264, x265):
+    // every GOP closed and `gop` pictures long, with no keyframe put in at a scene change and the B-pictures between
+    // anchors fixed; and how many B-pictures go between each two anchors (-1: the encoder's own choice).
+    bool closedGop = false;
+    int bFrames = -1;
     int64_t videoBitrate = 0;            // bits/s; 0 = constant quality (crf)
     // H.264 and H.265 at a bitrate coded in two passes: the first measures the pictures (at constant quality), the
     // second spends the bits where they are needed.
@@ -166,6 +171,14 @@ struct ExportSettings {
     // gain curve to its SDR rendition (its SDR trim, else Montage's own mapping), carried in HEVC and AV1 video on every
     // frame so displays of any headroom tone map it as the grade did.
     bool adaptiveHdr = false;
+    // SMPTE ST 2094-60 HDR/SDR reference levels (PQ and HLG exports, render/Dmcvt.h): each scene's diffuse white,
+    // reference grey and the HDR levels the SDR range maps to, from its adaptive HDR analysis, beside the file as an
+    // ST 2094-2 MXF track file of the metadata frame by frame (name.dmcvt.mxf), the time labels in it too when
+    // timeLabels is on.
+    bool hdrSdrLevels = false;
+    // Time labels (render/TimeLabels.h): the source and source timecode each delivered frame came from, beside the
+    // file as SMPTE ST 2120-1 JSON (name.tlx.json), which an import of the file reads back.
+    bool timeLabels = false;
     // Loudness normalisation: the mix is measured first (ITU-R BS.1770) and
     // brought to this integrated loudness, with a limiter holding peaks under
     // the ceiling. 0 = off; e.g. -14 LUFS for streaming, -23 for EBU R128.
@@ -223,19 +236,22 @@ struct ExportSettings {
     std::string format;
     std::map<std::string, std::string> formatMetadata;
     // Delivered at another frame rate (render/RateConversion.h): "" at the sequence's own; "pulldown" (a 23.976 or 24
-    // sequence with 2:3 or 2:2:2:4 pulldown: into fields at 29.97 or 30, coded interlaced, or repeated frames at 59.94
-    // or 60); "speed" (each frame shown once at `rate`, the programme faster or slower, as PAL's 25 from 24, its sound
+    // sequence with 2:3, 2:3:3:2 or 2:2:2:4 pulldown: into fields at 29.97 or 30, coded interlaced, or repeated frames at
+    // 59.94 or 60; a 24 one with Euro pulldown: fields at 25, or repeated frames at 50); "speed" (each frame shown once at `rate`, the programme faster or slower, as PAL's 25 from 24, its sound
     // with its pitch kept or varispeed, its captions and markers with it); "convert" (a standards conversion at `rate`,
     // each frame made from the two nearest by optical flow, or RIFE where installed, never across a cut).
     std::string rateChange;
     Rational rate{0, 1};          // the rate delivered (pulldown: 0 = 29.97 or 30 interlaced)
-    std::string cadence = "2:3";  // pulldown: "2:3" or "2:2:2:4"
+    std::string cadence = "2:3";  // pulldown: "2:3", "2:3:3:2", "2:2:2:4" or "euro"
     bool rateKeepPitch = true;    // a speed change's sound keeps its pitch
     // Coded as interlaced fields, the top first, as 1080i deliveries ask: MPEG-2, H.264 (AVC-Intra), ProRes and FFV1.
     // Each field is rendered at its own moment, the second half a frame after the first (render/RateConversion.h
     // fieldRateSequence); with `segmentedFields`, both are the halves of one picture (PsF).
     bool interlaced = false;
     bool segmentedFields = false;
+    // Interlaced (or pulldown into fields) with the bottom field first, as DV and most 480i and 576i video is: each
+    // picture's first field in its odd lines, and the file and frames flagged so.
+    bool bottomFieldFirst = false;
     // Broadcast MXF by the book (render/BroadcastMxf.h), for an .mxf in XDCAM HD422 (MPEG-2) or AVC-Intra, rewrapped
     // after the render with the EBU's bmx: "" = FFmpeg's OP1a as it writes it; "rdd9" = RDD 9 (XDCAM HD422);
     // AS-11 "as11-dpp" (UK DPP HD: AVC-Intra 100, 1080i25, coded interlaced whatever `interlaced` says), "as11-x2"

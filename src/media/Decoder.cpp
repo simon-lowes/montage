@@ -6,6 +6,7 @@
 #include "Exr.h"
 #include "Jxl.h"
 #include "Av2.h"
+#include "CodecSupport.h"
 #include "JpegXs.h"
 #include "render/DcpMxf.h"
 #include "render/ImmersiveTrackFile.h"
@@ -29,6 +30,7 @@
 #include <QColorSpace>
 #include <QFile>
 #include <QFileInfo>
+#include <QJsonDocument>
 #include <QString>
 #include <QtCore/qfloat16.h>
 #include <algorithm>
@@ -61,6 +63,7 @@ extern "C" {
 #include "HwAccel.h"
 #include "HwVulkan.h"
 #include "render/AdaptiveHdr.h"
+#include "render/TimeLabels.h"
 #include "render/ColorSpace.h"
 #include "render/HdrStill.h"
 #include "media/GainMap.h"
@@ -996,8 +999,9 @@ bool probeMedia(const std::string& path, MediaItem& out, std::string* error) {
             m.fps = in.fps;
             fr = AVRational{in.fps.num, in.fps.den};
         }
-        // Pulldown removed: four frames for each five of the file's, over the same time (its timecode read at the file's rate).
-        if (!in.pulldown.empty() && !in.conformed()) m.fps = pulldownRate(m.fps);
+        // Pulldown removed: four frames for each five of the file's (Euro pulldown: 24 for 25), over the same time (its
+        // timecode read at the file's rate).
+        if (!in.pulldown.empty() && !in.conformed()) m.fps = pulldownRate(m.fps, pulldownCadenceOf(in.pulldown));
         // Adaptive HDR metadata (ST 2094-50) in HEVC SEI or AV1 metadata OBUs, scene by scene in the file's frames (so not
         // once pulldown is removed, which takes frames apart).
         if ((st->codecpar->codec_id == AV_CODEC_ID_HEVC || st->codecpar->codec_id == AV_CODEC_ID_AV1) && (in.pulldown.empty() || in.conformed())) {
@@ -1012,6 +1016,20 @@ bool probeMedia(const std::string& path, MediaItem& out, std::string* error) {
         if (tc && fr.num > 0 && fr.den > 0 && av_timecode_init_from_string(&parsed, fr, tc->value, nullptr) == 0) {
             m.timecode = double(parsed.start) * fr.den / fr.num;
             if (std::strchr(tc->value, ';')) m.metadata["timecode_drop"] = "1";  // (so logs written of it say drop-frame too)
+        }
+        // Time labels beside the file (ST 2120-1 JSON) or in its MXF header (ST 2134): what each of its frames came
+        // from, kept with it (and passed on when it is delivered again). Without its own timecode the file takes its
+        // first frame's source timecode, and without a tape name its first frame's source.
+        if (std::vector<TimeLabel> labels; readTimeLabels(file, labels)) {
+            m.metadata["time_labels"] = QJsonDocument::fromJson(timeLabelsJson(labels)).toJson(QJsonDocument::Compact).toStdString();
+            TimeLabel first;
+            if (timeLabelAt(labels, 0, first)) {
+                if (m.timecode < 0 && first.hasTimecode()) {
+                    m.timecode = double(first.timecode) * first.rate.den / first.rate.num;
+                    if (first.dropFrame) m.metadata["timecode_drop"] = "1";
+                }
+                if (!first.sourceName.empty() && !m.metadata.count("tape")) m.metadata["tape"] = first.sourceName;
+            }
         }
         if (dur <= 0 && st->duration > 0) dur = double(st->duration) * av_q2d(st->time_base);
     }
@@ -1600,7 +1618,7 @@ bool VideoDecoder::open(const std::string& path, std::string* error) {
         if (frames <= 0 && st->duration > 0 && st->duration != AV_NOPTS_VALUE) frames = std::llround(double(st->duration) * timeBase_ * fps_);
         if (frames <= 0) frames = duration_ > 0 ? std::llround(duration_ * fps_) : std::llround(3600 * fps_);
         pulldown_ = std::make_shared<const PulldownMap>(pulldownMap(stretches, std::max<int64_t>(1, frames)));
-        pulldownFps_ = fps_ * 0.8;
+        pulldownFps_ = fps_ * pulldown_->ratio;
     }
     rotation_ = streamRotation(st);
     int w = st->codecpar->width, h = st->codecpar->height;
@@ -1622,7 +1640,7 @@ bool VideoDecoder::openCodec(bool tryHardware, std::string* error) {
     AVStream* st = fmt_->streams[stream_];
     const AVCodec* codec = avcodec_find_decoder(st->codecpar->codec_id);
     if (!codec) {
-        if (error) *error = "Unsupported video codec";
+        if (error) *error = missingDecoderReason(st->codecpar).empty() ? "Unsupported video codec" : missingDecoderReason(st->codecpar);
         return false;
     }
     ctx_ = avcodec_alloc_context3(codec);
@@ -2977,7 +2995,8 @@ bool decodeAudioStream(const std::string& path, int sampleRate, int ordinal, std
     avcodec_parameters_to_context(c.ctx, st->codecpar);
     c.ctx->pkt_timebase = st->time_base;
     if ((rc = avcodec_open2(c.ctx, codec, nullptr)) < 0) {
-        if (error) *error = averr(rc);
+        // (xHE-AAC to an AAC decoder that predates it: said so)
+        if (error) *error = missingDecoderReason(st->codecpar).empty() ? averr(rc) : missingDecoderReason(st->codecpar);
         return false;
     }
     if (c.ctx->ch_layout.order == AV_CHANNEL_ORDER_UNSPEC)

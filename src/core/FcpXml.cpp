@@ -24,7 +24,9 @@
 #include "History.h"
 #include "ImportBuilder.h"
 #include "Interchange.h"
+#include "InterchangeCurves.h"
 #include "Multicam.h"
+#include "core/Expression.h"
 
 namespace montage {
 
@@ -934,53 +936,56 @@ struct FcpxWriter {
         auto it = e.params.find(n);
         return it == e.params.end() ? nullptr : &it->second;
     }
+    // (Keys or an expression: written as keyframes.)
     static bool keyed(const std::vector<const Param*>& ps) {
-        return std::any_of(ps.begin(), ps.end(), [](const Param* q) { return q && q->animated(); });
+        return std::any_of(ps.begin(), ps.end(), [](const Param* q) { return q && q->varies(); });
     }
     static bool used(const std::vector<Attr>& attrs) {
         return std::any_of(attrs.begin(), attrs.end(), [](const Attr& a) { return keyed(a.params) || a.value(0) != a.def; });
     }
-    QString interpName(Interp i) const {
+    // The interpolations FCPXML has, by the one Montage reads each back as (core/InterchangeCurves.h): linear, hold
+    // and bezier (1.15; its handles are not in the file, so Montage's automatic ones), ease and the eases in and out.
+    // Montage's other curves, its own handles and expressions are written as linear keys between.
+    std::optional<Interp> fcpInterp(Interp i) const {
         switch (i) {
-            case Interp::Hold: return minor >= 15 ? "hold" : "linear";
-            case Interp::Smooth: return "ease";
-            case Interp::Bezier: return minor >= 15 ? "bezier" : "ease";
-            case Interp::Linear: return "linear";
-            default: break;
+            case Interp::Linear: case Interp::Smooth: case Interp::SineIn: case Interp::SineOut: return i;
+            case Interp::Hold: case Interp::Bezier: return minor >= 15 ? std::optional<Interp>(i) : std::nullopt;
+            default: return std::nullopt;
         }
-        // The easing curves as FCPXML's three eases (each family's own shape is not in FCPXML).
-        const int form = (int(i) - int(Interp::ExpoIn)) % 3;
-        return form == 0 ? "easeIn" : form == 1 ? "easeOut" : "ease";
+    }
+    static QString interpName(Interp i) {
+        switch (i) {
+            case Interp::Hold: return "hold";
+            case Interp::Smooth: return "ease";
+            case Interp::SineIn: return "easeIn";
+            case Interp::SineOut: return "easeOut";
+            case Interp::Bezier: return "bezier";
+            default: return "linear";
+        }
     }
     // A keyframe's time in the element's own time (sound keys between frames to the sample).
     QString keyTime(double frames) const {
         if (std::fabs(frames - std::round(frames)) < 1e-9) return t(std::round(frames));
         return fcpTime(frames * 48000.0 * double(cur->fps.den) / double(cur->fps.num), Rational{48000, 1});
     }
-    // An attribute's keyframes, at the keys of every Montage parameter it is made from. `local0`: the element's time of
-    // the clip's first frame.
+    // The clip whose adjustments are being written: its length (the frames its keys are checked over).
+    double keyedLength = 0;
+    // An attribute's keyframes: the keys of every Montage parameter it is made from, where FCPXML has their
+    // interpolation, and linear keys between where it has not (an easing curve, handles, an expression, a loop),
+    // within kInterchangeCurveError of what Montage plays at every frame. `local0`: the element's time of the clip's
+    // first frame.
     void keyframes(const Attr& a, double local0) {
-        std::vector<std::pair<double, Interp>> times;
-        for (const Param* q : a.params)
-            if (q)
-                for (const Keyframe& k : q->keys)
-                    if (std::none_of(times.begin(), times.end(), [&](const auto& t) { return std::fabs(t.first - k.time()) < 1e-9; }))
-                        times.emplace_back(k.time(), k.interp);
-        std::sort(times.begin(), times.end(), [](const auto& x, const auto& y) { return x.first < y.first; });
+        const auto values = [&](double at) { return numbers(a.value(at)); };
+        const std::vector<CurvePoint> points =
+            interchangeCurve(values, curveKeys(a.params), keyedLength, [this](Interp i) { return fcpInterp(i); });
         w.writeStartElement("param");
         w.writeAttribute("name", a.name);
         w.writeStartElement("keyframeAnimation");
-        auto key = [&](double at, Interp interp) {
+        for (const CurvePoint& k : points) {
             w.writeEmptyElement("keyframe");
-            w.writeAttribute("time", keyTime(local0 + at));
-            w.writeAttribute("value", a.value(at));
-            if (const QString i = interpName(interp); i != "linear") w.writeAttribute("interp", i);
-        };
-        for (size_t i = 0; i < times.size(); ++i) {
-            key(times[i].first, times[i].second);
-            // (1.10 has no hold: the value is kept until a frame before the next key.)
-            if (times[i].second == Interp::Hold && minor < 15 && i + 1 < times.size() && times[i + 1].first - times[i].first > 1)
-                key(times[i + 1].first - 1, Interp::Linear);
+            w.writeAttribute("time", keyTime(local0 + k.t));
+            w.writeAttribute("value", a.value(k.t));
+            if (const QString i = interpName(k.interp); i != "linear") w.writeAttribute("interp", i);
         }
         w.writeEndElement();
         w.writeEndElement();
@@ -1014,6 +1019,8 @@ struct FcpxWriter {
     void videoAdjustments(const Clip& c, double local0, bool primitive, const std::function<void(int)>& flush) {
         const Effect& m = c.motion;
         if (m.empty()) return;
+        ExpressionScope expressions(&p, cur, &c);  // (an expression's values, as the clip plays them)
+        keyedLength = double(c.duration);
         double mw = 1, mh = 1;
         mediaSize(c, mw, mh);
         const double H = std::max(1, cur->height);
@@ -1071,11 +1078,13 @@ struct FcpxWriter {
     }
     static bool panned(const Clip& a) {
         const Param* pan = param(a.audio, "pan");
-        return pan && (pan->animated() || pan->value != 0);
+        return pan && (pan->varies() || pan->value != 0);
     }
     // The sound's volume and pan (the audio element takes no pan: a panned sound is written as an asset clip).
     void audioAdjustments(const Clip& a, double local0, bool panner, const std::function<void(int)>& flush) {
         if (a.audio.empty()) return;
+        ExpressionScope expressions(&p, cur, &a);
+        keyedLength = double(a.duration);
         const Effect& v = a.audio;
         const std::vector<Attr> volume = {{"amount", {param(v, "gain_db")}, [&](double f) { return fnum(v.pAt("gain_db", f)) + "dB"; }, "0dB"}};
         if (used(volume)) {

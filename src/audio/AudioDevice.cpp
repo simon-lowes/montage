@@ -84,7 +84,7 @@ std::vector<Host> availableHosts() {
 std::vector<DeviceInfo> devices(Host h, std::string* error) {
     switch (h) {
         case Host::Qt: return {};
-        case Host::Loopback: return {{"loopback", "Loopback", 64, 64, 48000}};
+        case Host::Loopback: return {{"loopback", "Loopback", 64, 64, 48000}, {"loopback-b", "Loopback B", 64, 64, 48000}};
         case Host::Jack: return detail::jackDevices(error);
         default: return detail::portAudioDevices(h, error);
     }
@@ -112,6 +112,18 @@ QJsonObject DeviceSettings::toJson() const {
                   {"auto_connect", autoConnect}};
     if (loopbackFrames > 0)
         o["loopback"] = QJsonObject{{"frames", loopbackFrames}, {"rate", loopbackRate}, {"buffer", loopbackBuffer}};
+    if (outputs > 0) o["outputs"] = outputs;
+    if (!more.empty()) {
+        QJsonArray list;
+        for (const MoreDevice& m : more)
+            list.append(QJsonObject{{"host", hostId(m.host)},
+                                    {"output", QString::fromStdString(m.output)},
+                                    {"input", QString::fromStdString(m.input)},
+                                    {"outputs", m.outputs},
+                                    {"inputs", m.inputs},
+                                    {"clock", QString::fromStdString(m.clock)}});
+        o["more"] = list;
+    }
     return o;
 }
 
@@ -131,13 +143,33 @@ DeviceSettings DeviceSettings::fromJson(const QJsonObject& o) {
     s.loopbackFrames = std::max(0, lb.value("frames").toInt());
     s.loopbackRate = lb.value("rate").toInt();
     s.loopbackBuffer = lb.value("buffer").toInt();
+    s.outputs = std::clamp(o.value("outputs").toInt(0), 0, 64);
+    for (const QJsonValue& v : o.value("more").toArray()) {
+        const QJsonObject m = v.toObject();
+        MoreDevice d;
+        d.host = hostFromId(m.value("host").toString().toStdString()).value_or(Host::Qt);
+        if (d.host == Host::Qt) continue;  // (not a device of this layer)
+        d.output = m.value("output").toString().toStdString();
+        d.input = m.value("input").toString().toStdString();
+        d.outputs = std::clamp(m.value("outputs").toInt(2), 0, 64);
+        d.inputs = std::clamp(m.value("inputs").toInt(0), 0, 64);
+        d.clock = m.value("clock").toString().toStdString();
+        if (d.outputs + d.inputs > 0 && s.more.size() < 8) s.more.push_back(d);
+    }
     return s;
 }
 
 bool DeviceSettings::operator==(const DeviceSettings& o) const {
     return host == o.host && output == o.output && input == o.input && sampleRate == o.sampleRate && bufferFrames == o.bufferFrames &&
            clock == o.clock && inputs == o.inputs && inputNames == o.inputNames && autoConnect == o.autoConnect &&
-           loopbackFrames == o.loopbackFrames && loopbackRate == o.loopbackRate && loopbackBuffer == o.loopbackBuffer;
+           loopbackFrames == o.loopbackFrames && loopbackRate == o.loopbackRate && loopbackBuffer == o.loopbackBuffer && outputs == o.outputs &&
+           more == o.more;
+}
+
+int totalInputs(const DeviceSettings& s) {
+    int n = std::clamp(s.inputs, 0, 64);
+    for (const MoreDevice& m : s.more) n += std::clamp(m.inputs, 0, 64);
+    return std::min(n, 64);
 }
 
 std::string inputName(const DeviceSettings& s, int index) {
@@ -191,15 +223,29 @@ TakeAligner::Step TakeAligner::next(int64_t sample, int frames) {
 }
 
 // ---------------------------------------------------------------------------
+// The block's time by the device's clock (AudioDeviceInternal.h)
+
+namespace detail {
+namespace {
+thread_local int64_t tBlockNs = 0;
+}
+void setBlockTime(int64_t steadyNs) { tBlockNs = steadyNs; }
+int64_t blockTime() { return tBlockNs; }
+}  // namespace detail
+
+// ---------------------------------------------------------------------------
 // The loopback
 
 namespace {
 
 std::mutex gLoopM;
-LoopbackOptions gLoopOptions;
+LoopbackOptions gLoopOptions, gLoopBOptions;
 
 class LoopbackStream;
-LoopbackStream* gLoop = nullptr;  // (the one open, under gLoopM)
+LoopbackStream* gLoop = nullptr;   // (the one open, under gLoopM)
+LoopbackStream* gLoopB = nullptr;  // (the second, "loopback-b")
+
+bool namesSecond(const DeviceSettings& s) { return s.output == "loopback-b" || s.input == "loopback-b"; }
 
 // The calling thread put ahead of the programs it shares the computer with, where the system allows it (a busy computer
 // otherwise keeps it waiting past the cushion of sound made ahead); never real-time, which a plug-in that ran away would
@@ -238,11 +284,12 @@ class LoopbackStream : public Stream {
 public:
     LoopbackStream(const DeviceSettings& s, int rate, int inputs, int outputs, StreamCallbacks cb)
         : rate_(rate > 0 ? rate : 48000), buffer_(clampBuffer(s.bufferFrames)), inputs_(inputs), outputs_(outputs),
-          clock_(s.clock.empty() ? "Internal" : s.clock), named_(!s.output.empty() || !s.input.empty()), cb_(std::move(cb)) {
+          clock_(s.clock.empty() ? "Internal" : s.clock), named_(!s.output.empty() || !s.input.empty()), second_(namesSecond(s)),
+          cb_(std::move(cb)) {
         {
             std::lock_guard<std::mutex> lock(gLoopM);
-            opt_ = gLoopOptions;
-            gLoop = this;
+            opt_ = second_ ? gLoopBOptions : gLoopOptions;
+            (second_ ? gLoopB : gLoop) = this;
         }
         reportedOut_ = opt_.reportedOutput;
         // (never less than the most a callback takes: what a callback hears was played before it, in a block before)
@@ -255,6 +302,7 @@ public:
         {
             std::lock_guard<std::mutex> lock(gLoopM);
             if (gLoop == this) gLoop = nullptr;
+            if (gLoopB == this) gLoopB = nullptr;
         }
         running_ = false;
         if (thread_.joinable()) thread_.join();
@@ -265,7 +313,7 @@ public:
     int outputs() const override { return outputs_; }
     Latency latency() const override { return {opt_.reportedInput, reportedOut_.load()}; }
     int64_t xruns() const override { return xruns_.load(); }
-    std::string device() const override { return "Loopback"; }
+    std::string device() const override { return second_ ? "Loopback B" : "Loopback"; }
     std::vector<std::string> clockSources() const override { return {"Internal", "Word clock"}; }
     std::string clock() const override { return clock_; }
 
@@ -301,14 +349,18 @@ private:
                 rate_ = r;
                 if (cb_.rateChanged) cb_.rateChanged(r);
             }
-            const auto period = std::chrono::nanoseconds(int64_t(1e9 * buffer_ / rate_.load()));
+            // (its clock `ppm` fast or slow: its blocks come that much more or less often)
+            const auto period = std::chrono::nanoseconds(int64_t(1e9 * buffer_ / (rate_.load() * (1 + opt_.ppm * 1e-6))));
             const bool late = roll(opt_.lateEvery), twice = roll(opt_.doubleEvery);
             const int frames = twice ? 2 * buffer_ : buffer_;
             pull(in.data(), frames);
             std::fill(out.begin(), out.end(), 0.0f);
             if (late) std::this_thread::sleep_for(period);  // (then made up at once below: its time has passed)
             if (const int ms = stallMs_.exchange(0); ms > 0) std::this_thread::sleep_for(std::chrono::milliseconds(ms));
+            // (the block's time by its own clock, as an interface's driver gives it: when it was due, however late)
+            detail::setBlockTime(std::chrono::duration_cast<std::chrono::nanoseconds>(next.time_since_epoch()).count());
             if (cb_.process && !gone_.load()) cb_.process(in.data(), inputs_, out.data(), outputs_, frames);
+            detail::setBlockTime(0);
             push(out.data(), frames);
             next += twice ? 2 * period : period;
             // An interface's clock runs on whatever its callbacks do: blocks late here (a coarse system timer, a busy
@@ -349,6 +401,7 @@ private:
     const int buffer_, inputs_, outputs_;
     std::string clock_;
     const bool named_;  // opened by the device's name (not the host's default)
+    const bool second_;  // the second loopback ("loopback-b")
     StreamCallbacks cb_;
     LoopbackOptions opt_;
     int delay_ = 0, ring_ = 0;
@@ -377,6 +430,17 @@ LoopbackOptions loopbackOptions() {
     return gLoopOptions;
 }
 
+void setSecondLoopbackOptions(const LoopbackOptions& o) {
+    std::lock_guard<std::mutex> lock(gLoopM);
+    gLoopBOptions = o;
+    if (gLoopB && (o.unplugged || o.away)) gLoopB->unplug();
+}
+
+LoopbackOptions secondLoopbackOptions() {
+    std::lock_guard<std::mutex> lock(gLoopM);
+    return gLoopBOptions;
+}
+
 void loopbackChangeRate(int rate, int reportedOutput) {
     std::lock_guard<std::mutex> lock(gLoopM);
     if (gLoop) gLoop->changeRate(rate, reportedOutput);
@@ -391,13 +455,15 @@ std::unique_ptr<Stream> openStream(const DeviceSettings& s, int rate, int inputs
                                    StreamCallbacks callbacks, std::string* error) {
     inputs = std::clamp(inputs, 0, 64);
     outputs = std::clamp(outputs, 0, 64);
+    if (!s.more.empty() && s.host != Host::Qt) return detail::openAggregate(s, rate, outputNames, std::move(callbacks), error);
     switch (s.host) {
         case Host::Qt:
             if (error) *error = "Qt Multimedia's devices are opened by Qt";
             return nullptr;
         case Host::Loopback:
             if (const int ms = loopbackOptions().openMs; ms > 0) std::this_thread::sleep_for(std::chrono::milliseconds(ms));
-            if (const LoopbackOptions o = loopbackOptions(); o.unplugged || (o.away && (!s.output.empty() || !s.input.empty()))) {
+            if (const LoopbackOptions o = namesSecond(s) ? secondLoopbackOptions() : loopbackOptions();
+                o.unplugged || (o.away && (!s.output.empty() || !s.input.empty()))) {
                 if (error) *error = "The loopback is unplugged";
                 return nullptr;
             }
@@ -673,6 +739,40 @@ struct OutputClient {
     // Its own frames mixed into the ring, and of them those the device has taken (as far as the last feed pass saw).
     double made = 0;
     std::atomic<int64_t> taken{0};
+    // Where that pass saw the device (the ring's frame `seenAt`, its own frames `seenMade` by then) and the stretch
+    // mixed for it from there (to `seenTo`, `seenStep` own frames a ring frame): what the device takes after the pass
+    // is counted from the device's own count, not when the next pass comes. (A device that catches up blocks back to
+    // back, its thread woken late, takes several before the feed thread runs again: a feed's count would be behind
+    // the device's by them; macOS runner, Phase 24.) Under a sequence number: written by the feed thread alone.
+    std::atomic<uint64_t> seenSeq{0};
+    std::atomic<int64_t> seenAt{0}, seenTo{0};
+    std::atomic<double> seenMade{0}, seenStep{0};
+    std::atomic<const Io*> seenIo{nullptr};  // the rings they are places in
+    // What the device has taken of it now, `ring` taken up to `played`.
+    int64_t takenBy(const Io* ring, int64_t played) const {
+        int64_t at, to;
+        double made0, step;
+        for (;;) {
+            const uint64_t q = seenSeq.load(std::memory_order_acquire);
+            if (seenIo.load(std::memory_order_relaxed) != ring) step = 0;
+            else step = seenStep.load(std::memory_order_relaxed);
+            at = seenAt.load(std::memory_order_relaxed), to = seenTo.load(std::memory_order_relaxed);
+            made0 = seenMade.load(std::memory_order_relaxed);
+            std::atomic_thread_fence(std::memory_order_acquire);
+            if (!(q & 1) && seenSeq.load(std::memory_order_relaxed) == q) break;
+        }
+        const int64_t t = taken.load(std::memory_order_relaxed);
+        if (step <= 0 || played <= at) return t;
+        return std::max(t, int64_t(std::llround(made0 + double(std::min(played, to) - at) * step)));
+    }
+    // (its places let go: what follows the last pass is not counted until the next)
+    void forgetSeen() {
+        const uint64_t q = seenSeq.load(std::memory_order_relaxed);
+        seenSeq.store(q + 1, std::memory_order_relaxed);
+        std::atomic_thread_fence(std::memory_order_release);
+        seenStep.store(0, std::memory_order_relaxed);
+        seenSeq.store(q + 2, std::memory_order_release);
+    }
     ~OutputClient() { swr_free(&swr); }
 
     void place(int64_t pos, int frames, double sample, double step) {
@@ -698,6 +798,15 @@ struct OutputClient {
                 const int64_t into = std::min<int64_t>(played - it->pos, it->frames);
                 const int64_t t = int64_t(std::llround(it->made + double(into) * it->step));
                 if (t > taken.load(std::memory_order_relaxed)) taken.store(t, std::memory_order_relaxed);
+                const uint64_t q = seenSeq.load(std::memory_order_relaxed);
+                seenSeq.store(q + 1, std::memory_order_relaxed);
+                std::atomic_thread_fence(std::memory_order_release);
+                seenAt.store(it->pos + into, std::memory_order_relaxed);
+                seenTo.store(it->pos + it->frames, std::memory_order_relaxed);
+                seenMade.store(it->made + double(into) * it->step, std::memory_order_relaxed);
+                seenStep.store(it->step, std::memory_order_relaxed);
+                seenIo.store(io, std::memory_order_relaxed);
+                seenSeq.store(q + 2, std::memory_order_release);
                 return;
             }
     }
@@ -1023,7 +1132,7 @@ void Engine::Impl::feedOutputs(Io& io, const Clients& c, int rate) {
         // built for the new one below, here on the feed thread.
         if (io.feedRate != 0) io.flushTo = io.written.load();
         io.feedRate = rate;
-        for (const auto& o : c.outputs) o->segments.clear();
+        for (const auto& o : c.outputs) o->segments.clear(), o->forgetSeen();
     }
     const int quantum = std::min(block, 512);
     const int64_t mask = io.outCap - 1;
@@ -1045,6 +1154,7 @@ void Engine::Impl::feedOutputs(Io& io, const Clients& c, int rate) {
                 // (a stream opened anew: nothing of the last one's places holds)
                 o->io = &io;
                 o->segments.clear();
+                o->forgetSeen();
                 o->fifoFrames = 0;
                 o->head = -1;
             }
@@ -1183,8 +1293,14 @@ void Engine::Impl::refreshRoundTrip() {
 bool Engine::Impl::openWith(const DeviceSettings& s, std::string* why) {
     const int rate = s.sampleRate > 0 ? s.sampleRate : preferredRate;
     askedOutputs = outputChannelsWanted();
+    if (!s.more.empty()) {
+        // (several devices: the first's outputs as set, then each other's, whatever more is wanted)
+        int total = s.outputs > 0 ? s.outputs : 2;
+        for (const MoreDevice& m : s.more) total += m.outputs;
+        askedOutputs = std::max(askedOutputs, std::min(total, 64));
+    }
     // The rings, made before the first callback can run; the callback's closure keeps them.
-    auto next = std::make_shared<Io>(askedOutputs, std::clamp(s.inputs, 0, 64), wake);
+    auto next = std::make_shared<Io>(askedOutputs, totalInputs(s), wake);
     {
         std::lock_guard<std::mutex> l(m);
         next->listeners = int(inputs.size());
@@ -1540,9 +1656,11 @@ double Engine::heardSeconds(int id) const {
 }
 
 int64_t Engine::takenFrames(int id) const {
+    const std::shared_ptr<Io> io = d_->io.get();
     std::lock_guard<std::mutex> l(d_->m);
     for (const auto& o : d_->outputs)
-        if (o->id == id) return o->taken.load(std::memory_order_relaxed);
+        if (o->id == id)
+            return io ? o->takenBy(io.get(), io->played.load(std::memory_order_acquire)) : o->taken.load(std::memory_order_relaxed);
     return -1;
 }
 
@@ -1657,6 +1775,7 @@ EngineStatus Engine::status() const {
     s.clocks = st.clockSources();
     s.clock = st.clock();
     s.load = st.load();
+    s.more = st.links();
     // (the latencies can change while it runs: a JACK graph joined anew, a rate changed)
     const_cast<Impl*>(d_.get())->refreshRoundTrip();
     return s;

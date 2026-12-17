@@ -228,6 +228,10 @@ target_compile_definitions(test_plugins PRIVATE
   MONTAGE_PLUGIN_PROBE="$<TARGET_FILE:montage-plugin-probe>"
   MONTAGE_PLUGIN_HOST="$<TARGET_FILE:montage-pluginhost>")
 add_dependencies(test_plugins montage_test_long_a montage_test_long_b montage_test_ofx_second)
+if(APPLE)
+  # An Audio Unit with a key input, registered in the test's own process.
+  target_sources(test_plugins PRIVATE plugins/test_au_ducker.cpp)
+endif()
 
 if(TARGET PkgConfig::LILV)
   # An LV2 gain with latency, as a bundle (shared module + Turtle files).

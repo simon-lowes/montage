@@ -8,6 +8,7 @@
 #include "media/ContentCredentials.h"
 #include "media/Jxl.h"
 #include "media/Av2.h"
+#include "media/CodecSupport.h"
 #include "render/Av1GrainExport.h"
 #include "media/JpegXs.h"
 #include "media/ProResEncoder.h"
@@ -73,6 +74,8 @@
 #include "render/DialogueLoudness.h"
 #include "render/Ac3.h"
 #include "render/LoudnessReport.h"
+#include "render/Dmcvt.h"
+#include "render/TimeLabels.h"
 #include "media/SuperScale.h"
 #include "media/ThreadScheduling.h"
 #include "media/Decoder.h"
@@ -144,6 +147,7 @@ AVPixelFormat defaultPixFmt(const ExportSettings& s, const std::string& c) {
     if (c == "ffv1") return s.alpha ? AV_PIX_FMT_YUVA444P10LE : AV_PIX_FMT_YUV422P10LE;
     if (c == "liboapv") return s.alpha ? AV_PIX_FMT_YUVA444P12LE : s.profile == "4444" ? AV_PIX_FMT_YUV444P12LE : AV_PIX_FMT_YUV422P10LE;
     if (c == "mjpeg") return AV_PIX_FMT_YUVJ420P;
+    if (c == "libvvenc") return AV_PIX_FMT_YUV420P10LE;  // (VVenC's only format)
     if (c == "libvpx-vp9" && s.alpha) return AV_PIX_FMT_YUVA420P;
     if (c == "png" && s.pngBits == 16 && s.videoCodec == "png") return s.alpha ? AV_PIX_FMT_RGBA64BE : AV_PIX_FMT_RGB48BE;
     if (c == "png") return s.alpha ? AV_PIX_FMT_RGBA : AV_PIX_FMT_RGB24;
@@ -550,6 +554,12 @@ std::vector<ExportPreset> makePresets(bool everyBuild) {
             v.push_back(ec3);
         }
         v.push_back(preset("AV1 (SVT-AV1)", "mp4", "Next-generation efficiency", "libsvtav1", "aac", 32, "8"));
+        if (everyBuild || vvcEncoderAvailable()) {
+            // VVC (H.266) through VVenC (FFmpeg's libvvenc, FFmpeg 7.1 and later): listed where FFmpeg has it. Quality
+            // is VVenC's QP, 0 (best) to 63; speed its preset (faster, fast, medium, slow, slower).
+            v.push_back(preset("VVC / H.266 10-bit", "mp4", "VVC through VVenC: smaller than HEVC at the same quality, slow to encode",
+                               "libvvenc", "aac", 32, "fast", "", "yuv420p10le"));
+        }
         if (everyBuild || av2EncoderAvailable()) {
             // AV2 through its reference encoder, AVM (media/Av2.h): in builds made with it only (its licence is flagged).
             // Speed is AVM's preset, 0 (slowest) to 6; the MP4 binding is a working draft, so .ivf and .obu are offered too.
@@ -1250,7 +1260,7 @@ bool exportImpl(const Project& p, const Sequence& seq, const ExportSettings& s, 
         if (c == "cfhd" && H % 8 != 0)
             return fail("CineForm needs a height divisible by 8 (1080, 720, 2160...): set the export size to one");
         const AVCodec* codec = avcodec_find_encoder_by_name(c.c_str());
-        if (!codec) return fail("Video encoder not available: " + c);
+        if (!codec) return fail(c == "libvvenc" ? vvcEncoderReason() : "Video encoder not available: " + c);
         o.vst = avformat_new_stream(o.oc, nullptr);
         o.vctx = avcodec_alloc_context3(codec);
         o.vctx->width = W;
@@ -1266,6 +1276,8 @@ bool exportImpl(const Project& p, const Sequence& seq, const ExportSettings& s, 
         if (jxsOut) o.vctx->pix_fmt = jxsFormat;
         o.vctx->gop_size = s.gop > 0 ? s.gop : std::max(1, int(std::lround(dseq.fpsValue() * 2)));
         if (s.gop == 1) o.vctx->max_b_frames = 0;
+        if (s.bFrames >= 0 && s.gop != 1) o.vctx->max_b_frames = s.bFrames;
+        if (s.closedGop) o.vctx->flags |= AV_CODEC_FLAG_CLOSED_GOP;
         const ColorTags tags = colorTags(outSpace);
         o.vctx->color_primaries = tags.primaries;
         o.vctx->color_trc = tags.trc;
@@ -1291,7 +1303,7 @@ bool exportImpl(const Project& p, const Sequence& seq, const ExportSettings& s, 
             if (c != "mpeg2video" && c != "libx264" && c != "prores_ks" && c != "ffv1" && !ownProRes)
                 return fail("Interlaced output is for MPEG-2, H.264 (AVC-Intra), ProRes and FFV1, not " + c);
             o.vctx->flags |= AV_CODEC_FLAG_INTERLACED_DCT | AV_CODEC_FLAG_INTERLACED_ME;
-            o.vctx->field_order = AV_FIELD_TT;
+            o.vctx->field_order = s.bottomFieldFirst ? AV_FIELD_BB : AV_FIELD_TT;
         }
         // PNG frames: how hard the compressor works (every level is lossless).
         if (s.videoCodec == "png" && s.pngCompression >= 0) o.vctx->compression_level = s.pngCompression;
@@ -1333,7 +1345,13 @@ bool exportImpl(const Project& p, const Sequence& seq, const ExportSettings& s, 
             o.vctx->rc_buffer_size = int(vbv.buffer);
             o.vctx->rc_initial_buffer_occupancy = s.vbvInit > 0 ? int(std::clamp(s.vbvInit, 0.05, 1.0) * double(vbv.buffer)) : int(vbv.buffer);
             o.vctx->gop_size = exportMpeg2Gop(s, dseq.fps);
-            o.vctx->max_b_frames = 2;
+            o.vctx->max_b_frames = s.bFrames >= 0 ? s.bFrames : 2;
+            // (a fixed structure: no I-picture put in at a scene change, and every GOP `gop` pictures long, the last
+            // anchor coming sooner when a closed GOP's length is not a whole number of anchor spacings: IBBPBBPBBPBP)
+            if (s.closedGop) {
+                av_dict_set(&opts, "sc_threshold", "1000000000", 0);
+                av_dict_set(&opts, "mpv_flags", "+strict_gop", 0);
+            }
             o.vctx->intra_dc_precision = 2;
             o.vctx->qmin = 1;
             o.vctx->qmax = 28;  // the non-linear scale's largest code (a quantiser of 112)
@@ -1370,10 +1388,13 @@ bool exportImpl(const Project& p, const Sequence& seq, const ExportSettings& s, 
                 std::string params;
                 if (s.parameterSetId > 0) params = "sps-id=" + std::to_string(std::min(s.parameterSetId, 31));
                 if (hrdCbr || hrdVbr) params += std::string(params.empty() ? "" : ":") + "nal-hrd=" + (hrdCbr && pass != 1 ? "cbr" : "vbr");
+                if (s.closedGop) params += std::string(params.empty() ? "" : ":") + "scenecut=0:open-gop=0:b-adapt=0";
                 if (!params.empty()) av_dict_set(&opts, "x264-params", params.c_str(), 0);
             }
             if (c == "libx265") {
                 std::string params = "log-level=error";
+                if (s.closedGop) params += ":scenecut=0:open-gop=0:b-adapt=0";
+                if (s.bFrames >= 0 && s.gop != 1) params += ":bframes=" + std::to_string(s.bFrames);
                 if (hrdCbr || hrdVbr) {
                     // (kbit/s and kbit, as x265 takes them; strict-cbr pads with filler at a constant rate)
                     params += ":hrd=1:vbv-maxrate=" + std::to_string(hrdRate / 1000) + ":vbv-bufsize=" + std::to_string(hrdBuffer / 1000);
@@ -1460,6 +1481,11 @@ bool exportImpl(const Project& p, const Sequence& seq, const ExportSettings& s, 
             // APV's chroma sits with the first luma sample (FFmpeg's decoder says so of every APV picture), so it is
             // made there (see the conversion below).
             o.vctx->chroma_sample_location = AVCHROMA_LOC_TOPLEFT;
+        } else if (c == "libvvenc") {
+            // VVenC: a QP (s.crf, 0-63) unless a bitrate is set, its speed preset, and its own threads.
+            if (s.videoBitrate <= 0) av_dict_set_int(&opts, "qp", std::clamp(s.crf, 0, 63), 0);
+            av_dict_set(&opts, "preset", s.preset.empty() ? "fast" : s.preset.c_str(), 0);
+            o.vctx->thread_count = std::clamp(int(std::thread::hardware_concurrency()), 1, 16);
         } else if (c == "ffv1") {
             // The archival settings (as the Library of Congress recommends): version 3, intra-only, per-slice CRCs.
             av_dict_set(&opts, "level", "3", 0);
@@ -1497,7 +1523,7 @@ bool exportImpl(const Project& p, const Sequence& seq, const ExportSettings& s, 
             ps.width = W;
             ps.height = H;
             ps.profile = ownProfile;
-            ps.fields = interlacedOut ? 1 : 0;  // (the top first, as every interlaced export here)
+            ps.fields = interlacedOut ? (s.bottomFieldFirst ? 2 : 1) : 0;  // (the top first, or the bottom)
             ps.primaries = int(o.vctx->color_primaries);
             ps.transfer = int(o.vctx->color_trc);
             ps.matrix = int(o.vctx->colorspace);
@@ -1514,7 +1540,7 @@ bool exportImpl(const Project& p, const Sequence& seq, const ExportSettings& s, 
             par->format = ownAlpha ? AV_PIX_FMT_YUVA444P12LE : AV_PIX_FMT_YUV444P12LE;
             par->bits_per_raw_sample = 12;
             par->bits_per_coded_sample = ownAlpha ? 32 : 24;
-            par->field_order = interlacedOut ? AV_FIELD_TT : AV_FIELD_PROGRESSIVE;
+            par->field_order = interlacedOut ? (s.bottomFieldFirst ? AV_FIELD_BB : AV_FIELD_TT) : AV_FIELD_PROGRESSIVE;
         }
         if (spatial) {
             SpatialVideoSettings sv;
@@ -2738,7 +2764,7 @@ bool exportImpl(const Project& p, const Sequence& seq, const ExportSettings& s, 
                     }
                 }
                 o.vframe->pts = f - din;
-                if (interlacedOut) o.vframe->flags |= AV_FRAME_FLAG_INTERLACED | AV_FRAME_FLAG_TOP_FIELD_FIRST;
+                if (interlacedOut) o.vframe->flags |= AV_FRAME_FLAG_INTERLACED | (s.bottomFieldFirst ? 0 : AV_FRAME_FLAG_TOP_FIELD_FIRST);
                 if (!attach608(f - din)) return fail("Out of memory");
                 if ((rc = avcodec_send_frame(o.vctx, o.vframe)) < 0) return fail("Video encoding failed: " + averr(rc));
                 if ((rc = drain(o, o.vctx, o.vst)) < 0) return fail("Writing video failed: " + videoError(o, rc));
@@ -2762,8 +2788,9 @@ bool exportImpl(const Project& p, const Sequence& seq, const ExportSettings& s, 
             toFrame(o.vframe, srcData);
             if (const DeliveredPicture pic = conv.active() ? deliveredPicture(conv, f - din, out - in) : DeliveredPicture{}; pic.woven || fieldsApart) {
                 // Pulldown's B C and C D frames, and interlaced pictures' fields at their own moments: the second
-                // (bottom) field from the next picture, woven in the encoder's format, each plane's lines alternating
-                // (4:2:0 chroma too, as FFmpeg's telecine and field matching weave it).
+                // (bottom, or with the bottom first the top) field from the next picture, woven in the encoder's
+                // format, each plane's lines alternating (4:2:0 chroma too, as FFmpeg's telecine and field matching
+                // weave it).
                 Image second = pic.woven ? secondFieldOf(f, pic) : secondFieldPicture(f);
                 if (second.width != img.width || second.height != img.height) second = resizeImage(second, img.width, img.height);
                 toRgba16(second, rgba16);
@@ -2781,13 +2808,13 @@ bool exportImpl(const Project& p, const Sequence& seq, const ExportSettings& s, 
                 for (int pl = 0; pl < 4 && o.vframe->data[pl]; ++pl) {
                     const int bytes = av_image_get_linesize(AVPixelFormat(o.vframe->format), W, pl);
                     const int rows = (pl == 1 || pl == 2) && fd ? AV_CEIL_RSHIFT(H, fd->log2_chroma_h) : H;
-                    for (int y = 1; y < rows; y += 2)
+                    for (int y = s.bottomFieldFirst ? 0 : 1; y < rows; y += 2)
                         std::memcpy(o.vframe->data[pl] + size_t(y) * size_t(o.vframe->linesize[pl]),
                                     secondField->data[pl] + size_t(y) * size_t(secondField->linesize[pl]), size_t(bytes));
                 }
             }
             o.vframe->pts = f - din;
-            if (interlacedOut) o.vframe->flags |= AV_FRAME_FLAG_INTERLACED | AV_FRAME_FLAG_TOP_FIELD_FIRST;
+            if (interlacedOut) o.vframe->flags |= AV_FRAME_FLAG_INTERLACED | (s.bottomFieldFirst ? 0 : AV_FRAME_FLAG_TOP_FIELD_FIRST);
             if (!attach608(f - din) || !attachRegions(f, f - din, &img)) return fail("Out of memory");
             if (longGop) {
                 if (!longGop->encode(o.vframe, f - din, &longGopError)) return fail(longGopError);
@@ -2943,6 +2970,49 @@ bool exportImpl(const Project& p, const Sequence& seq, const ExportSettings& s, 
         const std::string stem = exportSidecarStem(s.path, exportIsImageSequence(s));
         std::string e;
         if (!writeHdr10PlusJson(stem + ".hdr10plus.json", hdr10, din, dout, &e)) qWarning("Dynamic HDR metadata JSON not written beside %s: %s", s.path.c_str(), e.c_str());
+    }
+    // Time labels and ST 2094-60 levels beside the file (like the JSON: not written is warned about, the export kept).
+    // At another rate each delivered frame is labelled as the programme frame it shows (an in-between's first).
+    const bool wantLevels = s.hdrSdrLevels && outSpace.hdr() && wantVideo;
+    if ((s.timeLabels && wantVideo) || wantLevels) {
+        const std::string stem = exportSidecarStem(s.path, exportIsImageSequence(s));
+        std::vector<TimeLabel> labels;
+        if (s.timeLabels) {
+            labels = sequenceTimeLabels(p, seq, in, out);
+            if (conv.active())
+                labels = deliveredTimeLabels(labels, dout - din, [&](int64_t o) { return deliveredPicture(conv, o, out - in).a; });
+            QFile f(QString::fromStdString(timeLabelsSidecarPath(stem)));
+            const QByteArray json = timeLabelsJson(labels);
+            if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate) || f.write(json) != json.size())
+                qWarning("Time labels not written beside %s", s.path.c_str());
+        }
+        if (wantLevels) {
+            // (each scene's adaptive HDR metadata: the one carried in the video when it is, else analysed now)
+            std::vector<HdrSdrLevels> scenes;
+            std::string e;
+            bool ok = true;
+            if (!adaptive.empty()) {
+                for (const AdaptiveHdrScene& sc : adaptive) {
+                    const FrameTime a = std::max(sc.start, din), b = std::min(sc.end, dout);
+                    if (b <= a) continue;
+                    HdrSdrLevels l = hdrSdrLevelsOf(sc.md, outSpace, peakNits, W, H);
+                    l.start = a - din;
+                    l.duration = b - a;
+                    scenes.push_back(l);
+                }
+            } else if ((ok = hdrSdrLevelsForRange(p, seq, in, out, outSpace, peakNits, scenes, &e))) {
+                for (HdrSdrLevels& l : scenes) {
+                    l.width = W, l.height = H;
+                    if (!conv.active()) continue;
+                    const int64_t a = deliveredFrameOf(conv, l.start), b = l.start + l.duration >= out - in ? dout - din
+                                                                                                        : deliveredFrameOf(conv, l.start + l.duration);
+                    l.start = a, l.duration = b - a;
+                }
+                std::erase_if(scenes, [](const HdrSdrLevels& l) { return l.duration <= 0; });
+            }
+            if (!ok || !writeDmcvtMxf(stem + ".dmcvt.mxf", dseq.fps, dout - din, scenes, labels, &e))
+                qWarning("HDR/SDR reference levels not written beside %s: %s", s.path.c_str(), e.c_str());
+        }
     }
     // The loudness report beside the file (like the JSON: not written is warned about, the export kept).
     if (reportMeter) {

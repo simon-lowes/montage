@@ -687,6 +687,8 @@ QJsonObject trackToJson(const Track& t) {
                 so["velocityPoints"] = points;
             }
             if (sl.output) so["output"] = double(sl.output);
+            if (sl.deviceOutput) so["deviceOutput"] = sl.deviceOutput;
+            if (sl.syncBeats > 0) so["syncBeats"] = sl.syncBeats;
             pads.append(so);
         }
         for (const SamplerPass& ps : t.sampler.passes) {
@@ -698,6 +700,8 @@ QJsonObject trackToJson(const Track& t) {
         }
         QJsonObject so;
         if (t.sampler.clipPerHit) so["clipPerHit"] = true;
+        if (!t.sampler.clock.empty()) so["clock"] = QString::fromStdString(t.sampler.clock);
+        if (t.sampler.bpm != 120) so["bpm"] = t.sampler.bpm;
         if (!pads.isEmpty()) so["slots"] = pads;
         if (!passes.isEmpty()) so["passes"] = passes;
         o["sampler"] = so;
@@ -780,6 +784,9 @@ Track trackFromJson(const QJsonObject& o, TrackKind kind) {
     {
         const QJsonObject so = o.value("sampler").toObject();
         t.sampler.clipPerHit = so.value("clipPerHit").toBool(false);
+        t.sampler.clock = so.value("clock").toString().toStdString();
+        if (t.sampler.clock != "tempo" && t.sampler.clock != "midi") t.sampler.clock.clear();
+        t.sampler.bpm = std::clamp(so.value("bpm").toDouble(120), 1.0, 999.0);
         for (const auto& v : so.value("slots").toArray()) {
             const QJsonObject x = v.toObject();
             SamplerSlot sl;
@@ -812,6 +819,8 @@ Track trackFromJson(const QJsonObject& o, TrackKind kind) {
                 if (a.size() >= 2) sl.velocityPoints.push_back({std::clamp(a[0].toInt(), 1, 127), std::clamp(a[1].toInt(), 1, 127)});
             }
             sl.output = Id(i64(x.value("output")));
+            sl.deviceOutput = std::clamp(x.value("deviceOutput").toInt(0), 0, 255);
+            sl.syncBeats = std::clamp(x.value("syncBeats").toDouble(0), 0.0, 64.0);
             if (std::none_of(t.sampler.pads.begin(), t.sampler.pads.end(), [&](const SamplerSlot& e) { return e.key == sl.key; }))
                 t.sampler.pads.push_back(std::move(sl));
         }

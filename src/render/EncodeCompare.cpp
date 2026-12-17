@@ -12,6 +12,7 @@
 #include <thread>
 
 #include <QCoreApplication>
+#include <QFile>
 #include <QFileInfo>
 #include <QFont>
 #include <QPageLayout>
@@ -37,6 +38,13 @@ extern "C" {
 #ifdef MONTAGE_WITH_VMAF
 extern "C" {
 #include <libvmaf/libvmaf.h>
+// (libvmaf's own reader of a model's JSON from memory, as it reads its built-in models)
+int vmaf_read_json_model_from_buffer(VmafModel** model, VmafModelConfig* cfg, const char* data, const int data_len);
+// The HDR v1 models Montage carries (CMakeLists.txt embeds them as libvmaf's build embeds its own).
+extern const char src_hdr_vmaf_v1_1_8_3d0h_json[], src_hdr_vmaf_v1_1_8_3d0h_2160_json[], src_hdr_vmaf_v1_1_8_5d0h_json[],
+    src_hdr_vmaf_v1_1_8_1d5h_2160_json[];
+extern const int src_hdr_vmaf_v1_1_8_3d0h_json_len, src_hdr_vmaf_v1_1_8_3d0h_2160_json_len, src_hdr_vmaf_v1_1_8_5d0h_json_len,
+    src_hdr_vmaf_v1_1_8_1d5h_2160_json_len;
 }
 #endif
 
@@ -413,8 +421,53 @@ namespace {
 void signalToPicture(const Image& img, const QualityPicture& like, QualityPicture& out);
 }
 
+namespace {
+struct CarriedModel {
+    const char* version;
+    const char* data;
+    const int* size;
+};
+#ifdef MONTAGE_WITH_VMAF
+const CarriedModel kCarriedModels[] = {
+    {"hdr_vmaf_v1.1.8_3d0h", src_hdr_vmaf_v1_1_8_3d0h_json, &src_hdr_vmaf_v1_1_8_3d0h_json_len},
+    {"hdr_vmaf_v1.1.8_3d0h_2160", src_hdr_vmaf_v1_1_8_3d0h_2160_json, &src_hdr_vmaf_v1_1_8_3d0h_2160_json_len},
+    {"hdr_vmaf_v1.1.8_5d0h", src_hdr_vmaf_v1_1_8_5d0h_json, &src_hdr_vmaf_v1_1_8_5d0h_json_len},
+    {"hdr_vmaf_v1.1.8_1d5h_2160", src_hdr_vmaf_v1_1_8_1d5h_2160_json, &src_hdr_vmaf_v1_1_8_1d5h_2160_json_len},
+};
+const CarriedModel* carriedModel(const std::string& version) {
+    for (const CarriedModel& m : kCarriedModels)
+        if (version == m.version) return &m;
+    return nullptr;
+}
+#endif
+bool modelIsFile(const std::string& model) {
+    return model.find('/') != std::string::npos || model.find('\\') != std::string::npos ||
+           (model.size() > 5 && model.compare(model.size() - 5, 5, ".json") == 0);
+}
+}  // namespace
+
+std::vector<std::string> vmafCarriedModels() {
+    std::vector<std::string> out;
+#ifdef MONTAGE_WITH_VMAF
+    for (const CarriedModel& m : kCarriedModels) out.push_back(m.version);
+#endif
+    return out;
+}
+
+std::string vmafModelJson(const std::string& model) {
+#ifdef MONTAGE_WITH_VMAF
+    if (const CarriedModel* m = carriedModel(model)) return std::string(m->data, size_t(*m->size));
+#endif
+    if (modelIsFile(model)) {
+        QFile f(QString::fromStdString(model));
+        if (f.open(QIODevice::ReadOnly)) return f.readAll().toStdString();
+    }
+    return {};  // (libvmaf's own built-in models declare no conversion target)
+}
+
 bool vmafModelBuiltIn(const std::string& version) {
 #ifdef MONTAGE_WITH_VMAF
+    if (carriedModel(version)) return true;
     VmafModel* m = nullptr;
     VmafModelConfig mc{};
     mc.name = "vmaf";
@@ -445,7 +498,8 @@ std::string vmafModelFor(const QualityPicture& p, const CompareOptions& o) {
         if ((p.width >> p.log2ChromaW) < 80 || (p.height >> p.log2ChromaH) < 80) return "vmaf_v0.6.1";
         return uhd ? "vmaf_v1.0.16_3d0h_2160" : "vmaf_v1.0.16_3d0h";
     }
-    // HDR: the HDR v1 model, built in once a libvmaf release carries it, else from the models folder.
+    // HDR: the HDR v1 model, carried by Montage (or built into libvmaf once a release has it), else from the models
+    // folder.
     const std::string builtIn = uhd ? "hdr_vmaf_v1.1.8_3d0h_2160" : "hdr_vmaf_v1.1.8_3d0h";
     if (vmafModelBuiltIn(builtIn)) return builtIn;
     QString dir = QString::fromStdString(o.vmafModelDir);
@@ -462,6 +516,8 @@ struct VmafMeter::Impl {
     VmafContext* vmaf = nullptr;
     VmafModel* model = nullptr;
     unsigned index = 0, every = 1;
+    VmafTarget target;      // what the model was trained on, when it says (both pictures are made into it first)
+    int targetW = 0, targetH = 0;  // (the size the first reference scales to)
     ~Impl() {
         if (model) vmaf_model_destroy(model);
         if (vmaf) vmaf_close(vmaf);
@@ -533,10 +589,14 @@ bool VmafMeter::open(const std::string& model, int threads, std::string* error, 
     VmafModelConfig mc{};
     mc.name = "vmaf";
     // (a model's JSON file, or a model libvmaf has built in, by its version)
-    const bool file = model.find('/') != std::string::npos || model.find('\\') != std::string::npos ||
-                      (model.size() > 5 && model.compare(model.size() - 5, 5, ".json") == 0);
-    if ((file ? vmaf_model_load_from_path(&d->model, &mc, model.c_str()) : vmaf_model_load(&d->model, &mc, model.c_str())) < 0)
+    const CarriedModel* carried = carriedModel(model);
+    const bool file = modelIsFile(model);
+    if ((carried ? vmaf_read_json_model_from_buffer(&d->model, &mc, carried->data, *carried->size)
+         : file  ? vmaf_model_load_from_path(&d->model, &mc, model.c_str())
+                 : vmaf_model_load(&d->model, &mc, model.c_str())) < 0)
         return fail("cannot load the VMAF model " + model);
+    // (a model that declares a conversion target is given its pictures as libvmaf's conversion would make them)
+    if (carried || file) vmafTargetFromJson(vmafModelJson(model), d->target);
     if (vmaf_use_features_from_model(d->vmaf, d->model) < 0) return fail("the VMAF model's features are not built in");
     return true;
 #else
@@ -549,8 +609,20 @@ bool VmafMeter::add(const QualityPicture& reference, const QualityPicture& encod
 #ifdef MONTAGE_WITH_VMAF
     if (!d->vmaf || !reference.sameLayout(encode)) return false;
     VmafPicture r{}, e{};
-    if (!Impl::toVmaf(reference, r)) return false;
-    if (!Impl::toVmaf(encode, e)) {
+    if (d->target.enabled) {
+        // (both scaled to the size the reference scales to, which the first pair sets)
+        if (!d->targetW && !vmafDisplaySize(reference.width, reference.height, d->target.display, d->targetW, d->targetH)) return false;
+        if (!vmafMeasures(reference)) return false;
+        const QualityPicture rc = vmafConvertPicture(reference, d->target, d->targetW, d->targetH);
+        const QualityPicture ec = vmafConvertPicture(encode, d->target, d->targetW, d->targetH);
+        if (!Impl::toVmaf(rc, r)) return false;
+        if (!Impl::toVmaf(ec, e)) {
+            vmaf_picture_unref(&r);
+            return false;
+        }
+    } else if (!Impl::toVmaf(reference, r)) {
+        return false;
+    } else if (!Impl::toVmaf(encode, e)) {
         vmaf_picture_unref(&r);
         return false;
     }

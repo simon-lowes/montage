@@ -349,9 +349,10 @@ bool badPixelList(const DngOpcode& op, int width, int height, int planes, uint32
 // its top left.
 struct Area {
     uint32_t top = 0, left = 0, bottom = 0, right = 0, plane = 0, planes = 1, rowPitch = 1, colPitch = 1;
-    // (its rows and columns as the area gives them, whatever the picture's size)
-    uint32_t rows() const { return bottom > top ? (bottom - top + rowPitch - 1) / rowPitch : 0; }
-    uint32_t cols() const { return right > left ? (right - left + colPitch - 1) / colPitch : 0; }
+    // (its rows and columns as the area gives them, whatever the picture's size; in 64 bits, where a whole 32-bit
+    // span does not wrap round to none)
+    uint64_t rows() const { return bottom > top ? (uint64_t(bottom) - top + rowPitch - 1) / rowPitch : 0; }
+    uint64_t cols() const { return right > left ? (uint64_t(right) - left + colPitch - 1) / colPitch : 0; }
 };
 bool readArea(Reader& r, Area& a) {
     a.top = r.u32(), a.left = r.u32(), a.bottom = r.u32(), a.right = r.u32();
@@ -392,7 +393,7 @@ bool readPointOp(const DngOpcode& op, PointOp& o) {
     } else {
         // (as many as the area has rows, or columns: the specification requires it)
         const bool perRow = op.id == kDeltaPerRow || op.id == kScalePerRow;
-        if (n != (perRow ? o.area.rows() : o.area.cols()) || uint64_t(n) * 4 > op.params.size()) return false;
+        if (n == 0 || n != (perRow ? o.area.rows() : o.area.cols()) || uint64_t(n) * 4 > op.params.size()) return false;
         o.values.resize(n);
         for (float& v : o.values) {
             v = r.f32();
@@ -831,10 +832,10 @@ int applyDngPictureOpcodes(const DngOpcodeList& list, float* pixels, int width, 
                     parallelRows(std::max(0, y1 - y0), [&](int r0, int r1) {
                         for (int y = y0 + r0; y < y0 + r1 && !stopped(cancel); ++y) {
                             const double fy = (y + 0.5) / scaleY - 0.5 - a.top;
-                            const uint32_t row = uint32_t(std::clamp(std::lround(fy / a.rowPitch), 0L, long(std::max(1u, a.rows())) - 1));
+                            const uint32_t row = uint32_t(std::clamp(std::lround(fy / a.rowPitch), 0L, long(std::min<uint64_t>(std::max<uint64_t>(1, a.rows()), uint64_t(1) << 31)) - 1));
                             for (int x = x0; x < x1; ++x) {
                                 const double fx = (x + 0.5) / scaleX - 0.5 - a.left;
-                                const uint32_t col = uint32_t(std::clamp(std::lround(fx / a.colPitch), 0L, long(std::max(1u, a.cols())) - 1));
+                                const uint32_t col = uint32_t(std::clamp(std::lround(fx / a.colPitch), 0L, long(std::min<uint64_t>(std::max<uint64_t>(1, a.cols()), uint64_t(1) << 31)) - 1));
                                 for (int p = int(a.plane); p < p1; ++p) {
                                     float& v = value(y, x, p);
                                     v = float(std::clamp(pointValue(o, v, row, col), 0.0, 1.0));

@@ -38,7 +38,8 @@ struct Interpretation {
     std::string chroma;      // chroma siting: "" as the file says, "left", "center", "topleft"
     // Pulldown removed (media/Pulldown.h): each stretch of the cadence as "frame:position:order" (the file frame it starts
     // at, that frame's place in the cadence, 0 A A, 1 B B, 2 B C, 3 C D, 4 D D or v for video with none, and t for the top
-    // field first or b),
+    // field first or b), then ":2332", ":2224" or ":euro" for a cadence other than 2:3 (its places counted the same way,
+    // from 0, the frame where its first picture's first field is),
     // joined by commas, as "0:0:t,1873:2:t"; "" none.
     std::string pulldown;
     bool keepPitch = false;  // conformed sound keeps its pitch (time-stretched) rather than playing at the new speed
@@ -84,15 +85,33 @@ Interpretation interpretationOf(const MediaItem& m);
 bool validAlphaMode(const std::string& alpha);
 bool validFieldOrder(const std::string& fields);
 bool validChromaSiting(const std::string& chroma);  // "", "left", "center", "topleft"
-// One stretch of a 2:3 cadence (Interpretation::pulldown).
+// The cadences pulldown is removed from, each a cycle of pictures spread over fields: 2:3 (A A, B B, B C, C D, D D),
+// 2:3:3:2 (A A, B B, B C, C C, D D: only the third frame mixed), 2:2:2:4 (A A, B B, C C, D D, D D: none mixed), all
+// four pictures to five frames (29.97 or 30 from 23.976 or 24); and Euro pulldown (24 frame film as 25 frame video: two
+// fields a picture but every twelfth's three, so 24 pictures to 25 frames, half of them of two pictures' fields).
+enum class PulldownCadence { TwoThree, TwoThreeThreeTwo, TwoTwoTwoFour, Euro };
+// Each picture's fields in one cycle, in order (Euro: 2 x 11, 3, 2 x 11, 3).
+const std::vector<int>& pulldownFieldCounts(PulldownCadence c);
+// The file frames in one cycle (its fields over two): 5, or 25 for Euro.
+int pulldownCycleFrames(PulldownCadence c);
+// The pictures in one cycle: 4, or 24 for Euro.
+int pulldownCyclePictures(PulldownCadence c);
+// "2:3", "2:3:3:2", "2:2:2:4" or "euro", and back (false for none of them).
+std::string pulldownCadenceName(PulldownCadence c);
+bool parsePulldownCadence(const std::string& name, PulldownCadence& out);
+
+// One stretch of a cadence (Interpretation::pulldown).
 struct PulldownStretch {
     int64_t start = 0;     // the file frame it starts at
-    int position = 0;      // that frame's place in the cadence: 0 A A, 1 B B, 2 B C, 3 C D, 4 D D; -1 video with no pulldown
-                           // ("v": one frame in five left out, so it keeps time)
+    int position = 0;      // that frame's place in the cadence: 0 A A, 1 B B, 2 B C, 3 C D, 4 D D (2:3; under its cycle's
+                           // frames for the others); -1 video with no pulldown ("v": one frame a cycle left out, so it
+                           // keeps time)
     bool topFirst = true;  // the top field first (the cadence's fields counted from it)
+    PulldownCadence cadence = PulldownCadence::TwoThree;
     bool operator==(const PulldownStretch&) const = default;
 };
-// The stretches a pulldown value lists, in order; false for a value that is not one (empty for "").
+// The stretches a pulldown value lists, in order; false for a value that is not one (empty for ""), or one whose
+// stretches mix Euro pulldown with the others (a file has the one rate).
 bool parsePulldown(const std::string& value, std::vector<PulldownStretch>& out);
 std::string pulldownValue(const std::vector<PulldownStretch>& stretches);
 bool validRawHighlights(const std::string& mode);

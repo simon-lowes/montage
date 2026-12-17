@@ -257,6 +257,11 @@ struct DcstInfo {
     std::string fontId = "Font1";
 };
 std::string captionsToDcst(const std::vector<Caption>& captions, const CaptionStyle& style, const DcstInfo& info);
+// The same captions as an Interop DCP's subtitles (DCSubtitle, version 1.0): SubtitleID (info.id, as the composition
+// names the asset), MovieTitle, ReelNumber and Language, the font loaded from `fontFile` beside the XML, times in ticks
+// of 4 ms from the reel's start (each frame's start to the nearest tick).
+std::string captionsToInteropSubtitle(const std::vector<Caption>& captions, const CaptionStyle& style, const DcstInfo& info,
+                                      const std::string& fontFile);
 // Reads ST 428-7 (2007, 2010 and 2014) and Interop DCSubtitle XML: times (edit units, or Interop's 4 ms ticks) from
 // StartTime on, lines, place, italics; `info` (when given) gets the id, language, edit rate and font id.
 bool parseDcst(const std::string& xml, Rational fps, std::vector<Caption>& out, std::string* error = nullptr, DcstInfo* info = nullptr);

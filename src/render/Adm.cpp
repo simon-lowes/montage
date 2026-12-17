@@ -550,6 +550,7 @@ bool parseAdm(const std::string& text, AdmScene& out, const std::vector<AdmTrack
     };
     const int rate = out.rate > 0 ? out.rate : 48000;
     std::vector<std::pair<std::string, std::vector<std::string>>> programmes;  // name, contents (in order)
+    std::vector<std::string> programmeIds;                                     // (the same order)
     std::map<std::string, int64_t> programmeStart;
     std::map<std::string, std::vector<std::string>> contents, packChannels, streamChannel, trackStream;
     std::map<std::string, std::string> packType;
@@ -557,7 +558,6 @@ bool parseAdm(const std::string& text, AdmScene& out, const std::vector<AdmTrack
     std::map<std::string, ParsedChannel> channels;
     std::map<std::string, std::pair<std::string, std::string>> uids;  // UID: track (or channel) format, pack
     std::map<std::string, int> transport;                               // UID: channel (S-ADM's transport track format)
-    std::string firstProgramme;
     int64_t frameStart = -1, frameLength = -1;
     bool local = false, frame = false;
 
@@ -591,8 +591,8 @@ bool parseAdm(const std::string& text, AdmScene& out, const std::vector<AdmTrack
             if (!ok || transportTrack < 0 || transportTrack >= 4096) transportTrack = -1;
         } else if (n == u"audioProgramme") {
             programme = attr("audioProgrammeID").toStdString();
-            if (firstProgramme.empty()) firstProgramme = programme;
             programmes.push_back({attr("audioProgrammeName").toStdString(), {}});
+            programmeIds.push_back(programme);
             programmeStart[programme] = std::max<int64_t>(0, admSamples(attr("start").isEmpty() ? "0S1" : attr("start"), rate));
         } else if (n == u"audioContent") {
             content = attr("audioContentID").toStdString();
@@ -665,8 +665,17 @@ bool parseAdm(const std::string& text, AdmScene& out, const std::vector<AdmTrack
     }
     if (x.hasError()) return fail("The ADM is not well-formed XML: " + x.errorString().toStdString());
     if (programmes.empty()) return fail("The ADM has no programme");
-    if (programmes.size() > 1 && warnings && !frame)
+    // The programme asked for, else the first.
+    size_t chosen = 0;
+    for (size_t i = 0; i < programmeIds.size(); ++i)
+        if (!out.programme.empty() && programmeIds[i] == out.programme) chosen = i;
+    if (!out.programme.empty() && programmeIds[chosen] != out.programme && warnings && !frame)
+        warnings->push_back("The ADM has no programme " + out.programme + ": " + programmes[chosen].first + " is read");
+    else if (out.programme.empty() && programmes.size() > 1 && warnings && !frame)
         warnings->push_back("The ADM has " + std::to_string(programmes.size()) + " programmes: the first (" + programmes[0].first + ") is read");
+    out.programme = programmeIds[chosen];
+    out.programmes.clear();
+    for (size_t i = 0; i < programmes.size(); ++i) out.programmes.emplace_back(programmeIds[i], programmes[i].first);
 
     // Which channel of the sound each track UID is on.
     std::map<std::string, int> channelOf = transport;
@@ -698,10 +707,10 @@ bool parseAdm(const std::string& text, AdmScene& out, const std::vector<AdmTrack
         return {};
     };
 
-    // The first programme's objects, nested ones included (to 16 deep, as BS.2076 nests a few at most), in order.
+    // The programme's objects, nested ones included (to 16 deep, as BS.2076 nests a few at most), in order.
     std::vector<std::string> wanted;
     std::set<std::string> seen;
-    for (const std::string& c : programmes[0].second)
+    for (const std::string& c : programmes[chosen].second)
         for (const std::string& top : contents[c]) {
             std::vector<std::pair<std::string, int>> stack{{top, 0}};
             while (!stack.empty() && seen.size() < 4096) {
@@ -715,10 +724,10 @@ bool parseAdm(const std::string& text, AdmScene& out, const std::vector<AdmTrack
                     for (auto inner = o->second.objects.rbegin(); inner != o->second.objects.rend(); ++inner) stack.push_back({*inner, depth + 1});
             }
         }
-    const int64_t progStart = programmeStart[firstProgramme];
+    const int64_t progStart = programmeStart[programmeIds[chosen]];
     const int64_t frameEnd = frameStart >= 0 && frameLength >= 0 ? frameStart - progStart + frameLength : -1;
 
-    if (out.title.empty()) out.title = programmes[0].first;
+    if (out.title.empty()) out.title = programmes[chosen].first;
     std::map<std::string, int> speakers;  // label: channel
     std::vector<std::string> skipped;
     std::map<int, size_t> objectOn;  // out.objects by channel

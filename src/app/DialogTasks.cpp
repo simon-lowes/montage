@@ -939,7 +939,8 @@ QJsonObject dcpResultToJson(const DcpResult& r) {
                        {"iabBedChannels", r.iabBedChannels}, {"iabObjects", r.iabObjects}, {"cinemaProfile", r.cinemaProfile},
                        {"stereo", r.stereo},               {"encrypted", r.encrypted},     {"signedPackage", r.signedPackage},
                        {"subtitleCount", r.subtitleCount}, {"cplId", QString::fromStdString(r.cplId)},
-                       {"dkdm", QString::fromStdString(r.dkdm)}, {"leqm", r.leqm},         {"leqmLimit", r.leqmLimit}};
+                       {"dkdm", QString::fromStdString(r.dkdm)}, {"leqm", r.leqm},         {"leqmLimit", r.leqmLimit},
+                       {"interop", r.interop}};
 }
 
 DcpResult dcpResultFromJson(const QJsonObject& o) {
@@ -964,6 +965,7 @@ DcpResult dcpResultFromJson(const QJsonObject& o) {
     r.dkdm = o.value("dkdm").toString().toStdString();
     r.leqm = o.value("leqm").toDouble();
     r.leqmLimit = o.value("leqmLimit").toDouble();
+    r.interop = o.value("interop").toBool();
     return r;
 }
 

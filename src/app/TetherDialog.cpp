@@ -160,9 +160,11 @@ bool TetherDialog::start() {
         refresh();
         return false;
     }
-    QSettings st = appSettings();
-    st.setValue(QStringLiteral("tether/program"), program_->text().trimmed());
-    st.setValue(QStringLiteral("tether/folder"), folder_->text().trimmed());
+    if (!overLink_) {  // (what the agent link starts is not remembered for the next session)
+        QSettings st = appSettings();
+        st.setValue(QStringLiteral("tether/program"), program_->text().trimmed());
+        st.setValue(QStringLiteral("tether/folder"), folder_->text().trimmed());
+    }
     shots_ = 0;
     status_->setText(tr("Tethered: shots taken on the camera or here land in the bin \"%1\"").arg(binName_));
     refresh();
@@ -234,17 +236,22 @@ void TetherDialog::refresh() {
 
 QByteArray TetherDialog::toolJson() {
     return QByteArrayLiteral(R"json({"name":"montage_tethered_capture","title":"Tethered capture (stills from a camera on USB)",
-"description":"A stills camera on USB taking shots straight into the project, through gphoto2 (installed separately, run as its own program), as File > Tethered Capture does. \"detect\": the cameras found (model, port). \"start\": program (default gphoto2), port (\"\" the first camera), folder (where shots are saved), bin (default Tethered), live_view; shots taken with the camera's own shutter button land too. \"capture\": a shot. \"live_view\" (on): the camera's live picture, where it gives one. \"stop\" and \"status\" (running, shots, the media made in order, live_view, status: why a session ended, e.g. the camera unplugged). Each shot lands in the bin in order with its Exif (camera, lens, iso, shutter, aperture, focal_length, when taken), one undo step each.",
+"description":"A stills camera on USB taking shots straight into the project, through gphoto2 (installed separately, run as its own program; which program is chosen in File > Tethered Capture, not here), as File > Tethered Capture does. \"detect\": the cameras found (model, port). \"start\": port (\"\" the first camera), folder (where shots are saved), bin (default Tethered), live_view; shots taken with the camera's own shutter button land too. \"capture\": a shot. \"live_view\" (on): the camera's live picture, where it gives one. \"stop\" and \"status\" (running, shots, the media made in order, live_view, status: why a session ended, e.g. the camera unplugged). Each shot lands in the bin in order with its Exif (camera, lens, iso, shutter, aperture, focal_length, when taken), one undo step each.",
 "inputSchema":{"type":"object","properties":{
 "action":{"type":"string","enum":["detect","start","capture","live_view","stop","status"]},
-"program":{"type":"string"},"port":{"type":"string"},"folder":{"type":"string"},"bin":{"type":"string"},
+"port":{"type":"string"},"folder":{"type":"string"},"bin":{"type":"string"},
 "live_view":{"type":"boolean"},"on":{"type":"boolean"}},"required":["action"]}})json");
 }
 
 QString TetherDialog::runTool(const QJsonObject& args, QJsonObject& structured, bool& isError) {
     isError = false;
     const QString action = args.value("action").toString();
-    if (args.contains("program") && !running()) setProgram(args.value("program").toString());
+    // The agent link runs only the gphoto2 the person chose here: a program named over it would be run, and kept for
+    // their next session.
+    if (args.contains("program")) {
+        isError = true;
+        return tr("The program run for tethered capture is chosen in File › Tethered Capture, not over the agent link");
+    }
     if (action == QLatin1String("detect")) {
         detect();
         QJsonArray cams;
@@ -265,7 +272,9 @@ QString TetherDialog::runTool(const QJsonObject& args, QJsonObject& structured, 
             }
             camera_->setCurrentIndex(i);
         }
+        overLink_ = true;
         isError = !start();
+        overLink_ = false;
         return statusText();
     }
     if (action == QLatin1String("capture")) {

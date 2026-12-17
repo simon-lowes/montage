@@ -93,6 +93,8 @@ add_library(montage_engine STATIC
   automation/PythonHost.h automation/PythonHost.cpp
   automation/ScriptPanel.h automation/ScriptPanel.cpp
   core/Interchange.h core/Interchange.cpp
+  core/InterchangeCurves.h core/InterchangeCurves.cpp
+  core/DawProject.h core/DawProject.cpp
   automation/McpServer.h automation/McpServer.cpp
   media/Image.h media/Image.cpp
   media/YcbcrExact.h media/YcbcrExact.cpp
@@ -103,6 +105,7 @@ add_library(montage_engine STATIC
   media/Exr.h media/Exr.cpp
   media/Jxl.h media/Jxl.cpp
   media/Av2.h media/Av2.cpp
+  media/CodecSupport.h media/CodecSupport.cpp
   media/JpegXs.h media/JpegXs.cpp
   media/Vector.h media/Vector.cpp media/LottieDocument.h media/LottieDocument.cpp media/VectorLayers.h media/VectorLayers.cpp
   media/Pdf.h media/Pdf.cpp
@@ -274,6 +277,7 @@ add_library(montage_engine STATIC
   render/QualityCheck.h render/QualityCheck.cpp
   render/FocusCheck.h render/FocusCheck.cpp
   render/EncodeCompare.h render/EncodeCompare.cpp
+  render/VmafConvert.cpp
   render/LongGopCopy.h render/LongGopCopy.cpp
   render/HrdCheck.h render/HrdCheck.cpp render/NalBits.h
   render/SdhDraft.h render/SdhDraft.cpp
@@ -334,6 +338,10 @@ add_library(montage_engine STATIC
   render/Ac3.h render/Ac3.cpp
   render/TsSegments.h render/TsSegments.cpp
   render/LivePackage.h render/LivePackage.cpp
+  render/LiveShots.h render/LiveShots.cpp
+  render/IngestProfile.h render/IngestProfile.cpp
+  render/TimeLabels.h render/TimeLabels.cpp
+  render/Dmcvt.h render/Dmcvt.cpp
   render/Scte35.h render/Scte35.cpp
   render/GradeGraph.h render/GradeGraph.cpp
   render/CompositeRender.h render/CompositeRender.cpp
@@ -357,7 +365,7 @@ add_library(montage_engine STATIC
   audio/DialogueAlign.h audio/DialogueAlign.cpp
   audio/ElasticAudio.h audio/ElasticAudio.cpp
   audio/Sampler.h audio/Sampler.cpp
-  audio/AudioDevice.h audio/AudioDevice.cpp audio/AudioDeviceInternal.h audio/JackDevice.cpp audio/PortAudioDevice.cpp
+  audio/AudioDevice.h audio/AudioDevice.cpp audio/AudioDeviceInternal.h audio/AggregateDevice.cpp audio/JackDevice.cpp audio/PortAudioDevice.cpp
   audio/RtGuard.h audio/RtGuard.cpp
   audio/RoomResponse.h audio/RoomResponse.cpp
   audio/Ltc.h audio/Ltc.cpp

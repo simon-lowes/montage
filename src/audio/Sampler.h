@@ -58,6 +58,8 @@ struct Kit {
         std::vector<Sound> sounds;
     };
     int sampleRate = 48000;
+    std::string clock;  // the clock its following slots start on (SamplerSettings::clock)
+    double bpm = 120;
     std::vector<Slot> pads;
     std::array<int, 128> byKey{};  // index into slots + 1; 0 none
     const Slot* slot(int key) const { return key >= 0 && key < 128 && byKey[size_t(key)] ? &pads[size_t(byKey[size_t(key)] - 1)] : nullptr; }
@@ -106,15 +108,26 @@ public:
     void noteOn(int key, int velocity, int64_t at = -1, uint32_t seed = 0, uint64_t id = 0);
     void noteOff(int key, int64_t at = -1, uint64_t id = 0);
     void allNotesOff();  // every voice released
+    // The clock a slot that follows one (SamplerSlot::syncBeats) starts on, as the kit says (Kit::clock): a tempo's
+    // first beat at the render's sample `origin` (any thread; 0, the sequence's start, unless set), or a MIDI clock's
+    // pulses (24 a beat) and its Start (the next pulse the first beat), each at its sample or -1 for the start of the
+    // next block. Between pulses the clock's beats are placed by its pulses' period, so a note starts on the beat a
+    // pulse will mark; with no clock running, a following slot plays as it is hit.
+    void setTempoOrigin(int64_t origin) { tempoOrigin_.store(origin, std::memory_order_relaxed); }
+    void clockPulse(int64_t at = -1);
+    void clockStart(int64_t at = -1);
     // Adds `frames` stereo samples from timeline sample `start` to `out` (interleaved). Notes due before `start` start
     // at its first sample.
     void render(int64_t start, int frames, float* out);
     // The same with the slots sent to another track (SamplerSlot::output) kept apart: each adds to the block of the
     // send that names its track, and to `out` when none does (or its block is null). A choke group still cuts across
     // them. Nothing is allocated here.
+    // A slot played straight to device outputs (SamplerSlot::deviceOutput) adds to the send whose `device` is its
+    // first output, else to `out`.
     struct Send {
         Id output = 0;
         float* out = nullptr;  // `frames` stereo samples, added to
+        int device = 0;
     };
     void render(int64_t start, int frames, float* out, const Send* sends, int count);
     void reset();  // silence, queued notes dropped, round robin from the start
@@ -128,6 +141,8 @@ private:
         uint32_t seed = 0;
         uint64_t order = 0;
         uint64_t id = 0;
+        int clock = 0;        // 1 a MIDI clock pulse, 2 its Start (not a note)
+        bool held = false;    // (put off to its slot's beat already)
     };
     struct Window;
     struct Disk;
@@ -137,6 +152,7 @@ private:
         Window* window = nullptr;  // a streamed sound's frames past its head, read ahead from disk
         int key = 0, choke = 0;
         Id output = 0;  // the track its slot is sent to (0 the sampler's own)
+        int device = 0;  // the device outputs it plays straight to (0 none)
         uint64_t id = 0;
         bool oneShot = true;
         double pos = 0, step = 1;
@@ -149,6 +165,9 @@ private:
         uint64_t serial = 0;
     };
     void startVoice(const Event& e, const KitPtr& kit);
+    // The sample a note of a following slot at `at` starts on (`at` itself when no clock runs).
+    int64_t onBeat(int64_t at, double beats) const;
+    void handle(const Event& e, int64_t now);
     void release(int key, uint64_t id);
     void renderVoices(float* out, int offset, int frames);
     void letGo(Voice& v);  // its window back to the disk thread
@@ -160,6 +179,12 @@ private:
     // Kits the audio thread let go of, freed outside it once no voice plays them (nothing is freed in the callback).
     std::vector<KitPtr> retired_;
     std::vector<Event> queued_, due_;
+    std::vector<Event> held_;  // notes of following slots waiting for their beat (time order)
+    std::atomic<int64_t> tempoOrigin_{0};
+    // The MIDI clock as its pulses have come: the last one's sample, its number since Start (-1 none yet) and the
+    // pulses' period (samples, 0 not known).
+    int64_t pulseAt_ = 0, pulses_ = -1;
+    double period_ = 0;
     uint64_t order_ = 0, serial_ = 0;
     std::vector<Voice> voices_;
     std::vector<std::pair<int, int>> robinKeys_;  // (key, first sound index) -> turn, as a small list

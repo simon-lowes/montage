@@ -56,6 +56,14 @@ struct LiveSettings {
     // Cues placed while recording (LivePackager::cue): splice_insert or time_signal with segmentation descriptors (a
     // placement opportunity's start and end).
     std::string cueCommand = "splice_insert";
+    // Rungs set per shot (render/LiveShots.h): each shot of the feed, found as it comes (a second at the least), starts
+    // on a keyframe on every rung, and each H.264 and HEVC rung codes it at its bit rate times the shot's difficulty
+    // over the feed's (half to one and a half times it), its encoder started afresh at the shot's start (the decoder's
+    // buffer carried over), so a shot does not pay back what the one before it took. The rungs' peaks stay where they
+    // were, 1.5 times their rates and a second of buffer, so no shot goes past what the playlists and the MPD state.
+    // H.264 rungs then follow the shot's difficulty as it is measured; HEVC rungs take a new rate at a segment's
+    // start. AV1 rungs keep their rate: SVT-AV1 in low delay holds no peak rate, so a higher one could pass it.
+    bool perShot = false;
 };
 
 // A sound stream of the feed (CaptureSettings::SoundTrack): its language and title as the feed states them.
@@ -88,6 +96,14 @@ struct LiveCueStatus {
     bool returned = false;    // the break's end passed (its return listed)
 };
 
+// A shot of the feed, for rungs set per shot: its first picture (from the presentation's first) and time, its
+// difficulty as measured so far (bits a picture at the measure's one quality) and the rungs' rates for it (times
+// their bit rates).
+struct LiveShotStatus {
+    int64_t frame = 0;
+    double seconds = 0, difficulty = 0, scale = 1;
+};
+
 struct LiveStatus {
     bool running = false, finished = false;
     int64_t frames = 0, dropped = 0;    // pictures taken, and dropped while the encoders fell behind
@@ -107,6 +123,10 @@ struct LiveStatus {
     int64_t captionSegments = 0, captionCues = 0;  // its segments written, and the cues in them
     std::vector<LiveCueStatus> cues;
     int chapters = 0;
+    // Rungs set per shot: the shots found, the last hundred of them, and each picture rung's bit rate now.
+    int64_t shots = 0;
+    std::vector<LiveShotStatus> shotList;
+    std::vector<int64_t> rungRates;
     std::string error;                  // why it stopped
 };
 

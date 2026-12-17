@@ -175,6 +175,23 @@ const Preset* findPreset(const QString& name) {
     return nullptr;
 }
 
+// The ids commands had before their menu text changed (an id is its menu and text): keys saved under them, and
+// controller and Speed Editor mappings naming them, still reach the command.
+const std::pair<const char*, const char*> kRenamedIds[] = {
+    {"File/Export Final Cut Pro 7 XML (Premiere, Resolve)", "File/Export Final Cut Pro 7 XML"},
+    {"File/Export FCPXML (Final Cut Pro)", "File/Export FCPXML"},
+    {"File/Export AAF (Pro Tools, Fairlight, Media Composer)", "File/Export AAF"},
+    {"File/Export AAF, Sound Only (Pro Tools, Fairlight)", "File/Export AAF, Sound Only"},
+    {"File/Export AAF with Media (Media Composer)", "File/Export AAF with Media"},
+};
+
+// An id as commands are named now.
+QString currentId(const QString& id) {
+    for (const auto& [was, is] : kRenamedIds)
+        if (id == QLatin1String(was)) return QString::fromLatin1(is);
+    return id;
+}
+
 }  // namespace
 
 void setKey(QAction* a, const QKeySequence& k) { setKeys(a, k.isEmpty() ? QList<QKeySequence>{} : QList<QKeySequence>{k}); }
@@ -198,8 +215,9 @@ QList<QAction*> actions(const QWidget* window) {
 }
 
 QAction* find(const QWidget* window, const QString& id) {
+    const QString now = currentId(id);
     for (QAction* a : actions(window))
-        if (idOf(a) == id) return a;
+        if (idOf(a) == now) return a;
     return nullptr;
 }
 
@@ -212,7 +230,10 @@ void load(QWidget* window) {
             for (const QKeySequence& k : a->shortcuts()) keys << keyText(k);
             a->setProperty(kDefault, keys.join(QStringLiteral("; ")));
         }
-        const QVariant v = s.value(kGroup + idOf(a));
+        QVariant v = s.value(kGroup + idOf(a));
+        // (a key saved under the id the command had before it was renamed)
+        for (const auto& [was, is] : kRenamedIds)
+            if (!v.isValid() && idOf(a) == QLatin1String(is)) v = s.value(kGroup + QString::fromLatin1(was));
         if (!v.isValid()) continue;
         const QString text = v.toString();
         setKey(a, text == QStringLiteral("none") ? QKeySequence() : QKeySequence::fromString(text, QKeySequence::PortableText));

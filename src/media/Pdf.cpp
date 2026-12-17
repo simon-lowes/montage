@@ -384,9 +384,21 @@ public:
                 if (!a.is(PObj::Num) || !b.is(PObj::Num)) break;
                 where.push_back({int(a.n), size_t(b.n)});
             }
-            for (const auto& [num, off] : where) {
+            // (each object read from its own bytes, up to the next one's: offsets that go back or past the stream
+            // are not taken, so no byte is read for more than one object)
+            for (size_t i = 0, last = 0; i < where.size(); ++i) {
+                const auto& [num, off] = where[i];
+                if (first > body.size() || off > body.size() - first || (i > 0 && off <= last)) continue;
+                last = off;
+                size_t end = body.size();
+                for (size_t j = i + 1; j < where.size(); ++j)
+                    if (where[j].second > off) {
+                        end = where[j].second > body.size() - first ? body.size() : first + where[j].second;
+                        break;
+                    }
                 if (objects_.count(num) && !inStreams_.count(num)) continue;
-                Lexer lx(body, first + off);
+                const std::string own = body.substr(first + off, end - (first + off));
+                Lexer lx(own);
                 objects_[num] = lx.next();
                 inStreams_.insert(num);
             }
@@ -642,10 +654,13 @@ public:
         Lexer lx(content);
         std::vector<PObj> ops;
         while (!lx.atEnd()) {
+            // (a page's whole drawing, forms within forms included, is limited: forms that draw themselves many
+            // times over would otherwise run for ever)
+            if (++work_ > kMaxWork) return;
             PObj o = lx.next();
             if (!o.is(PObj::Op)) {
                 ops.push_back(std::move(o));
-                if (ops.size() > 4096) ops.erase(ops.begin());
+                if (ops.size() > 4096) ops.erase(ops.begin(), ops.begin() + 2048);  // (half at a time, not one by one)
                 continue;
             }
             if (o.s == "BI") {
@@ -665,6 +680,13 @@ public:
     }
 
 private:
+    // What one page may draw: operands and operators read, forms drawn, the bytes of the forms drawn, and an image's
+    // pixels. Far past any real artwork; a page that reaches one is drawn as far as it got.
+    static constexpr size_t kMaxWork = size_t(1) << 25;
+    static constexpr size_t kMaxForms = 100000;
+    static constexpr size_t kMaxFormBytes = size_t(1) << 30;
+    static constexpr int64_t kMaxImagePixels = int64_t(1) << 27;
+    size_t work_ = 0, forms_ = 0, formBytes_ = 0;
     const Document& doc_;
     Matrix page_;
     State gs_;
@@ -966,6 +988,7 @@ private:
         const std::string bytes = doc_.decoded(x, &filter);
         const int w = int(doc_.resolve(x["Width"]).n), h = int(doc_.resolve(x["Height"]).n);
         if (w <= 0 || h <= 0 || bytes.empty() || w > 30000 || h > 30000) return;
+        if (int64_t(w) * h > kMaxImagePixels) return;  // (an image is made in memory before it is written out)
         const PObj smask = doc_.resolve(x["SMask"]);
         QImage img;
         std::string uri;
@@ -975,9 +998,10 @@ private:
         } else if (filter.empty()) {
             const int bpc = x["BitsPerComponent"].is(PObj::Num) ? int(x["BitsPerComponent"].n) : 8;
             const bool stencil = doc_.resolve(x["ImageMask"]).n != 0;
-            img = QImage(w, h, QImage::Format_ARGB32);
             if (stencil || bpc == 1) {
                 const size_t row = size_t((w + 7) / 8);
+                if (bytes.size() < row * size_t(h)) return;  // (an image without the bytes for its size)
+                img = QImage(w, h, QImage::Format_ARGB32);
                 const Color c = gs_.fill;
                 for (int y = 0; y < h; ++y)
                     for (int i = 0; i < w; ++i) {
@@ -999,6 +1023,7 @@ private:
                 }
                 const int per = n == -2 ? 1 : std::max(1, std::abs(n));
                 if (bytes.size() < size_t(w) * size_t(h) * size_t(per)) return;
+                img = QImage(w, h, QImage::Format_ARGB32);
                 for (int y = 0; y < h; ++y)
                     for (int i = 0; i < w; ++i) {
                         const uint8_t* p = reinterpret_cast<const uint8_t*>(bytes.data()) + (size_t(y) * size_t(w) + size_t(i)) * size_t(per);
@@ -1147,7 +1172,9 @@ private:
             const PObj x = doc_.get(doc_.get(resources, "XObject"), ops[0].s);
             const std::string sub = doc_.resolve(x["Subtype"]).s;
             if (sub == "Image") image(x);
-            else if (sub == "Form" && x.stream) {
+            else if (sub == "Form" && x.stream && ++forms_ <= kMaxForms && formBytes_ <= kMaxFormBytes) {
+                const std::string body = doc_.decoded(x);
+                formBytes_ += body.size();
                 flushText();
                 saved_.push_back(gs_);
                 const PObj m = doc_.resolve(x["Matrix"]);
@@ -1167,7 +1194,7 @@ private:
                 if (marked) marked_.push_back(ocgOf(x["OC"]));
                 const PObj res = doc_.resolve(x["Resources"]);
                 const Matrix tm = tm_, tlm = tlm_;
-                run(doc_.decoded(x), res.is(PObj::Dict) ? res : resources, depth + 1);
+                run(body, res.is(PObj::Dict) ? res : resources, depth + 1);
                 tm_ = tm, tlm_ = tlm;
                 if (marked && !marked_.empty()) marked_.pop_back();
                 gs_ = saved_.back();

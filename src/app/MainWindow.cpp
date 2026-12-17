@@ -170,6 +170,7 @@ extern "C" {
 #include "DeckControl.h"
 #include "ProductionPanel.h"
 #include "core/AafImport.h"
+#include "core/DawProject.h"
 #include "core/AvidBinImport.h"
 #include "core/Production.h"
 #include "core/ProjectLock.h"
@@ -1663,6 +1664,58 @@ void MainWindow::buildMenus() {
         ->setObjectName(QStringLiteral("exportAafSound"));
     add(file, QT_TR_NOOP("Export AAF with Media…"), QKeySequence(), [this] { exportAafWithMediaDialog(); })
         ->setObjectName(QStringLiteral("exportAafAvid"));
+    add(file, QT_TR_NOOP("Export DAW Session…"), QKeySequence(), [this] {
+        // The sequence's sound as an open DAW session (DAWproject): its tracks, clips with fades and gains, markers.
+        const Sequence* sq = state_->sequence();
+        if (!sq) return;
+        QSettings st = appSettings();
+        QString path = QFileDialog::getSaveFileName(this, tr("Export DAW Session"),
+                                                    st.value("lastExportDir").toString() + "/" + QString::fromStdString(sq->name) + ".dawproject",
+                                                    tr("DAW sessions (*.dawproject)"));
+        if (path.isEmpty()) return;
+        if (!path.endsWith(QLatin1String(".dawproject"), Qt::CaseInsensitive)) path += QStringLiteral(".dawproject");
+        st.setValue("lastExportDir", QFileInfo(path).absolutePath());
+        DawExportResult res;
+        std::string err;
+        if (!exportDawProject(state_->project(), *sq, path.toStdString(), &res, &err)) {
+            QMessageBox::warning(this, tr("Export DAW Session"), QString::fromStdString(err));
+            return;
+        }
+        QStringList notes;
+        for (const std::string& w : res.warnings) notes << QString::fromStdString(w);
+        if (!notes.isEmpty()) QMessageBox::information(this, tr("Export DAW Session"), notes.join('\n'));
+        statusBar()->showMessage(tr("Exported %n clip(s) to %1", "", res.clips).arg(QFileInfo(path).fileName()), 10000);
+    })->setObjectName(QStringLiteral("exportDawSession"));
+    add(file, QT_TR_NOOP("Update Sequence from DAW Session…"), QKeySequence(), [this] {
+        // A session written from this sequence and edited in a DAW: its moves, trims, gains, pans, fades and markers
+        // taken back onto the sequence, in one undo step.
+        if (!state_->sequence()) return;
+        QSettings st = appSettings();
+        const QString path = QFileDialog::getOpenFileName(this, tr("Update Sequence from DAW Session"), st.value("lastImportTimelineDir").toString(),
+                                                          tr("DAW sessions (*.dawproject)"));
+        if (path.isEmpty()) return;
+        st.setValue("lastImportTimelineDir", QFileInfo(path).absolutePath());
+        const MediaProber prober = [](const std::string& f, MediaItem& m) { return probeMedia(f, m, nullptr); };
+        DawUpdateResult r;
+        QApplication::setOverrideCursor(Qt::WaitCursor);
+        state_->edit(tr("Update from DAW Session"), [&](Project& p, Sequence& s) {
+            r = updateFromDawProject(p, s, path.toStdString(), prober);
+            return r.ok && r.changed();
+        });
+        QApplication::restoreOverrideCursor();
+        if (!r.ok) {
+            QMessageBox::warning(this, tr("Update Sequence from DAW Session"), QString::fromStdString(r.error));
+            return;
+        }
+        QStringList notes;
+        for (const std::string& w : r.warnings) notes << QString::fromStdString(w);
+        if (!notes.isEmpty()) QMessageBox::information(this, tr("Update Sequence from DAW Session"), notes.join('\n'));
+        statusBar()->showMessage(r.changed() ? tr("Updated from %1: %2 moved, %3 trimmed, %4 gain(s), %5 pan(s), %6 fade(s), %7 added, %8 removed")
+                                                   .arg(QFileInfo(path).fileName())
+                                                   .arg(r.moved).arg(r.trimmed).arg(r.gains).arg(r.pans).arg(r.fades).arg(r.added).arg(r.removed)
+                                             : tr("%1 has no changes for this sequence").arg(QFileInfo(path).fileName()),
+                                 10000);
+    })->setObjectName(QStringLiteral("updateFromDawSession"));
     add(file, QT_TR_NOOP("Export Film &Lists…"), QKeySequence(), [this] {
         // Cut, optical, dupe and pull lists, and (from an earlier version picked here) the change list.
         const Sequence* now = state_->sequence();
@@ -8792,7 +8845,60 @@ void MainWindow::exportIamfDialog() {
     auto* codec = new QComboBox;
     codec->addItem(tr("FLAC (lossless)"), QStringLiteral("flac"));
     codec->addItem(tr("PCM, 24-bit"), QStringLiteral("lpcm"));
+    if (avcodec_find_encoder_by_name("libopus") || avcodec_find_encoder(AV_CODEC_ID_OPUS)) codec->addItem(tr("Opus"), QStringLiteral("opus"));
+    if (avcodec_find_encoder(AV_CODEC_ID_AAC)) codec->addItem(tr("AAC"), QStringLiteral("aac"));
+    codec->setObjectName(QStringLiteral("iamfCodec"));
     form->addRow(tr("Codec:"), codec);
+    auto* bitrate = new QSpinBox;
+    bitrate->setObjectName(QStringLiteral("iamfBitrate"));
+    bitrate->setRange(16, 320);
+    bitrate->setSuffix(tr(" kb/s a channel"));
+    auto syncBitrate = [codec, bitrate] {
+        const QString c = codec->currentData().toString();
+        bitrate->setEnabled(c == QLatin1String("opus") || c == QLatin1String("aac"));
+        bitrate->setValue(c == QLatin1String("aac") ? 96 : 64);
+    };
+    syncBitrate();
+    connect(codec, &QComboBox::currentIndexChanged, &dlg, syncBitrate);
+    form->addRow(tr("Bitrate:"), bitrate);
+    // A bed's lower layers, each a layout a player with fewer speakers plays.
+    std::vector<QCheckBox*> layerBoxes;
+    auto* layerRow = new QHBoxLayout;
+    for (const char* name : {"stereo", "3.1.2", "5.1", "5.1.2", "5.1.4", "7.1", "7.1.2"}) {
+        if (ambisonicOrder(s->audioLayout) > 0 || !iamfLayersValid({name}, s->audioLayout)) continue;
+        auto* box = new QCheckBox(QString::fromLatin1(name));
+        box->setObjectName(QStringLiteral("iamfLayer_") + QString::fromLatin1(name));
+        layerBoxes.push_back(box);
+        layerRow->addWidget(box);
+    }
+    auto* demix = new QComboBox;
+    demix->setObjectName(QStringLiteral("iamfDemixMode"));
+    demix->addItem(tr("Surrounds at full level"), 0);
+    demix->addItem(tr("Surrounds at -3 dB"), 1);
+    demix->addItem(tr("Surrounds at -1.25 dB"), 2);
+    demix->addItem(tr("Surrounds at full level, overhead weighted"), 4);
+    demix->addItem(tr("Surrounds at -3 dB, overhead weighted"), 5);
+    demix->addItem(tr("Surrounds at -1.25 dB, overhead weighted"), 6);
+    if (!layerBoxes.empty()) {
+        layerRow->addStretch();
+        form->addRow(tr("Layers below:"), layerRow);
+        form->addRow(tr("Downmix:"), demix);
+    } else {
+        delete layerRow;
+        demix->hide();
+    }
+    auto* picture = new QCheckBox(tr("The picture in the same MP4"));
+    picture->setObjectName(QStringLiteral("iamfPicture"));
+    auto* videoCodec = new QComboBox;
+    videoCodec->setObjectName(QStringLiteral("iamfVideoCodec"));
+    videoCodec->addItem(tr("H.264"), QStringLiteral("libx264"));
+    if (avcodec_find_encoder_by_name("libx265")) videoCodec->addItem(tr("HEVC"), QStringLiteral("libx265"));
+    if (avcodec_find_encoder_by_name("libsvtav1")) videoCodec->addItem(tr("AV1"), QStringLiteral("libsvtav1"));
+    if (avcodec_find_encoder_by_name("libvpx-vp9")) videoCodec->addItem(tr("VP9"), QStringLiteral("libvpx-vp9"));
+    videoCodec->setEnabled(false);
+    connect(picture, &QCheckBox::toggled, videoCodec, &QWidget::setEnabled);
+    form->addRow(picture);
+    form->addRow(tr("Picture codec:"), videoCodec);
     auto* binaural = new QCheckBox(tr("Binaural on headphones"));
     binaural->setChecked(true);
     form->addRow(binaural);
@@ -8805,11 +8911,25 @@ void MainWindow::exportIamfDialog() {
     connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
     form->addRow(buttons);
     if (dlg.exec() != QDialog::Accepted) return;
-    const QString path = QFileDialog::getSaveFileName(this, tr("Export Immersive Audio (IAMF)"), QString::fromStdString(s->name) + QStringLiteral(".mp4"),
-                                                      tr("IAMF in MP4 (*.mp4 *.m4a);;IAMF stream (*.iamf)"));
-    if (path.isEmpty()) return;
     IamfSettings st;
+    for (QCheckBox* box : layerBoxes)
+        if (box->isChecked()) st.layers.push_back(box->text().toStdString());
+    if (std::string why; !st.layers.empty() && !iamfLayersValid(st.layers, s->audioLayout, &why)) {
+        state_->message(tr("No IAMF file: %1").arg(QString::fromStdString(why)), 8000);
+        return;
+    }
+    st.demixMode = demix->currentData().toInt();
+    st.picture = picture->isChecked();
+    if (st.picture) {
+        const ExportPreset* pr = findExportPreset("H.264 - High Quality");
+        if (pr) st.video = pr->settings;
+        st.video.videoCodec = videoCodec->currentData().toString().toStdString();
+    }
+    const QString path = QFileDialog::getSaveFileName(this, tr("Export Immersive Audio (IAMF)"), QString::fromStdString(s->name) + QStringLiteral(".mp4"),
+                                                      st.picture ? tr("IAMF in MP4 (*.mp4)") : tr("IAMF in MP4 (*.mp4 *.m4a);;IAMF stream (*.iamf)"));
+    if (path.isEmpty()) return;
     st.codec = codec->currentData().toString().toStdString();
+    st.bitrate = bitrate->value() * 1000;
     st.binaural = binaural->isChecked();
     st.inOut = inOut->isChecked();
     st.title = s->name;
@@ -9136,6 +9256,9 @@ void MainWindow::exportImfDialog() {
     coding->addItem(tr("Lossless"), 0);
     if (htj2kAvailable()) coding->addItem(tr("Lossless, High-Throughput (HTJ2K)"), -1);
     for (int mbps : {800, 400, 200}) coding->addItem(tr("Lossy, %1 Mbit/s").arg(mbps), mbps);
+    // (lossy HTJ2K: each frame's quantisation found so it fills its share of the rate)
+    if (htj2kAvailable())
+        for (int mbps : {800, 400, 200}) coding->addItem(tr("Lossy, High-Throughput (HTJ2K), %1 Mbit/s").arg(mbps), -mbps);
     form->addRow(tr("JPEG 2000:"), coding);
     // Sound versions: a row each, its language, what it is and the roles it hears.
     auto* sounds = new QTableWidget(0, 3, &dlg);
@@ -9219,6 +9342,13 @@ void MainWindow::exportImfDialog() {
         texts->setMinimumHeight(std::min(160, 40 + 28 * texts->rowCount()));
         form->addRow(tr("Text:"), texts);
     }
+    // Segments: one, or reels or acts starting at the chapter markers.
+    auto* segments = new QComboBox(&dlg);
+    segments->setObjectName(QStringLiteral("imfSegments"));
+    segments->addItem(tr("One"), false);
+    segments->addItem(tr("At the chapter markers (reels or acts)"), true);
+    segments->setToolTip(tr("Each chapter marker starts a segment named after it; a supplemental keeps the earlier package's segments"));
+    form->addRow(tr("Segments:"), segments);
     // A supplemental package: only what changed since an earlier package, which it plays the rest of.
     auto* supplemental = new QCheckBox(tr("Supplemental package (only what changed since an earlier one)"), &dlg);
     supplemental->setObjectName(QStringLiteral("imfSupplemental"));
@@ -9243,6 +9373,14 @@ void MainWindow::exportImfDialog() {
     original->setToolTip(tr("The sequence the earlier package was mastered from, kept as it was: its cut is compared with this one "
                             "to find the pictures that changed"));
     form->addRow(tr("Mastered from:"), original);
+    // ... or one of its segments replaced by its new version, the sequence holding the whole programme.
+    auto* replace = new QSpinBox(&dlg);
+    replace->setObjectName(QStringLiteral("imfReplaceSegment"));
+    replace->setRange(0, 999);
+    replace->setSpecialValueText(tr("None"));
+    replace->setToolTip(tr("The segment of the earlier package this one replaces (1 the first): the sequence holds the whole programme "
+                           "with the new version in its place; the other segments play the earlier package's files"));
+    form->addRow(tr("Replace segment:"), replace);
     // (the ProRes choices made before Application DPP was chosen, given back when another master is)
     struct BeforeDpp {
         bool kept = false;
@@ -9251,7 +9389,13 @@ void MainWindow::exportImfDialog() {
     };
     auto beforeDpp = std::make_shared<BeforeDpp>();
     auto syncSupplemental = [=] {
-        for (QWidget* w : {static_cast<QWidget*>(earlier), static_cast<QWidget*>(browseEarlier), static_cast<QWidget*>(original)}) w->setEnabled(supplemental->isChecked());
+        for (QWidget* w : {static_cast<QWidget*>(earlier), static_cast<QWidget*>(browseEarlier), static_cast<QWidget*>(original),
+                           static_cast<QWidget*>(replace)})
+            w->setEnabled(supplemental->isChecked());
+        // (a replaced segment is found by its place, and keeps the earlier package's segments)
+        const bool replacing = supplemental->isChecked() && replace->value() > 0;
+        original->setEnabled(supplemental->isChecked() && !replacing);
+        segments->setEnabled(!replacing);
         // (a supplemental keeps the earlier picture's size, colour, depth and coding; an archival master's pictures are
         // ACES, uncoded)
         const bool aces = application->currentData().toInt() == 5;
@@ -9325,6 +9469,7 @@ void MainWindow::exportImfDialog() {
     connect(proresProfile, &QComboBox::currentIndexChanged, &dlg, syncSupplemental);
     connect(ycbcr444, &QCheckBox::toggled, &dlg, syncSupplemental);
     connect(edition, &QComboBox::currentIndexChanged, &dlg, syncSupplemental);
+    connect(replace, &QSpinBox::valueChanged, &dlg, syncSupplemental);
     syncSupplemental();
     auto* issuer = new QLineEdit(appSettings().value(QStringLiteral("imf/issuer"), QStringLiteral("Montage")).toString(), &dlg);
     issuer->setObjectName(QStringLiteral("imfIssuer"));
@@ -9384,9 +9529,12 @@ void MainWindow::exportImfDialog() {
     if (st.application == 59) st.bits = 0;
     else if (st.application == 45) st.bits = bits->isEnabled() && bits->currentData().toInt() == 12 ? 12 : 10;
     else st.bits = bits->currentData().toInt();
-    st.lossless = coding->currentData().toInt() <= 0;
-    st.htj2k = coding->currentData().toInt() < 0;
-    if (!st.lossless) st.megabitsPerSecond = coding->currentData().toInt();
+    // (0 lossless, -1 lossless HTJ2K, a rate lossy, minus a rate lossy HTJ2K)
+    const int codingChoice = coding->currentData().toInt();
+    st.lossless = codingChoice == 0 || codingChoice == -1;
+    st.htj2k = codingChoice < 0;
+    if (!st.lossless) st.megabitsPerSecond = std::abs(codingChoice);
+    st.segmentsAtChapters = segments->isEnabled() && segments->currentData().toBool();
     st.immersive = immersive->isEnabled() && immersive->isChecked();
     st.sadm = sadm->isEnabled() && sadm->isChecked();
     st.adm = adm->isEnabled() && adm->isChecked();
@@ -9408,7 +9556,8 @@ void MainWindow::exportImfDialog() {
     st.captions = !st.texts.empty();
     if (supplemental->isChecked()) {
         st.supplementOf = earlier->text().trimmed().toStdString();
-        st.originalSequence = Id(original->currentData().toULongLong());
+        st.replaceSegment = replace->value();
+        if (!st.replaceSegment) st.originalSequence = Id(original->currentData().toULongLong());
         if (st.supplementOf.empty()) {
             state_->message(tr("Choose the earlier package the supplemental adds to"), 8000);
             return;
@@ -9467,17 +9616,21 @@ void MainWindow::exportDcpDialog() {
     resolution->addItem(tr("2K"), "2k");
     resolution->addItem(tr("4K (twice the size each way; Flat 3996 x 2160)"), "4k");
     form->addRow(tr("Resolution:"), resolution);
-    auto* stereo = new QCheckBox(tr("Stereoscopic 3D (both eyes, 2K)"), &dlg);
+    auto* stereo = new QCheckBox(tr("Stereoscopic 3D (both eyes, at 2K or 4K)"), &dlg);
     stereo->setObjectName(QStringLiteral("dcpStereo"));
     stereo->setEnabled(s->stereo3d);
     stereo->setChecked(s->stereo3d);
     if (!s->stereo3d) stereo->setToolTip(tr("The sequence is not stereoscopic (Sequence Settings)"));
     form->addRow(QString(), stereo);
-    connect(resolution, &QComboBox::currentIndexChanged, &dlg, [=] {
-        const bool fourK = resolution->currentData().toString() == QLatin1String("4k");
-        stereo->setEnabled(s->stereo3d && !fourK);
-        if (fourK) stereo->setChecked(false);
-    });
+    // SMPTE, or the older Interop packaging some servers and festivals still ask for (24, 25 or 48 fps, unencrypted).
+    auto* standard = new QComboBox(&dlg);
+    standard->setObjectName(QStringLiteral("dcpStandard"));
+    standard->addItem(tr("SMPTE"), "smpte");
+    standard->addItem(tr("Interop (for older servers)"), "interop");
+    standard->setToolTip(tr("Interop is the packaging cinemas used before SMPTE: some older servers and festivals still ask for it. "
+                            "It plays at 24, 25 or 48 frames a second and is not encrypted here."));
+    standard->setCurrentIndex(std::max(0, standard->findData(appSettings().value(QStringLiteral("dcp/standard"), QStringLiteral("smpte")).toString())));
+    form->addRow(tr("Standard:"), standard);
     auto* subtitles = new QComboBox(&dlg);
     subtitles->setObjectName(QStringLiteral("dcpSubtitles"));
     subtitles->addItem(tr("None"), QVariant::fromValue<qulonglong>(0));
@@ -9510,6 +9663,17 @@ void MainWindow::exportDcpDialog() {
     rate->addItem(tr("As the sequence (%1 fps)").arg(dcpFrameRate(*s, 0)), 0);
     for (int r : {24, 25, 30, 48}) rate->addItem(tr("%1 fps").arg(r), r);
     form->addRow(tr("Frame rate:"), rate);
+    auto updateStandard = [=] {
+        // (an Interop package is unencrypted, its sound 5.1 or 7.1, at 24, 25 or 48)
+        const bool interop = standard->currentData().toString() == QLatin1String("interop");
+        encrypt->setEnabled(dcp::securityAvailable() && !interop);
+        immersive->setEnabled(!ambisonicLayout(s->audioLayout) && !interop);
+        if (auto* m = qobject_cast<QStandardItemModel*>(rate->model()))
+            if (QStandardItem* thirty = m->item(rate->findData(30))) thirty->setEnabled(!interop);
+        if (interop && rate->currentData().toInt() == 30) rate->setCurrentIndex(rate->findData(24));
+    };
+    connect(standard, &QComboBox::currentIndexChanged, &dlg, updateStandard);
+    updateStandard();
     auto* language = new QLineEdit(QStringLiteral("en"), &dlg);
     language->setObjectName(QStringLiteral("dcpLanguage"));
     form->addRow(tr("Sound language:"), language);
@@ -9571,6 +9735,8 @@ void MainWindow::exportDcpDialog() {
     st.burnIn = st.subtitles && subtitleKind->currentData().toString() == QLatin1String("burn");
     st.encrypt = encrypt->isEnabled() && encrypt->isChecked();
     st.immersive = immersive->isEnabled() && immersive->isChecked();
+    st.standard = standard->currentData().toString().toStdString();
+    appSettings().setValue(QStringLiteral("dcp/standard"), standard->currentData().toString());
     appSettings().setValue(QStringLiteral("export/lastDirectory"), folder->text());
     appSettings().setValue(QStringLiteral("dcp/issuer"), issuer->text().trimmed());
     appSettings().setValue(QStringLiteral("dcp/studio"), studio->text().trimmed());
@@ -11916,9 +12082,9 @@ void MainWindow::exportAafWithMediaDialog() {
 void MainWindow::importTimeline() {
     QSettings st = appSettings();
     QString path = QFileDialog::getOpenFileName(this, tr("Import Timeline"), st.value("lastImportTimelineDir").toString(),
-                                                tr("Timelines (*.xml *.fcpxml *.otio *.edl *.aaf *.avb);;Final Cut Pro 7 XML (*.xml);;"
+                                                tr("Timelines (*.xml *.fcpxml *.otio *.edl *.aaf *.avb *.dawproject);;Final Cut Pro 7 XML (*.xml);;"
                                                    "FCPXML (*.fcpxml);;OpenTimelineIO (*.otio);;CMX 3600 EDL (*.edl);;"
-                                                   "AAF (*.aaf);;Media Composer bin (*.avb);;"
+                                                   "AAF (*.aaf);;Media Composer bin (*.avb);;DAW session (*.dawproject);;"
                                                    "IMF composition (CPL*.xml ASSETMAP.xml)"));
     if (path.isEmpty()) return;
     importTimelineFrom(path);
@@ -11947,7 +12113,7 @@ void MainWindow::importTimelineFrom(QString path) {
     }
     st.setValue("lastImportTimelineDir", QFileInfo(path).absolutePath());
     const QString suffix = QFileInfo(path).suffix().toLower();
-    const std::string text = suffix == QLatin1String("aaf") || suffix == QLatin1String("avb") || imf ? std::string() : f.readAll().toStdString();
+    const std::string text = suffix == QLatin1String("aaf") || suffix == QLatin1String("avb") || suffix == QLatin1String("dawproject") || imf ? std::string() : f.readAll().toStdString();
     const MediaProber prober = [](const std::string& file, MediaItem& m) { return probeMedia(file, m, nullptr); };
     const QString ext = QFileInfo(path).suffix().toLower();
     // EDLs do not say their rate: take the open sequence's.
@@ -11964,11 +12130,30 @@ void MainWindow::importTimelineFrom(QString path) {
         out.sequence = b.sequences.empty() ? 0 : b.sequences.front();
         return out;
     };
+    // An IMF package whose ADM sound has several programmes: the one to bring in.
+    std::string programme;
+    if (imf) {
+        const std::vector<std::pair<std::string, std::string>> programmes = imfAdmProgrammes(path.toStdString());
+        if (programmes.size() > 1) {
+            QStringList names;
+            for (const auto& [id, name] : programmes)
+                names << (name.empty() ? QString::fromStdString(id) : tr("%1 (%2)").arg(QString::fromStdString(name), QString::fromStdString(id)));
+            QInputDialog ask(this);
+            ask.setObjectName(QStringLiteral("admProgrammeChoice"));
+            ask.setWindowTitle(tr("Import Timeline"));
+            ask.setLabelText(tr("The package's immersive sound has %n programme(s). Bring in:", "", int(programmes.size())));
+            ask.setComboBoxItems(names);
+            ask.setComboBoxEditable(false);
+            if (ask.exec() != QDialog::Accepted) return;
+            programme = programmes[size_t(std::max<qsizetype>(0, names.indexOf(ask.textValue())))].first;
+        }
+    }
     QApplication::setOverrideCursor(Qt::WaitCursor);
     state_->edit(tr("Import Timeline"), [&](Project& p, Sequence&) {
-        r = imf                               ? importImf(p, path.toStdString(), prober)
+        r = imf                               ? importImf(p, path.toStdString(), prober, programme)
             : ext == "aaf"                    ? importAaf(p, path.toStdString(), prober)
             : ext == "avb"                    ? importBin(p)
+            : ext == "dawproject"             ? importDawProject(p, path.toStdString(), fps, prober)
             : ext == "edl"                    ? importEdl(p, text, fps, prober, dir)
             : ext == "xml" || ext == "fcpxml" ? importXmlTimeline(p, text, prober)
                                               : importOtio(p, text, prober);
