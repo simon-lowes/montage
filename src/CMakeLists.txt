@@ -10,6 +10,7 @@ add_library(montage_engine STATIC
   core/ShapeContents.h core/ShapeContents.cpp
   core/ColorWarp.h core/ColorWarp.cpp
   core/LinearSolve.h core/LinearSolve.cpp
+  core/StageTimes.h core/StageTimes.cpp
   core/ObjectMask.h core/ObjectMask.cpp
   core/VisualIndex.h core/VisualIndex.cpp
   core/StoredAnalysis.h core/StoredAnalysis.cpp
@@ -269,6 +270,7 @@ add_library(montage_engine STATIC
   render/VfxShots.h render/VfxShots.cpp
   render/Spherical.h render/Spherical.cpp
   render/SelfTest.h render/SelfTest.cpp
+  render/PerfBudget.h render/PerfBudget.cpp
   render/Stereo.h render/Stereo.cpp
   render/SpatialVideo.h render/SpatialVideo.cpp
   render/ClipPlacement.h render/ClipPlacement.cpp

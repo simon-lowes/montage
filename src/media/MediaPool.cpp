@@ -1,5 +1,7 @@
 #include "MediaPool.h"
 
+#include "core/StageTimes.h"
+
 #include <thread>
 
 #include <algorithm>
@@ -186,10 +188,14 @@ Frame16Ptr MediaPool::videoFrame(const std::string& path, double t, int w, int h
             return it->second->second;
         }
     }
-    VideoDecoder* dec = acquire(path, t);
-    if (!dec) return nullptr;
-    Frame16Ptr f = dec->frameAt(t, w, h, highQuality, planes);
-    release(dec);
+    Frame16Ptr f;
+    {
+        const stages::Scope stage("decode");  // (core/StageTimes.h)
+        VideoDecoder* dec = acquire(path, t);
+        if (!dec) return nullptr;
+        f = dec->frameAt(t, w, h, highQuality, planes);
+        release(dec);
+    }
     if (!f) return nullptr;
     std::lock_guard lock(m_);
     if (index_.count(key)) return f;

@@ -1,5 +1,6 @@
 #include "Exporter.h"
 #include "TrimPasses.h"
+#include "core/StageTimes.h"
 #include "media/SpatialAudio.h"
 #include "media/FieldRecorder.h"
 #include "render/SpatialVideo.h"
@@ -439,6 +440,7 @@ int drain(Output& o, AVCodecContext* ctx, AVStream* st) {
         if (st == o.vst && o.videoPacket && !o.videoPacket(o.pkt)) return AVERROR(EINVAL);
         av_packet_rescale_ts(o.pkt, ctx->time_base, st->time_base);
         o.pkt->stream_index = st->index;
+        const stages::Scope writing("write");
         rc = av_interleaved_write_frame(o.oc, o.pkt);
         if (rc < 0) return rc;
     }
@@ -2513,7 +2515,10 @@ bool exportImpl(const Project& p, const Sequence& seq, const ExportSettings& s, 
             if (trim) applyTrimPass(img, from, on, at, *trim, sceneLight, true);
             if (!burnDelivered) burn(img);
         }
-        convertColor(img, frameSpace, outSpace, peakNits);
+        {
+            const stages::Scope stage("colour");
+            convertColor(img, frameSpace, outSpace, peakNits);
+        }
         return img;
     };
     // Interlaced at the programme's rate: each picture's second field (programmeFrame's `secondField`) at its own moment.
@@ -2692,7 +2697,11 @@ bool exportImpl(const Project& p, const Sequence& seq, const ExportSettings& s, 
         } else if (wantVideo && smart && smart->copy(f, in, o.oc)) {
             // copied from the source
         } else if (wantVideo) {
-            Image img = deliveredFrame(f);
+            Image img;
+            {
+                const stages::Scope stage("composite");  // (core/StageTimes.h: what the frame's render costs, beyond its own stages)
+                img = deliveredFrame(f);
+            }
             if (issues.incomplete) return fail(cancel && cancel->load() ? std::string("Export cancelled") : issues.reason());
             if (measure) meter.add(img, f, measured);
             if (jxlFrames) {
@@ -2769,6 +2778,7 @@ bool exportImpl(const Project& p, const Sequence& seq, const ExportSettings& s, 
                 if ((rc = avcodec_send_frame(o.vctx, o.vframe)) < 0) return fail("Video encoding failed: " + averr(rc));
                 if ((rc = drain(o, o.vctx, o.vst)) < 0) return fail("Writing video failed: " + videoError(o, rc));
             } else {
+            std::optional<stages::Scope> toEncoder(std::in_place, "colour");  // (to the encoder's format; then its coding)
             toRgba16(img, rgba16);
             // (render/ExportScaler: Compare Encode makes the sequence's chroma with the same scaler)
             o.sws = exportPictureScaler(o.sws, img.width, img.height, W, H, o.vctx->pix_fmt, o.vctx->chroma_sample_location,
@@ -2816,6 +2826,8 @@ bool exportImpl(const Project& p, const Sequence& seq, const ExportSettings& s, 
             o.vframe->pts = f - din;
             if (interlacedOut) o.vframe->flags |= AV_FRAME_FLAG_INTERLACED | (s.bottomFieldFirst ? 0 : AV_FRAME_FLAG_TOP_FIELD_FIRST);
             if (!attach608(f - din) || !attachRegions(f, f - din, &img)) return fail("Out of memory");
+            toEncoder.reset();
+            const stages::Scope coding("encode");
             if (longGop) {
                 if (!longGop->encode(o.vframe, f - din, &longGopError)) return fail(longGopError);
             } else {
@@ -2825,6 +2837,7 @@ bool exportImpl(const Project& p, const Sequence& seq, const ExportSettings& s, 
             }
         }
         if (wantAudio) {
+            const stages::Scope stage("audio");
             int64_t target = audioUntil(f) + limiterDelay;
             int n = int(target - audioCursor);
             if (n > 0) {

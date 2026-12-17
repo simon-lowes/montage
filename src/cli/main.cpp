@@ -93,6 +93,7 @@
 #include "render/Exporter.h"
 #include "render/RenderFarm.h"
 #include "render/SegmentedExport.h"
+#include "render/PerfBudget.h"
 #include "render/SelfTest.h"
 
 using namespace montage;
@@ -175,6 +176,12 @@ int usage() {
                  "                     self-test: 4K playback for each codec, the audio round trip and control surfaces, written to one\n"
                  "                     report to attach to an issue; --click sends a click out of output OUT (1) to measure the round\n"
                  "                     trip where a cable brings it back on input IN (1))\n"
+                 "  montage-cli budget record|check|show [--file budgets.json] [--size 3840x2160] [--fps 25] [--frames 12]\n"
+                 "                     [--source h264|hevc10|prores|dnxhr|av1] [--output h264|prores|hevc10] [--gpu] [--margin 25]\n"
+                 "                     [--repeats 3] [--no-playback] [--no-render] [--folder DIR]   (4K real-time budgets: record\n"
+                 "                     measures the 4K workload's playback and render by stage and files it as this computer's budget;\n"
+                 "                     check measures again and exits 1 when the frame or a stage is slower than the budget by more\n"
+                 "                     than the margin (%), naming the stage; 2 when there is no budget to check against)\n"
                  "  montage-cli transcribe <media> [--model base.en|PATH] [--language auto|en|...] [--translate] [--speakers [N]]\n"
                  "                     [--srt out.srt] [--vtt out.vtt] [--json out.json] [--txt out.txt]\n"
                  "  montage-cli models\n"
@@ -1473,6 +1480,81 @@ int cmdSelftest(const std::vector<std::string>& args) {
     return r.cancelled ? 130 : 0;
 }
 
+// 4K real-time budgets (render/PerfBudget.h): measured and recorded for this computer, or checked against what was.
+int cmdBudget(const std::vector<std::string>& args) {
+    if (args.empty()) return usage();
+    const std::string action = args[0];
+    if (action != "record" && action != "check" && action != "show") return usage();
+    budget::Options o;
+    std::string file = budget::defaultFile();
+    double margin = 0.25;
+    int repeats = 3;
+    for (size_t i = 1; i < args.size(); ++i) {
+        const std::string& a = args[i];
+        auto next = [&]() -> std::string { return i + 1 < args.size() ? args[++i] : std::string(); };
+        if (a == "--file") file = next();
+        else if (a == "--size") {
+            if (std::sscanf(next().c_str(), "%dx%d", &o.width, &o.height) != 2 || o.width < 16 || o.height < 16) return usage();
+            o.width &= ~1, o.height &= ~1;
+        } else if (a == "--fps") {
+            if (!parseFps(next(), o.fps)) return usage();
+        } else if (a == "--frames") o.frames = std::clamp(std::atoi(next().c_str()), 1, 1000);
+        else if (a == "--source") o.source = next();
+        else if (a == "--output") o.output = next();
+        else if (a == "--gpu") o.gpu = true;
+        else if (a == "--margin") margin = std::clamp(std::atof(next().c_str()), 0.0, 1000.0) / 100;
+        else if (a == "--repeats") repeats = std::clamp(std::atoi(next().c_str()), 1, 20);
+        else if (a == "--no-playback") o.playback = false;
+        else if (a == "--no-render") o.render = false;
+        else if (a == "--folder") o.folder = next();
+        else return usage();
+    }
+    std::string why;
+    if (o.gpu && !gpu::initialize(&why)) {
+        std::fprintf(stderr, "No GPU rendering: %s\n", why.c_str());
+        return 2;
+    }
+    const std::string machine = budget::machineKey(o.gpu);
+    std::signal(SIGINT, [](int) { gCancel = true; });
+    const auto progress = [](const std::string& step, double f) {
+        std::fprintf(stderr, "\r%-60.60s %3.0f%%", step.c_str(), f * 100);
+        std::fflush(stderr);
+    };
+    if (action == "show") {
+        const auto b = budget::recorded(file, machine, &why);
+        if (!b) {
+            std::fprintf(stderr, "%s\n", why.c_str());
+            return 2;
+        }
+        std::printf("Budget for %s, recorded %s (Montage %s):\n%s", machine.c_str(), b->recorded.c_str(), b->version.c_str(), b->text().c_str());
+        return 0;
+    }
+    if (action == "record") {
+        const budget::Budget b = budget::measure(o, progress, &gCancel, &why);
+        std::fprintf(stderr, "\n");
+        if (b.runs.empty()) {
+            std::fprintf(stderr, "error: %s\n", why.c_str());
+            return gCancel ? 130 : 2;
+        }
+        if (!budget::record(file, b, &why)) {
+            std::fprintf(stderr, "error: %s\n", why.c_str());
+            return 2;
+        }
+        std::printf("%sRecorded as the budget for %s in %s\n", b.text().c_str(), machine.c_str(), file.c_str());
+        return 0;
+    }
+    const auto b = budget::recorded(file, machine, &why);
+    if (!b) {
+        std::fprintf(stderr, "%s (run montage-cli budget record first)\n", why.c_str());
+        return 2;
+    }
+    const budget::Verdict v = budget::measureAndCheck(*b, o, repeats, margin, progress, &gCancel, &why);
+    std::fprintf(stderr, "\n");
+    std::printf("%s", v.text().c_str());
+    if (gCancel) return 130;
+    return v.passed ? 0 : v.comparable ? 1 : 2;
+}
+
 #ifdef MONTAGE_WITH_WHISPER
 int cmdModels() {
     std::printf("Speech models (folder: %s)\n", whisperModelsDirectory().c_str());
@@ -2487,6 +2569,7 @@ int main(int argc, char** argv) {
     if (cmd == "upscale") return cmdUpscale(args);
     if (cmd == "bench") return cmdBench(args);
     if (cmd == "selftest") return cmdSelftest(args);
+    if (cmd == "budget") return cmdBudget(args);
     if (cmd == "captions") return cmdCaptions(args);
     if (cmd == "translate") return cmdTranslate(args);
     if (cmd == "draft-interface") return cmdDraftInterface(args);

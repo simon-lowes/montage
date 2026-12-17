@@ -9,6 +9,7 @@
 #include "OGraf.h"
 #include "Ofx.h"
 
+#include "core/StageTimes.h"
 #include "core/ColorGroups.h"
 #include "core/FilmCount.h"
 #include "core/CompositeGraph.h"
@@ -4310,6 +4311,7 @@ QImage renderProgramFrameRgba8(const Project& p, const Sequence& seq, FrameTime 
     RenderOptions cpu = o;
     cpu.gpu = false;
     const Image img = renderProgramFrame(p, seq, t, cpu);
+    const stages::Scope stage("display");  // (core/StageTimes.h: the monitor's 8-bit picture)
     q = QImage(img.width, img.height, QImage::Format_RGBA8888);
     if (img.width > 0) toRgba8(img, q.bits(), size_t(q.bytesPerLine()));
     return q;

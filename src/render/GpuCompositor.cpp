@@ -11,6 +11,7 @@
 #include "ShapeRaster.h"
 #include "media/HwAccel.h"
 #include "core/Preferences.h"
+#include "core/StageTimes.h"
 
 namespace montage::gpu {
 
@@ -2815,6 +2816,7 @@ void shutdown() {
 }
 
 bool execute(const Frame& frame, Image* out, QImage* out8, std::string* why) {
+    const stages::Scope stage("gpu");  // (core/StageTimes.h: the GPU's part of the frame, waited for)
     DeviceLock lock;
     if (!gDevice || !gDevice->ready() || waitedFor(*gDevice)) return false;
     Device* d = gDevice.get();

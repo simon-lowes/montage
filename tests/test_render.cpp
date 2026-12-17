@@ -122,6 +122,8 @@
 #include "render/IdeaTitles.h"
 #include "core/TranscriptEdit.h"
 #include "render/Exporter.h"
+#include "render/PerfBudget.h"
+#include "core/StageTimes.h"
 #include "render/EncodeCompare.h"
 #include "render/Scte35.h"
 #include "render/StreamingPackage.h"
@@ -48289,6 +48291,132 @@ private slots:
         // Let go, the EQ is whole again.
         soloed.set(sr, heard, -1.5, -1);
         QVERIFY(near(soloed.responseDb(1000), now.responseDb(1000), 1e-9));
+    }
+
+    // Phase 25 #12: 4K real-time budgets as a regression gate. The verdict on made-up numbers first: a stage counts as
+    // slow only when it is slower than its budget by more than the margin in every measurement (its best is taken), and
+    // never when it is within the floor of its budget; the worst stage is named.
+    void budgetVerdicts() {
+        budget::Budget want;
+        want.machine = "test-computer";
+        want.width = 3840, want.height = 2160, want.fps = 25, want.source = "h264", want.output = "h264";
+        budget::Run play;
+        play.kind = "playback", play.frameMs = 30, play.realTimeMs = 40, play.stages = {{"decode", 12}, {"composite", 15}, {"display", 3}};
+        budget::Run render;
+        render.kind = "render", render.frameMs = 60, render.realTimeMs = 40,
+        render.stages = {{"decode", 12}, {"composite", 15}, {"colour", 5}, {"encode", 25}, {"write", 0.2}, {"setup", 2.8}};
+        want.runs = {play, render};
+        auto measured = [&](double encode, double write, double decode = 12) {
+            budget::Budget m = want;
+            m.runs[0].stages["decode"] = decode;
+            m.runs[1].stages["decode"] = decode;
+            m.runs[1].stages["encode"] = encode;
+            m.runs[1].stages["write"] = write;
+            m.runs[1].frameMs = 60 - 25 + encode - 0.2 + write - 12 + decode;
+            m.runs[0].frameMs = 30 - 12 + decode;
+            return m;
+        };
+        // The same times pass; a quarter slower everywhere passes at a 25 % margin (just), a third slower does not.
+        QVERIFY(budget::check(want, {measured(25, 0.2)}).passed);
+        QVERIFY(budget::check(want, {measured(31, 0.2)}).passed);
+        budget::Verdict v = budget::check(want, {measured(40, 0.2)});
+        QVERIFY(!v.passed && v.comparable);
+        QCOMPARE(v.slowest, std::string("encode"));
+        QCOMPARE(v.slow.front().run, std::string("render/cpu"));
+        QVERIFY2(v.text().find("encode in render/cpu") != std::string::npos, v.text().c_str());
+        // Slow once and on time once: not slow (the best of the two is taken).
+        QVERIFY(budget::check(want, {measured(40, 0.2), measured(26, 0.2)}).passed);
+        // Writing four times slower is still within the floor (a millisecond a frame): not named.
+        QVERIFY(budget::check(want, {measured(25, 0.8)}).passed);
+        // Decoding slower in both runs is named, ahead of the frames it made slow.
+        v = budget::check(want, {measured(25, 0.2, 20)});
+        QVERIFY(!v.passed);
+        QCOMPARE(v.slowest, std::string("decode"));
+        // Another size, or a run the budget has and the measurement not, is not comparable (and does not pass).
+        budget::Budget hd = measured(25, 0.2);
+        hd.width = 1920, hd.height = 1080;
+        v = budget::check(want, {hd});
+        QVERIFY(!v.passed && !v.comparable);
+        budget::Budget playOnly = measured(25, 0.2);
+        playOnly.runs.pop_back();
+        QVERIFY(!budget::check(want, {playOnly}).comparable);
+        // A budget reads back as it was written; filed beside another computer's, each keeps its own.
+        QTemporaryDir dir;
+        const std::string file = dir.filePath("budgets.json").toStdString();
+        QVERIFY(budget::record(file, want));
+        budget::Budget other = want;
+        other.machine = "another-computer";
+        other.runs[0].frameMs = 99;
+        QVERIFY(budget::record(file, other));
+        const auto mine = budget::recorded(file, "test-computer");
+        QVERIFY(mine && mine->runs.size() == 2);
+        QCOMPARE(mine->runs[0].frameMs, 30.0);
+        QCOMPARE(mine->runs[1].stages.at("encode"), 25.0);
+        QCOMPARE(budget::recorded(file, "another-computer")->runs[0].frameMs, 99.0);
+        std::string why;
+        QVERIFY(!budget::recorded(file, "a-third-computer", &why));
+        QVERIFY(why.find("No budget is recorded") != std::string::npos);
+    }
+
+    // The gate on this computer: the 4K workload (a clip of bars under grain, graded, a title over it) played and
+    // rendered, measured by stage and recorded as this computer's budget. Measured again it is within the budget; with
+    // its encoding, or its decoding, made slower on purpose, it fails, naming that stage.
+    void budgetGate4K() {
+        QTemporaryDir dir;
+        const std::string file = dir.filePath("budgets.json").toStdString();
+        budget::Options o;
+        o.frames = 6;
+        o.folder = dir.path().toStdString();
+        std::string error;
+        const budget::Budget b = budget::measure(o, {}, nullptr, &error);
+        QVERIFY2(!b.runs.empty(), error.c_str());
+        QCOMPARE(b.width, 3840);
+        QCOMPARE(b.height, 2160);
+        QCOMPARE(b.machine, budget::machineKey(false));
+        const budget::Run* play = b.run("playback/cpu");
+        const budget::Run* render = b.run("render/cpu");
+        QVERIFY(play && render);
+        QCOMPARE(play->frames, 6);
+        QCOMPARE(play->realTimeMs, 40.0);
+        // Each run's stages: decoding and compositing in both; the 8-bit picture in playback; conversion, encoding and
+        // writing in the render; and they add up to no more than the frame (each counts its own time only).
+        for (const char* s : {"decode", "composite", "display"}) QVERIFY2(play->stages.count(s) && play->stages.at(s) > 0, s);
+        for (const char* s : {"decode", "composite", "colour", "encode", "write"}) QVERIFY2(render->stages.count(s) && render->stages.at(s) > 0, s);
+        double sum = 0;
+        for (const auto& [name, ms] : play->stages) sum += ms;
+        QVERIFY2(sum <= play->frameMs * 1.02 && sum > play->frameMs * 0.8, qPrintable(QString("%1 of %2").arg(sum).arg(play->frameMs)));
+        QVERIFY(budget::record(file, b, &error));
+        const auto kept = budget::recorded(file, budget::machineKey(false), &error);
+        QVERIFY2(kept, error.c_str());
+        QVERIFY(kept->text().find("render/cpu") != std::string::npos);
+        // Measured again as it was (the clip kept in the folder is used again): within the budget (at a 100 % margin
+        // here, as other tests may run beside this one; the gate's own default is 25 %).
+        budget::Verdict v = budget::measureAndCheck(*kept, o, 3, 1.0, {}, nullptr, &error);
+        QVERIFY2(v.passed, v.text().c_str());
+        // Encoding made slower by much more than the margin, each frame, every time: the render fails, naming encoding.
+        const double encodeDelay = std::max(0.25, 3 * render->stages.at("encode") / 1000);
+        stages::setDelayForTesting("encode", encodeDelay);
+        v = budget::measureAndCheck(*kept, o, 2, 1.0, {}, nullptr, &error);
+        stages::setDelayForTesting("encode", 0);
+        QVERIFY2(!v.passed && v.comparable, v.text().c_str());
+        QCOMPARE(v.slowest, std::string("encode"));
+        QCOMPARE(v.slow.front().run, std::string("render/cpu"));
+        QVERIFY2(v.slow.front().ms > render->stages.at("encode") * 2, v.text().c_str());
+        // Decoding made slower: both runs are slow, and decoding is what is named.
+        const double decodeDelay = std::max(0.25, 3 * std::max(play->stages.at("decode"), render->stages.at("decode")) / 1000);
+        stages::setDelayForTesting("decode", decodeDelay);
+        v = budget::measureAndCheck(*kept, o, 2, 1.0, {}, nullptr, &error);
+        stages::setDelayForTesting("decode", 0);
+        QVERIFY2(!v.passed && v.comparable, v.text().c_str());
+        QCOMPARE(v.slowest, std::string("decode"));
+        bool playSlow = false, renderSlow = false;
+        for (const budget::Slow& s : v.slow)
+            if (s.stage == "decode") (s.run == "playback/cpu" ? playSlow : renderSlow) = true;
+        QVERIFY2(playSlow && renderSlow, v.text().c_str());
+        // Checked at another size, nothing compares.
+        budget::Budget smaller = *kept;
+        smaller.width = 1920, smaller.height = 1080;
+        QVERIFY(!budget::check(smaller, {b}).comparable);
     }
 };
 
