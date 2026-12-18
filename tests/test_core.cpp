@@ -5525,6 +5525,18 @@ private slots:
         QVERIFY(std::fabs(red("float x = 0.001;\nfragColor = vec4(x" + repeat(" + x", 399) + ");") - 0.4f) < 1e-4f);
         QVERIFY(std::fabs(red("fragColor = vec4(f(0.001)" + repeat(" + 0.001", 100) + ");", sum) - 0.401f) < 1e-4f);
         QCOMPARE(red(repeat("{", 30) + "fragColor = vec4(0.25);" + repeat("}", 30)), 0.25f);
+        // A chain of 200 else ifs (nightly 18 Dec: from about 60, refused as nesting too deep) reads and runs, the
+        // first test that holds choosing its arm, and the last else taken when none does; ifs inside ifs 300 deep are
+        // still refused.
+        auto chain = [&](const std::string& x) {
+            std::string body = "float x = " + x + ";\nfloat r = -1.0;\nif (x < 0.0) r = 0.0;\n";
+            for (int i = 1; i < 200; ++i) body += "else if (x < " + std::to_string(i) + ".0 * 0.005) r = " + std::to_string(i) + ".0 * 0.005;\n";
+            return body + "else r = 2.0;\nfragColor = vec4(r);";
+        };
+        QVERIFY(std::fabs(red(chain("0.2525")) - 0.255f) < 1e-5f);
+        QCOMPARE(red(chain("-1.0")), 0.0f);
+        QCOMPARE(red(chain("1.5")), 2.0f);
+        QVERIFY(refused(repeat("if (true) ", 300) + "fragColor = vec4(0.5);", "nests more than 64"));
     }
 
     void compositeGraphEdits() {

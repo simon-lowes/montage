@@ -615,20 +615,31 @@ private:
         if (is("{")) return block(out, true, indent);
         if (accept(";")) return [](Context&) { return int(kNext); };
         if (accept("if")) {
-            expect("(");
-            Expr cond = expression();
-            if (!(cond.type == kBool)) fail("An if needs a bool, given " + typeName(cond.type), line);
-            expect(")");
-            std::string then, otherwise;
-            const Exec a = branch(then, indent);
-            Exec b;
-            if (accept("else")) b = branch(otherwise, indent);
-            out += pad + "if (" + cond.glsl + ")\n" + then;
-            if (b) out += pad + "else\n" + otherwise;
-            const Eval ce = cond.eval;
-            return [ce, a, b](Context& c) {
-                if (ce(c).i[0]) return a(c);
-                return b ? b(c) : int(kNext);
+            // An if and the ifs its else is ("else if"), read one after the other at this depth rather than each inside
+            // the one before: a long chain of them is not deep, and runs each test in turn.
+            std::vector<std::pair<Eval, Exec>> arms;
+            Exec otherwise;
+            for (int at = line;;) {
+                expect("(");
+                Expr cond = expression();
+                if (!(cond.type == kBool)) fail("An if needs a bool, given " + typeName(cond.type), at);
+                expect(")");
+                std::string then;
+                const Exec a = branch(then, indent);
+                out += pad + (arms.empty() ? "if (" : "else if (") + cond.glsl + ")\n" + then;
+                arms.emplace_back(cond.eval, a);
+                if (!accept("else")) break;
+                at = peek().line;
+                if (accept("if")) continue;
+                std::string last;
+                otherwise = branch(last, indent);
+                out += pad + "else\n" + last;
+                break;
+            }
+            return [arms, otherwise](Context& c) {
+                for (const auto& [ce, a] : arms)
+                    if (ce(c).i[0]) return a(c);
+                return otherwise ? otherwise(c) : int(kNext);
             };
         }
         if (accept("for")) {
