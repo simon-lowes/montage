@@ -78,6 +78,16 @@ jobs:
         run: |
           scripts/build-svt-av1.sh ~/svt-av1
           echo "MONTAGE_TEST_SVTAV1=$HOME/svt-av1/bin" >> "$GITHUB_ENV"
+      # MXL (the Media eXchange Layer, Apache-2.0), from a pinned commit checked against its hash: built here so the tests
+      # that send the program out as MXL flows run rather than skip (packages leave it out).
+      - name: Cache MXL
+        id: mxl-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/mxl
+          key: mxl-${{ runner.os }}-${{ hashFiles('scripts/build-mxl.sh') }}
+      - name: MXL
+        run: scripts/build-mxl.sh ~/mxl
       # Saved as soon as they are built, not only when the whole job passes, so a run that fails or runs out of time
       # still leaves the next one these builds.
       - name: Save the C2PA library in the cache
@@ -104,8 +114,16 @@ jobs:
         with:
           path: ~/svt-av1
           key: svt-av1-${{ runner.os }}-${{ hashFiles('scripts/build-svt-av1.sh') }}
+      - name: Save MXL in the cache
+        if: steps.mxl-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/mxl
+          key: mxl-${{ runner.os }}-${{ hashFiles('scripts/build-mxl.sh') }}
       - name: Configure
-        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DMONTAGE_BUILD_APP=ON -DMONTAGE_REQUIRE_ONNXRUNTIME=ON -DMONTAGE_REQUIRE_OPENSSL=ON -DC2PA_ROOT="$HOME/c2pa" -DMONTAGE_REQUIRE_C2PA=ON -DMONTAGE_WITH_AV2=ON -DAV2_ROOT="$HOME/av2" -DSVTJPEGXS_ROOT="$HOME/svt-jpegxs" -DMONTAGE_REQUIRE_JPEGXS=ON
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DMONTAGE_BUILD_APP=ON -DMONTAGE_REQUIRE_ONNXRUNTIME=ON -DMONTAGE_REQUIRE_OPENSSL=ON -DC2PA_ROOT="$HOME/c2pa" -DMONTAGE_REQUIRE_C2PA=ON -DMONTAGE_WITH_AV2=ON -DAV2_ROOT="$HOME/av2" -DSVTJPEGXS_ROOT="$HOME/svt-jpegxs" -DMONTAGE_REQUIRE_JPEGXS=ON -DMXL_ROOT="$HOME/mxl"
+      - name: MXL was found (its tests fail the job rather than skip when it is not)
+        run: grep -q '^MONTAGE_MXL_LIBRARY:FILEPATH=.*libmxl' build/CMakeCache.txt
       - name: Build
         run: cmake --build build
       - name: Cache the speech model
@@ -394,7 +412,7 @@ jobs:
           MONTAGE_GPU_LOG: "1"
         run: |
           # Every GPU test must run on both: a skip (no device, no shader compiler) fails the step.
-          tests="gpuCompositorMatchesCpu gpuFallback gpuEffectsMatchCpu gpuDepthAndObjectMasks gpuYcbcrPlanes gpuHardwareFrames gpuHardwareFramesImportedOnce gpuExportMatchesCpu gpuOcioMatchesCpu gpuShapeLayers gpuDisplaceByLayer gpuAdjustmentLayersInTransitions ofxControlsAndOpenGl ofxSharedTextures gpuOfxTextures gpuTextureBudget gpuMasksAndStepsFromThePicture gpuTransformMotionBlur gpuSourceStageAndMaskedColour gpuPatchFillAndPaint gpuAdjustmentLayerMotionBlur gpuCompositeGraphNodes gpuShaderNode gpuVolumeMasks openFxHandlesForEveryKindAndAfterAHostEnds openFxHandlesIntoTheCompositorsTextures"
+          tests="gpuCompositorMatchesCpu gpuFallback gpuEffectsMatchCpu gpuDepthAndObjectMasks gpuYcbcrPlanes gpuHardwareFrames gpuHardwareFramesImportedOnce gpuExportMatchesCpu gpuOcioMatchesCpu gpuShapeLayers gpuDisplaceByLayer gpuAdjustmentLayersInTransitions ofxControlsAndOpenGl ofxSharedTextures gpuOfxTextures gpuTextureBudget gpuMasksAndStepsFromThePicture gpuTransformMotionBlur gpuSourceStageAndMaskedColour gpuPatchFillAndPaint gpuAdjustmentLayerMotionBlur gpuCompositeGraphNodes gpuShaderNode gpuVolumeMasks openFxHandlesForEveryKindAndAfterAHostEnds openFxHandlesIntoTheCompositorsTextures gpuFramesAcrossDevices gpuVideoDepthMatchesOnnx"
           for backend in opengl vulkan; do
             echo "::group::$backend"
             MONTAGE_GPU=$backend xvfb-run -a build/tests/test_render $tests -o "$RUNNER_TEMP/$backend.txt,txt" -o -,txt || failed=1
