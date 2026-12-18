@@ -166,6 +166,22 @@ Id TrimPanel::shot() const {
     return c ? c->id : 0;
 }
 
+TrimPanel::Trimmed TrimPanel::trimmed() const {
+    Trimmed out;
+    const Sequence* s = state_->sequence();
+    const std::string target = shown().toStdString();
+    const Clip* c = s && !target.empty() ? trimShot(*s, state_->playhead()) : nullptr;
+    if (!c) return out;
+    out.sequence = s->id, out.clip = c->id, out.at = state_->playhead();
+    // (the trim the picture shows: one made inside a nested sequence when this clip has none of its own)
+    const ShotTrim st = trimFor(state_->project(), *s, state_->playhead(), target);
+    if (st.trim && st.clip && st.in && st.in != s) {
+        out.sequence = st.in->id, out.clip = st.clip->id, out.at = st.clip->start + st.local;
+        out.inside = true;
+    }
+    return out;
+}
+
 void TrimPanel::refresh() {
     const Sequence* s = state_->sequence();
     const QString was = shown();
@@ -187,18 +203,28 @@ void TrimPanel::refreshShot() {
     const std::string target = shown().toStdString();
     const Clip* c = s ? trimShot(*s, state_->playhead()) : nullptr;
     const bool editing = s && c && !target.empty();
-    shotLabel_->setText(target.empty() ? tr("The master shows: pick a target to trim for")
-                        : c        ? tr("Shot: %1").arg(QString::fromStdString(c->name))
-                                   : tr("No shot at the playhead"));
-    const auto trim = editing ? c->trims.find(target) : decltype(c->trims)::const_iterator{};
-    const bool has = editing && trim != c->trims.end();
+    // (the trim the picture shows: the shot's own, or one made inside it when it is a nested sequence with none)
+    const Trimmed where = trimmed();
+    const Sequence* in = where.inside ? state_->project().findSequence(where.sequence) : nullptr;
+    const Clip* trimmedClip = in ? edit::clipById(*in, where.clip) : c;
+    if (target.empty()) shotLabel_->setText(tr("The master shows: pick a target to trim for"));
+    else if (!c) shotLabel_->setText(tr("No shot at the playhead"));
+    else if (in && trimmedClip)
+        shotLabel_->setText(tr("Shot: %1, trimmed inside %2 on %3").arg(QString::fromStdString(c->name), QString::fromStdString(in->name),
+                                                                        QString::fromStdString(trimmedClip->name)));
+    else shotLabel_->setText(tr("Shot: %1").arg(QString::fromStdString(c->name)));
+    const Effect* trim = nullptr;
+    if (editing && trimmedClip)
+        if (const auto it = trimmedClip->trims.find(target); it != trimmedClip->trims.end()) trim = &it->second;
+    const bool has = trim != nullptr;
+    const FrameTime local = has ? where.at - trimmedClip->start : 0;
     for (const TrimControl& k : trimControls()) {
         QDoubleSpinBox* box = controls_[k.name];
         box->setEnabled(editing);
         if (!box->hasFocus())  // (not under someone typing)
-            box->setValue(has ? trim->second.p(k.name, state_->playhead() - c->start, k.def) : k.def);
-        const auto p = has ? trim->second.params.find(k.name) : decltype(trim->second.params)::const_iterator{};
-        box->setToolTip(has && p != trim->second.params.end() && p->second.animated() ? tr("Keyframed: set at the playhead") : QString());
+            box->setValue(has ? trim->p(k.name, local, k.def) : k.def);
+        const auto p = has ? trim->params.find(k.name) : decltype(trim->params)::const_iterator{};
+        box->setToolTip(has && p != trim->params.end() && p->second.animated() ? tr("Keyframed: set at the playhead") : QString());
     }
     remove_->setEnabled(!target.empty());
     // (for an SDR target of an HDR master)
@@ -233,32 +259,38 @@ bool TrimPanel::removeShown() {
 
 bool TrimPanel::setControl(const QString& name, double value) {
     const std::string target = shown().toStdString(), control = name.toStdString();
-    const Id clip = shot();
-    if (target.empty() || !clip) return false;
-    const FrameTime at = state_->playhead();
+    const Trimmed where = trimmed();
+    if (target.empty() || !where.clip) return false;
     QString why;
     const bool ok = state_->edit(
         tr("Trim"),
-        [&](Project&, Sequence& s) {
-            const edit::Result r = edit::setTrim(s, clip, target, {{control, value}}, at, key_->isChecked());
+        [&](Project& p, Sequence& s) {
+            // (a trim made inside a nested sequence is changed there, where it is)
+            Sequence* in = where.inside ? p.findSequence(where.sequence) : &s;
+            const edit::Result r = in ? edit::setTrim(*in, where.clip, target, {{control, value}}, where.at, key_->isChecked())
+                                      : edit::Result::fail("The nested sequence is gone");
             why = QString::fromStdString(r.error);
             return r.ok;
         },
-        QStringLiteral("trim:%1:%2:%3").arg(clip).arg(shown(), name));
+        QStringLiteral("trim:%1:%2:%3").arg(where.clip).arg(shown(), name));
     if (!ok && !why.isEmpty()) state_->message(why, 4000);
     return ok;
 }
 
 bool TrimPanel::resetShot() {
     const std::string target = shown().toStdString();
-    const Id clip = shot();
-    if (target.empty() || !clip) return false;
-    return state_->apply(tr("Reset Trim"), [clip, target](Project&, Sequence& s) { return edit::resetTrims(s, {clip}, target); });
+    const Trimmed where = trimmed();
+    if (target.empty() || !where.clip) return false;
+    return state_->apply(tr("Reset Trim"), [where, target](Project& p, Sequence& s) {
+        Sequence* in = where.inside ? p.findSequence(where.sequence) : &s;
+        return in ? edit::resetTrims(*in, {where.clip}, target) : edit::Result::fail("The nested sequence is gone");
+    });
 }
 
 bool TrimPanel::copyToSelection() {
     const std::string target = shown().toStdString();
     const Id clip = shot();
+    const Trimmed where = trimmed();
     if (target.empty() || !clip) return false;
     std::vector<Id> to;
     for (Id id : state_->selectedClips())
@@ -267,7 +299,15 @@ bool TrimPanel::copyToSelection() {
         state_->message(tr("Select the clips to copy the trim onto"), 4000);
         return false;
     }
-    return state_->apply(tr("Copy Trim"), [clip, to, target](Project&, Sequence& s) { return edit::copyTrim(s, clip, to, target); });
+    if (!where.inside)
+        return state_->apply(tr("Copy Trim"), [clip, to, target](Project&, Sequence& s) { return edit::copyTrim(s, clip, to, target); });
+    // The trim made inside the nested sequence, as the picture shows it, onto the selected clips here.
+    const Sequence* in = state_->project().findSequence(where.sequence);
+    const Clip* from = in ? edit::clipById(*in, where.clip) : nullptr;
+    const auto it = from ? from->trims.find(target) : decltype(from->trims)::const_iterator{};
+    if (!from || it == from->trims.end()) return false;
+    const Effect trim = it->second;
+    return state_->apply(tr("Copy Trim"), [to, target, trim](Project&, Sequence& s) { return edit::putTrim(s, to, target, &trim); });
 }
 
 }  // namespace montage

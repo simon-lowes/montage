@@ -26748,6 +26748,92 @@ const auto seq = [this] { return state()->sequence(); };
         QVERIFY(state()->sequence()->trimTargets.empty());
     }
 
+    // Nightly 13 Dec #2: a nested sequence's clip whose shot inside has a trim. Before, the Trims panel showed the
+    // defaults while the picture showed the inner trim, and the first nudge gave the nested clip a trim of its own,
+    // which replaced every trim inside it; Copy and Reset saw nothing. Now the panel shows and edits the trim where it
+    // was made (the shot inside the nested sequence), Reset resets it there, and Copy copies it.
+    void trimPanelNestedTrims() {
+        const QString path = dir_.path() + "/trims-nested.montage";
+        Project p = makeDefaultProject();
+        const TrimTarget sdr = *std::find_if(trimTargetPresets().begin(), trimTargetPresets().end(), [](const TrimTarget& t) { return t.id == "sdr"; });
+        Sequence inner = makeSequence(p, "Inner", 320, 180, p.active()->fps);
+        inner.colorSpace = "rec2100pq";
+        Clip a = makeGeneratorClip(p, "color", 30);
+        a.name = "Wide";
+        Clip b = makeGeneratorClip(p, "color", 30);
+        b.start = 30;
+        b.name = "Close";
+        QVERIFY(edit::overwrite(p, inner, V1, a).ok);
+        QVERIFY(edit::overwrite(p, inner, V1, b).ok);
+        QVERIFY(edit::addTrimTarget(inner, sdr).ok);
+        QVERIFY(edit::setTrim(inner, b.id, "sdr", {{"gain", 0.5}}, 0).ok);
+        MediaItem m;
+        m.id = p.newId();
+        m.kind = MediaKind::Sequence;
+        m.sequenceId = inner.id;
+        m.hasVideo = true;
+        m.width = 320;
+        m.height = 180;
+        m.name = "Inner";
+        const Id innerId = inner.id;
+        p.sequences.push_back(inner);
+        p.media.push_back(m);
+        Sequence& s = *p.active();
+        s.width = 320, s.height = 180;
+        s.colorSpace = "rec2100pq";
+        QVERIFY(edit::addTrimTarget(s, sdr).ok);
+        Clip nested = makeClip(p, m, TrackKind::Video, s);
+        nested.start = 0;
+        nested.sourceIn = 0;
+        nested.duration = 60;
+        nested.name = "Nested";
+        QVERIFY(edit::overwrite(p, s, V1, nested).ok);
+        Clip other = makeGeneratorClip(p, "color", 30);
+        other.start = 60;
+        other.name = "Other";
+        QVERIFY(edit::overwrite(p, s, V1, other).ok);
+        QVERIFY(saveProject(p, path.toStdString()));
+        QVERIFY(win_->openProject(path));
+        auto* trims = win_->findChild<TrimPanel*>();
+        QVERIFY(trims);
+        trims->showTarget("sdr");
+        const Id nestedId = clipNamed(*state()->sequence(), "Nested")->id, otherId = clipNamed(*state()->sequence(), "Other")->id;
+        auto innerClose = [&]() -> const Clip& { return *edit::clipById(*state()->project().findSequence(innerId), b.id); };
+
+        // At the close shot inside: the inner trim shown, and said where it is.
+        state()->setPlayhead(40);
+        QCOMPARE(trims->shot(), nestedId);
+        QVERIFY(trims->trimmed().inside && trims->trimmed().clip == b.id && trims->trimmed().sequence == innerId);
+        auto* gain = win_->findChild<QDoubleSpinBox*>("trim_gain");
+        QCOMPARE(gain->value(), 0.5);
+        auto* label = win_->findChild<QLabel*>("trimShot");
+        QVERIFY(label);
+        QVERIFY2(label->text().contains("Inner") && label->text().contains("Close"), qPrintable(label->text()));
+        // A nudge changes the inner trim; the nested clip still has none of its own; one undo step.
+        gain->setValue(0.4);
+        QCOMPARE(innerClose().trims.at("sdr").p("gain", 0), 0.4);
+        QVERIFY(edit::clipById(*state()->sequence(), nestedId)->trims.empty());
+        QVERIFY(edit::clipById(*state()->project().findSequence(innerId), a.id)->trims.empty());
+        state()->undo();
+        QCOMPARE(innerClose().trims.at("sdr").p("gain", 0), 0.5);
+        QCOMPARE(gain->value(), 0.5);
+        // Copy puts that trim on the selected clips here.
+        state()->setSelection({otherId}, false);
+        QVERIFY(trims->copyToSelection());
+        QCOMPARE(edit::clipById(*state()->sequence(), otherId)->trims.at("sdr").p("gain", 0), 0.5);
+        // Reset resets it inside, where it was made.
+        QVERIFY(trims->resetShot());
+        QVERIFY(innerClose().trims.empty());
+        QVERIFY(edit::clipById(*state()->sequence(), nestedId)->trims.empty());
+        QCOMPARE(gain->value(), 1.0);
+        // At the wide shot (no trim inside), a nudge gives the nested clip a trim of its own, as before.
+        state()->setPlayhead(10);
+        QVERIFY(!trims->trimmed().inside);
+        gain->setValue(0.8);
+        QCOMPARE(edit::clipById(*state()->sequence(), nestedId)->trims.at("sdr").p("gain", 0), 0.8);
+        state()->newProject();
+    }
+
     void linedScriptPanel() {
         // Two takes of a speech (the second a copy of the first file), each read by its transcript.
         state()->newProject();

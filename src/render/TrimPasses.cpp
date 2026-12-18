@@ -197,15 +197,69 @@ bool hasOwnTrim(const Clip& c, const std::string& target) {
 
 ShotTrim trimFor(const Project& p, const Sequence& s, FrameTime t, const std::string& target) { return trimIn(p, s, t, target, -1, 0); }
 
+namespace {
+
+using Spans = std::vector<std::pair<FrameTime, FrameTime>>;  // [from, to), in order
+
+// The frames of [from, to) in `s` (on track `solo` alone when it is one) where trimIn finds a trim made on a shot (one
+// that changes something, not a neutral one left behind), at nesting `depth` as trimIn counts it; with `only`, just
+// where that clip is the shot. Every frame is looked at, not a sample: the shot changes only where a clip starts or
+// ends, so a stretch between those is taken whole unless its shot is a nested sequence, whose frames are each mapped
+// in as the compositor maps them and looked up among the nested sequence's own stretches.
+void trimmedSpans(const Project& p, const Sequence& s, const std::string& target, int solo, int depth, FrameTime from, FrameTime to,
+                  Spans& out, const Clip* only = nullptr) {
+    if (to <= from) return;
+    std::vector<FrameTime> cuts{from, to};
+    for (const Track& t : s.videoTracks)
+        for (const Clip& c : t.clips)
+            for (const FrameTime x : {c.start, c.start + c.duration})
+                if (x > from && x < to) cuts.push_back(x);
+    std::sort(cuts.begin(), cuts.end());
+    cuts.erase(std::unique(cuts.begin(), cuts.end()), cuts.end());
+    auto add = [&](FrameTime a, FrameTime b) {
+        if (!out.empty() && out.back().second == a) out.back().second = b;
+        else out.push_back({a, b});
+    };
+    for (size_t i = 0; i + 1 < cuts.size(); ++i) {
+        const FrameTime a = cuts[i], b = cuts[i + 1];
+        const Clip* shot = shotAt(s, a, solo);
+        if (!shot || (only && shot != only)) continue;
+        if (hasOwnTrim(*shot, target)) {
+            add(a, b);
+            continue;
+        }
+        if (shot->isGenerator() || depth >= 16) continue;
+        const MediaItem* m = p.findMedia(shot->mediaId);
+        const Sequence* nested = m && m->kind == MediaKind::Sequence ? p.findSequence(m->sequenceId) : nullptr;
+        if (!nested || nested == &s || !findTrimTarget(*nested, target)) continue;
+        const int angle = nested->multicam ? std::clamp(shot->angle, 0, std::max(0, int(nested->videoTracks.size()) - 1)) : -1;
+        std::vector<FrameTime> inner(size_t(b - a));
+        FrameTime lo = 0, hi = -1;
+        for (FrameTime f = a; f < b; ++f) {
+            const FrameTime nf = FrameTime(std::floor(shot->sourceFrameAt(f) * nested->fpsValue() / s.fpsValue() + 1e-6));
+            inner[size_t(f - a)] = nf;
+            if (f == a || nf < lo) lo = nf;
+            if (f == a || nf > hi) hi = nf;
+        }
+        Spans there;
+        trimmedSpans(p, *nested, target, angle, depth + 1, lo, hi + 1, there);
+        if (there.empty()) continue;
+        for (FrameTime f = a; f < b; ++f) {
+            const FrameTime nf = inner[size_t(f - a)];
+            const auto it = std::upper_bound(there.begin(), there.end(), nf, [](FrameTime v, const auto& sp) { return v < sp.second; });
+            if (it != there.end() && it->first <= nf) add(f, f + 1);
+        }
+    }
+}
+
+}  // namespace
+
 bool trimsInside(const Project& p, const Sequence& s, const Clip& c, const std::string& target) {
     if (c.isGenerator() || hasOwnTrim(c, target) || c.duration <= 0) return false;
-    for (int k = 0; k < 9; ++k) {
-        const FrameTime t = c.start + std::min<FrameTime>(c.duration - 1, FrameTime(double(k) * double(c.duration) / 9));
-        // (a trim from another sequence than this one at a frame this clip is the shot at)
-        const ShotTrim st = trimFor(p, s, t, target);
-        if (st.in != &s && st.trim && trimShot(s, t) == &c) return true;
-    }
-    return false;
+    // (a trim made inside it at any frame this clip is the shot at)
+    Spans spans;
+    trimmedSpans(p, s, target, -1, 0, c.start, c.start + c.duration, spans, &c);
+    return !spans.empty();
 }
 
 void rollOffPq(Image& img, double fromNits, double toNits) {
@@ -428,9 +482,17 @@ Result copyTrim(Sequence& s, Id from, const std::vector<Id>& to, const std::stri
     if (!src) return Result::fail("No such clip");
     const auto trim = src->trims.find(target);
     const std::optional<Effect> copied = trim != src->trims.end() ? std::optional<Effect>(trim->second) : std::nullopt;
+    std::vector<Id> others;
+    for (Id id : to)
+        if (id != from) others.push_back(id);
+    return putTrim(s, others, target, copied ? &*copied : nullptr);
+}
+
+Result putTrim(Sequence& s, const std::vector<Id>& to, const std::string& target, const Effect* trim) {
+    if (!findTrimTarget(s, target)) return Result::fail("No trim target " + target);
+    const std::optional<Effect> copied = trim ? std::optional<Effect>(*trim) : std::nullopt;
     Result res;
     for (Id id : to) {
-        if (id == from) continue;
         const auto loc = locate(s, id);
         if (!loc || loc->track.kind != TrackKind::Video) continue;
         Track* t = trackAt(s, loc->track);

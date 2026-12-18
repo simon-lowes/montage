@@ -58,7 +58,7 @@ struct ShotTrim {
 };
 ShotTrim trimFor(const Project& p, const Sequence& s, FrameTime t, const std::string& target);
 // Whether a clip (a nested sequence or multicam clip with no trim of its own) shows trims made inside it for a target:
-// trimFor finds one there at any of nine frames across it.
+// trimFor finds one made (not a neutral one) at any frame where the clip is the shot.
 bool trimsInside(const Project& p, const Sequence& s, const Clip& c, const std::string& target);
 // The program frame at t, in the sequence's space (premultiplied), as `target` shows it: in its space and trimmed (by
 // trimFor's trim). A sequence graded scene-referred gives its frame in the light it is composited in (`from`): that
@@ -92,6 +92,8 @@ Result setTrim(Sequence& s, Id clip, const std::string& target, const std::map<s
 Result resetTrims(Sequence& s, const std::vector<Id>& clips, const std::string& target);
 // A clip's trim for a target on other picture clips (in place of theirs).
 Result copyTrim(Sequence& s, Id from, const std::vector<Id>& to, const std::string& target);
+// A trim (null: none) for a target on picture clips, in place of theirs (one made in another sequence, say).
+Result putTrim(Sequence& s, const std::vector<Id>& to, const std::string& target, const Effect* trim);
 }  // namespace edit
 
 }  // namespace montage

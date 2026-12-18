@@ -1,7 +1,9 @@
 // Montage — the Trims panel: the sequence's trim targets (render/TrimPasses.h),
 // the one the Program monitor and reference output show, and the shot at the playhead's trim for it (lift, gamma,
 // gain, saturation, highlight roll-off, mid-tone detail, the shot's peak; a control with keyframes is set at the
-// playhead). Copy puts the shot's trim on the selected clips; Analyse Trims works out a starting trim for every shot
+// playhead). A nested sequence's clip with no trim of its own shows the trim made inside it on the shot there, and its
+// edits, Reset and Copy are of that trim, where it was made (the nested sequence's shot), as the picture shows it.
+// Copy puts the shot's trim on the selected clips; Analyse Trims works out a starting trim for every shot
 // that has none (render/AutoTrims.h); Master Beside splits the Program monitor between the master and the target;
 // Queue Passes renders every target into a folder.
 #pragma once
@@ -35,8 +37,18 @@ public:
     bool setControl(const QString& name, double value);
     bool resetShot();
     bool copyToSelection();
-    // The shot being trimmed (0: none at the playhead).
+    // The shot at the playhead (0: none).
     Id shot() const;
+    // The trim the controls edit for the target shown: the shot's own, or, for a nested sequence's clip with none of
+    // its own, the one made inside it that the picture shows (`sequence` the nested sequence, `clip` its shot there,
+    // `at` the frame there). `clip` 0: none (no shot, or the master shown).
+    struct Trimmed {
+        Id sequence = 0;
+        Id clip = 0;
+        FrameTime at = 0;
+        bool inside = false;
+    };
+    Trimmed trimmed() const;
     void refresh();
     void refreshShot();  // the shot at the playhead and its controls
     bool masterBeside() const;
