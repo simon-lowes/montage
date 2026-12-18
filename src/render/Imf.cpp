@@ -1261,12 +1261,17 @@ bool exportImf(const Project& p, const Sequence& s, const ImfSettings& settings,
         if (bits != 10 && bits != 12) return fail("IMF pictures here are 10 or 12 bits");
         htj2k = !proresApp && (supplemental ? old.rsiz == kHtj2kRsiz : settings.htj2k);
         // (an earlier HTJ2K package: lossless when its pictures are coded with the reversible wavelet)
-        auto oldReversible = [&] {
+        // (its first picture unread, whether it is lossless is unknown: refused rather than guessed lossy)
+        int oldReversible = -1;  // 1 lossless, 0 lossy, -1 unread
+        if (supplemental && htj2k) {
             std::vector<uint8_t> cs;
             const dcp::ImfTrackReader* f = oldPicture->resources.empty() ? nullptr : oldFiles.get(oldPicture->resources.front().trackFile);
-            return f && f->frame(oldPicture->resources.front().entry, cs) && j2kReversible(cs.data(), cs.size());
-        };
-        lossless = !proresApp && (supplemental ? (htj2k ? oldReversible() : (old.rsiz & 0xff00) >= 0x0700) : settings.lossless);
+            if (f && f->frame(oldPicture->resources.front().entry, cs)) oldReversible = j2kWavelet(cs.data(), cs.size());
+            if (oldReversible < 0)
+                return fail("The earlier package's first picture cannot be read (not in it or the packages beside it, or not a codestream), so "
+                            "whether it is lossless is unknown: give the package with its picture track files");
+        }
+        lossless = !proresApp && (supplemental ? (htj2k ? oldReversible == 1 : (old.rsiz & 0xff00) >= 0x0700) : settings.lossless);
         if (!proresApp && !lossless && !supplemental && !(settings.megabitsPerSecond >= 20)) return fail("A lossy master needs at least 20 Mbit/s");
         if (htj2k && !htj2kAvailable()) return fail("This build of Montage has no HTJ2K encoder");
     }
@@ -3604,6 +3609,8 @@ std::vector<std::string> verifyImf(const std::string& folderPath, const std::fun
                              (h.rsiz == kHtj2kRsiz ? !(h.pcap & 0x00020000)  // (HTJ2K: its CAP marker names Part 15)
                                                    : (h.rsiz & 0xff00) < 0x0400 || (h.rsiz & 0xff00) > 0x0900))
                         issue(QStringLiteral("%1 is not in a JPEG 2000 IMF profile").arg(name));
+                    else if (h.rsiz == kHtj2kRsiz && j2kWavelet(tr.firstPacket.data(), tr.firstPacket.size()) < 0)
+                        issue(QStringLiteral("%1's first codestream has no coding style that can be read").arg(name));
                     else if (h.rsiz == kHtj2kRsiz && (h.ccap.empty() || bool(h.ccap.front() & 0x0020) == j2kReversible(tr.firstPacket.data(), tr.firstPacket.size())))
                         // (Part 15's Ccap: bit 5, HTIRV, set for the irreversible wavelet and only for it)
                         issue(QStringLiteral("%1's CAP marker says the %2 wavelet; its coding uses the other").arg(name, h.ccap.empty() || !(h.ccap.front() & 0x0020) ? "reversible" : "irreversible"));

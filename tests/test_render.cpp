@@ -12868,6 +12868,30 @@ colorspaces:
             const QByteArray head = mxf.read(65536);
             QVERIFY(head.contains(QByteArray::fromHex("060e2b340101010e040106030f000000")));  // (the primer's J2KExtendedCapabilities)
             QVERIFY(head.contains(QByteArray::fromHex("060e2b340401010d0401020203010801")));  // HTJ2KPictureCodingSchemeGeneric
+            mxf.close();
+            // A copy whose first picture's coding style cannot be read (its wavelet byte neither 5-3 nor 9-7): the check
+            // says so, and a supplemental of it is refused instead of being made lossy for a lossless master.
+            {
+                const QString broken = dir.filePath("alone/HT broken");  // (a folder of its own: the original is not beside it)
+                QVERIFY(QDir().mkpath(broken));
+                for (const QString& f : hto.entryList(QDir::Files)) QVERIFY(QFile::copy(hto.filePath(f), QDir(broken).filePath(f)));
+                QFile v(QDir(broken).filePath(hto.entryList({"VIDEO_*.mxf"}).value(0)));
+                QVERIFY(v.open(QIODevice::ReadWrite));
+                QByteArray bytes = v.readAll();
+                const qsizetype soc = bytes.indexOf(QByteArray::fromHex("ff4fff51"));
+                const qsizetype cod = soc < 0 ? -1 : bytes.indexOf(QByteArray::fromHex("ff52"), soc);
+                QVERIFY(cod > 0 && quint8(bytes[cod + 13]) == 1);
+                bytes[cod + 13] = char(7);
+                QVERIFY(v.seek(0) && v.write(bytes) == bytes.size());
+                v.close();
+                issues = verifyImf(broken.toStdString());
+                QVERIFY(std::any_of(issues.begin(), issues.end(), [](const std::string& i) { return i.find("no coding style") != std::string::npos; }));
+                ImfSettings sup = ht;
+                sup.title = "HT supplemental";
+                sup.supplementOf = broken.toStdString();
+                QVERIFY(!exportImf(p, s, sup, dir.filePath("alone").toStdString(), nullptr, {}, &err));
+                QVERIFY2(err.find("lossless") != std::string::npos, err.c_str());
+            }
             // (lossy HTJ2K, with rate control: exportsImfLossyHtj2k)
         }
         // Refused: an unknown colour, a frame rate Application #2E does not take, a picture larger than 8192 x 6224 (4096 x
@@ -13302,6 +13326,12 @@ colorspaces:
             int w = 0, h = 0, comps = 0, bits = 0;
             QVERIFY(decodeJpeg2000(cs.data(), cs.size(), back, w, h, comps, bits));
             for (size_t i = 0; i < back.size(); i += 997) QVERIFY(std::abs(int(back[i]) - 500) <= 1);
+            // A rate nothing fits in: the search stops at the coarsest step (not coding it again and again), goes
+            // coarser, and refuses.
+            float fresh = 0;
+            int passes = 0;
+            QVERIFY(!encodeHtj2k(grey.data(), 1920, 1080, 10, cs, &err, 1, &fresh, &passes) && err.find("does not fit") != std::string::npos);
+            QVERIFY2(passes > 0 && passes <= 12, qPrintable(QString::number(passes)));
         }
     }
 
