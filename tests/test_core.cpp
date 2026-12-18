@@ -16681,6 +16681,12 @@ private slots:
         const QJsonObject root = QJsonDocument::fromJson(QByteArray::fromStdString(otio)).object();
         ImportResult r = importOtio(p, otio);
         QVERIFY2(r.ok, r.error.c_str());
+        // (the expressions it brings are told of, as a file from elsewhere may hold them)
+        if (lua) {
+            QVERIFY(std::any_of(r.warnings.begin(), r.warnings.end(), [](const std::string& w) {
+                return w.find("2 settings come with an expression") != std::string::npos && w.find("Inspector") != std::string::npos;
+            }));
+        }
         const Sequence& back = *p.findSequence(r.sequence);
         const Clip& bv = back.videoTracks.at(0).clips.at(0);
         const Clip& ba = back.audioTracks.at(0).clips.at(0);

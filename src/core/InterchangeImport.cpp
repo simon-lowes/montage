@@ -211,6 +211,7 @@ struct OtioReader {
     std::map<QString, Id> made;                          // key -> its media item
     std::set<QString> making;
     ImportResult nested;  // what nested builds found
+    int expressions = 0;  // settings that came with an expression (Lua run in the sandbox: told, not run unseen)
 
     static QString keyOf(const QJsonObject& stack) {
         const QJsonObject own = stack.value("metadata").toObject().value("montage").toObject();
@@ -307,6 +308,7 @@ struct OtioReader {
             Effect e;
             if (!effectFromJsonString(QJsonDocument(own.value("effect").toObject()).toJson(QJsonDocument::Compact).toStdString(), e)) continue;
             e.id = p.newId();
+            for (const auto& [name, q] : e.params) expressions += q.expr.empty() ? 0 : 1;
             if (slot == "transform") clip.motion = e;
             else if (slot == "volume") clip.audio = e;
             else if (slot == "time") clip.timing = e, timed = true;
@@ -556,6 +558,10 @@ ImportResult importOtio(Project& p, const std::string& json, const MediaProber& 
     }
     for (const auto& mv : stack.value("markers").toArray()) b.sequence().markers.push_back(otioMarker(mv.toObject(), rate));
     for (const std::string& w : r.nested.warnings) b.warn(w);
+    if (r.expressions > 0)
+        b.warn(std::to_string(r.expressions) + (r.expressions == 1 ? " setting comes" : " settings come") +
+               " with an expression from the file: short Lua formulas, run in Montage's sandbox (no files, programs or network; "
+               "each stopped if it runs too long). Check them in the Inspector before rendering a file you did not make");
     ImportResult result = b.finish();
     result.clips += r.nested.clips;
     result.offline.insert(result.offline.end(), r.nested.offline.begin(), r.nested.offline.end());
