@@ -11167,8 +11167,19 @@ void McpServer::Impl::addTools() {
                 field("originating_system", ebuMeta.originatingSystem);
                 field("aspect_ratio", ebuMeta.aspectRatio);
                 field("active_format", ebuMeta.activeFormat);
-                ebuMeta.topBarEnd = e.value("top_bar_end").toInt(-1), ebuMeta.bottomBarStart = e.value("bottom_bar_start").toInt(-1);
-                ebuMeta.leftBarEnd = e.value("left_bar_end").toInt(-1), ebuMeta.rightBarStart = e.value("right_bar_start").toInt(-1);
+                // (each bar a line or pixel of the picture, from 0: a negative, a fraction or text is refused, not left out)
+                auto bar = [&](const char* key, int size, const char* unit) {
+                    if (!e.contains(key)) return -1;
+                    const QJsonValue v = e.value(key);
+                    if (!wholeJsonNumber(v) || v.toDouble() < 0 || v.toDouble() >= size)
+                        throw ArgError{QStringLiteral("\"%1\" is a %2 of the picture, 0 to %3").arg(QLatin1String(key), QLatin1String(unit)).arg(size - 1)};
+                    return int(v.toDouble());
+                };
+                ebuMeta.topBarEnd = bar("top_bar_end", s.height, "line"), ebuMeta.bottomBarStart = bar("bottom_bar_start", s.height, "line");
+                ebuMeta.leftBarEnd = bar("left_bar_end", s.width, "pixel"), ebuMeta.rightBarStart = bar("right_bar_start", s.width, "pixel");
+                if ((ebuMeta.bottomBarStart >= 0 && ebuMeta.bottomBarStart <= ebuMeta.topBarEnd) ||
+                    (ebuMeta.rightBarStart >= 0 && ebuMeta.rightBarStart <= ebuMeta.leftBarEnd))
+                    throw ArgError{"Bar data: the bottom (or right) bar starts after the top (or left) one ends"};
                 if ((ebuMeta.topBarEnd >= 0 || ebuMeta.bottomBarStart >= 0) && (ebuMeta.leftBarEnd >= 0 || ebuMeta.rightBarStart >= 0))
                     throw ArgError{"Bar data is top and bottom bars or left and right ones, not both"};
                 // (bar data in pairs, each a line or pixel from 0; an aspect ratio of two whole numbers; an AFD code of

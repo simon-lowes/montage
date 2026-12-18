@@ -46926,7 +46926,11 @@ private slots:
             // digits, bar data in pairs; given so, written.
             for (const QJsonObject& bad : {QJsonObject{{"aspect_ratio", "wide"}}, QJsonObject{{"aspect_ratio", "16:0"}},
                                            QJsonObject{{"active_format", "8"}}, QJsonObject{{"active_format", "10102"}},
-                                           QJsonObject{{"top_bar_end", 60}}, QJsonObject{{"right_bar_start", 1800}}})
+                                           QJsonObject{{"top_bar_end", 60}}, QJsonObject{{"right_bar_start", 1800}},
+                                           // (a bar is a whole line or pixel of the picture, the second after the first)
+                                           QJsonObject{{"top_bar_end", -5}, {"bottom_bar_start", -3}}, QJsonObject{{"top_bar_end", "60"}, {"bottom_bar_start", 1019}},
+                                           QJsonObject{{"top_bar_end", 60.5}, {"bottom_bar_start", 1019}}, QJsonObject{{"top_bar_end", 600}, {"bottom_bar_start", 500}},
+                                           QJsonObject{{"top_bar_end", 60}, {"bottom_bar_start", 5000}}, QJsonObject{{"left_bar_end", 240}, {"right_bar_start", 240}}})
                 QVERIFY2(call({{"project", project}, {"export", ebu}, {"format", "ebu-tt-d"}, {"ebu_metadata", bad}}).value("isError").toBool(),
                          QJsonDocument(bad).toJson().constData());
             r = call({{"project", project}, {"export", ebu}, {"format", "ebu-tt-d"},
