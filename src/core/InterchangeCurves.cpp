@@ -8,15 +8,19 @@
 namespace montage {
 
 std::vector<std::pair<double, Interp>> curveKeys(const std::vector<const Param*>& params) {
-    std::vector<std::pair<double, Interp>> out;
+    // (every key in time order, then those at one time merged: sorted once, not searched for each key)
+    std::vector<std::pair<double, Interp>> all, out;
     for (const Param* q : params)
         if (q)
-            for (const Keyframe& k : q->keys) {
-                auto it = std::find_if(out.begin(), out.end(), [&](const auto& x) { return std::fabs(x.first - k.time()) < 1e-9; });
-                if (it == out.end()) out.emplace_back(k.time(), k.interp);
-                else if (it->second != k.interp) it->second = Interp::Linear;
-            }
-    std::sort(out.begin(), out.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+            for (const Keyframe& k : q->keys) all.emplace_back(k.time(), k.interp);
+    std::stable_sort(all.begin(), all.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    for (const auto& k : all) {
+        if (!out.empty() && std::fabs(k.first - out.back().first) < 1e-9) {
+            if (out.back().second != k.second) out.back().second = Interp::Linear;
+        } else {
+            out.push_back(k);
+        }
+    }
     return out;
 }
 

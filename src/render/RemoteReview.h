@@ -153,6 +153,23 @@ struct ReviewStats {
     };
     std::vector<Bridge> bridges;
     int bridgeThreads = 0;
+    // A browser review's viewers, each with what their page shows: the live picture (following), or a frame it holds,
+    // or nothing for now (its page hidden or the picture scrolled out of view). A player without the review's page
+    // (another WHEP player) follows.
+    struct Watcher {
+        std::string id;            // who they are in this list (not their session's)
+        std::string name;          // the name they gave
+        bool following = true;
+        std::string notFollowing;  // "held" (a frame), "hidden" (the page), "scrolled" (the picture out of view)
+        int64_t heldFrame = -1;    // the sequence frame held (-1 none)
+        std::string heldTimecode;
+        double notFollowingFor = 0;  // seconds
+        std::string codec;         // "h264", "av1", "vp9", "hevc"
+        bool hdr = false;
+        int width = 0, height = 0;  // the size they are sent now
+        bool page = false;          // on the review's page (else another player)
+    };
+    std::vector<Watcher> watchers;
 };
 
 // Where a reviewer in a browser points, in 0..1 of the picture.
@@ -175,6 +192,12 @@ public:
     virtual std::vector<RemoteMarker> takeMarkers() = 0;
     // The reviewers pointing at the picture now.
     virtual std::vector<ReviewPointer> pointers() const { return {}; }
+    // Brings a viewer who does not follow the live picture (ReviewStats::Watcher::id; "" every one) back to it: their
+    // page shows the live picture again, keeping any note they are writing on its frame. How many were told.
+    virtual int bringBack(const std::string& viewer = {}) {
+        (void)viewer;
+        return 0;
+    }
 };
 
 class StreamBackend : public ReviewBackend {

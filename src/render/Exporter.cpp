@@ -1,5 +1,7 @@
 #include "Exporter.h"
 #include "TrimPasses.h"
+#include "core/StageTimes.h"
+#include "render/FrameSpread.h"
 #include "media/SpatialAudio.h"
 #include "media/FieldRecorder.h"
 #include "render/SpatialVideo.h"
@@ -439,6 +441,7 @@ int drain(Output& o, AVCodecContext* ctx, AVStream* st) {
         if (st == o.vst && o.videoPacket && !o.videoPacket(o.pkt)) return AVERROR(EINVAL);
         av_packet_rescale_ts(o.pkt, ctx->time_base, st->time_base);
         o.pkt->stream_index = st->index;
+        const stages::Scope writing("write");
         rc = av_interleaved_write_frame(o.oc, o.pkt);
         if (rc < 0) return rc;
     }
@@ -1259,6 +1262,12 @@ bool exportImpl(const Project& p, const Sequence& seq, const ExportSettings& s, 
         // (Valgrind shows it at 320 x 180, not at 184 or 1080), so the same export came out different each time.
         if (c == "cfhd" && H % 8 != 0)
             return fail("CineForm needs a height divisible by 8 (1080, 720, 2160...): set the export size to one");
+        if (c == "libvvenc") {
+            // (another codec's speed name, a project's x264 "veryfast" kept on a codec change, is told as such)
+            static const char* const speeds[] = {"faster", "fast", "medium", "slow", "slower"};
+            if (!s.preset.empty() && std::none_of(std::begin(speeds), std::end(speeds), [&](const char* n) { return s.preset == n; }))
+                return fail("VVenC's speed is faster, fast, medium, slow or slower, not \"" + s.preset + "\"");
+        }
         const AVCodec* codec = avcodec_find_encoder_by_name(c.c_str());
         if (!codec) return fail(c == "libvvenc" ? vvcEncoderReason() : "Video encoder not available: " + c);
         o.vst = avformat_new_stream(o.oc, nullptr);
@@ -2513,7 +2522,10 @@ bool exportImpl(const Project& p, const Sequence& seq, const ExportSettings& s, 
             if (trim) applyTrimPass(img, from, on, at, *trim, sceneLight, true);
             if (!burnDelivered) burn(img);
         }
-        convertColor(img, frameSpace, outSpace, peakNits);
+        {
+            const stages::Scope stage("colour");
+            convertColor(img, frameSpace, outSpace, peakNits);
+        }
         return img;
     };
     // Interlaced at the programme's rate: each picture's second field (programmeFrame's `secondField`) at its own moment.
@@ -2671,6 +2683,12 @@ bool exportImpl(const Project& p, const Sequence& seq, const ExportSettings& s, 
             };
         }
     }
+    // On several GPUs (render/FrameSpread.h): the programme's frames made on each at once, ahead of the encoder, taken
+    // in order; where frames are copied from the source rather than made, or made from others (a conversion), one at a
+    // time as before.
+    std::unique_ptr<FrameSpread> spread;
+    if (const int devices = exportDevices(ro.gpu); devices > 1 && wantVideo && !conv.active() && !longGop && !smart)
+        spread = std::make_unique<FrameSpread>(din, dout, devices, [&](FrameTime f) { return programmeFrame(f); });
     // Pulldown's second fields: the frame they come from, in the encoder's format.
     AVFrame* secondField = nullptr;
     struct FreeFrame {
@@ -2692,7 +2710,11 @@ bool exportImpl(const Project& p, const Sequence& seq, const ExportSettings& s, 
         } else if (wantVideo && smart && smart->copy(f, in, o.oc)) {
             // copied from the source
         } else if (wantVideo) {
-            Image img = deliveredFrame(f);
+            Image img;
+            {
+                const stages::Scope stage("composite");  // (core/StageTimes.h: what the frame's render costs, beyond its own stages)
+                img = spread ? spread->take(f) : deliveredFrame(f);
+            }
             if (issues.incomplete) return fail(cancel && cancel->load() ? std::string("Export cancelled") : issues.reason());
             if (measure) meter.add(img, f, measured);
             if (jxlFrames) {
@@ -2769,6 +2791,7 @@ bool exportImpl(const Project& p, const Sequence& seq, const ExportSettings& s, 
                 if ((rc = avcodec_send_frame(o.vctx, o.vframe)) < 0) return fail("Video encoding failed: " + averr(rc));
                 if ((rc = drain(o, o.vctx, o.vst)) < 0) return fail("Writing video failed: " + videoError(o, rc));
             } else {
+            std::optional<stages::Scope> toEncoder(std::in_place, "colour");  // (to the encoder's format; then its coding)
             toRgba16(img, rgba16);
             // (render/ExportScaler: Compare Encode makes the sequence's chroma with the same scaler)
             o.sws = exportPictureScaler(o.sws, img.width, img.height, W, H, o.vctx->pix_fmt, o.vctx->chroma_sample_location,
@@ -2816,6 +2839,8 @@ bool exportImpl(const Project& p, const Sequence& seq, const ExportSettings& s, 
             o.vframe->pts = f - din;
             if (interlacedOut) o.vframe->flags |= AV_FRAME_FLAG_INTERLACED | (s.bottomFieldFirst ? 0 : AV_FRAME_FLAG_TOP_FIELD_FIRST);
             if (!attach608(f - din) || !attachRegions(f, f - din, &img)) return fail("Out of memory");
+            toEncoder.reset();
+            const stages::Scope coding("encode");
             if (longGop) {
                 if (!longGop->encode(o.vframe, f - din, &longGopError)) return fail(longGopError);
             } else {
@@ -2825,6 +2850,7 @@ bool exportImpl(const Project& p, const Sequence& seq, const ExportSettings& s, 
             }
         }
         if (wantAudio) {
+            const stages::Scope stage("audio");
             int64_t target = audioUntil(f) + limiterDelay;
             int n = int(target - audioCursor);
             if (n > 0) {
@@ -3299,6 +3325,9 @@ bool checkBroadcastDelivery(const Sequence& seq, const ExportSettings& s, std::s
     };
     const std::string& d = s.mxfDelivery;
     if (d != "rdd9" && d != "as11-dpp" && d != "as11-x2" && d != "as11-x8") return fail("Unknown broadcast MXF delivery \"" + d + "\"");
+    // (HD 1080i is top field first in all of them: the UK DPP always codes fields, the others when asked to or by pulldown)
+    if (s.bottomFieldFirst && (d == "as11-dpp" || s.interlaced || s.rateChange == "pulldown"))
+        return fail("RDD 9 and AS-11 deliveries are top field first: turn off bottom field first");
     if (!broadcastMxfAvailable()) return fail("This build of Montage cannot write broadcast MXF (it has no bmx)");
     if (lowered(std::filesystem::path(s.path).extension().string()) != ".mxf") return fail("Broadcast MXF deliveries are .mxf files");
     const bool mpeg2 = d == "rdd9" || d == "as11-x8";

@@ -15,7 +15,9 @@
  * Test Probe also has on-screen controls (drawn with the Draw Suite): a red square of 20 screen pixels round Centre
  * with a yellow cross through it; a press within the square and a drag move Centre. With MONTAGE_TEST_OFX_GL defined,
  * Test Invert also renders with OpenGL (the same formula in a shader) and has OpenGL on-screen controls: a green
- * square from canonical (100, 100) to (200, 200); Test Dissolve renders with OpenGL too.
+ * square from canonical (100, 100) to (200, 200); Test Dissolve renders with OpenGL too. With MONTAGE_TEST_OFX_CL defined
+ * as well, Test Invert also renders with OpenCL (OpenCL Buffers render) when the host asks it to; asked to fail
+ * (test_fault.h, call "clrender"), it refuses that render with kOfxStatGPURenderFailed.
  * With MONTAGE_TEST_OFX_CRASH defined it instead crashes while describing itself, for the scanner's blocklist.
  * With MONTAGE_TEST_OFX_SECOND defined it is a second binary of the same plug-ins under ids of their own
  * ("org.montage.test.second.invert" and so on), whose load action misbehaves on request (test_fault.h, call "load"),
@@ -43,6 +45,7 @@
 #include "ofxProperty.h"
 #ifdef MONTAGE_TEST_OFX_GL
 #include "ofxGPURender.h"
+#include <stdint.h>
 #ifdef _WIN32
 #include <GL/gl.h>
 #else
@@ -196,6 +199,34 @@ static float* pixel(const View* v, int x, int y) {
     return (float*)((char*)v->data + (ptrdiff_t)(y - v->y1) * v->rowBytes) + (x - v->x1) * 4;
 }
 
+/* Test Invert's formula, from `s` into `o` over `window`. */
+static void invertPixels(OfxImageEffectHandle effect, OfxTime time, const int window[4], const View* s, const View* o) {
+    double amount = 1, tint[3] = {1, 1, 1};
+    int mode = 0;
+    OfxParamSetHandle params;
+    OfxParamHandle h;
+    gEffect->getParamSet(effect, &params);
+    gParam->paramGetHandle(params, "amount", &h, NULL);
+    gParam->paramGetValueAtTime(h, time, &amount);
+    gParam->paramGetHandle(params, "mode", &h, NULL);
+    gParam->paramGetValueAtTime(h, time, &mode);
+    gParam->paramGetHandle(params, "tint", &h, NULL);
+    gParam->paramGetValueAtTime(h, time, &tint[0], &tint[1], &tint[2]);
+    for (int y = window[1]; y < window[3]; ++y)
+        for (int x = window[0]; x < window[2]; ++x) {
+            const float* sp = pixel(s, x, y);
+            float* op = pixel(o, x, y);
+            /* (rows count from the bottom: the lower half is the rows below the middle of the output) */
+            const int pass = mode == 1 || (mode == 2 && 2 * (y - o->y1) < o->y2 - o->y1);
+            for (int c = 0; c < 3; ++c) {
+                const float inv = sp[3] - sp[c];
+                float v = pass ? sp[c] : (float)(sp[c] + (inv - sp[c]) * amount);
+                op[c] = pass ? v : (float)(v * tint[c]);
+            }
+            op[3] = sp[3];
+        }
+}
+
 static OfxStatus render(OfxImageEffectHandle effect, OfxPropertySetHandle in, int invert) {
     OfxTime time;
     int window[4];
@@ -213,43 +244,22 @@ static OfxStatus render(OfxImageEffectHandle effect, OfxPropertySetHandle in, in
     View o = {0}, s = {0}, b = {0}, a = {0};  /* (the two beside it are used by the temporal average only) */
     viewOf(outImg, &o);
     viewOf(srcImg, &s);
-    double amount = 1, tint[3] = {1, 1, 1};
-    int mode = 0;
     if (invert) {
-        OfxParamSetHandle params;
-        OfxParamHandle h;
-        gEffect->getParamSet(effect, &params);
-        gParam->paramGetHandle(params, "amount", &h, NULL);
-        gParam->paramGetValueAtTime(h, time, &amount);
-        gParam->paramGetHandle(params, "mode", &h, NULL);
-        gParam->paramGetValueAtTime(h, time, &mode);
-        gParam->paramGetHandle(params, "tint", &h, NULL);
-        gParam->paramGetValueAtTime(h, time, &tint[0], &tint[1], &tint[2]);
+        invertPixels(effect, time, window, &s, &o);
     } else {
         gEffect->clipGetImage(source, time - 1, NULL, &before);
         gEffect->clipGetImage(source, time + 1, NULL, &after);
         viewOf(before, &b);
         viewOf(after, &a);
-    }
-    for (int y = window[1]; y < window[3]; ++y)
-        for (int x = window[0]; x < window[2]; ++x) {
-            const float* sp = pixel(&s, x, y);
-            float* op = pixel(&o, x, y);
-            if (!invert) {
+        for (int y = window[1]; y < window[3]; ++y)
+            for (int x = window[0]; x < window[2]; ++x) {
+                const float* sp = pixel(&s, x, y);
                 const float* bp = pixel(&b, x, y);
                 const float* ap = pixel(&a, x, y);
+                float* op = pixel(&o, x, y);
                 for (int c = 0; c < 4; ++c) op[c] = (bp[c] + sp[c] + ap[c]) / 3.0f;
-                continue;
             }
-            /* (rows count from the bottom: the lower half is the rows below the middle of the output) */
-            const int pass = mode == 1 || (mode == 2 && 2 * (y - o.y1) < o.y2 - o.y1);
-            for (int c = 0; c < 3; ++c) {
-                const float inv = sp[3] - sp[c];
-                float v = pass ? sp[c] : (float)(sp[c] + (inv - sp[c]) * amount);
-                op[c] = pass ? v : (float)(v * tint[c]);
-            }
-            op[3] = sp[3];
-        }
+    }
     if (before) gEffect->clipReleaseImage(before);
     if (after) gEffect->clipReleaseImage(after);
     gEffect->clipReleaseImage(srcImg);
@@ -390,6 +400,9 @@ static OfxStatus glDetached(void);
 static OfxStatus renderInvertGl(OfxImageEffectHandle effect, OfxPropertySetHandle in);
 static OfxStatus invertOverlay(const char* action, const void* handle, OfxPropertySetHandle in, OfxPropertySetHandle out);
 #endif
+#ifdef MONTAGE_TEST_OFX_CL
+static OfxStatus renderInvertCl(OfxImageEffectHandle effect, OfxPropertySetHandle in);
+#endif
 
 static OfxStatus mainInvert(const char* action, const void* handle, OfxPropertySetHandle in, OfxPropertySetHandle out) {
     (void)out;
@@ -401,6 +414,9 @@ static OfxStatus mainInvert(const char* action, const void* handle, OfxPropertyS
         const OfxStatus st = describe(effect, "Test Invert", 0);
         gEffect->getPropertySet(effect, &props);
         gProp->propSetString(props, kOfxImageEffectPropOpenGLRenderSupported, 0, "true");
+#ifdef MONTAGE_TEST_OFX_CL
+        gProp->propSetString(props, kOfxImageEffectPropOpenCLRenderSupported, 0, "true");
+#endif
         gProp->propSetPointer(props, kOfxImageEffectPluginPropOverlayInteractV1, 0, (void*)invertOverlay);
         return st;
     }
@@ -416,6 +432,15 @@ static OfxStatus mainInvert(const char* action, const void* handle, OfxPropertyS
             if (montage_test_fault_fails("glrender")) return kOfxStatGLOutOfMemory;
             return renderInvertGl(effect, in);
         }
+#ifdef MONTAGE_TEST_OFX_CL
+        enabled = 0;
+        gProp->propGetInt(in, kOfxImageEffectPropOpenCLEnabled, 0, &enabled);
+        if (enabled) {
+            /* (the OpenCL render alone is refused: the host renders it on the CPU instead) */
+            if (montage_test_fault_fails("clrender")) return kOfxStatGPURenderFailed;
+            return renderInvertCl(effect, in);
+        }
+#endif
     }
 #endif
     if (!strcmp(action, kOfxActionDescribe)) return describe(effect, "Test Invert", 0);
@@ -968,6 +993,55 @@ static OfxStatus invertOverlay(const char* action, const void* handle, OfxProper
     glVertex2d(100, 100), glVertex2d(200, 100), glVertex2d(200, 200), glVertex2d(100, 200);
     glEnd();
     return kOfxStatOK;
+}
+#endif
+
+#ifdef MONTAGE_TEST_OFX_CL
+/* Test Invert's OpenCL Buffers render, through the OpenCL library the host uses (MONTAGE_OPENCL_LIBRARY, else the
+ * system's): the source's buffer read from the device, the same formula, the output's buffer written, on the queue
+ * the host gave. */
+typedef int32_t (*ClEnqueueReadBuffer)(void*, void*, uint32_t, size_t, size_t, void*, uint32_t, const void*, void**);
+typedef int32_t (*ClEnqueueWriteBuffer)(void*, void*, uint32_t, size_t, size_t, const void*, uint32_t, const void*, void**);
+
+static OfxStatus renderInvertCl(OfxImageEffectHandle effect, OfxPropertySetHandle in) {
+    const char* path = getenv("MONTAGE_OPENCL_LIBRARY");
+    void* lib = dlopen(path && *path ? path : "libOpenCL.so.1", RTLD_NOW | RTLD_LOCAL);
+    if (!lib) return kOfxStatGPURenderFailed;
+    ClEnqueueReadBuffer readBuffer = (ClEnqueueReadBuffer)dlsym(lib, "clEnqueueReadBuffer");
+    ClEnqueueWriteBuffer writeBuffer = (ClEnqueueWriteBuffer)dlsym(lib, "clEnqueueWriteBuffer");
+    void* queue = NULL;
+    gProp->propGetPointer(in, kOfxImageEffectPropOpenCLCommandQueue, 0, &queue);
+    OfxStatus st = kOfxStatGPURenderFailed;
+    OfxTime time;
+    int window[4];
+    gProp->propGetDouble(in, kOfxPropTime, 0, &time);
+    gProp->propGetIntN(in, kOfxImageEffectPropRenderWindow, 4, window);
+    OfxImageClipHandle source, output;
+    gEffect->clipGetHandle(effect, kOfxImageEffectSimpleSourceClipName, &source, NULL);
+    gEffect->clipGetHandle(effect, kOfxImageEffectOutputClipName, &output, NULL);
+    OfxPropertySetHandle outImg = NULL, srcImg = NULL;
+    View o = {0}, s = {0};
+    if (readBuffer && writeBuffer && queue && gEffect->clipGetImage(output, time, NULL, &outImg) == kOfxStatOK &&
+        gEffect->clipGetImage(source, time, NULL, &srcImg) == kOfxStatOK && viewOf(outImg, &o) && viewOf(srcImg, &s)) {
+        /* (the buffers, cl_mem, stand where a picture in memory would: copied here, worked on, written back) */
+        const size_t srcBytes = (size_t)(s.y2 - s.y1) * (size_t)s.rowBytes, outBytes = (size_t)(o.y2 - o.y1) * (size_t)o.rowBytes;
+        void* const srcMem = s.data;
+        void* const outMem = o.data;
+        float* srcCopy = (float*)malloc(srcBytes);
+        float* outCopy = (float*)calloc(1, outBytes);
+        if (srcCopy && outCopy && readBuffer(queue, srcMem, 1, 0, srcBytes, srcCopy, 0, NULL, NULL) == 0) {
+            s.data = srcCopy;
+            o.data = outCopy;
+            invertPixels(effect, time, window, &s, &o);
+            if (writeBuffer(queue, outMem, 1, 0, outBytes, outCopy, 0, NULL, NULL) == 0) st = kOfxStatOK;
+        }
+        free(srcCopy);
+        free(outCopy);
+    }
+    if (srcImg) gEffect->clipReleaseImage(srcImg);
+    if (outImg) gEffect->clipReleaseImage(outImg);
+    dlclose(lib);
+    return st;
 }
 #endif
 

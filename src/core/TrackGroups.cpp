@@ -82,7 +82,7 @@ bool groupSwitchOn(const TrackGroup& g, const Track& t, GroupSwitch sw) {
 std::string groupFolderKey(TrackKind kind, const std::string& folder) { return (kind == TrackKind::Video ? "V/" : "A/") + folder; }
 
 Id trackGroupOf(const Sequence& s, const Track& t) {
-    if (t.group || t.folder.empty()) return t.group;
+    if (t.group || t.folder.empty() || t.outOfGroup) return t.group;
     const std::string key = groupFolderKey(t.kind, t.folder);
     for (const TrackGroup& g : s.trackGroups)
         if (std::find(g.folders.begin(), g.folders.end(), key) != g.folders.end()) return g.id;
@@ -232,6 +232,7 @@ Result createTrackGroup(Project& p, Sequence& s, const std::string& name, const 
         Track* t = trackAt(s, r);
         if (trackGroupOf(s, *t) != g.id) t->groupSwitches.clear();
         t->group = g.id;
+        t->outOfGroup = false;
     }
     Result r;
     r.created.push_back(g.id);
@@ -245,10 +246,21 @@ Result setTrackGroup(Sequence& s, const std::vector<TrackRef>& tracks, Id group)
     for (TrackRef r : tracks) {
         Track* t = trackAt(s, r);
         if (!t) return Result::fail("No such track");
-        if (t->group == group) continue;
+        const Id before = trackGroupOf(s, *t);
+        if (group) {
+            if (t->group == group) continue;
+            t->group = group;
+            t->outOfGroup = false;
+        } else {
+            // Out of its group: a track in a group of its own goes back to its folder's group, if that is another; one
+            // grouped through its folder (or whose folder's group is the one it leaves) is in none.
+            if (!before) continue;
+            t->group = 0;
+            t->outOfGroup = false;
+            if (trackGroupOf(s, *t) == before) t->outOfGroup = true;
+        }
         changed = true;
-        if (trackGroupOf(s, *t) != group) t->groupSwitches.clear();  // (its own settings were for the group it leaves)
-        t->group = group;
+        if (trackGroupOf(s, *t) != before) t->groupSwitches.clear();  // (its own settings were for the group it left)
     }
     return changed ? Result{} : Result::fail("");
 }
@@ -329,7 +341,12 @@ Result setGroupFolder(Sequence& s, Id group, TrackKind kind, const std::string& 
     if (there == in) return Result::fail("");
     // (a folder is in one group at a time)
     for (TrackGroup& other : s.trackGroups) std::erase(other.folders, key);
-    if (in) g->folders.push_back(key);
+    if (in) {
+        g->folders.push_back(key);
+        // (the whole folder: tracks taken out of a group before go in with it)
+        for (TrackRef r : allTracks(s))
+            if (Track* t = trackAt(s, r); t->kind == kind && t->folder == folder) t->outOfGroup = false;
+    }
     return {};
 }
 

@@ -2320,11 +2320,13 @@ private:
     // what the arcs carried from the layers they were authored in, weakest of all its opinions; then its children.
     void settle(Prim& start, const std::string& path, Prim& root, std::vector<std::string>& settling, std::set<std::string>& settled, int depth) {
         if (depth > kMaxDepth || settled.count(path)) return;
-        settled.insert(path);
         if (settling.size() >= kMaxClassChain) {
+            // (the class the chain reached past its limit is taken as it is; it and its children are settled still, when
+            // the stage's prims come to it with a shorter chain)
             note("Classes take opinions from classes more than " + std::to_string(kMaxClassChain) + " deep at " + path + ": not composed");
             return;
         }
+        settled.insert(path);
         settling.push_back(path);
         // (the prim found again by its path after each class is settled: settling one can add children to a prim
         // above this one, which moves this one in memory)

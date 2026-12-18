@@ -282,7 +282,10 @@ bool JxsvAssembler::add(const RtpPacket& p) {
         gap = 0;
         completed = finish();
     }
+    // (the rest of a frame let go at its marker, sent out of order: let go with it, not taken as a frame of its own)
+    if (!started_ && letGo_ && p.timestamp == letGoTimestamp_ && pictureField == letGoField_) return completed;
     if (!started_) {
+        letGo_ = false;
         started_ = true;
         timestamp_ = p.timestamp;
         field_ = pictureField;
@@ -290,10 +293,15 @@ bool JxsvAssembler::add(const RtpPacket& p) {
         frameLost_ = 0;
         bytes_ = 0;
         over_ = false;
+        unitCounts_.clear();
+        unitsWhole_ = 0;
+        slicesExpected_ = -1;
     }
     frameLost_ += gap;
     const uint32_t h = get32(p.payload);
     mode_ = (h >> 30) & 1;
+    // (out of order only in the slice mode, as RFC 9134 has it)
+    ordered_ = (h >> 31) || mode_ == 0;
     Part part;
     part.sep = int((h >> 11) & 0x7FF);
     part.p = int(h & 0x7FF);
@@ -307,12 +315,46 @@ bool JxsvAssembler::add(const RtpPacket& p) {
         std::vector<Part>().swap(parts_);
     }
     if (!over_) {
+        if (!ordered_) {
+            auto& [come, end] = unitCounts_[part.sep];
+            const bool was = end > 0 && come == end;
+            ++come;
+            if (part.last) end = part.p + 1;
+            if (!was && end > 0 && come == end) ++unitsWhole_;
+        }
         part.data.assign(p.payload + 4, p.payload + p.size);
         bytes_ += data;
         parts_.push_back(std::move(part));
     }
-    if (p.marker) completed = finish() || completed;
+    if (ordered_ ? p.marker : !over_ && outOfOrderWhole()) {
+        completed = finish() || completed;
+    } else if (over_ && p.marker) {
+        // A frame let go, sent out of order: none of it is kept to wait for, so its marker ends it (passed over) as
+        // in order; any of its packets still to come are let go too.
+        letGo_ = true, letGoTimestamp_ = timestamp_, letGoField_ = field_;
+        finish();
+    }
     return completed;
+}
+
+bool JxsvAssembler::outOfOrderWhole() {
+    const auto head = unitCounts_.find(0x7FF);
+    if (head == unitCounts_.end() || head->second.second == 0 || head->second.first != head->second.second) return false;
+    if (slicesExpected_ < 0) {
+        // (the header segment whole: its codestream header says how many slices the picture has)
+        std::vector<const Part*> hp;
+        for (const Part& q : parts_)
+            if (q.sep == 0x7FF) hp.push_back(&q);
+        std::sort(hp.begin(), hp.end(), [](const Part* a, const Part* b) { return a->p < b->p; });
+        std::vector<uint8_t> unit;
+        for (const Part* q : hp) unit.insert(unit.end(), q->data.begin(), q->data.end());
+        unit.push_back(0xFF), unit.push_back(0x20);  // (the first slice's marker, which ends the header as read)
+        const size_t boxes = boxBytes(unit.data(), unit.size());
+        JxsHeader jh;
+        if (!readJxsHeader(unit.data() + boxes, unit.size() - boxes, jh) || jh.sliceLines() <= 0) return false;
+        slicesExpected_ = (jh.height + jh.sliceLines() - 1) / jh.sliceLines();
+    }
+    return slicesExpected_ > 0 && unitsWhole_ >= slicesExpected_ + 1;
 }
 
 bool JxsvAssembler::finish() {
@@ -324,6 +366,12 @@ bool JxsvAssembler::finish() {
     bytes_ = 0;
     if (std::exchange(over_, false)) return ++passedOver_, false;
     if (parts.empty()) return false;
+    if (!ordered_)
+        // (sent in any order: put in the codestream's, the header segment first, then each slice, each by its P)
+        std::stable_sort(parts.begin(), parts.end(), [](const Part& a, const Part& b) {
+            const int ka = a.sep == 0x7FF ? -1 : a.sep, kb = b.sep == 0x7FF ? -1 : b.sep;
+            return ka != kb ? ka < kb : a.p < b.p;
+        });
     // A full packet's payload, as this frame has it: a whole frame sets it anew (one odd long packet does not stay
     // the measure of every frame after), a frame missing packets is placed by the last whole frame's.
     size_t frameUnit = 0;

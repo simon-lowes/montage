@@ -6,6 +6,7 @@
 #include "core/EditOps.h"
 #include "core/Model.h"
 #include "media/Image.h"
+#include "media/ValueMap.h"
 
 namespace montage {
 
@@ -18,6 +19,10 @@ enum class SphereView { Flat = 0, LittlePlanet = 1, Tunnel = 2 };
 // covers: 360 for the whole sphere, 180 for VR180 footage (the half in front; outside it the view is transparent).
 Image reframeEquirect(const Image& equirect, double yaw, double pitch, double roll, double fov, SphereView view, int w,
                       int h, double span = 360);
+// Values over the whole sphere (a depth map of the equirectangular footage, longitude across) seen through the same
+// view, w x h: what each pixel of reframeEquirect's view shows, its value (0 behind a VR180 camera).
+ValueMap reframeEquirectValues(const ValueMap& equirect, double yaw, double pitch, double roll, double fov, SphereView view, int w, int h,
+                               double span = 360);
 // Where the point (u, v) of such a view (fractions of its width and height; `aspect` its height over its width) is in
 // the equirectangular picture (fractions); false behind a VR180 camera.
 bool reframeSourcePoint(double yaw, double pitch, double roll, double fov, SphereView view, double span, double aspect, double u, double v,

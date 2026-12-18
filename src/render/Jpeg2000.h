@@ -35,11 +35,14 @@ bool encodeJpeg2000(const uint16_t* rgb, int width, int height, int bits, uint16
 // picture too simple to fill it gets the finest step). OpenJPEG's decoder reads it back.
 constexpr double kHtj2kFill = 0.92;
 bool htj2kAvailable();
+// `passes`, when given, counts the codings the search took.
 bool encodeHtj2k(const uint16_t* rgb, int width, int height, int bits, std::vector<uint8_t>& out, std::string* error = nullptr,
-                 size_t maxBytes = 0, float* qstep = nullptr);
+                 size_t maxBytes = 0, float* qstep = nullptr, int* passes = nullptr);
 // Whether a codestream's main header gives the reversible 5-3 wavelet (lossless), from its COD marker; false when it
 // cannot be read.
 bool j2kReversible(const uint8_t* data, size_t size);
+// The same as 1 (reversible), 0 (irreversible), or -1 when the main header has no coding style that can be read.
+int j2kWavelet(const uint8_t* data, size_t size);
 // The HTJ2K picture coding label (ST 422: HTJ2KPictureCodingSchemeGeneric).
 void htj2kPictureCoding(uint8_t out[16]);
 // Decodes a codestream to interleaved samples (up to four components).

@@ -334,10 +334,13 @@ struct Input {
     st2110::HdrMetadata st2110Hdr;
     bool st2110HdrStated = false;
     // A WHIP endpoint's feed (media/WhipEndpoint.h): the endpoint, and what FFmpeg's RTP reader takes it through (the
-    // endpoint's description first, then its packets, by custom I/O). The endpoint outlives the reader.
+    // endpoint's description first, then its packets, by custom I/O). The endpoint outlives the reader. A WHEP
+    // server's program comes the same way, through a player in the endpoint's place.
     std::unique_ptr<whip::Endpoint> whip;
+    std::unique_ptr<whip::Player> whep;
     struct WhipIo {
         whip::Endpoint* endpoint = nullptr;
+        whip::Player* player = nullptr;
         Interrupt* irq = nullptr;
         std::string sdp;
         size_t at = 0;
@@ -501,7 +504,7 @@ int whipPacketRead(void* opaque, uint8_t* buf, int size) {
     auto* io = static_cast<Input::WhipIo*>(opaque);
     for (;;) {
         if (interrupted(io->irq)) return AVERROR_EXIT;
-        const int n = io->endpoint->read(buf, size, 100);
+        const int n = io->player ? io->player->read(buf, size, 100) : io->endpoint->read(buf, size, 100);
         if (n > 0) return n;
         if (n < 0) return AVERROR_EOF;
     }
@@ -516,8 +519,35 @@ int whipWrite(void*, const uint8_t*, int size) { return size; }
 
 // Listens as a WHIP endpoint and waits for a sender's pictures (until the recording is stopped, or for the "wait"
 // option's seconds), then opens FFmpeg's RTP reader on them. The endpoint's own options (token, certificate, key,
-// ice) are not FFmpeg's.
+// ice) are not FFmpeg's. A whep:// address plays a WHEP server's program instead (options token, fingerprint, ice
+// and wait).
+bool openWhipEndpoint(Recorder::State* s, const CaptureSource& src, Input& in, double waitFor, Clock::time_point until, std::string& sdp, std::string* error);
+bool openWhipReader(Recorder::State* s, int index, bool wantVideo, Input& in, const std::string& sdp, std::string* error);
+
 bool openWhip(Recorder::State* s, int index, const CaptureSource& src, bool wantVideo, Input& in, std::string* error) {
+    double waitFor = 0;
+    if (const auto it = src.options.find("wait"); it != src.options.end()) waitFor = std::max(0.0, std::atof(it->second.c_str()));
+    const auto until = Clock::now() + std::chrono::milliseconds(int64_t(waitFor * 1000));
+    std::string sdp;
+    if (whip::isPlayerSource(src.url)) {
+        whip::PlayerSettings ps;
+        if (!whip::playerSettingsFrom(src.url, src.options, ps, error)) return false;
+        in.whep = std::make_unique<whip::Player>();
+        if (!in.whep->start(ps, error)) return false;
+        // (the server's first picture waited for: 10 seconds unless "wait" says otherwise)
+        const auto firstBy = Clock::now() + std::chrono::milliseconds(int64_t((waitFor > 0 ? waitFor : 10.0) * 1000));
+        if (!in.whep->waitForMedia(sdp, [s, firstBy] { return s->stopping.load() || Clock::now() > firstBy; }, error)) {
+            if (error && s->stopping) *error = "Stopped";
+            else if (error && error->rfind("Stopped", 0) == 0) *error = "No picture came from " + ps.url;
+            return false;
+        }
+    } else if (!openWhipEndpoint(s, src, in, waitFor, until, sdp, error)) {
+        return false;
+    }
+    return openWhipReader(s, index, wantVideo, in, sdp, error);
+}
+
+bool openWhipEndpoint(Recorder::State* s, const CaptureSource& src, Input& in, double waitFor, Clock::time_point until, std::string& sdp, std::string* error) {
     whip::Settings ws;
     if (!whip::settingsFrom(src.url, src.options, ws, error)) return false;
     if (ws.port == 0) {
@@ -526,21 +556,23 @@ bool openWhip(Recorder::State* s, int index, const CaptureSource& src, bool want
     }
     in.whip = std::make_unique<whip::Endpoint>();
     if (!in.whip->start(ws, error)) return false;
-    double waitFor = 0;
-    if (const auto it = src.options.find("wait"); it != src.options.end()) waitFor = std::max(0.0, std::atof(it->second.c_str()));
-    const auto until = Clock::now() + std::chrono::milliseconds(int64_t(waitFor * 1000));
-    std::string sdp;
     if (!in.whip->waitForMedia(sdp, [s, waitFor, until] { return s->stopping.load() || (waitFor > 0 && Clock::now() > until); }, error)) {
         if (error && s->stopping) *error = "Stopped";
         else if (error && waitFor > 0 && error->rfind("Stopped", 0) == 0) *error = "No sender came to " + in.whip->url();
         return false;
     }
+    return true;
+}
+
+// FFmpeg's RTP reader on a WHIP endpoint's or WHEP player's packets.
+bool openWhipReader(Recorder::State* s, int index, bool wantVideo, Input& in, const std::string& sdp, std::string* error) {
     if (wantVideo && sdp.find("m=video") == std::string::npos) {
         if (error) *error = "The sender sends no picture";
         return false;
     }
     in.irq = {s, index};
     in.whipIo.endpoint = in.whip.get();
+    in.whipIo.player = in.whep.get();
     in.whipIo.irq = &in.irq;
     in.whipIo.sdp = sdp;
     constexpr int kSdpBuffer = 4096, kPacketBuffer = 65536;
@@ -584,7 +616,7 @@ bool openInput(Recorder::State* s, int index, const CaptureSource& src, bool wan
         return false;
     }
 #endif
-    const bool whipFeed = src.device.empty() && whip::isSource(src.url);
+    const bool whipFeed = src.device.empty() && (whip::isSource(src.url) || whip::isPlayerSource(src.url));
     if (whipFeed && !openWhip(s, index, src, wantVideo, in, error)) return false;
     const AVInputFormat* ifmt = nullptr;
     if (!whipFeed && !src.device.empty()) {
@@ -649,6 +681,7 @@ bool openInput(Recorder::State* s, int index, const CaptureSource& src, bool wan
         in.rate = st->avg_frame_rate.num > 0 && st->avg_frame_rate.den > 0 ? st->avg_frame_rate : st->r_frame_rate;
         // (a WHIP sender's rate as the endpoint measured it from the pictures' own times: RTP states none)
         if (in.whip && in.whip->frameRate() > 0) in.rate = av_d2q(in.whip->frameRate(), 1001000);
+        if (in.whep && in.whep->frameRate() > 0) in.rate = av_d2q(in.whep->frameRate(), 1001000);
     }
     if (in.audioStream >= 0) {
         AVStream* st = in.fmt->streams[in.audioStream];

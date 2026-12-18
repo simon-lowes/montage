@@ -1,6 +1,6 @@
-// Montage — pictures as video interfaces carry them: 4:2:2 limited-range Y'CbCr (BT.709 or BT.2020 non-constant
-// luminance) from a rendered frame, and packed as SDI/HDMI cards and NDI take it: v210 (10-bit, DeckLink and AJA),
-// UYVY (8-bit) and P216 (16-bit planar, NDI's high bit depth).
+// Montage — pictures as video interfaces carry them: 4:2:2 limited-range Y'CbCr (BT.709, BT.2020 non-constant
+// luminance or SD's BT.601) from a rendered frame, and packed as SDI/HDMI cards and NDI take it: v210 (10-bit,
+// DeckLink and AJA), UYVY (8-bit) and P216 (16-bit planar, NDI's high bit depth).
 #pragma once
 
 #include <cstddef>
@@ -11,7 +11,7 @@
 
 namespace montage::video {
 
-enum class YcbcrMatrix { Bt709, Bt2020 };
+enum class YcbcrMatrix { Bt709, Bt2020, Bt601 };  // (BT.601: SD's)
 
 // 4:2:2 Y'CbCr at 16 bits (a 10-bit code times 64, an 8-bit one times 256): Y' = (16 + 219 Y) 256,
 // Cb and Cr = (128 + 224 C) 256. Chroma is co-sited with the even luma samples, (width + 1) / 2 of them a row.

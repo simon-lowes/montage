@@ -60,6 +60,13 @@ if(TARGET montage-python)
   add_dependencies(test_media montage-python)  # (scripts run in Montage's own Python)
   target_compile_definitions(test_media PRIVATE MONTAGE_TEST_EMBEDDED_PYTHON="$<TARGET_FILE:montage-python>")
 endif()
+# The build's checked fetch (cmake/FetchVerified.cmake, as the HDR VMAF models are fetched), over file:// links.
+add_test(NAME cmake_fetch_verified COMMAND ${CMAKE_COMMAND} -DMODULE=${PROJECT_SOURCE_DIR}/cmake/FetchVerified.cmake
+         -DWORK=${CMAKE_CURRENT_BINARY_DIR}/fetch-verified -P ${CMAKE_CURRENT_SOURCE_DIR}/tools/fetch_verified_test.cmake)
+# The live paths' newer parts: ST 2110's narrow pacing and kernel-bypass sending, other makers' streams, ADM-OSC,
+# WHEP playback and MXL flows.
+montage_test(test_live)
+target_link_libraries(test_live PRIVATE Qt6::Network)  # (this computer's addresses, and a socket to send from)
 target_compile_definitions(test_core PRIVATE MONTAGE_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data")
 target_compile_definitions(test_render PRIVATE MONTAGE_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data")
 # hls.js (Apache-2.0) and dash.js (BSD-3-Clause), test tools only (never shipped): test_render plays streaming packages
@@ -205,6 +212,13 @@ find_package(OpenGL QUIET)
 if(TARGET OpenGL::GL AND UNIX AND NOT APPLE)
   target_compile_definitions(montage_test_ofx PRIVATE MONTAGE_TEST_OFX_GL)
   target_link_libraries(montage_test_ofx PRIVATE OpenGL::GL ${CMAKE_DL_LIBS})
+  # ...and its OpenCL render, through a stand-in OpenCL library with one GPU device (tests/plugins/fake_opencl.c).
+  target_compile_definitions(montage_test_ofx PRIVATE MONTAGE_TEST_OFX_CL)
+  add_library(montage_fake_opencl MODULE plugins/fake_opencl.c)
+  set_target_properties(montage_fake_opencl PROPERTIES C_VISIBILITY_PRESET hidden
+    LIBRARY_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/opencl)
+  add_dependencies(test_render montage_fake_opencl)
+  target_compile_definitions(test_render PRIVATE MONTAGE_TEST_OPENCL_LIBRARY="$<TARGET_FILE:montage_fake_opencl>")
 endif()
 montage_test_ofx(montage_test_ofx_crash MontageTestOfxCrash crash)
 target_compile_definitions(montage_test_ofx_crash PRIVATE MONTAGE_TEST_OFX_CRASH)

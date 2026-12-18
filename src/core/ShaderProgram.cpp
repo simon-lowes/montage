@@ -1,5 +1,7 @@
 #include "ShaderProgram.h"
 
+#include <atomic>
+
 #include <algorithm>
 #include <array>
 #include <cctype>
@@ -165,8 +167,20 @@ struct Context {
     Value* frame = nullptr;  // all functions' locals
     const std::vector<Picture>* inputs = nullptr;
     int budget = kPixelTurns;
+    const std::atomic<bool>* cancel = nullptr;  // (looked at every 1024 turns: set, the pixel's loops end)
     Value ret;
 };
+
+// One more turn of a loop: false when the loop's own turns or the pixel's are used up, or the run is cancelled.
+inline bool takeTurn(Context& c, int turns) {
+    if (turns >= kLoopTurns || c.budget <= 0) return false;
+    if (c.cancel && (c.budget & 1023) == 0 && c.cancel->load(std::memory_order_relaxed)) {
+        c.budget = 0;
+        return false;
+    }
+    --c.budget;
+    return true;
+}
 
 float sane(float v) { return std::isfinite(v) ? v : 0.0f; }
 int32_t toInt(float v) {
@@ -601,20 +615,31 @@ private:
         if (is("{")) return block(out, true, indent);
         if (accept(";")) return [](Context&) { return int(kNext); };
         if (accept("if")) {
-            expect("(");
-            Expr cond = expression();
-            if (!(cond.type == kBool)) fail("An if needs a bool, given " + typeName(cond.type), line);
-            expect(")");
-            std::string then, otherwise;
-            const Exec a = branch(then, indent);
-            Exec b;
-            if (accept("else")) b = branch(otherwise, indent);
-            out += pad + "if (" + cond.glsl + ")\n" + then;
-            if (b) out += pad + "else\n" + otherwise;
-            const Eval ce = cond.eval;
-            return [ce, a, b](Context& c) {
-                if (ce(c).i[0]) return a(c);
-                return b ? b(c) : int(kNext);
+            // An if and the ifs its else is ("else if"), read one after the other at this depth rather than each inside
+            // the one before: a long chain of them is not deep, and runs each test in turn.
+            std::vector<std::pair<Eval, Exec>> arms;
+            Exec otherwise;
+            for (int at = line;;) {
+                expect("(");
+                Expr cond = expression();
+                if (!(cond.type == kBool)) fail("An if needs a bool, given " + typeName(cond.type), at);
+                expect(")");
+                std::string then;
+                const Exec a = branch(then, indent);
+                out += pad + (arms.empty() ? "if (" : "else if (") + cond.glsl + ")\n" + then;
+                arms.emplace_back(cond.eval, a);
+                if (!accept("else")) break;
+                at = peek().line;
+                if (accept("if")) continue;
+                std::string last;
+                otherwise = branch(last, indent);
+                out += pad + "else\n" + last;
+                break;
+            }
+            return [arms, otherwise](Context& c) {
+                for (const auto& [ce, a] : arms)
+                    if (ce(c).i[0]) return a(c);
+                return otherwise ? otherwise(c) : int(kNext);
             };
         }
         if (accept("for")) {
@@ -649,8 +674,7 @@ private:
                 if (first) first(c);
                 for (int turns = 0;; ++turns) {
                     if (ce && !ce(c).i[0]) break;
-                    if (turns >= kLoopTurns || c.budget <= 0) break;
-                    --c.budget;
+                    if (!takeTurn(c, turns)) break;
                     const int f = inner(c);
                     if (f == kBreak) break;
                     if (f == kReturn) return f;
@@ -674,8 +698,7 @@ private:
             return [ce, inner](Context& c) {
                 for (int turns = 0;; ++turns) {
                     if (!ce(c).i[0]) break;
-                    if (turns >= kLoopTurns || c.budget <= 0) break;
-                    --c.budget;
+                    if (!takeTurn(c, turns)) break;
                     const int f = inner(c);
                     if (f == kBreak) break;
                     if (f == kReturn) return f;
@@ -1770,9 +1793,15 @@ private:
 std::shared_ptr<const Compiled> compile(const std::string& source) {
     static std::mutex m;
     static std::map<std::string, std::shared_ptr<const Compiled>> kept;
-    std::lock_guard lock(m);
-    if (auto it = kept.find(source); it != kept.end()) return it->second;
+    {
+        std::lock_guard lock(m);
+        if (auto it = kept.find(source); it != kept.end()) return it->second;
+    }
+    // (read and checked with the lock let go: a long program read for one node does not hold up every other node's
+    // render, each asking for its own program here)
     auto made = std::make_shared<const Compiled>(Checker(source).run());
+    std::lock_guard lock(m);
+    if (auto it = kept.find(source); it != kept.end()) return it->second;  // (read meanwhile by another)
     if (kept.size() > 64) kept.clear();
     return kept[source] = made;
 }
@@ -1801,7 +1830,7 @@ std::vector<float> valueBlock(const Compiled& c, const std::vector<std::vector<d
 }
 
 bool run(const Compiled& c, const std::vector<Picture>& inputs, const std::vector<float>& values, int width, int height, int y0, int y1,
-         float* out) {
+         float* out, const std::atomic<bool>* cancel, std::atomic<int64_t>* turns) {
     if (!c.ok || !c.program || !c.program->main || width <= 0 || height <= 0 || values.size() < 64) return false;
     const Program& p = *c.program;
     std::vector<Value> globals(size_t(p.globals));
@@ -1810,6 +1839,7 @@ bool run(const Compiled& c, const std::vector<Picture>& inputs, const std::vecto
     ctx.globals = globals.data();
     ctx.frame = frame.data();
     ctx.inputs = &inputs;
+    ctx.cancel = cancel;
     // The parameters as the GPU reads them from the block (an int through montageInt, a bool above a half).
     for (size_t k = 0; k < p.paramSlots.size(); ++k) {
         Value v;
@@ -1841,6 +1871,10 @@ bool run(const Compiled& c, const std::vector<Picture>& inputs, const std::vecto
             ctx.budget = kPixelTurns;
             for (const Exec& init : p.init) init(ctx);
             p.main(ctx);
+            if (cancel && cancel->load(std::memory_order_relaxed)) return false;
+            if (turns && turns->fetch_add(kPixelTurns - ctx.budget, std::memory_order_relaxed) + (kPixelTurns - ctx.budget) >
+                             frameTurnLimit(width, height))
+                return false;
             const Value& col = globals[size_t(p.fragColor)];
             float* q = out + (size_t(y) * size_t(width) + size_t(x)) * 4;
             for (int k = 0; k < 4; ++k) q[k] = sane(col.f[k]);

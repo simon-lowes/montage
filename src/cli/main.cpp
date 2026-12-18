@@ -15,6 +15,7 @@
 #include <chrono>
 #include <cmath>
 #include <csignal>
+#include <QRegularExpression>
 #include <mutex>
 #include <thread>
 #include <cctype>
@@ -92,7 +93,12 @@
 #include "render/EncodeFolders.h"
 #include "render/Exporter.h"
 #include "render/RenderFarm.h"
+#include "render/FarmServer.h"
+#include "render/FarmService.h"
+#include "render/FarmStore.h"
+#include "media/HwAccel.h"
 #include "render/SegmentedExport.h"
+#include "render/PerfBudget.h"
 #include "render/SelfTest.h"
 
 using namespace montage;
@@ -127,15 +133,30 @@ int usage() {
                  "                     (corners: 0 top left, 1 top centre, 2 top right, 3-5 bottom)\n"
                  "  montage-cli encode-folder <folder> --preset NAME -o <output folder> [--settle SECONDS] [--once]\n"
                  "      (each file that lands in the folder encoded once it stops growing, once each)\n"
-                 "  montage-cli farm <folder> submit <project.montage> -o <output> [--name NAME] [--segments N] [render's options]\n"
-                 "                     (--segments: split at cuts into N parts that several nodes render, then one joins)\n"
-                 "  montage-cli farm <folder> jobs|nodes [--json]\n"
-                 "  montage-cli farm <folder> cancel|retry|remove <job>\n"
-                 "                     (a render farm: a folder every computer reaches; jobs wait there for render nodes)\n"
-                 "  montage-cli node <folder> [--name NAME] [--map FROM=TO]... [--once] [--poll SECONDS] [--certificates FOLDER]\n"
+                 "  montage-cli farm <farm> submit <project.montage> -o <output> [--name NAME] [--segments N] [--memory GB]\n"
+                 "                     [--needs-gpu] [--notify URL]... [render's options]\n"
+                 "                     (--segments: split at cuts into N parts that several nodes render, then one joins;\n"
+                 "                      --memory: what the job needs, else estimated; --notify: told when it ends or stalls)\n"
+                 "  montage-cli farm <farm> jobs|nodes [--json]\n"
+                 "  montage-cli farm <farm> cancel|retry|remove <job>\n"
+                 "  montage-cli farm <farm> notify [--add URL]... [--remove URL]... [--clear] [--stall-minutes N]\n"
+                 "                     (a render farm: a folder every computer reaches, or montage-farm://KEY@host[:port], a farm\n"
+                 "                      server's job database; jobs wait there for render nodes. notify: web addresses told by\n"
+                 "                      HTTP POST when a job is done, fails or stalls)\n"
+                 "  montage-cli node <farm> [--name NAME] [--map FROM=TO]... [--once] [--poll SECONDS] [--certificates FOLDER]\n"
+                 "                     [--codecs LIST] [--memory GB] [--gpu yes|no]\n"
+                 "                     [--install-service [--system] | --remove-service [--system] | --print-service]\n"
                  "                     (a render node: renders the farm's waiting jobs one at a time, FROM paths read as TO;\n"
                  "                      Ctrl+C gives its job back for another node; --certificates: the DCP signing chain it\n"
-                 "                      joins encrypted DCPs with, never on the farm's share)\n"
+                 "                      joins encrypted DCPs with, never on the farm's share; --codecs, --memory, --gpu no: only\n"
+                 "                      jobs coded with those encoders (or kinds: h264, hevc, prores, dnxhr, av1, jpeg2000),\n"
+                 "                      needing at most that much memory, not drawn on the GPU (and hardware encoders unused);\n"
+                 "                      --install-service: started with the computer (--system) or your session, and again\n"
+                 "                      whenever it stops: systemd, launchd or a Windows service)\n"
+                 "  montage-cli farm-server --database FILE [--key-file FILE | --open] [--address ADDR] [--port N] [--no-watch]\n"
+                 "                     [--install-service [--system] | --remove-service [--system] | --print-service]\n"
+                 "                     (the farm's shared job database on this computer, for controllers and nodes on the local\n"
+                 "                      network; prints the farm's address with its key, made beside the database)\n"
                  "  montage-cli st2110 [--mode 1080p25] [--depth 10|8] [--video ADDR:PORT] [--audio ADDR:PORT] [--data ADDR:PORT]\n"
                  "                     [--interface ADDR] [--ttl N] [--channels 2|8] [--seconds N] [--no-nmos] [--nmos-port N]\n"
                  "                     [--label NAME] [--registry URL | --domain DOMAIN [--dns-server ADDR]]\n"
@@ -175,6 +196,12 @@ int usage() {
                  "                     self-test: 4K playback for each codec, the audio round trip and control surfaces, written to one\n"
                  "                     report to attach to an issue; --click sends a click out of output OUT (1) to measure the round\n"
                  "                     trip where a cable brings it back on input IN (1))\n"
+                 "  montage-cli budget record|check|show [--file budgets.json] [--size 3840x2160] [--fps 25] [--frames 12]\n"
+                 "                     [--source h264|hevc10|prores|dnxhr|av1] [--output h264|prores|hevc10] [--gpu] [--margin 25]\n"
+                 "                     [--repeats 3] [--no-playback] [--no-render] [--folder DIR]   (4K real-time budgets: record\n"
+                 "                     measures the 4K workload's playback and render by stage and files it as this computer's budget;\n"
+                 "                     check measures again and exits 1 when the frame or a stage is slower than the budget by more\n"
+                 "                     than the margin (%), naming the stage; 2 when there is no budget to check against)\n"
                  "  montage-cli transcribe <media> [--model base.en|PATH] [--language auto|en|...] [--translate] [--speakers [N]]\n"
                  "                     [--srt out.srt] [--vtt out.vtt] [--json out.json] [--txt out.txt]\n"
                  "  montage-cli models\n"
@@ -211,6 +238,12 @@ int usage() {
                  "                     (on this computer, with Opus-MT; LANG is de, fr, es, ja... see `models`)\n"
                  "  montage-cli draft-interface <translations/montage_LANG.ts> [--to LANG] [--limit N] [-o out.ts]\n"
                  "                     (first drafts of Montage's own interface, for a translator to check in Qt Linguist)\n"
+                 "  montage-cli check-interface <translations/montage_LANG.ts>... [--fix]\n"
+                 "                     (Qt Linguist's checks of each translated text; --fix puts the drafts right where it can)\n"
+                 "  montage-cli interface-review <translations/montage_LANG.ts> [--all] [-o sheet.csv]\n"
+                 "  montage-cli apply-interface-review <translations/montage_LANG.ts> <sheet.csv> [-o out.ts]\n"
+                 "                     (a review sheet for a speaker of the language, and their corrections, approvals and\n"
+                 "                      notes applied back: see translations/README.md)\n"
                  "  montage-cli interface-texts [-o src/app/EngineTexts.cpp]\n"
                  "                     (the engine's texts the interface shows, listed for lupdate to translate)\n",
                  MONTAGE_VERSION);
@@ -686,13 +719,24 @@ int cmdFarm(const std::vector<std::string>& args) {
         std::vector<std::string> rest(args.begin() + 2, args.end());
         std::string name;
         int segments = 1;
-        for (size_t i = 0; i + 1 < rest.size();)
-            if (rest[i] == "--name" || rest[i] == "--segments") {
+        FarmJobExtras extras;
+        for (size_t i = 0; i < rest.size();)
+            if (rest[i] == "--needs-gpu") {
+                extras.gpu = true;
+                rest.erase(rest.begin() + long(i));
+            } else if (i + 1 < rest.size() && (rest[i] == "--name" || rest[i] == "--segments" || rest[i] == "--memory" || rest[i] == "--notify")) {
                 if (rest[i] == "--name") name = rest[i + 1];
-                else segments = std::atoi(rest[i + 1].c_str());
+                else if (rest[i] == "--segments") segments = std::atoi(rest[i + 1].c_str());
+                else if (rest[i] == "--memory") extras.memoryGb = std::atof(rest[i + 1].c_str());
+                else extras.notify.push_back(rest[i + 1]);
                 rest.erase(rest.begin() + long(i), rest.begin() + long(i) + 2);
             } else {
                 ++i;
+            }
+        for (const std::string& u : extras.notify)
+            if (!QUrl(QString::fromStdString(u)).isValid() || (u.rfind("http://", 0) != 0 && u.rfind("https://", 0) != 0)) {
+                std::fprintf(stderr, "error: --notify takes a web address (http:// or https://): %s\n", u.c_str());
+                return 2;
             }
         if (segments < 1 || segments > 256) {
             std::fprintf(stderr, "error: --segments takes 1 to 256\n");
@@ -706,7 +750,7 @@ int cmdFarm(const std::vector<std::string>& args) {
         st.path = QFileInfo(QString::fromStdString(st.path)).absoluteFilePath().toStdString();
         if (name.empty()) name = p.active()->name + " - " + QFileInfo(QString::fromStdString(st.path)).fileName().toStdString();
         std::string id;
-        if (!submitFarmJob(farm, name, p, p.active()->id, st, stems, &id, &err, segments)) {
+        if (!submitFarmJob(farm, name, p, p.active()->id, st, stems, &id, &err, segments, &extras)) {
             std::fprintf(stderr, "error: %s\n", err.c_str());
             return 1;
         }
@@ -730,14 +774,24 @@ int cmdFarm(const std::vector<std::string>& args) {
         if (args.size() > 2 && !json) return usage();
         QJsonArray list;
         if (what == "jobs") {
+            const std::vector<FarmNodeInfo> answering = farmNodesAnswering(farm);
             for (const FarmJob& j : farmJobs(farm)) {
+                const std::string blocked = farmJobBlocked(j, answering);
                 if (json) {
                     list.append(QJsonObject{{"id", QString::fromStdString(j.id)}, {"name", QString::fromStdString(j.name)},
                                             {"state", farmStateName(j.state)}, {"progress", j.progress},
                                             {"node", QString::fromStdString(j.node)}, {"output", QString::fromStdString(j.output)},
                                             {"error", QString::fromStdString(j.error)}, {"submittedBy", QString::fromStdString(j.submittedBy)},
                                             {"submitted", QString::fromStdString(j.submitted)}, {"started", QString::fromStdString(j.started)},
-                                            {"finished", QString::fromStdString(j.finished)}, {"cancelRequested", j.cancelRequested}});
+                                            {"finished", QString::fromStdString(j.finished)}, {"cancelRequested", j.cancelRequested},
+                                            {"needs", QJsonObject{{"codec", QString::fromStdString(j.needs.codec)},
+                                                                  {"memoryGb", j.needs.memoryGb},
+                                                                  {"gpu", j.needs.gpu}}}});
+                    if (!blocked.empty()) {
+                        QJsonObject o = list.last().toObject();
+                        o["blocked"] = QString::fromStdString(blocked);
+                        list[list.size() - 1] = o;
+                    }
                     if (j.join) {
                         QJsonObject o = list.last().toObject();
                         o["segments"] = j.segments;
@@ -752,21 +806,52 @@ int cmdFarm(const std::vector<std::string>& args) {
                 }
                 std::string state = farmStateName(j.state);
                 if (j.state == FarmState::Rendering) state += " " + std::to_string(int(j.progress * 100)) + "%" + (j.cancelRequested ? " (cancelling)" : "");
-                std::printf("%s  %-16s  %-10s  %s%s%s\n", j.id.c_str(), state.c_str(), j.node.c_str(), j.name.c_str(),
-                            j.error.empty() || j.state == FarmState::Cancelled ? "" : "  ", j.state == FarmState::Failed ? j.error.c_str() : "");
+                std::printf("%s  %-16s  %-10s  %s%s%s%s\n", j.id.c_str(), state.c_str(), j.node.c_str(), j.name.c_str(),
+                            j.error.empty() || j.state == FarmState::Cancelled ? "" : "  ", j.state == FarmState::Failed ? j.error.c_str() : "",
+                            blocked.empty() ? "" : ("  (" + blocked + ")").c_str());
             }
         } else {
             for (const FarmNodeInfo& n : farmNodes(farm)) {
                 if (json) {
+                    QJsonArray codecs;
+                    for (const std::string& c : n.limits.codecs) codecs.append(QString::fromStdString(c));
                     list.append(QJsonObject{{"name", QString::fromStdString(n.name)}, {"host", QString::fromStdString(n.host)},
                                             {"state", QString::fromStdString(n.state)}, {"job", QString::fromStdString(n.job)},
-                                            {"updated", QString::fromStdString(n.updated)}});
+                                            {"updated", QString::fromStdString(n.updated)},
+                                            {"limits", QJsonObject{{"codecs", codecs}, {"memoryGb", n.limits.memoryGb}, {"gpu", n.limits.gpu}}}});
                     continue;
                 }
-                std::printf("%-20s  %-10s  %-24s  %s\n", n.name.c_str(), n.state.c_str(), n.job.c_str(), n.updated.c_str());
+                std::printf("%-20s  %-10s  %-24s  %s  (%s)\n", n.name.c_str(), n.state.c_str(), n.job.c_str(), n.updated.c_str(),
+                            farmLimitsText(n.limits).c_str());
             }
         }
         if (json) std::printf("%s", QJsonDocument(list).toJson(QJsonDocument::Indented).constData());
+        return 0;
+    }
+    if (what == "notify") {
+        FarmNotify n = farmNotifySettings(farm);
+        for (size_t i = 2; i < args.size(); ++i) {
+            const std::string& a = args[i];
+            const std::string v = i + 1 < args.size() ? args[i + 1] : std::string();
+            if (a == "--clear") n.urls.clear();
+            else if (a == "--add" && !v.empty()) {
+                if (std::find(n.urls.begin(), n.urls.end(), v) == n.urls.end()) n.urls.push_back(v);
+                ++i;
+            } else if (a == "--remove" && !v.empty()) {
+                n.urls.erase(std::remove(n.urls.begin(), n.urls.end(), v), n.urls.end());
+                ++i;
+            } else if (a == "--stall-minutes" && !v.empty()) {
+                n.stallSeconds = std::max(0, int(std::lround(std::atof(v.c_str()) * 60)));
+                ++i;
+            } else return usage();
+        }
+        if (args.size() > 2 && !setFarmNotifySettings(farm, n, &err)) {
+            std::fprintf(stderr, "error: %s\n", err.c_str());
+            return 1;
+        }
+        for (const std::string& u : n.urls) std::printf("%s\n", u.c_str());
+        if (n.stallSeconds > 0) std::fprintf(stderr, "Stalled after %d minutes without progress\n", (n.stallSeconds + 59) / 60);
+        else std::fprintf(stderr, "Not told of renders without progress\n");
         return 0;
     }
     if (what == "cancel" || what == "retry" || what == "remove") {
@@ -782,19 +867,97 @@ int cmdFarm(const std::vector<std::string>& args) {
     return usage();
 }
 
+// --install-service, --remove-service, --print-service, --system, --service-name and (Windows) --service, taken out of
+// `args` for `node` and `farm-server`.
+struct ServiceAsk {
+    bool install = false, remove = false, print = false, system = false, run = false;
+    std::string name;
+};
+ServiceAsk takeServiceOptions(std::vector<std::string>& args) {
+    ServiceAsk a;
+    for (size_t i = 0; i < args.size();) {
+        const std::string& x = args[i];
+        bool* flag = x == "--install-service" ? &a.install : x == "--remove-service" ? &a.remove : x == "--print-service" ? &a.print
+                     : x == "--system"         ? &a.system : x == "--service" ? &a.run : nullptr;
+        if (flag) {
+            *flag = true;
+            args.erase(args.begin() + long(i));
+        } else if (x == "--service-name" && i + 1 < args.size()) {
+            a.name = args[i + 1];
+            args.erase(args.begin() + long(i), args.begin() + long(i) + 2);
+        } else {
+            ++i;
+        }
+    }
+    return a;
+}
+// The service asked for (installed, removed or printed), running montage-cli with `arguments`: its exit code.
+int serviceCommand(const ServiceAsk& ask, const std::string& description, const std::vector<std::string>& arguments) {
+    FarmService svc;
+    svc.name = ask.name;
+    svc.description = description;
+    svc.program = QCoreApplication::applicationFilePath().toStdString();
+    svc.arguments = arguments;
+    svc.system = ask.system;
+    std::string err, said;
+    if (ask.print) {
+        const FarmServiceFiles f = farmServiceFiles(svc);
+        std::printf("# %s\n%s", f.where.c_str(), f.definition.c_str());
+        if (!f.definition.empty() && f.definition.back() != '\n') std::printf("\n");
+        if (!f.environmentWhere.empty()) std::printf("# %s (readable by its owner only)\nMONTAGE_FARM_KEY=...\n", f.environmentWhere.c_str());
+        return 0;
+    }
+    const bool ok = ask.remove ? removeFarmService(svc.name, svc.system, &err) : installFarmService(svc, &err, &said);
+    if (!ok) {
+        std::fprintf(stderr, "error: %s\n", err.c_str());
+        return 1;
+    }
+    std::fprintf(stderr, "%s\n", ask.remove ? ("Removed the service " + svc.name).c_str() : said.c_str());
+    return 0;
+}
+std::string absolutePath(const std::string& path) {
+    return FarmStore::isServer(path) ? path : QFileInfo(QString::fromStdString(path)).absoluteFilePath().toStdString();
+}
+void onStopSignals() {
+    std::signal(SIGINT, [](int) { gCancel = true; });
+    std::signal(SIGTERM, [](int) { gCancel = true; });  // (a service manager's stop)
+}
+
 // A render node on the farm: its waiting jobs rendered one at a time until Ctrl+C (or, --once, until none waits).
-int cmdNode(const std::vector<std::string>& args) {
+int cmdNode(std::vector<std::string> args) {
+    const ServiceAsk service = takeServiceOptions(args);
     if (args.empty()) return usage();
     FarmNodeOptions o;
     o.farm = args[0];
+    std::vector<std::string> serviceArgs{"node", absolutePath(args[0])};
+    bool hwDecode = true;
     for (size_t i = 1; i < args.size(); ++i) {
         const std::string& a = args[i];
         auto next = [&]() -> std::string { return i + 1 < args.size() ? args[++i] : std::string(); };
         if (a == "--name") o.name = next();
         else if (a == "--once") o.once = true;
         else if (a == "--poll") o.pollMs = std::max(100, int(std::atof(next().c_str()) * 1000));
-        else if (a == "--certificates") o.certificates = next();
-        else if (a == "--map") {
+        else if (a == "--certificates") o.certificates = absolutePath(next());
+        else if (a == "--codecs") {
+            for (const QString& c : QString::fromStdString(next()).split(',', Qt::SkipEmptyParts)) o.limits.codecs.push_back(c.trimmed().toStdString());
+            if (o.limits.codecs.empty()) {
+                std::fprintf(stderr, "error: --codecs takes a list (libx264,prores_ks or h264,prores)\n");
+                return 2;
+            }
+        } else if (a == "--memory") {
+            o.limits.memoryGb = std::atof(next().c_str());
+            if (o.limits.memoryGb <= 0) {
+                std::fprintf(stderr, "error: --memory takes the memory in GB the node's jobs may need\n");
+                return 2;
+            }
+        } else if (a == "--gpu") {
+            const std::string v = next();
+            if (v != "yes" && v != "no") {
+                std::fprintf(stderr, "error: --gpu takes yes or no\n");
+                return 2;
+            }
+            o.limits.gpu = hwDecode = v == "yes";
+        } else if (a == "--map") {
             FarmPathMap m;
             if (!parseFarmPathMap(next(), m)) {
                 std::fprintf(stderr, "error: --map takes from=to\n");
@@ -803,20 +966,109 @@ int cmdNode(const std::vector<std::string>& args) {
             o.maps.push_back(m);
         } else return usage();
     }
-    // Ctrl+C: the job rendering is given back for another node, and the node ends.
-    std::signal(SIGINT, [](int) { gCancel = true; });
-    o.stopped = [] { return gCancel.load(); };
+    // (The service runs with the same options, its folders as this computer names them now.)
+    for (size_t i = 1; i < args.size(); ++i) {
+        serviceArgs.push_back(args[i]);
+        if (args[i] == "--certificates" && i + 1 < args.size()) serviceArgs.push_back(absolutePath(args[++i]));
+    }
+    if (service.install || service.remove || service.print) {
+        ServiceAsk ask = service;
+        if (ask.name.empty()) ask.name = o.name.empty() ? "montage-node" : "montage-node-" + QString::fromStdString(o.name).toLower().replace(QRegularExpression(QStringLiteral("[^a-z0-9_.-]+")), QStringLiteral("-")).toStdString();
+        return serviceCommand(ask, "Montage render node on " + FarmStore::shown(o.farm), serviceArgs);
+    }
+    // (A node kept off its GPU decodes in software too.)
+    if (!hwDecode) setHwDecodeMode(HwDecodeMode::Off);
+    onStopSignals();
     o.log = [](const std::string& line) {
         std::printf("%s  %s\n", QDateTime::currentDateTime().toString(QStringLiteral("HH:mm:ss")).toUtf8().constData(), line.c_str());
         std::fflush(stdout);
     };
-    std::string err;
-    int rendered = 0;
-    if (!runFarmNode(o, &rendered, &err)) {
-        std::fprintf(stderr, "error: %s\n", err.c_str());
-        return 1;
+    auto runNode = [&o](const std::function<bool()>& stopped) {
+        o.stopped = stopped;
+        std::string err;
+        int rendered = 0;
+        if (!runFarmNode(o, &rendered, &err)) {
+            std::fprintf(stderr, "error: %s\n", err.c_str());
+            return 1;
+        }
+        return 0;
+    };
+    if (service.run) {
+        int code = 0;
+        if (runAsWindowsService(service.name.empty() ? "montage-node" : service.name,
+                                [&](const std::function<bool()>& stopped) { return runNode([stopped] { return stopped() || gCancel.load(); }); }, &code))
+            return code;
+        std::fprintf(stderr, "error: --service is for the service manager to start it (Windows)\n");
+        return 2;
     }
-    return 0;
+    // Ctrl+C: the job rendering is given back for another node, and the node ends.
+    return runNode([] { return gCancel.load(); });
+}
+
+// The farm's shared job database on this computer (render/FarmServer.h), until Ctrl+C.
+int cmdFarmServer(std::vector<std::string> args) {
+    const ServiceAsk service = takeServiceOptions(args);
+    FarmServerOptions o;
+    std::vector<std::string> serviceArgs{"farm-server"};
+    for (size_t i = 0; i < args.size(); ++i) {
+        const std::string& a = args[i];
+        auto next = [&]() -> std::string { return i + 1 < args.size() ? args[++i] : std::string(); };
+        if (a == "--database") o.database = absolutePath(next());
+        else if (a == "--key-file") o.keyFile = absolutePath(next());
+        else if (a == "--open") o.open = true;
+        else if (a == "--address") o.address = next();
+        else if (a == "--port") o.port = std::atoi(next().c_str());
+        else if (a == "--no-watch") o.watch = false;
+        else return usage();
+    }
+    if (o.database.empty() || o.port < 0 || o.port > 65535) return usage();
+    serviceArgs.insert(serviceArgs.end(), {"--database", o.database});
+    if (!o.keyFile.empty()) serviceArgs.insert(serviceArgs.end(), {"--key-file", o.keyFile});
+    if (o.open) serviceArgs.push_back("--open");
+    if (!o.address.empty()) serviceArgs.insert(serviceArgs.end(), {"--address", o.address});
+    serviceArgs.insert(serviceArgs.end(), {"--port", std::to_string(o.port)});
+    if (!o.watch) serviceArgs.push_back("--no-watch");
+    if (service.install || service.remove || service.print) {
+        ServiceAsk ask = service;
+        if (ask.name.empty()) ask.name = "montage-farm-server";
+        // (Made now, so the key is said here rather than in the service's log.)
+        std::string key, err;
+        if (!o.open && service.install && !farmServerKey(o.keyFile.empty() ? o.database + ".key" : o.keyFile, &key, &err)) {
+            std::fprintf(stderr, "error: %s\n", err.c_str());
+            return 1;
+        }
+        const int code = serviceCommand(ask, "Montage render farm server", serviceArgs);
+        if (code == 0 && service.install)
+            std::printf("%s\n", farmServerUrl(QSysInfo::machineHostName().toStdString(), o.port ? o.port : 7451, key).c_str());
+        return code;
+    }
+    o.log = [](const std::string& line) {
+        std::fprintf(stderr, "%s  %s\n", QDateTime::currentDateTime().toString(QStringLiteral("HH:mm:ss")).toUtf8().constData(), line.c_str());
+    };
+    auto runServer = [&o](const std::function<bool()>& stopped) {
+        std::string err;
+        const bool ok = runFarmServer(o, stopped, &err, [&o](int port, const std::string& key) {
+            // The farm's name for controllers and nodes: this computer's name, or its address.
+            const std::string host = o.address.empty() || o.address == "0.0.0.0" || o.address == "::" ? QSysInfo::machineHostName().toStdString() : o.address;
+            std::printf("%s\n", farmServerUrl(host, port, key).c_str());
+            std::fflush(stdout);
+        });
+        if (!ok) {
+            std::fprintf(stderr, "error: %s\n", err.c_str());
+            return 1;
+        }
+        return 0;
+    };
+    if (service.run) {
+        int code = 0;
+        if (runAsWindowsService(service.name.empty() ? "montage-farm-server" : service.name,
+                                [&](const std::function<bool()>& stopped) { return runServer([stopped] { return stopped() || gCancel.load(); }); }, &code))
+            return code;
+        std::fprintf(stderr, "error: --service is for the service manager to start it (Windows)\n");
+        return 2;
+    }
+    onStopSignals();
+    return runServer([] { return gCancel.load(); });
 }
 
 std::atomic<bool> gStopSending{false};
@@ -1473,6 +1725,81 @@ int cmdSelftest(const std::vector<std::string>& args) {
     return r.cancelled ? 130 : 0;
 }
 
+// 4K real-time budgets (render/PerfBudget.h): measured and recorded for this computer, or checked against what was.
+int cmdBudget(const std::vector<std::string>& args) {
+    if (args.empty()) return usage();
+    const std::string action = args[0];
+    if (action != "record" && action != "check" && action != "show") return usage();
+    budget::Options o;
+    std::string file = budget::defaultFile();
+    double margin = 0.25;
+    int repeats = 3;
+    for (size_t i = 1; i < args.size(); ++i) {
+        const std::string& a = args[i];
+        auto next = [&]() -> std::string { return i + 1 < args.size() ? args[++i] : std::string(); };
+        if (a == "--file") file = next();
+        else if (a == "--size") {
+            if (std::sscanf(next().c_str(), "%dx%d", &o.width, &o.height) != 2 || o.width < 16 || o.height < 16) return usage();
+            o.width &= ~1, o.height &= ~1;
+        } else if (a == "--fps") {
+            if (!parseFps(next(), o.fps)) return usage();
+        } else if (a == "--frames") o.frames = std::clamp(std::atoi(next().c_str()), 1, 1000);
+        else if (a == "--source") o.source = next();
+        else if (a == "--output") o.output = next();
+        else if (a == "--gpu") o.gpu = true;
+        else if (a == "--margin") margin = std::clamp(std::atof(next().c_str()), 0.0, 1000.0) / 100;
+        else if (a == "--repeats") repeats = std::clamp(std::atoi(next().c_str()), 1, 20);
+        else if (a == "--no-playback") o.playback = false;
+        else if (a == "--no-render") o.render = false;
+        else if (a == "--folder") o.folder = next();
+        else return usage();
+    }
+    std::string why;
+    if (o.gpu && !gpu::initialize(&why)) {
+        std::fprintf(stderr, "No GPU rendering: %s\n", why.c_str());
+        return 2;
+    }
+    const std::string machine = budget::machineKey(o.gpu);
+    std::signal(SIGINT, [](int) { gCancel = true; });
+    const auto progress = [](const std::string& step, double f) {
+        std::fprintf(stderr, "\r%-60.60s %3.0f%%", step.c_str(), f * 100);
+        std::fflush(stderr);
+    };
+    if (action == "show") {
+        const auto b = budget::recorded(file, machine, &why);
+        if (!b) {
+            std::fprintf(stderr, "%s\n", why.c_str());
+            return 2;
+        }
+        std::printf("Budget for %s, recorded %s (Montage %s):\n%s", machine.c_str(), b->recorded.c_str(), b->version.c_str(), b->text().c_str());
+        return 0;
+    }
+    if (action == "record") {
+        const budget::Budget b = budget::measure(o, progress, &gCancel, &why);
+        std::fprintf(stderr, "\n");
+        if (b.runs.empty()) {
+            std::fprintf(stderr, "error: %s\n", why.c_str());
+            return gCancel ? 130 : 2;
+        }
+        if (!budget::record(file, b, &why)) {
+            std::fprintf(stderr, "error: %s\n", why.c_str());
+            return 2;
+        }
+        std::printf("%sRecorded as the budget for %s in %s\n", b.text().c_str(), machine.c_str(), file.c_str());
+        return 0;
+    }
+    const auto b = budget::recorded(file, machine, &why);
+    if (!b) {
+        std::fprintf(stderr, "%s (run montage-cli budget record first)\n", why.c_str());
+        return 2;
+    }
+    const budget::Verdict v = budget::measureAndCheck(*b, o, repeats, margin, progress, &gCancel, &why);
+    std::fprintf(stderr, "\n");
+    std::printf("%s", v.text().c_str());
+    if (gCancel) return 130;
+    return v.passed ? 0 : v.comparable ? 1 : 2;
+}
+
 #ifdef MONTAGE_WITH_WHISPER
 int cmdModels() {
     std::printf("Speech models (folder: %s)\n", whisperModelsDirectory().c_str());
@@ -1901,6 +2228,93 @@ int cmdDraftInterface(const std::vector<std::string>& args) {
     std::fprintf(stderr, "\r%d texts: %d drafted now, %d drafts already, %d finished, %d left to the translator\n", st.messages, st.drafted,
                  st.existing, st.finished, st.skipped);
     return writeFile(out, result) ? 0 : 1;
+}
+
+static bool readText(const std::string& path, std::string& text) {
+    std::ifstream f(utf8Path(path), std::ios::binary);
+    if (!f) {
+        std::fprintf(stderr, "error: cannot read %s\n", path.c_str());
+        return false;
+    }
+    text.assign(std::istreambuf_iterator<char>(f), {});
+    return true;
+}
+
+// Qt Linguist's checks of each translated text in .ts files; --fix puts the drafts right where it can (and takes out
+// those it cannot). Fails while a text fails a check.
+int cmdCheckInterface(const std::vector<std::string>& args) {
+    std::vector<std::string> files;
+    bool fix = false;
+    for (const std::string& a : args)
+        if (a == "--fix") fix = true;
+        else files.push_back(a);
+    if (files.empty()) return usage();
+    int failing = 0;
+    for (const std::string& file : files) {
+        std::string ts;
+        if (!readText(file, ts)) return 1;
+        if (fix) {
+            std::string fixed, err;
+            InterfaceRepairStats st;
+            if (!repairInterfaceDrafts(ts, fixed, &st, &err)) {
+                std::fprintf(stderr, "error: %s: %s\n", file.c_str(), err.c_str());
+                return 1;
+            }
+            if (fixed != ts && !writeFile(file, fixed)) return 1;
+            std::printf("%s: %d drafts put right, %d taken out\n", file.c_str(), st.repaired, st.cleared);
+            ts = fixed;
+        }
+        const auto issues = checkInterfaceTranslation(ts);
+        for (const InterfaceIssue& i : issues)
+            std::printf("%s: %s%s | %s%s: %s\n", file.c_str(), i.finished ? "" : "(draft) ", i.context.c_str(), i.source.c_str(),
+                        i.form >= 0 ? (" [form " + std::to_string(i.form + 1) + "]").c_str() : "", i.problem.c_str());
+        std::printf("%s: %zu problems\n", file.c_str(), issues.size());
+        failing += int(issues.size());
+    }
+    return failing ? 1 : 0;
+}
+
+// A review sheet (CSV) of a translation's unfinished texts, or --all of them, for a speaker of the language.
+int cmdInterfaceReview(const std::vector<std::string>& args) {
+    if (args.empty()) return usage();
+    std::string out;
+    bool all = false;
+    for (size_t i = 1; i < args.size(); ++i) {
+        if (args[i] == "--all") all = true;
+        else if (args[i] == "-o" && i + 1 < args.size()) out = args[++i];
+        else return usage();
+    }
+    std::string ts;
+    if (!readText(args[0], ts)) return 1;
+    const std::string sheet = interfaceReviewSheet(ts, all);
+    if (out.empty()) {
+        std::fwrite(sheet.data(), 1, sheet.size(), stdout);
+        return 0;
+    }
+    return writeFile(out, sheet) ? 0 : 1;
+}
+
+// A filled-in review sheet applied to the translation: corrections and approvals marked finished, notes kept as the
+// translator's comments; what could not be applied is listed, and the command then fails.
+int cmdApplyInterfaceReview(const std::vector<std::string>& args) {
+    if (args.size() < 2) return usage();
+    std::string out = args[0];
+    for (size_t i = 2; i < args.size(); ++i) {
+        if (args[i] == "-o" && i + 1 < args.size()) out = args[++i];
+        else return usage();
+    }
+    std::string ts, sheet, result, err;
+    if (!readText(args[0], ts) || !readText(args[1], sheet)) return 1;
+    InterfaceReviewStats st;
+    if (!applyInterfaceReview(ts, sheet, result, &st, &err)) {
+        std::fprintf(stderr, "error: %s\n", err.c_str());
+        return 1;
+    }
+    for (const std::string& r : st.rejected) std::fprintf(stderr, "not applied: %s\n", r.c_str());
+    std::fprintf(stderr, "%d rows: %d texts finished (%d corrected), %d drafts taken out, %d notes, %zu not applied\n", st.rows, st.finished,
+                 st.corrected, st.cleared, st.notes, st.rejected.size());
+    if (!writeFile(out, result)) return 1;
+    return st.rejected.empty() ? 0 : 1;
 }
 
 int cmdInterfaceTexts(const std::vector<std::string>& args) {
@@ -2459,6 +2873,7 @@ int main(int argc, char** argv) {
     if (cmd == "encode-folder") return cmdEncodeFolder(args);
     if (cmd == "farm") return cmdFarm(args);
     if (cmd == "node") return cmdNode(args);
+    if (cmd == "farm-server") return cmdFarmServer(args);
     if (cmd == "st2110") return cmdSt2110(args);
     if (cmd == "frame") return cmdFrame(args);
     if (cmd == "presets") return cmdPresets();
@@ -2487,10 +2902,14 @@ int main(int argc, char** argv) {
     if (cmd == "upscale") return cmdUpscale(args);
     if (cmd == "bench") return cmdBench(args);
     if (cmd == "selftest") return cmdSelftest(args);
+    if (cmd == "budget") return cmdBudget(args);
     if (cmd == "captions") return cmdCaptions(args);
     if (cmd == "translate") return cmdTranslate(args);
     if (cmd == "draft-interface") return cmdDraftInterface(args);
     if (cmd == "interface-texts") return cmdInterfaceTexts(args);
+    if (cmd == "check-interface") return cmdCheckInterface(args);
+    if (cmd == "interface-review") return cmdInterfaceReview(args);
+    if (cmd == "apply-interface-review") return cmdApplyInterfaceReview(args);
     if (cmd == "import") return cmdImport(args);
     if (cmd == "edl" || cmd == "otio" || cmd == "xml" || cmd == "fcpxml") return cmdInterchange(args, cmd);
     if (cmd == "aaf") return cmdAaf(args);

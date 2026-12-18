@@ -165,9 +165,24 @@ bool writeDpxHeader(const std::string& path, const DpxHeader& h, std::string* er
     Bytes b{d, std::memcmp(d.data(), "SDPX", 4) == 0};
     const uint32_t offset = b.u32(kImageOffset);
     if (offset < uint32_t(kFilm) || offset > d.size()) return fail(path + " has a damaged header");
-    if (offset < uint32_t(kHeaders)) {
+    const bool userData = b.u32(kUserSize) != 0 && b.u32(kUserSize) != 0xFFFFFFFFu;
+    if ((offset < uint32_t(kHeaders) && userData && offset > uint32_t(kFilm)) || (offset >= uint32_t(kHeaders) && b.u32(kIndustrySize) == 0)) {
+        // No industry headers, with user data (or anything) between the file's headers and the picture: theirs put in
+        // after the file's headers, undefined (all ones), and what followed (the user data, the picture) moved after
+        // them unchanged, so the film and television fields are not written over it.
+        const uint32_t moveBy = uint32_t(kHeaders - kFilm);
+        d.insert(d.begin() + kFilm, moveBy, 0xFF);
+        b.put32(kImageOffset, offset + moveBy);
+        b.put32(kGenericSize, kFilm);
+        b.put32(kIndustrySize, kHeaders - kFilm);
+        const int elements = std::min<int>(b.u16(kElements), 8);
+        for (int e = 0; e < elements; ++e) {
+            const int at = kElement0 + e * kElementSize + 28;
+            if (const uint32_t o = b.u32(at); o != 0xFFFFFFFFu && o >= uint32_t(kFilm)) b.put32(at, o + moveBy);
+        }
+        b.put32(kFileSize, uint32_t(d.size()));
+    } else if (offset < uint32_t(kHeaders)) {
         // No industry headers (as FFmpeg writes it): theirs added, undefined (all ones), and the picture moved after.
-        if (b.u32(kUserSize) != 0 && b.u32(kUserSize) != 0xFFFFFFFFu && offset > uint32_t(kFilm)) return fail(path + " has user data where its film header would go");
         const uint32_t moveBy = uint32_t(kHeaders) - offset;
         d.insert(d.begin() + offset, moveBy, 0xFF);
         b.put32(kImageOffset, kHeaders);

@@ -26,6 +26,7 @@
 #include <cstring>
 #ifdef Q_OS_LINUX
 #include <fcntl.h>
+#include <sys/prctl.h>
 #endif
 #include "core/Cdl.h"
 #include "core/TranscriptCorrect.h"
@@ -1207,6 +1208,21 @@ private slots:
             const QString text = doc.documentElement().text();
             QVERIFY2(text.contains(QStringLiteral("Ring")) && text.contains(QStringLiteral("bell")) && text.contains(QStringLiteral("now")), xml.c_str());
         }
+        // Text that is not UTF-8, or holds characters XML does not allow even as UTF-8 (nightly 18 Dec: U+FFFE, U+FFFF,
+        // a surrogate, a stray or overlong byte, a sequence cut short), exports as UTF-8 with only characters XML
+        // allows: those left out, the stray bytes as U+FFFD, and the rest kept as it was (é, ♪, an emoji).
+        const std::vector<Caption> odd = {{25, 75, "Caf\xC3\xA9 \xEF\xBF\xBE\xEF\xBF\xBF\xED\xA0\x80 \xFF\xC0\xAF \xE2\x99\xAA \xF0\x9F\x8E\xAC end\xE2\x99"}};
+        for (const std::string& xml : {captionsToTtml(odd, fps, "en", {}), captionsToImsc13(odd, fps), captionsToEbuTtD(odd, fps), captionsToDcst(odd, {}, info)}) {
+            QStringDecoder utf8(QStringDecoder::Utf8);
+            const QString decoded = utf8(QByteArray::fromStdString(xml));
+            QVERIFY2(!utf8.hasError(), xml.c_str());
+            QVERIFY(!decoded.contains(QChar(0xFFFE)) && !decoded.contains(QChar(0xFFFF)));
+            QDomDocument doc;
+            QVERIFY2(bool(doc.setContent(QByteArray::fromStdString(xml))), xml.c_str());
+            const QString text = doc.documentElement().text();
+            QVERIFY2(text.contains(QString::fromUtf8("Caf\xC3\xA9")) && text.contains(QString::fromUtf8("\xE2\x99\xAA \xF0\x9F\x8E\xAC end")), xml.c_str());
+            QVERIFY2(text.contains(QChar(0xFFFD)), xml.c_str());
+        }
     }
 
     void captionFormats() {
@@ -2298,6 +2314,75 @@ private slots:
         }
     }
 
+    void samplerHeldNotesBeforeTheBeat() {
+        using namespace sampler;
+        // Nightly 18 Dec #2 and its minors. A slot that waits for the beat (120 a minute: a beat each 24,000 samples),
+        // its key pressed, let go and pressed again before the beat, live (no ids): the render goes past the beat and
+        // returns (it used to put the first note's end off again and again for ever), the second note sounds after it
+        // and ends when its key is let go. A slot following a beat shorter than a sample plays as hit. With the list
+        // of notes waiting for their beat full, a key let go before its note's beat drops that note: once every other
+        // note is let go after the beat, no voice is left sounding.
+        const int rate = 48000;
+        auto b = std::make_shared<AudioBuffer>();
+        b->sampleRate = rate, b->channels = 2;
+        b->samples.assign(size_t(rate) * 4 * 2, 0.5f);  // (four seconds: longer than the test, so only a release ends it)
+        const AudioBufferPtr sound(b);
+        const Loader load = [&](const std::string&, int, std::string*) { return sound; };
+        SamplerSettings st;
+        st.clock = "tempo";
+        st.bpm = 120;
+        for (auto [key, beats] : {std::pair{61, 1.0}, std::pair{62, 1e-300}}) {
+            SamplerSlot sl;
+            sl.key = key;
+            sl.sounds = {{"s", 0, 0, 1, 127}};
+            sl.syncBeats = beats;
+            sl.oneShot = false;
+            st.pads.push_back(sl);
+        }
+        Engine e(rate);
+        e.setKit(loadKit(st, rate, nullptr, load));
+        std::vector<float> out(512 * 2);
+        auto block = [&](int64_t at) {
+            std::fill(out.begin(), out.end(), 0.0f);
+            e.render(at, 512, out.data());
+        };
+        e.noteOn(61, 127, 100);
+        e.noteOff(61, 200);
+        e.noteOn(61, 127, 300);
+        int64_t at = 0;
+        for (; at < 30000; at += 512) block(at);
+        QCOMPARE(e.activeVoices(), 1);
+        QVERIFY(out[0] != 0.0f);
+        e.noteOff(61, -1);
+        for (int i = 0; i < 8; ++i, at += 512) block(at);
+        QCOMPARE(e.activeVoices(), 0);
+
+        // A beat shorter than a sample: as hit.
+        e.reset();
+        e.noteOn(62, 127, 1000);
+        block(512);
+        QCOMPARE(out[0], 0.0f);
+        QVERIFY(out[size_t(1000 - 512) * 2] != 0.0f);
+        e.noteOff(62, -1);
+        block(1024), block(1536), block(2048);
+        QCOMPARE(e.activeVoices(), 0);
+
+        // The waiting list full (4,096 notes, given ids), the last one let go before the beat: dropped.
+        e.reset();
+        uint64_t id = 0;
+        at = 0;
+        for (int n : {3000, 1096}) {
+            for (int i = 0; i < n; ++i) e.noteOn(61, 127, 100, 0, ++id);
+            block(at), at += 512;
+        }
+        e.noteOff(61, -1, id);
+        for (; at < 30000; at += 512) block(at);
+        QVERIFY(e.activeVoices() > 0);
+        for (uint64_t i = 1; i < id; ++i) e.noteOff(61, -1, i);
+        for (int i = 0; i < 8; ++i, at += 512) block(at);
+        QCOMPARE(e.activeVoices(), 0);
+    }
+
     void samplerStreamsLongSounds() {
         using namespace sampler;
         // A ten-minute sound (thirty seconds under valgrind: MONTAGE_TEST_SHORT) streamed from a slow disk, its first second
@@ -2454,6 +2539,38 @@ private slots:
             QVERIFY(streamUnderruns() > before);
             setDiskThrottle(0);
         }
+#ifdef Q_OS_LINUX
+        {
+            // The same with every timed wait here waking up to a fifth of a second late, as a busy computer's coarse
+            // timers have them (a Mac run, 18 Dec): the slow disk's late wakes are made up by its reads after them, not
+            // lost to it, so still nothing is late. (Linux's timer slack, which the disk thread made here inherits.)
+            const int was = ::prctl(PR_GET_TIMERSLACK, 0, 0, 0, 0);
+            QVERIFY(::prctl(PR_SET_TIMERSLACK, 200000000UL, 0, 0, 0) == 0);
+            auto putBack = qScopeGuard([was] { ::prctl(PR_SET_TIMERSLACK, static_cast<unsigned long>(was), 0, 0, 0); });
+            setDiskThrottle(0.5);
+            auto unthrottle = qScopeGuard([] { setDiskThrottle(0); });
+            Engine a(rate), b(rate);
+            a.setKit(memory);
+            b.setKit(disk);
+            a.noteOn(61, 100, 0);
+            b.noteOn(61, 100, 0);
+            const int64_t before = streamUnderruns();
+            std::vector<float> ma(512), mb(512);
+            QElapsedTimer clock;
+            clock.start();
+            for (int64_t at = 0; at < 3 * rate; at += 256) {
+                std::fill(ma.begin(), ma.end(), 0.0f);
+                std::fill(mb.begin(), mb.end(), 0.0f);
+                a.render(at, 256, ma.data());
+                b.render(at, 256, mb.data());
+                QVERIFY2(ma == mb, qPrintable(QStringLiteral("differs in the block at %1, waking late").arg(at)));
+                const qint64 due = (at + 256) * 1000000 / rate;  // (microseconds)
+                const qint64 now = clock.nsecsElapsed() / 1000;
+                if (due > now) QThread::usleep(unsigned(due - now));
+            }
+            QCOMPARE(streamUnderruns(), before);
+        }
+#endif
         memory.reset();
         disk.reset();
         QVERIFY(!QFileInfo::exists(QString::fromStdString(cacheFile)));  // (a loader's sound: its cache goes with the kit)
@@ -5368,6 +5485,106 @@ private slots:
         QVERIFY(c->ok && c->glsl.find("montagePow(") != std::string::npos);
     }
 
+    void shaderFrameBudgetAndCompileLock() {
+        // Loops past what a whole picture is given on the CPU (on average one whole loop a pixel, 1,024 turns) end the
+        // picture's runs after the pixel that passes it: every pixel at its 65,536 turns over 128 x 128 (a billion
+        // turns, a minute or more) is given up within moments, the shared count saying so; a picture whose pixels each
+        // run 512 turns is drawn whole, the same as without the count.
+        const auto heavy = shader::compile("void main() {\n"
+                                           "    float a = 0.0;\n"
+                                           "    for (int i = 0; i < 1024; i++) {\n"
+                                           "        for (int j = 0; j < 64; j++) a += sin(a + float(j)) * 0.001;\n"
+                                           "    }\n"
+                                           "    fragColor = vec4(a, 0.0, 0.0, 1.0);\n"
+                                           "}\n");
+        QVERIFY2(heavy->ok, heavy->error.c_str());
+        const int W = 128, H = 128;
+        std::vector<float> out(size_t(W) * H * 4, 0.0f);
+        std::atomic<int64_t> turns{0};
+        bool all = true;
+        for (int y = 0; y < H; y += 32) all = shader::run(*heavy, {}, shader::valueBlock(*heavy, {}, W, H, 0, 0), W, H, y, y + 32, out.data(), nullptr, &turns) && all;
+        QVERIFY(!all);
+        // (the work done counted, not timed: past the limit by no more than the pixel each of the four runs stops after)
+        QVERIFY(turns.load() > shader::frameTurnLimit(W, H));
+        QVERIFY2(turns.load() <= shader::frameTurnLimit(W, H) + 4 * int64_t(shader::kPixelTurns), qPrintable(QString::number(turns.load())));
+        const auto light = shader::compile("void main() {\n"
+                                           "    float a = 0.0;\n"
+                                           "    for (int i = 0; i < 512; i++) a += 0.001;\n"
+                                           "    fragColor = vec4(a, uv, 1.0);\n"
+                                           "}\n");
+        QVERIFY2(light->ok, light->error.c_str());
+        std::vector<float> counted(out.size(), -1.0f), plain(out.size(), -2.0f);
+        std::atomic<int64_t> lightTurns{0};
+        const std::vector<float> values = shader::valueBlock(*light, {}, W, H, 0, 0);
+        QVERIFY(shader::run(*light, {}, values, W, H, 0, H, counted.data(), nullptr, &lightTurns));
+        QVERIFY(shader::run(*light, {}, values, W, H, 0, H, plain.data()));
+        QCOMPARE(lightTurns.load(), int64_t(W) * H * 512);
+        QVERIFY(counted == plain);
+
+        // A long program read for one node does not hold up another's: a short one asked for meanwhile comes back
+        // while the long one is still being read.
+        std::string longSource = "void main() {\n    float a = 0.0;\n";
+        for (int i = 0; i < 200000; ++i) longSource += "    a = a * 0.5 + " + std::to_string(i % 97) + ".0;\n";
+        longSource += "    fragColor = vec4(a, 0.0, 0.0, 1.0);\n}\n";
+        std::atomic<bool> longStarted{false}, longDone{false};
+        qint64 longMs = 0;
+        std::thread reader([&] {
+            QElapsedTimer t;
+            t.start();
+            longStarted = true;
+            shader::compile(longSource);
+            longMs = t.elapsed();
+            longDone = true;
+        });
+        while (!longStarted) std::this_thread::yield();
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        const auto quick = shader::compile("void main() { fragColor = vec4(0.25, 0.5, 0.75, 1.0); }\n");
+        const bool longStillReading = !longDone.load();
+        reader.join();
+        qInfo("the long program took %lld ms to read", longMs);
+        QVERIFY(quick->ok);
+        QVERIFY2(longStillReading, "the short program waited for the long one");
+    }
+
+    void shaderLoopsCancelled() {
+        // A program whose loops use every turn a pixel has (65,536) over a 256 x 256 picture (some four billion turns,
+        // minutes on the CPU) stops soon after it is cancelled from another thread, part way through a row, and at once
+        // when cancelled before it starts; on a single pixel, not cancelled, it runs to its end as before.
+        const auto c = shader::compile("void main() {\n"
+                                       "    float a = 0.0;\n"
+                                       "    for (int i = 0; i < 1024; i++) {\n"
+                                       "        for (int j = 0; j < 64; j++) a += sin(a + float(j)) * 0.001;\n"
+                                       "    }\n"
+                                       "    fragColor = vec4(a, 0.0, 0.0, 1.0);\n"
+                                       "}\n");
+        QVERIFY2(c->ok, c->error.c_str());
+        const int W = 256, H = 256;
+        std::vector<float> out(size_t(W) * H * 4, 0.0f);
+        const std::vector<float> values = shader::valueBlock(*c, {}, W, H, 0, 0);
+        std::atomic<bool> cancel{false};
+        QElapsedTimer clock;
+        clock.start();
+        std::thread stopper([&] {
+            std::this_thread::sleep_for(std::chrono::milliseconds(200));
+            cancel = true;
+        });
+        const bool finished = shader::run(*c, {}, values, W, H, 0, H, out.data(), &cancel);
+        const qint64 ms = clock.elapsed();
+        stopper.join();
+        QVERIFY(!finished);
+        qInfo("cancelled after 200 ms, stopped at %lld ms", ms);
+        QVERIFY2(ms < 10000, qPrintable(QString::number(ms)));
+        clock.restart();
+        QVERIFY(!shader::run(*c, {}, values, W, H, 0, H, out.data(), &cancel));
+        QVERIFY2(clock.elapsed() < 2000, qPrintable(QString::number(clock.elapsed())));
+        std::vector<float> one(4, -1.0f), again(4, -2.0f);
+        std::atomic<bool> never{false};
+        QVERIFY(shader::run(*c, {}, shader::valueBlock(*c, {}, 1, 1, 0, 0), 1, 1, 0, 1, one.data()));
+        QVERIFY(shader::run(*c, {}, shader::valueBlock(*c, {}, 1, 1, 0, 0), 1, 1, 0, 1, again.data(), &never));
+        QCOMPARE(one, again);
+        QVERIFY(one[0] != 0.0f && one[3] == 1.0f);
+    }
+
     void shaderProgramDeepCode() {
         // Code nested or chained past what a program needs is refused with a message, read on a thread with a small
         // stack (a worker's) without running out of it: brackets, blocks and signs 300 deep, and an expression joining
@@ -5417,6 +5634,18 @@ private slots:
         QVERIFY(std::fabs(red("float x = 0.001;\nfragColor = vec4(x" + repeat(" + x", 399) + ");") - 0.4f) < 1e-4f);
         QVERIFY(std::fabs(red("fragColor = vec4(f(0.001)" + repeat(" + 0.001", 100) + ");", sum) - 0.401f) < 1e-4f);
         QCOMPARE(red(repeat("{", 30) + "fragColor = vec4(0.25);" + repeat("}", 30)), 0.25f);
+        // A chain of 200 else ifs (nightly 18 Dec: from about 60, refused as nesting too deep) reads and runs, the
+        // first test that holds choosing its arm, and the last else taken when none does; ifs inside ifs 300 deep are
+        // still refused.
+        auto chain = [&](const std::string& x) {
+            std::string body = "float x = " + x + ";\nfloat r = -1.0;\nif (x < 0.0) r = 0.0;\n";
+            for (int i = 1; i < 200; ++i) body += "else if (x < " + std::to_string(i) + ".0 * 0.005) r = " + std::to_string(i) + ".0 * 0.005;\n";
+            return body + "else r = 2.0;\nfragColor = vec4(r);";
+        };
+        QVERIFY(std::fabs(red(chain("0.2525")) - 0.255f) < 1e-5f);
+        QCOMPARE(red(chain("-1.0")), 0.0f);
+        QCOMPARE(red(chain("1.5")), 2.0f);
+        QVERIFY(refused(repeat("if (true) ", 300) + "fragColor = vec4(0.5);", "nests more than 64"));
     }
 
     void compositeGraphEdits() {
@@ -7543,6 +7772,15 @@ private slots:
             const Result tr = addTransition(f.p, f.s(), first, Edge::Out, "cross_dissolve", 10);
             QVERIFY2(tr.ok, tr.error.c_str());
             const Id seq = f.s().id;
+            {
+                // A locked track with a clip only over the dissolve's frames before In (nightly 17 Dec) is named among
+                // those that stay, as the nest takes those frames in.
+                Fixture g = f;
+                g.put(V3, 26, 2);
+                trackAt(g.s(), V3)->locked = true;
+                QCOMPARE(nestRangeStays(g.s(), 30, 50, allTracks(g.s())), std::vector<TrackRef>{V3});
+                QVERIFY(nestRangeStays(g.s(), 40, 50, allTracks(g.s())).empty());
+            }
             {
                 Fixture g = f;
                 const Result r = nestRange(g.p, g.s(), 30, 50, allTracks(g.s()), "Range");
@@ -16442,6 +16680,33 @@ private slots:
         QCOMPARE(startOf(three), FrameTime(20));
     }
 
+    // The keys of several settings as one curve's: each time once, in order, a key's way between them kept where they
+    // agree (else linear); a long keyed setting's (a key a frame for hours) merged by sorting, not one search a key.
+    void interchangeCurveKeysMerge() {
+        Param a, b;
+        a.addKey(10, 1, Interp::Hold), a.addKey(0, 0, Interp::Linear), a.addKey(20, 2, Interp::Bezier);
+        b.addKey(10, 5, Interp::Hold), b.addKey(5, 3, Interp::Linear), b.addKey(20, 4, Interp::Linear);
+        const auto keys = curveKeys({&a, nullptr, &b});
+        QCOMPARE(keys.size(), size_t(4));
+        QVERIFY(keys[0].first == 0 && keys[1].first == 5 && keys[2].first == 10 && keys[3].first == 20);
+        QVERIFY(keys[2].second == Interp::Hold && keys[3].second == Interp::Linear);
+        Param longA, longB;
+        const FrameTime n = 200000;  // (over two hours at 24, keyed every frame; the second setting every other frame)
+        auto key = [](FrameTime t, double v) {
+            Keyframe k;
+            k.t = t, k.v = v;
+            return k;
+        };
+        for (FrameTime t = 0; t < n; ++t) longA.keys.push_back(key(t, double(t % 7)));
+        for (FrameTime t = 0; t < n; t += 2) longB.keys.push_back(key(t, 1.0));
+        QElapsedTimer clock;
+        clock.start();
+        const auto many = curveKeys({&longA, &longB});
+        QVERIFY2(clock.elapsed() < 5000, qPrintable(QString::number(clock.elapsed())));
+        QCOMPARE(many.size(), size_t(n));
+        for (size_t i = 0; i < many.size(); i += 9973) QCOMPARE(many[i].first, double(i));
+    }
+
     void interchangeEasingsAndExpressions() {
         // A picture clip whose position bounces, opacity eases, rotation springs and scale eases under an expression,
         // and a sound clip whose gain eases under an expression with its pan springing: written to FCPXML (1.15 and
@@ -16537,6 +16802,12 @@ private slots:
         const QJsonObject root = QJsonDocument::fromJson(QByteArray::fromStdString(otio)).object();
         ImportResult r = importOtio(p, otio);
         QVERIFY2(r.ok, r.error.c_str());
+        // (the expressions it brings are told of, as a file from elsewhere may hold them)
+        if (lua) {
+            QVERIFY(std::any_of(r.warnings.begin(), r.warnings.end(), [](const std::string& w) {
+                return w.find("2 settings come with an expression") != std::string::npos && w.find("Inspector") != std::string::npos;
+            }));
+        }
         const Sequence& back = *p.findSequence(r.sequence);
         const Clip& bv = back.videoTracks.at(0).clips.at(0);
         const Clip& ba = back.audioTracks.at(0).clips.at(0);
@@ -16791,6 +17062,301 @@ private slots:
         QVERIFY(history.undo(p));
         QVERIFY(*p.findSequence(original.id) == original);
         Q_UNUSED(before);
+    }
+
+    // Nightly 18 Dec #12: taking a session back keeps the clips apart and under their tracks. A clip the session left
+    // as it was but a neighbour now runs into ends where that one starts; a clip placed inside another with fades
+    // splits the outer one around it (crossfading in and out) rather than shrinking to a frame; a track inserted in
+    // the session keeps the others' clips under their names. Points two to a frame (a jump) keep both values.
+    void dawSessionUpdateKeepsClipsApart() {
+        Project p = makeDefaultProject();
+        Sequence& s = *p.active();
+        s.fps = {25, 1};
+        s.sampleRate = 48000;
+        auto addMedia = [&](const char* name) {
+            MediaItem m;
+            m.id = p.newId();
+            m.kind = MediaKind::Audio;
+            m.name = name;
+            m.path = std::string("/nonexistent/") + name;
+            m.duration = 60;
+            m.hasAudio = true;
+            m.channels = 2;
+            m.sampleRate = 48000;
+            p.media.push_back(m);
+            return p.media.back();
+        };
+        const MediaItem dialogue = addMedia("dialogue.wav"), music = addMedia("music.wav"), fx = addMedia("fx.wav");
+        while (s.audioTracks.size() < 2) edit::addTrack(p, s, TrackKind::Audio);
+        s.audioTracks.resize(2);
+        auto place = [&](int track, const MediaItem& m, FrameTime at, FrameTime len, double in) {
+            Clip c = makeClip(p, m, TrackKind::Audio, s);
+            c.start = at, c.duration = len, c.sourceIn = in;
+            s.audioTracks[size_t(track)].clips.push_back(c);
+            return c.id;
+        };
+        const Id a = place(0, dialogue, 0, 50, 0), b = place(0, dialogue, 60, 40, 200), mu = place(1, music, 0, 100, 0);
+        s.audioTracks[0].name = "Dialogue";
+        s.audioTracks[1].name = "Music";
+        const Project start = p;
+        const Id sid = s.id;
+        auto overlapsNone = [](const Track& t) {
+            for (size_t i = 0; i + 1 < t.clips.size(); ++i)
+                if (t.clips[i].start + t.clips[i].duration > t.clips[i + 1].start) return false;
+            return true;
+        };
+        auto clipOf = [](DawSession& d, Id id) -> DawClip& {
+            for (DawClip& c : d.clips)
+                if (c.clip == id) return c;
+            return d.clips.front();
+        };
+
+        // B moved 20 frames earlier, into A (no fades): A, as written, now ends where B starts.
+        {
+            Sequence& seq = *p.findSequence(sid);
+            DawSession d = dawSessionOf(p, seq);
+            clipOf(d, b).time -= 20.0 / 25;
+            for (DawClip& c : d.clips) c.clip = 0;  // (as read from a file)
+            const DawUpdateResult r = updateFromDawSession(p, seq, d);
+            QVERIFY2(r.ok, r.error.c_str());
+            const Track& t = p.findSequence(sid)->audioTracks[0];
+            QCOMPARE(t.clips.size(), size_t(2));
+            QVERIFY(overlapsNone(t));
+            QCOMPARE(edit::clipById(*p.findSequence(sid), b)->start, FrameTime(40));
+            QCOMPARE(edit::clipById(*p.findSequence(sid), a)->duration, FrameTime(40));
+        }
+
+        // A sound effect placed inside the music with 5-frame fades: the music in two around it, each part crossfading.
+        p = start;
+        {
+            Sequence& seq = *p.findSequence(sid);
+            DawSession d = dawSessionOf(p, seq);
+            DawClip hit;
+            hit.track = 1, hit.path = fx.path, hit.name = "fx.wav";
+            hit.time = 40.0 / 25, hit.duration = 20.0 / 25, hit.source = 1;
+            hit.fadeIn = hit.fadeOut = 5.0 / 25;
+            d.clips.push_back(hit);
+            for (DawClip& c : d.clips) c.clip = 0;
+            const DawUpdateResult r = updateFromDawSession(p, seq, d);
+            QVERIFY2(r.ok, r.error.c_str());
+            const Track& t = p.findSequence(sid)->audioTracks[1];
+            QCOMPARE(t.clips.size(), size_t(3));
+            QVERIFY(overlapsNone(t));
+            const Clip& first = t.clips[0];
+            const Clip& inner = t.clips[1];
+            const Clip& second = t.clips[2];
+            QCOMPARE(first.id, mu);
+            QCOMPARE(p.findMedia(inner.mediaId)->path, fx.path);
+            QVERIFY2(inner.duration >= 14, qPrintable(QString::number(inner.duration)));
+            QCOMPARE(p.findMedia(second.mediaId)->path, music.path);
+            QVERIFY(second.id != mu);
+            QCOMPARE(first.start, FrameTime(0));
+            QCOMPARE(second.start + second.duration, FrameTime(100));
+            // (the second part plays on where the music was: the file runs with the timeline)
+            QVERIFY(std::fabs((second.sourceIn - double(second.start)) - (first.sourceIn - double(first.start))) < 1e-6);
+            QCOMPARE(t.transitions.size(), size_t(2));
+        }
+
+        // A track inserted first in the session, with a clip: the dialogue and music stay on their tracks, the new one
+        // is added with its name.
+        p = start;
+        {
+            Sequence& seq = *p.findSequence(sid);
+            DawSession d = dawSessionOf(p, seq);
+            DawTrack extra;
+            extra.name = "Effects";
+            d.tracks.insert(d.tracks.begin(), extra);
+            for (DawClip& c : d.clips) c.track += 1, c.clip = 0;
+            DawClip hit;
+            hit.track = 0, hit.path = fx.path, hit.name = "fx.wav";
+            hit.time = 2, hit.duration = 1;
+            d.clips.push_back(hit);
+            const DawUpdateResult r = updateFromDawSession(p, seq, d);
+            QVERIFY2(r.ok, r.error.c_str());
+            const Sequence& now = *p.findSequence(sid);
+            QVERIFY(now.audioTracks.size() >= 3);
+            QCOMPARE(now.audioTracks[0].name, std::string("Dialogue"));
+            QCOMPARE(now.audioTracks[1].name, std::string("Music"));
+            QVERIFY(edit::clipById(now, a) && edit::clipById(now, b) && edit::clipById(now, mu));
+            for (const Clip& c : now.audioTracks[0].clips) QCOMPARE(p.findMedia(c.mediaId)->path, dialogue.path);
+            QCOMPARE(now.audioTracks[1].clips.size(), size_t(1));
+            QCOMPARE(now.audioTracks[1].clips[0].id, mu);
+            const Track& added = now.audioTracks.back();
+            QCOMPARE(added.name, std::string("Effects"));
+            QCOMPARE(added.clips.size(), size_t(1));
+            QCOMPARE(p.findMedia(added.clips[0].mediaId)->path, fx.path);
+            QCOMPARE(added.clips[0].start, FrameTime(50));
+        }
+
+        // A gain lane that jumps from -6 to 0 dB at one second (two points at one time): held at -6 up to it.
+        p = start;
+        {
+            Sequence& seq = *p.findSequence(sid);
+            DawSession d = dawSessionOf(p, seq);
+            DawClip hit;
+            hit.track = 0, hit.path = fx.path, hit.name = "fx.wav";
+            hit.time = 4, hit.duration = 3;
+            hit.gain = {{0, -6, false}, {1, -6, false}, {1, 0, false}, {2, 0, false}};
+            d.clips.push_back(hit);
+            const DawUpdateResult r = updateFromDawSession(p, seq, d);
+            QVERIFY2(r.ok, r.error.c_str());
+            const Clip* got = nullptr;
+            for (const Clip& c : p.findSequence(sid)->audioTracks[0].clips)
+                if (p.findMedia(c.mediaId)->path == fx.path) got = &c;
+            QVERIFY(got);
+            for (FrameTime f : {0, 12, 24}) QVERIFY2(std::fabs(got->audio.pAt("gain_db", double(f)) + 6) < 1e-9, qPrintable(QString::number(f)));
+            for (FrameTime f : {26, 40}) QVERIFY2(std::fabs(got->audio.pAt("gain_db", double(f))) < 1e-9, qPrintable(QString::number(f)));
+        }
+    }
+
+    // Nightly 18 Dec #1 and #6: a crafted DAW session. Its embedded files are unpacked only inside the session's media
+    // folder: a name that climbs out with "..", or is a whole path of its own, is refused with a warning and nothing is
+    // written outside (the file the climbing name points at is not there afterwards). A well-formed embedded file still
+    // unpacks beside the session. A clip at a time of 1e300 seconds, one a billion seconds long and one with an endless fade
+    // are left out (or the fade dropped) with warnings, so no clip holds a frame count past what 100 hours
+    // makes; lanes nested 300 deep read without running out of stack, their clip left out with a warning.
+    // Nightly 18 Dec (interchange minors): a session's tracks as a DAW gives them. A fader and automation in normalized
+    // units (a fader's travel, of a law the file does not give) are not read as decibels: left at 0 dB, the lane and a
+    // clip's gain left out, each said. A return channel is not a track of clips. A muted folder's tracks are muted.
+    void dawSessionChannelsAndUnits() {
+        const std::string xml = R"(<?xml version="1.0" encoding="UTF-8"?>
+<Project version="1.0">
+  <Transport><Tempo value="120" unit="bpm"/></Transport>
+  <Structure>
+    <Track id="t1" name="Lead" contentType="audio"><Channel id="c1" role="regular" audioChannels="2">
+      <Volume id="v1" unit="normalized" min="0" max="1" value="0.8"/><Pan id="p1" unit="normalized" min="0" max="1" value="0.5"/></Channel></Track>
+    <Track id="f1" name="Drums" contentType="tracks"><Channel id="cf" role="submix"><Mute id="mf" value="true"/></Channel>
+      <Track id="t2" name="Kick" contentType="audio"><Channel id="c2" role="regular"><Volume id="v2" unit="decibel" value="-3"/><Mute id="m2" value="false"/></Channel></Track>
+    </Track>
+    <Track id="r1" name="Reverb" contentType="audio"><Channel id="cr" role="effect"><Volume id="vr" unit="decibel" value="-6"/></Channel></Track>
+    <Track id="t3" name="Bass" contentType="audio"><Channel id="c3" role="regular"><Volume id="v3" unit="linear" value="0.5"/></Channel></Track>
+    <Track id="m" name="Master" contentType="audio"><Channel id="cm" role="master"/></Track>
+  </Structure>
+  <Arrangement>
+    <Lanes timeUnit="seconds">
+      <Lanes track="t1">
+        <Clips>
+          <Clip time="0" duration="2" name="lead"><Lanes><Audio duration="2" channels="2" sampleRate="48000"><File path="lead.wav"/></Audio>
+            <Points unit="normalized"><Target expression="gain"/><RealPoint time="0" value="0.2"/><RealPoint time="1" value="0.9"/></Points></Lanes></Clip>
+        </Clips>
+        <Points unit="normalized"><Target parameter="v1"/><RealPoint time="0" value="0.1"/><RealPoint time="1" value="0.7"/></Points>
+      </Lanes>
+      <Lanes track="t2"><Clips><Clip time="0" duration="1" name="kick"><Audio duration="1"><File path="kick.wav"/></Audio></Clip></Clips>
+        <Points unit="decibel"><Target parameter="v2"/><RealPoint time="0" value="-3"/><RealPoint time="1" value="-9"/></Points></Lanes>
+    </Lanes>
+  </Arrangement>
+</Project>)";
+        DawSession s;
+        std::string err;
+        QVERIFY2(readDawProjectXml(xml, s, &err), err.c_str());
+        std::string report;
+        for (const std::string& w : s.warnings) report += w + "\n";
+        std::vector<std::string> names;
+        for (const DawTrack& t : s.tracks) names.push_back(t.name);
+        QCOMPARE(names, (std::vector<std::string>{"Lead", "Kick", "Bass"}));
+        const DawTrack &lead = s.tracks[0], &kick = s.tracks[1], &bass = s.tracks[2];
+        QCOMPARE(lead.volumeDb, 0.0);
+        QVERIFY(lead.volume.empty());
+        QVERIFY(!lead.muted && kick.muted && !bass.muted);
+        QCOMPARE(kick.volumeDb, -3.0);
+        QCOMPARE(kick.volume.size(), size_t(2));
+        QVERIFY(std::abs(bass.volumeDb - 20 * std::log10(0.5)) < 1e-9);
+        QCOMPARE(s.clips.size(), size_t(2));
+        QVERIFY(s.clips[0].name == "lead" && s.clips[0].gain.empty());
+        const auto said = [&](const char* a, const char* b) {
+            return std::any_of(s.warnings.begin(), s.warnings.end(),
+                               [&](const std::string& w) { return w.find(a) != std::string::npos && w.find(b) != std::string::npos; });
+        };
+        QVERIFY2(said("\"Lead\"'s fader", "left at 0 dB"), report.c_str());
+        QVERIFY2(said("\"Lead\"'s volume automation", "left out"), report.c_str());
+        QVERIFY2(said("clip's gain", "normalized"), report.c_str());
+        QVERIFY2(said("Return and VCA channels", "Reverb"), report.c_str());
+        // Montage's own sessions (faders in decibels, pans normalized) read as before.
+        DawSession own;
+        own.tracks = {DawTrack{}};
+        own.tracks[0].name = "A", own.tracks[0].volumeDb = -4.5, own.tracks[0].pan = 0.25;
+        DawSession back;
+        QVERIFY2(readDawProjectXml(dawProjectXml(own), back, &err), err.c_str());
+        QVERIFY(back.warnings.empty() && back.tracks.size() == 1);
+        QVERIFY(std::abs(back.tracks[0].volumeDb + 4.5) < 1e-9 && std::abs(back.tracks[0].pan - 0.25) < 1e-9);
+    }
+
+    void dawSessionCraftedRefused() {
+        QTemporaryDir dir;
+        const QString outside = dir.filePath("outside");
+        QVERIFY(QDir().mkpath(dir.filePath("session")));
+        const QString absolute = dir.filePath("absolute.wav");
+        QString deep = "<Clips><Clip time=\"30\" duration=\"1\" name=\"deep\"><Audio duration=\"1\"><File path=\"audio/ok.wav\"/></Audio></Clip></Clips>";
+        for (int i = 0; i < 300; ++i) deep = "<Lanes>" + deep + "</Lanes>";
+        const QString xml = QString(R"(<?xml version="1.0" encoding="UTF-8"?>
+<Project version="1.0">
+  <Transport><Tempo value="120" unit="bpm"/></Transport>
+  <Structure><Track id="t1" name="One" contentType="audio"><Channel id="c1" audioChannels="2"/></Track></Structure>
+  <Arrangement>
+    <Lanes timeUnit="seconds">
+      <Lanes track="t1">
+        <Clips>
+          <Clip time="0" duration="1" name="good"><Audio duration="1"><File path="audio/ok.wav"/></Audio></Clip>
+          <Clip time="2" duration="1" name="climb"><Audio duration="1"><File path="../../outside/autostart.desktop"/></Audio></Clip>
+          <Clip time="4" duration="1" name="whole"><Audio duration="1"><File path="%1"/></Audio></Clip>
+          <Clip time="1e300" duration="1" name="far"><Audio duration="1"><File path="audio/ok.wav"/></Audio></Clip>
+          <Clip time="6" duration="1e9" name="long"><Audio duration="1"><File path="audio/ok.wav"/></Audio></Clip>
+          <Clip time="8" duration="1" name="inf fade" fadeInTime="inf"><Audio duration="1"><File path="audio/ok.wav"/></Audio></Clip>
+        </Clips>
+        %2
+      </Lanes>
+    </Lanes>
+    <Markers><Marker time="inf" name="nowhere"/><Marker time="1" name="here"/></Markers>
+  </Arrangement>
+</Project>)").arg(absolute, deep);
+        const std::string path = dir.filePath("session/crafted.dawproject").toStdString();
+        {
+            ZipWriter z;
+            z.add("project.xml", xml.toStdString());
+            z.add("audio/ok.wav", std::string(64, 'a'));
+            z.add("../../outside/autostart.desktop", "[Desktop Entry]\nExec=evil\n");
+            z.add(absolute.toStdString(), std::string(64, 'b'));
+            QFile f(QString::fromStdString(path));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            const std::string bytes = z.finish();
+            QCOMPARE(f.write(bytes.data(), qint64(bytes.size())), qint64(bytes.size()));
+        }
+        DawSession session;
+        std::string err;
+        QVERIFY2(readDawProject(path, session, &err), err.c_str());
+        // Nothing written outside the media folder.
+        QVERIFY(!QFileInfo::exists(outside + "/autostart.desktop"));
+        QVERIFY(!QFileInfo::exists(outside));
+        QVERIFY(!QFileInfo::exists(absolute));
+        QVERIFY(QFileInfo::exists(dir.filePath("session/crafted Media/audio/ok.wav")));
+        std::string report;
+        for (const std::string& w : session.warnings) report += w + "\n";
+        const auto said = [&](const char* a, const char* b) {
+            return std::any_of(session.warnings.begin(), session.warnings.end(),
+                               [&](const std::string& w) { return w.find(a) != std::string::npos && w.find(b) != std::string::npos; });
+        };
+        QVERIFY2(said("autostart.desktop", "outside the session's media folder"), report.c_str());
+        QVERIFY2(said("absolute.wav", "outside the session's media folder"), report.c_str());
+        QVERIFY2(said("far", "100 hours"), report.c_str());
+        QVERIFY2(said("long", "100 hours"), report.c_str());
+        QVERIFY2(said("64 deep", ""), report.c_str());
+        // good, climb, whole and inf fade read (climb and whole offline beside the session); far, long and deep do not.
+        std::vector<std::string> names;
+        for (const DawClip& c : session.clips) names.push_back(c.name);
+        QCOMPARE(names, (std::vector<std::string>{"good", "climb", "whole", "inf fade"}));
+        for (const DawClip& c : session.clips) {
+            QVERIFY(std::isfinite(c.time) && std::isfinite(c.duration) && std::isfinite(c.fadeIn) && std::isfinite(c.fadeOut));
+            QVERIFY(c.duration <= 3600.0 * 100);
+            QVERIFY2(QString::fromStdString(c.path).startsWith(dir.path()), c.path.c_str());
+        }
+        QCOMPARE(session.clips[3].fadeIn, 0.0);
+        QCOMPARE(session.markers.size(), size_t(1));
+        // Imported, the clips sit where they say, none of them huge.
+        Project p = makeDefaultProject();
+        ImportResult r = importDawProject(p, path, {25, 1});
+        QVERIFY2(r.ok, r.error.c_str());
+        for (const Track& t : p.findSequence(r.sequence)->audioTracks)
+            for (const Clip& c : t.clips) QVERIFY(c.start >= 0 && c.start + c.duration <= 10 * 25);
     }
 
     void fcpxml115CarriedThrough() {
@@ -18150,6 +18716,32 @@ private slots:
         QVERIFY(other.ok);
         QCOMPARE(groupMembers(s, group), (std::vector<TrackRef>{v1, a1}));
         QVERIFY(edit::setTrackGroup(s, {a2}, 0).ok);
+        QCOMPARE(groupMembers(s, group), (std::vector<TrackRef>{v1, a1, a2}));
+        // A track grouped through its folder is taken out of the group (it was in it before, through its folder, and
+        // stayed in), and stays out when saved and opened again; put in a group, or its folder put in the group again,
+        // it is in.
+        QVERIFY(edit::setTrackGroup(s, {a2}, 0).ok);
+        QCOMPARE(groupMembers(s, group), (std::vector<TrackRef>{v1, a1}));
+        QCOMPARE(trackGroupOf(s, *trackAt(s, a2)), Id(0));
+        QVERIFY(!edit::setTrackGroup(s, {a2}, 0).ok);  // (no change)
+        {
+            Project again;
+            std::string err;
+            QVERIFY2(projectFromJson(projectToJson(p), again, &err), err.c_str());
+            QCOMPARE(groupMembers(*again.active(), group), (std::vector<TrackRef>{v1, a1}));
+        }
+        QVERIFY(edit::setTrackGroup(s, {a2}, group).ok);
+        QCOMPARE(groupMembers(s, group), (std::vector<TrackRef>{v1, a1, a2}));
+        QVERIFY(edit::setTrackGroup(s, {a2}, 0).ok);  // (its own group is its folder's: out of both)
+        QCOMPARE(groupMembers(s, group), (std::vector<TrackRef>{v1, a1}));
+        QVERIFY(edit::setGroupFolder(s, group, TrackKind::Audio, "Dialogue", false).ok);
+        QVERIFY(edit::setGroupFolder(s, group, TrackKind::Audio, "Dialogue", true).ok);
+        QCOMPARE(groupMembers(s, group), (std::vector<TrackRef>{v1, a1, a2}));
+        // Moved to a folder outside the group, a track leaves its own setting of the group's switches behind.
+        QVERIFY(edit::setTrackGroupSwitch(s, a2, GroupSwitch::Mute, false).ok);
+        QVERIFY(edit::setTrackFolder(s, {a2}, "Music").ok);
+        QVERIFY(trackAt(s, a2)->groupSwitches.empty());
+        QVERIFY(edit::setTrackFolder(s, {a2}, "Dialogue").ok);
         QCOMPARE(groupMembers(s, group), (std::vector<TrackRef>{v1, a1, a2}));
         // Lock, solo and show are switches of their own.
         QVERIFY(edit::setTrackLocked(s, a2, true).ok);

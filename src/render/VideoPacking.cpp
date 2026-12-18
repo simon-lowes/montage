@@ -30,8 +30,8 @@ Ycbcr422::Ycbcr422(int w, int h)
 
 Ycbcr422 toYcbcr422(const Image& rgb, YcbcrMatrix matrix) {
     Ycbcr422 out(rgb.width, rgb.height);
-    const double kr = matrix == YcbcrMatrix::Bt2020 ? 0.2627 : 0.2126;
-    const double kb = matrix == YcbcrMatrix::Bt2020 ? 0.0593 : 0.0722;
+    const double kr = matrix == YcbcrMatrix::Bt2020 ? 0.2627 : matrix == YcbcrMatrix::Bt601 ? 0.299 : 0.2126;
+    const double kb = matrix == YcbcrMatrix::Bt2020 ? 0.0593 : matrix == YcbcrMatrix::Bt601 ? 0.114 : 0.0722;
     const double kg = 1 - kr - kb;
     const int w = rgb.width, cw = out.chromaWidth();
     parallelRows(rgb.height, [&](int y0, int y1) {
@@ -126,8 +126,8 @@ void packP216(const Ycbcr422& in, uint8_t* dst, size_t stride) {
 }
 
 void packYcbcr444(const Image& rgb, YcbcrMatrix matrix, uint8_t* dst, size_t stride) {
-    const double kr = matrix == YcbcrMatrix::Bt2020 ? 0.2627 : 0.2126;
-    const double kb = matrix == YcbcrMatrix::Bt2020 ? 0.0593 : 0.0722;
+    const double kr = matrix == YcbcrMatrix::Bt2020 ? 0.2627 : matrix == YcbcrMatrix::Bt601 ? 0.299 : 0.2126;
+    const double kb = matrix == YcbcrMatrix::Bt2020 ? 0.0593 : matrix == YcbcrMatrix::Bt601 ? 0.114 : 0.0722;
     const double kg = 1 - kr - kb;
     parallelRows(rgb.height, [&](int y0, int y1) {
         for (int y = y0; y < y1; ++y) {

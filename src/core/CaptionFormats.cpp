@@ -26,16 +26,40 @@ double frameRate(Rational fps, double fallback) { return fps.valid() ? fps.toDou
 
 std::string xmlEscape(const std::string& s) {
     std::string out;
-    for (char c : s) {
-        switch (c) {
-            case '&': out += "&amp;"; break;
-            case '<': out += "&lt;"; break;
-            case '>': out += "&gt;"; break;
-            case '"': out += "&quot;"; break;
-            // (control characters other than tab and line breaks are not allowed in XML at all, even escaped)
-            default:
-                if (uint8_t(c) >= 0x20 || c == '\t' || c == '\n' || c == '\r') out += c;
+    out.reserve(s.size());
+    for (size_t i = 0; i < s.size();) {
+        const uint8_t c = uint8_t(s[i]);
+        if (c < 0x80) {
+            switch (c) {
+                case '&': out += "&amp;"; break;
+                case '<': out += "&lt;"; break;
+                case '>': out += "&gt;"; break;
+                case '"': out += "&quot;"; break;
+                // (control characters other than tab and line breaks are not allowed in XML at all, even escaped)
+                default:
+                    if (c >= 0x20 || c == '\t' || c == '\n' || c == '\r') out += char(c);
+            }
+            ++i;
+            continue;
         }
+        // A character of more bytes, kept as it is when it is whole UTF-8 (the shortest way of writing it) and one XML
+        // allows: not a surrogate, U+FFFE or U+FFFF. Bytes that are not UTF-8 become U+FFFD, the replacement character.
+        const int more = c >= 0xC2 && c <= 0xDF ? 1 : c >= 0xE0 && c <= 0xEF ? 2 : c >= 0xF0 && c <= 0xF4 ? 3 : -1;
+        uint32_t cp = more == 1 ? c & 0x1Fu : more == 2 ? c & 0x0Fu : c & 0x07u;
+        bool whole = more > 0 && i + size_t(more) < s.size();
+        for (int k = 1; whole && k <= more; ++k) {
+            const uint8_t b = uint8_t(s[i + size_t(k)]);
+            if ((b & 0xC0) != 0x80) whole = false;
+            else cp = (cp << 6) | (b & 0x3Fu);
+        }
+        if (whole && ((more == 2 && cp < 0x800) || (more == 3 && (cp < 0x10000 || cp > 0x10FFFF)))) whole = false;
+        if (!whole) {
+            out += "\xEF\xBF\xBD";
+            ++i;
+            continue;
+        }
+        if (!(cp >= 0xD800 && cp <= 0xDFFF) && cp != 0xFFFE && cp != 0xFFFF) out.append(s, i, size_t(more) + 1);
+        i += size_t(more) + 1;
     }
     return out;
 }

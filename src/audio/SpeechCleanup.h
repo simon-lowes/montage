@@ -86,5 +86,9 @@ struct CleanupProgress {
 CleanupProgress cleanupProgress();
 // Forgets the cleaned copies that left an effect out for want of its model, so they are made again (after a download).
 void retryCleanupsMissingModels();
+// (Tests: Azimuth on every channel holds at most `samples` of a file's tracks, 0 for its own budget; and how many it
+// read of the last file it lined up, or tried to.)
+void setAzimuthTrackBudgetForTesting(size_t samples);
+size_t azimuthSamplesReadForTesting();
 
 }  // namespace montage

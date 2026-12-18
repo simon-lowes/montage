@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <limits>
 #include <cstdlib>
 #include <mutex>
 
@@ -11,6 +12,7 @@
 #include "ShapeRaster.h"
 #include "media/HwAccel.h"
 #include "core/Preferences.h"
+#include "core/StageTimes.h"
 
 namespace montage::gpu {
 
@@ -18,6 +20,7 @@ namespace {
 
 std::mutex gStatsMutex;
 Stats gStats;
+thread_local int tDevice = 0;  // (DeviceScope)
 long gCopiesBefore = 0;  // (media/HwAccel's count of hardware frames copied back, at resetStats)
 
 bool logFallbacks() {
@@ -60,6 +63,16 @@ void countSplatsOnCpu(const std::string& why) {
     if (logFallbacks()) std::fprintf(stderr, "montage gpu: splats drawn on the CPU: %s\n", why.c_str());
 }
 
+float NetStep::whole(int v) {
+    float f;
+    std::memcpy(&f, &v, sizeof f);
+    return f;
+}
+
+DeviceScope::DeviceScope(int device) : previous_(tDevice) { tDevice = std::max(0, device); }
+DeviceScope::~DeviceScope() { tDevice = previous_; }
+int currentDevice() { return tDevice; }
+
 void countLayer(bool onGpu, const std::string& how) {
     {
         std::lock_guard lock(gStatsMutex);
@@ -94,6 +107,20 @@ bool takesSplats(std::string* why) {
 void setSplatsForTesting(bool) {}
 size_t textureBudget() { return 0; }
 void shutdown() {}
+int openDevices(int, std::string* why) {
+    if (why) *why = kNoGpu;
+    return 0;
+}
+int deviceCount() { return 0; }
+std::string deviceName(int) { return {}; }
+bool runNet(const NetProgram&, const std::vector<std::pair<int, const float*>>&, const std::vector<std::pair<int, float*>>&, std::string* why) {
+    if (why) *why = kNoGpu;
+    return false;
+}
+bool runsNets(std::string* why) {
+    if (why) *why = kNoGpu;
+    return false;
+}
 bool execute(const Frame&, Image*, QImage*, std::string*) { return false; }
 std::string mappedHardware() { return {}; }
 void loseDeviceForTesting() {}
@@ -231,6 +258,10 @@ public:
     ~Device() { stop(); }
 
     bool start(std::string* why);
+    // A further device (openDevices), numbered `number`: the first's backend, sharing nothing with decoders or plug-ins;
+    // on Vulkan on a GPU the first is not on, while there is one.
+    bool startFurther(const Device& first, int number, std::string* why);
+    int number() const { return number_; }
     void stop();
     bool ready() const { return ready_; }
     const std::string& problem() const { return problem_; }
@@ -266,6 +297,10 @@ public:
     }
 
     bool draw(const Frame& frame, Image* out, QImage* out8);
+    // A network's steps run (on the GPU's thread, between frames), and whether it can.
+    bool runNet(const NetProgram& program, const std::vector<std::pair<int, const float*>>& inputs,
+                const std::vector<std::pair<int, float*>>& outputs, std::string& why);
+    bool runsNets() const { return computes_; }
     long filterPasses = 0, mixPasses = 0;  // (the last frame's)
     long textureSteps = 0;                 // (texture steps run, the last frame)
     long pictureReadBacks = 0;             // (pictures read back for steps finished from them, the last frame)
@@ -311,6 +346,9 @@ private:
     bool create();  // on the GPU's thread
     void announceMapped();
     void destroy();
+#ifdef MONTAGE_GPU_VULKAN
+    VkPhysicalDevice furtherGpu();  // (a further device's GPU: those no device is on first, then each in turn)
+#endif
 
     struct Target {
         QRhiTexture* tex = nullptr;
@@ -399,6 +437,9 @@ private:
     QSurfaceFormat glFormat_;                // (OpenGL 3.3: float and 3D textures; the surface may not say so)
     QRhi::Implementation backend_ = QRhi::OpenGLES2;
     bool software_ = false;
+    int number_ = 0;              // (0 the first device; further ones: openDevices)
+    QRhiDriverInfo driver_;       // (the GPU it is on)
+    QRhiDriverInfo firstDriver_;  // (a further device's: the first's)
     bool ready_ = false;
     std::string problem_, name_;
     int maxTexture_ = 0;
@@ -442,6 +483,18 @@ private:
     QRhiTexture* splatDummyPicture_ = nullptr;
     QRhiShaderResourceBindings *sortLayout_ = nullptr, *splatLayout_ = nullptr;
     QRhiComputePipeline* sortPs_ = nullptr;
+    // The network steps' pipeline (made when first asked for), the constants uploaded (by the program's vectors, kept
+    // while they live) and the uniform buffers the steps take.
+    bool computes_ = false;
+    QRhiComputePipeline* netPs_ = nullptr;
+    QRhiShaderResourceBindings* netLayout_ = nullptr;
+    QRhiBuffer* netDummy_ = nullptr;
+    struct NetConstant {
+        std::weak_ptr<const std::vector<float>> values;
+        QRhiBuffer* buf = nullptr;
+    };
+    std::map<const std::vector<float>*, NetConstant> netConstants_;
+    std::vector<QRhiBuffer*> netUniforms_;
     QRhiGraphicsPipeline* splatPointPs_ = nullptr;
     std::vector<SplatBuffers> splatSets_;
     QRhiRenderPassDescriptor *rpFloat_ = nullptr, *rp8_ = nullptr;
@@ -544,6 +597,43 @@ bool Device::start(std::string* why) {
     if (why && !ok) *why = problem_;
     return ok;
 }
+
+bool Device::startFurther(const Device& first, int number, std::string* why) {
+    number_ = number;
+    backend_ = first.backend_;
+    software_ = first.software_;
+    firstDriver_ = first.driver_;
+    shareVulkan_ = shareD3D11_ = false;
+    if (backend_ == QRhi::OpenGLES2 && (!qGuiApp || QThread::currentThread() != qGuiApp->thread())) {
+        if (why) *why = "a further OpenGL device is opened from the GUI thread";
+        return false;
+    }
+    ready_ = launch();
+    if (why && !ready_) *why = problem_;
+    return ready_;
+}
+
+#ifdef MONTAGE_GPU_VULKAN
+VkPhysicalDevice Device::furtherGpu() {
+    QVulkanFunctions* f = vulkan_ ? vulkan_->functions() : nullptr;
+    uint32_t n = 0;
+    if (!f || f->vkEnumeratePhysicalDevices(vulkan_->vkInstance(), &n, nullptr) != VK_SUCCESS || n == 0) return VK_NULL_HANDLE;
+    std::vector<VkPhysicalDevice> all(n);
+    if (f->vkEnumeratePhysicalDevices(vulkan_->vkInstance(), &n, all.data()) < 0 || n == 0) return VK_NULL_HANDLE;
+    all.resize(n);
+    // (the GPUs the first device is not on first, then its own; one each in turn)
+    std::vector<VkPhysicalDevice> others, its;
+    for (VkPhysicalDevice pd : all) {
+        VkPhysicalDeviceProperties props;
+        f->vkGetPhysicalDeviceProperties(pd, &props);
+        const bool same = props.vendorID == firstDriver_.vendorId && props.deviceID == firstDriver_.deviceId &&
+                          QByteArray(props.deviceName) == firstDriver_.deviceName;
+        (same ? its : others).push_back(pd);
+    }
+    others.insert(others.end(), its.begin(), its.end());
+    return others[size_t(std::max(0, number_ - 1)) % others.size()];
+}
+#endif
 
 bool Device::launch() {
     if (backend_ == QRhi::Vulkan) {
@@ -744,7 +834,7 @@ bool Device::create() {
             params.format = glFormat_;
             // Its textures shared with the OpenFX plug-ins' context (render/OfxGl.h): made sharing with that one where
             // it exists already (on its own, as before, where the two cannot share), and offered to it otherwise.
-            const bool share = prefs::toggle(QStringLiteral("playback/gpuShare"));
+            const bool share = number_ == 0 && prefs::toggle(QStringLiteral("playback/gpuShare"));
             params.shareContext = share ? ofx::gl::context() : nullptr;
             rhi_ = QRhi::create(QRhi::OpenGLES2, &params, flags);
             if (!rhi_ && params.shareContext) {
@@ -765,7 +855,10 @@ bool Device::create() {
         case QRhi::Vulkan: {
             QRhiVulkanInitParams params;
             params.inst = vulkan_;
-            rhi_ = QRhi::create(QRhi::Vulkan, &params, flags, shared_ ? &vulkanImport_ : nullptr);
+            // (a further device on the GPU chosen for it: its physical device alone imported, its device made here)
+            QRhiVulkanNativeHandles further;
+            if (!shared_ && number_ > 0) further.physDev = furtherGpu();
+            rhi_ = QRhi::create(QRhi::Vulkan, &params, flags, shared_ ? &vulkanImport_ : further.physDev ? &further : nullptr);
             break;
         }
 #endif
@@ -811,6 +904,7 @@ bool Device::create() {
     planes_ = rhi_->isTextureFormatSupported(T::R8) && rhi_->isTextureFormatSupported(T::RG8) && rhi_->isTextureFormatSupported(T::R16) &&
               rhi_->isTextureFormatSupported(T::RG16);
     name_ = std::string(rhi_->backendName()) + ", " + rhi_->driverInfo().deviceName.toStdString();
+    driver_ = rhi_->driverInfo();
     sampler_ = rhi_->newSampler(QRhiSampler::Nearest, QRhiSampler::Nearest, QRhiSampler::None, QRhiSampler::ClampToEdge,
                                 QRhiSampler::ClampToEdge, QRhiSampler::ClampToEdge);
     sampler_->create();
@@ -883,6 +977,7 @@ bool Device::create() {
         std::lock_guard lock(brokenMutex_);
         splats_ = noSplats.empty();
         noSplats_ = noSplats;
+        computes_ = rhi_->isFeatureSupported(QRhi::Compute);
     }
     // The texture budget: the Texture budget setting's megabytes (MONTAGE_GPU_MEMORY's when set), or half the card's
     // memory where the device tells it (the rest is the decoders', the display's and other programs'), never under 256 MB.
@@ -954,6 +1049,12 @@ void Device::destroy() {
     for (QRhiBuffer* b : ubufs_) delete b;
     ubufs_.clear();
     while (!splatSets_.empty()) dropSplatSet(splatSets_.size() - 1);
+    delete netPs_, delete netLayout_, delete netDummy_;
+    netPs_ = nullptr, netLayout_ = nullptr, netDummy_ = nullptr;
+    for (auto& [key, k] : netConstants_) delete k.buf;
+    netConstants_.clear();
+    for (QRhiBuffer* b : netUniforms_) delete b;
+    netUniforms_.clear();
     delete sortPs_, delete splatPointPs_, delete sortLayout_, delete splatLayout_, delete splatDummy_, delete splatDummyPicture_;
     sortPs_ = nullptr, splatPointPs_ = nullptr, sortLayout_ = splatLayout_ = nullptr, splatDummy_ = nullptr, splatDummyPicture_ = nullptr;
     {
@@ -1931,6 +2032,172 @@ bool Device::makeSplatPipelines() {
     return true;
 }
 
+bool Device::runNet(const NetProgram& program, const std::vector<std::pair<int, const float*>>& inputs,
+                    const std::vector<std::pair<int, float*>>& outputs, std::string& why) {
+    using B = QRhiShaderResourceBinding;
+    const auto C = B::ComputeStage;
+    if (!computes_) {
+        why = "the graphics device has no compute shaders (OpenGL below 4.3, or OpenGL ES below 3.1)";
+        return false;
+    }
+    if (!netPs_) {
+        if (!netDummy_) {
+            netDummy_ = rhi_->newBuffer(QRhiBuffer::Static, QRhiBuffer::StorageBuffer, 256);
+            if (!netDummy_->create()) {
+                why = "the graphics device could not make a buffer";
+                return false;
+            }
+        }
+        if (ubufs_.empty()) {
+            QRhiBuffer* b = rhi_->newBuffer(QRhiBuffer::Dynamic, QRhiBuffer::UniformBuffer, kUniformBytes);
+            b->create();
+            ubufs_.push_back(b);
+        }
+        netLayout_ = rhi_->newShaderResourceBindings();
+        netLayout_->setBindings({B::uniformBuffer(0, C, ubufs_[0]), B::bufferLoad(1, C, netDummy_), B::bufferLoad(2, C, netDummy_),
+                                 B::bufferLoad(3, C, netDummy_), B::bufferStore(4, C, netDummy_)});
+        netPs_ = rhi_->newComputePipeline();
+        netPs_->setShaderStage({QRhiShaderStage::Compute, shader(kNetCompQsb, sizeof kNetCompQsb)});
+        netPs_->setShaderResourceBindings(netLayout_);
+        if (!netLayout_->create() || !netPs_->create()) {
+            delete netPs_, delete netLayout_;
+            netPs_ = nullptr, netLayout_ = nullptr;
+            why = "the graphics device cannot build the network's shader";
+            return false;
+        }
+    }
+    const size_t constants = program.constants.size(), count = constants + program.buffers.size();
+    for (const NetStep& st : program.steps) {
+        bool fits = st.out >= int(constants) && st.out < int(count);
+        for (int k : {st.a, st.b, st.c}) fits = fits && k >= -1 && k < int(count) && k != st.out;
+        if (!fits) {
+            why = "a step names a buffer the program does not have, or reads the one it writes";
+            return false;
+        }
+    }
+    for (const auto& [k, p] : inputs)
+        if (k < int(constants) || k >= int(count) || !p) {
+            why = "an input names a buffer the program does not have";
+            return false;
+        }
+    for (const auto& [k, p] : outputs)
+        if (k < int(constants) || k >= int(count) || !p) {
+            why = "an output names a buffer the program does not have";
+            return false;
+        }
+    // The constants on the device: kept from an earlier run while their vectors live, else uploaded now.
+    for (auto it = netConstants_.begin(); it != netConstants_.end();)
+        if (it->second.values.expired()) {
+            delete it->second.buf;
+            it = netConstants_.erase(it);
+        } else {
+            ++it;
+        }
+    std::vector<QRhiBuffer*> bufs(count, nullptr), made;
+    std::vector<std::pair<QRhiBuffer*, const std::vector<float>*>> uploads;
+    auto newBuffer = [&](size_t floats) -> QRhiBuffer* {
+        const size_t bytes = std::max<size_t>(16, (floats * 4 + 15) / 16 * 16);
+        if (bytes > size_t(std::numeric_limits<quint32>::max())) return nullptr;
+        QRhiBuffer* b = rhi_->newBuffer(QRhiBuffer::Static, QRhiBuffer::StorageBuffer, quint32(bytes));
+        if (!b->create()) {
+            delete b;
+            return nullptr;
+        }
+        return b;
+    };
+    auto cleanup = [&] {
+        for (QRhiBuffer* b : made) delete b;
+        for (QRhiShaderResourceBindings* srb : frameSrbs_) delete srb;
+        frameSrbs_.clear();
+        ubufUsed_ = 0;
+    };
+    for (size_t k = 0; k < constants; ++k) {
+        const auto& v = program.constants[k];
+        if (!v) {
+            why = "a constant of the program is missing";
+            cleanup();
+            return false;
+        }
+        auto it = netConstants_.find(v.get());
+        if (it != netConstants_.end() && it->second.values.lock() == v) {
+            bufs[k] = it->second.buf;
+            continue;
+        }
+        if (it != netConstants_.end()) delete it->second.buf, netConstants_.erase(it);
+        QRhiBuffer* b = newBuffer(v->size());
+        if (!b) {
+            why = "the graphics device could not hold the network's weights";
+            cleanup();
+            return false;
+        }
+        netConstants_[v.get()] = {v, b};
+        bufs[k] = b;
+        if (!v->empty()) uploads.push_back({b, v.get()});
+    }
+    for (size_t k = constants; k < count; ++k) {
+        QRhiBuffer* b = newBuffer(program.buffers[k - constants]);
+        if (!b) {
+            why = "the graphics device could not hold the network's working buffers";
+            cleanup();
+            return false;
+        }
+        made.push_back(b);
+        bufs[k] = b;
+    }
+    QRhi::FrameOpResult begun = rhi_->beginOffscreenFrame(&cb_);
+    if (begun != QRhi::FrameOpSuccess) {
+        why = "the graphics device could not begin work";
+        cleanup();
+        return false;
+    }
+    QRhiResourceUpdateBatch* u = rhi_->nextResourceUpdateBatch();
+    for (const auto& [b, v] : uploads) u->uploadStaticBuffer(b, 0, quint32(v->size() * 4), v->data());
+    for (const auto& [k, p] : inputs) u->uploadStaticBuffer(bufs[size_t(k)], 0, quint32(program.buffers[size_t(k) - constants] * 4), p);
+    // (a pass each step: a buffer is read or written within a pass, not both)
+    for (const NetStep& st : program.steps) {
+        if (st.threads == 0) continue;
+        float q[64];
+        std::copy(std::begin(st.p), std::end(st.p), q);
+        const size_t groups = (st.threads + 63) / 64;
+        const int gx = int(std::min<size_t>(groups, 32768)), gy = int((groups + size_t(gx) - 1) / size_t(gx));
+        q[0] = NetStep::whole(st.op), q[1] = NetStep::whole(int(st.threads)), q[2] = NetStep::whole(gx * 64);
+        QRhiBuffer* ub = uniforms(u, q);
+        auto in = [&](int k) { return k >= 0 ? bufs[size_t(k)] : netDummy_; };
+        QRhiShaderResourceBindings* srb = rhi_->newShaderResourceBindings();
+        srb->setBindings({B::uniformBuffer(0, C, ub), B::bufferLoad(1, C, in(st.a)), B::bufferLoad(2, C, in(st.b)),
+                          B::bufferLoad(3, C, in(st.c)), B::bufferStore(4, C, bufs[size_t(st.out)])});
+        srb->create();
+        frameSrbs_.push_back(srb);
+        cb_->beginComputePass(u);
+        cb_->setComputePipeline(netPs_);
+        cb_->setShaderResources(srb);
+        cb_->dispatch(gx, gy, 1);
+        cb_->endComputePass();
+        u = rhi_->nextResourceUpdateBatch();
+    }
+    std::vector<QRhiReadbackResult> reads(outputs.size());
+    for (size_t k = 0; k < outputs.size(); ++k) {
+        const size_t floats = program.buffers[size_t(outputs[k].first) - constants];
+        u->readBackBuffer(bufs[size_t(outputs[k].first)], 0, quint32(floats * 4), &reads[k]);
+    }
+    cb_->resourceUpdate(u);
+    const bool ended = rhi_->endOffscreenFrame() == QRhi::FrameOpSuccess;  // (an offscreen frame waits for the GPU)
+    cleanup();
+    if (!ended) {
+        why = "the graphics device failed running the network";
+        return false;
+    }
+    for (size_t k = 0; k < outputs.size(); ++k) {
+        const size_t floats = program.buffers[size_t(outputs[k].first) - constants];
+        if (size_t(reads[k].data.size()) < floats * 4) {
+            why = "the network's output could not be read back";
+            return false;
+        }
+        std::memcpy(outputs[k].second, reads[k].data.constData(), floats * 4);
+    }
+    return true;
+}
+
 size_t Device::splatSetBytes(size_t splats, size_t entries, int width, int height) {
     const size_t blocks = (entries + 255) / 256, digits = blocks * 16, tiles = size_t((width + 15) / 16) * size_t((height + 15) / 16);
     // (the keys twice and their entries, the splats as uploaded and as drawn, the digits' counts and their scan's sums;
@@ -2726,6 +2993,14 @@ bool Device::draw(const Frame& frame, Image* out, QImage* out8) {
 // Frames hold it shared while they draw, so shutdown() waits for them.
 std::shared_mutex gDeviceMutex;
 std::unique_ptr<Device> gDevice;
+std::vector<std::unique_ptr<Device>> gFurther;  // (devices 1 and on: openDevices)
+
+// The device this thread's DeviceScope names, where it is open; else the first. (gDeviceMutex held.)
+Device* scoped() {
+    const int k = tDevice;
+    if (k > 0 && size_t(k - 1) < gFurther.size() && gFurther[size_t(k - 1)]->ready()) return gFurther[size_t(k - 1)].get();
+    return gDevice.get();
+}
 
 // The device held shared. (A thread running a texture step for the GPU's thread holds it already, in execute(): what it
 // asks meanwhile does not wait for the lock a second time, behind a shutdown that waits for the frame.)
@@ -2744,80 +3019,168 @@ bool waitedFor(const Device& d) { return tServingDevice || (ofx::gl::servingOpen
 }  // namespace
 
 bool initialize(std::string* why) {
-    std::unique_lock lock(gDeviceMutex);
-    if (!gDevice) {
-        gDevice = std::make_unique<Device>();
-        // Gone before the application is (an OpenGL context outliving it crashes at exit).
-        static bool once = [] {
-            qAddPostRoutine(shutdown);
-            return true;
-        }();
-        (void)once;
+    bool ok;
+    {
+        std::unique_lock lock(gDeviceMutex);
+        if (!gDevice) {
+            gDevice = std::make_unique<Device>();
+            // Gone before the application is (an OpenGL context outliving it crashes at exit).
+            static bool once = [] {
+                qAddPostRoutine(shutdown);
+                return true;
+            }();
+            (void)once;
+        }
+        ok = gDevice->start(why);
     }
-    return gDevice->start(why);
+    // (and the further devices the setting asks for, once)
+    static std::atomic<bool> furtherOpened{false};
+    if (ok && !furtherOpened.exchange(true)) {
+        const int wanted = prefs::whole(QStringLiteral("playback/gpuDevices"));
+        if (wanted > 1) {
+            std::string whyNot;
+            if (openDevices(wanted, &whyNot) < wanted && logFallbacks())
+                std::fprintf(stderr, "montage gpu: %d devices asked for, %d open: %s\n", wanted, deviceCount(), whyNot.c_str());
+        }
+    }
+    return ok;
+}
+
+int openDevices(int count, std::string* why) {
+    std::unique_lock lock(gDeviceMutex);
+    if (!gDevice || !gDevice->ready()) {
+        if (why) *why = gDevice && !gDevice->problem().empty() ? gDevice->problem() : "not set up";
+        return 0;
+    }
+    count = std::clamp(count, 1, 16);
+    while (int(gFurther.size()) + 1 > count) gFurther.pop_back();
+    while (int(gFurther.size()) + 1 < count) {
+        auto d = std::make_unique<Device>();
+        if (!d->startFurther(*gDevice, int(gFurther.size()) + 1, why)) break;
+        gFurther.push_back(std::move(d));
+    }
+    return 1 + int(gFurther.size());
+}
+
+int deviceCount() {
+    DeviceLock lock;
+    return gDevice && gDevice->ready() ? 1 + int(gFurther.size()) : 0;
+}
+
+std::string deviceName(int device) {
+    DeviceLock lock;
+    if (!gDevice || !gDevice->ready() || device < 0 || size_t(device) > gFurther.size()) return {};
+    return device == 0 ? gDevice->name() : gFurther[size_t(device - 1)]->name();
 }
 
 bool available(std::string* why) {
     DeviceLock lock;
-    if (gDevice && gDevice->ready()) {
-        if (!waitedFor(*gDevice)) return true;
+    Device* d = scoped();
+    if (d && d->ready()) {
+        if (!waitedFor(*d)) return true;
         if (why) *why = "busy with the frame this picture is for";
         return false;
     }
-    if (why) *why = gDevice && !gDevice->problem().empty() ? gDevice->problem() : "not set up";
+    if (why) *why = d && !d->problem().empty() ? d->problem() : "not set up";
     return false;
 }
 
 std::string deviceName() {
     DeviceLock lock;
-    return gDevice && gDevice->ready() ? gDevice->name() : std::string();
+    Device* d = scoped();
+    return d && d->ready() ? d->name() : std::string();
 }
 
 int maxTextureSize() {
     DeviceLock lock;
-    return gDevice && gDevice->ready() ? gDevice->maxTextureSize() : 0;
+    Device* d = scoped();
+    return d && d->ready() ? d->maxTextureSize() : 0;
 }
 
 bool takesPlanes() {
     DeviceLock lock;
-    return gDevice && gDevice->ready() && gDevice->takesPlanes();
+    Device* d = scoped();
+    return d && d->ready() && d->takesPlanes();
 }
 
 bool takesShaders(const std::string& key) {
     DeviceLock lock;
-    return gDevice && gDevice->ready() && gDevice->takesShaders(key);
+    Device* d = scoped();
+    return d && d->ready() && d->takesShaders(key);
 }
 
 bool sharesOpenGl() {
     DeviceLock lock;
-    return gDevice && gDevice->ready() && gDevice->sharesOpenGl();
+    Device* d = scoped();
+    return d && d->ready() && d->sharesOpenGl();
 }
 
 bool takesSplats(std::string* why) {
     DeviceLock lock;
-    if (!gDevice || !gDevice->ready()) {
-        if (why) *why = gDevice && !gDevice->problem().empty() ? gDevice->problem() : "no GPU compositor";
+    Device* d = scoped();
+    if (!d || !d->ready()) {
+        if (why) *why = d && !d->problem().empty() ? d->problem() : "no GPU compositor";
         return false;
     }
-    return gDevice->takesSplats(why);
+    return d->takesSplats(why);
 }
 
 void setSplatsForTesting(bool take) { gRefuseSplats = !take; }
 
+bool runsNets(std::string* why) {
+    DeviceLock lock;
+    Device* d = scoped();
+    if (!d || !d->ready()) {
+        if (why) *why = d && !d->problem().empty() ? d->problem() : "no GPU compositor";
+        return false;
+    }
+    if (gRefuseSplats) {
+        if (why) *why = "compute turned off for a test";
+        return false;
+    }
+    if (!d->runsNets() && why) *why = "the graphics device has no compute shaders (OpenGL below 4.3, or OpenGL ES below 3.1)";
+    return d->runsNets();
+}
+
+bool runNet(const NetProgram& program, const std::vector<std::pair<int, const float*>>& inputs,
+            const std::vector<std::pair<int, float*>>& outputs, std::string* why) {
+    DeviceLock lock;
+    Device* d = scoped();
+    if (!d || !d->ready() || waitedFor(*d)) {
+        if (why) *why = d && d->ready() ? "busy with a frame" : d && !d->problem().empty() ? d->problem() : "no GPU compositor";
+        return false;
+    }
+    if (gRefuseSplats) {
+        if (why) *why = "compute turned off for a test";
+        return false;
+    }
+    std::string whyNot;
+    const bool ok = d->serve([&] { return d->runNet(program, inputs, outputs, whyNot); });
+    if (!ok && why) *why = whyNot.empty() ? "the graphics device failed running the network" : whyNot;
+    if (ok) {
+        std::lock_guard statsLock(gStatsMutex);
+        ++gStats.netRuns, gStats.netSteps += long(program.steps.size());
+    }
+    return ok;
+}
+
 size_t textureBudget() {
     DeviceLock lock;
-    return gDevice && gDevice->ready() ? gDevice->textureBudget() : 0;
+    Device* d = scoped();
+    return d && d->ready() ? d->textureBudget() : 0;
 }
 
 void shutdown() {
     std::unique_lock lock(gDeviceMutex);
+    gFurther.clear();
     gDevice.reset();
 }
 
 bool execute(const Frame& frame, Image* out, QImage* out8, std::string* why) {
+    const stages::Scope stage("gpu");  // (core/StageTimes.h: the GPU's part of the frame, waited for)
     DeviceLock lock;
-    if (!gDevice || !gDevice->ready() || waitedFor(*gDevice)) return false;
-    Device* d = gDevice.get();
+    Device* d = scoped();
+    if (!d || !d->ready() || waitedFor(*d)) return false;
     long filters = 0, mixes = 0, mapped = 0, copied = 0, imported = 0, builds = 0, shapes = 0, steps = 0, made = 0, readBacks = 0;
     long splatLayers = 0, splats = 0, splatBatches = 0, blurred = 0, placements = 0;
     size_t held = 0, peak = 0, tables = 0;
@@ -2841,7 +3204,11 @@ bool execute(const Frame& frame, Image* out, QImage* out8, std::string* why) {
     gStats.textureBytesPeak = std::max(gStats.textureBytesPeak, peak);
     if (!ok && !overBudget.empty()) ++gStats.overBudget;
     if (ok) {
-        if (!frame.part) ++gStats.gpuFrames;
+        if (!frame.part) {
+            ++gStats.gpuFrames;
+            if (gStats.deviceFrames.size() <= size_t(d->number())) gStats.deviceFrames.resize(size_t(d->number()) + 1);
+            ++gStats.deviceFrames[size_t(d->number())];
+        }
         gStats.filterPasses += filters;
         gStats.mixPasses += mixes;
         gStats.shapeLayers += shapes;
@@ -2861,7 +3228,8 @@ bool execute(const Frame& frame, Image* out, QImage* out8, std::string* why) {
 
 std::string mappedHardware() {
     DeviceLock lock;
-    return gDevice && gDevice->ready() ? gDevice->mapped() : std::string();
+    Device* d = scoped();
+    return d && d->ready() ? d->mapped() : std::string();
 }
 
 void loseDeviceForTesting() {

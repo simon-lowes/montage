@@ -89,6 +89,13 @@ std::vector<SharedNode> sharedNodesUsed(const Sequence& s, const Clip& c);
 std::map<Id, Id> adoptSharedNodes(Project& p, Sequence& s, const std::vector<SharedNode>& nodes);
 void remapSharedNodes(Clip& c, const std::map<Id, Id>& ids);
 void remapSharedNodes(GradeGraph& g, const std::map<Id, Id>& ids);
+// The files of the bin items the graph's matte nodes read (compounds' insides too), by their ids: kept with a graph
+// that leaves the project (a gallery still, a saved compound node). Adopting a graph so kept in project `p`: each
+// matte's item is this project's own with that file (the one it names when that has the file, else the first with it);
+// a matte whose file is not in the project is left with no media and switched off, rather than reading whatever item
+// happens to have its id here. A matte named in no list (kept by an older version) keeps an id this project has.
+std::map<Id, std::string> matteMediaFiles(const Project& p, const GradeGraph& g);
+void adoptMatteMedia(const Project& p, GradeGraph& g, const std::map<Id, std::string>& files);
 // The clip's effects as a stack: its nodes' effects (shared ones copied in) in the order the graph runs them, where
 // it runs them, its nodes' settings dropped. Its effects as they are when it has no graph.
 std::vector<Effect> flattenedEffects(const Sequence& s, const Clip& c);
@@ -106,9 +113,12 @@ struct SavedCompound {
     std::string name;
     GradeNode node;
     std::vector<Effect> effects;
+    std::map<Id, std::string> matteMedia;  // its matte nodes' bin items' files, by the ids they had (matteMediaFiles)
 };
-// Compound `key` of the graph (and its effects) as a file's JSON; "" when there is no such compound.
-std::string compoundToJson(const Sequence& s, const GradeGraph& g, const std::vector<Effect>& effects, int key, const std::string& name);
+// Compound `key` of the graph (and its effects) as a file's JSON; "" when there is no such compound. With the project,
+// its matte nodes' files are kept too, so another project finds its own items for them (adoptMatteMedia).
+std::string compoundToJson(const Sequence& s, const GradeGraph& g, const std::vector<Effect>& effects, int key, const std::string& name,
+                           const Project* p = nullptr);
 bool compoundFromJson(const std::string& json, SavedCompound& out, std::string* error = nullptr);
 
 namespace edit {

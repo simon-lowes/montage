@@ -11,6 +11,7 @@
 
 #ifdef MONTAGE_WITH_WEBRTC
 #include <QCryptographicHash>
+#include <QElapsedTimer>
 #include <QEventLoop>
 #include <QFile>
 #include <QNetworkInterface>
@@ -83,6 +84,47 @@ bool settingsFrom(const std::string& url, const std::map<std::string, std::strin
     };
     if (!readPem(option("certificate"), s.certificatePem) || !readPem(option("key"), s.keyPem)) return false;
     if (s.certificatePem.empty() != s.keyPem.empty()) return fail("A certificate needs its key, and a key its certificate");
+    for (const QString& i : QString::fromStdString(option("ice")).split(' ', Qt::SkipEmptyParts)) s.iceServers.push_back(i.toStdString());
+    out = std::move(s);
+    return true;
+}
+
+bool isPlayerSource(const std::string& url) {
+    auto starts = [&](const char* prefix) {
+        const size_t n = std::strlen(prefix);
+        return url.size() > n && std::equal(url.begin(), url.begin() + ptrdiff_t(n), prefix, [](char a, char b) { return std::tolower(static_cast<unsigned char>(a)) == b; });
+    };
+    return starts("whep://") || starts("whep+http://");
+}
+
+bool playerSettingsFrom(const std::string& url, const std::map<std::string, std::string>& options, PlayerSettings& out, std::string* error) {
+    auto fail = [&](const std::string& why) {
+        if (error) *error = why;
+        return false;
+    };
+    if (!isPlayerSource(url)) return fail("A WHEP server's address is whep://host:port/path (or whep+http:// on this computer)");
+    const bool plain = std::tolower(static_cast<unsigned char>(url[4])) == '+';
+    const QUrl u(QString::fromStdString((plain ? "http" : "https") + url.substr(plain ? 9 : 4)), QUrl::StrictMode);
+    if (!u.isValid() || u.host().isEmpty() || !u.userInfo().isEmpty() || u.hasFragment())
+        return fail("A WHEP server's address is whep://host:port/path (or whep+http:// on this computer)");
+    const QHostAddress host(u.host());
+    if (plain && !(host.isLoopback() || u.host() == QLatin1String("localhost")))
+        return fail("Plain HTTP only on this computer: elsewhere the token would go in the clear (whep:// is over HTTPS)");
+    PlayerSettings s;
+    QUrl full = u;
+    if (full.path().isEmpty() || full.path() == "/") full.setPath("/whep");
+    s.url = full.toString(QUrl::FullyEncoded).toStdString();
+    auto option = [&](const char* name) {
+        const auto it = options.find(name);
+        return it == options.end() ? std::string() : it->second;
+    };
+    s.token = option("token");
+    for (const char ch : s.token)
+        if (static_cast<unsigned char>(ch) <= 0x20 || static_cast<unsigned char>(ch) >= 0x7f) return fail("The token may hold letters, digits and signs, without spaces");
+    for (const char ch : option("fingerprint"))
+        if (std::isxdigit(static_cast<unsigned char>(ch))) s.fingerprint += char(std::tolower(static_cast<unsigned char>(ch)));
+        else if (ch != ':' && ch != ' ') return fail("The fingerprint is the certificate's SHA-256 in hexadecimal");
+    if (!s.fingerprint.empty() && s.fingerprint.size() != 64) return fail("The fingerprint is the certificate's SHA-256 in hexadecimal (64 digits)");
     for (const QString& i : QString::fromStdString(option("ice")).split(' ', Qt::SkipEmptyParts)) s.iceServers.push_back(i.toStdString());
     out = std::move(s);
     return true;
@@ -302,6 +344,17 @@ bool Endpoint::waitForMedia(std::string&, const std::function<bool()>&, std::str
 int Endpoint::read(uint8_t*, int, int) { return -1; }
 double Endpoint::frameRate() const { return 0; }
 Status Endpoint::status() const { return {}; }
+
+struct Player::Impl {};
+Player::Player() = default;
+Player::~Player() = default;
+bool Player::start(const PlayerSettings&, std::string* error) { return available(error); }
+void Player::stop() {}
+bool Player::waitForMedia(std::string&, const std::function<bool()>&, std::string* error) { return available(error); }
+int Player::read(uint8_t*, int, int) { return -1; }
+double Player::frameRate() const { return 0; }
+Status Player::status() const { return {}; }
+std::string Player::session() const { return {}; }
 
 #else
 
@@ -1369,6 +1422,67 @@ struct Endpoint::Impl {
     }
 };
 
+namespace {
+
+// The next packet a feed hands on (Endpoint::read's and Player::read's).
+int readFeed(Feed& feed, uint8_t* buf, int size, int waitMs) {
+    std::unique_lock lock(feed.m);
+    for (;;) {
+        if (!feed.out.empty()) {
+            std::vector<uint8_t> d = std::move(feed.out.front());
+            feed.out.pop_front();
+            feed.outBytes -= d.size();
+            if (int(d.size()) > size) continue;  // (larger than any RTP packet a reader takes)
+            std::memcpy(buf, d.data(), d.size());
+            return int(d.size());
+        }
+        if (feed.ended) return -1;
+        if (feed.cv.wait_for(lock, std::chrono::milliseconds(std::max(0, waitMs))) == std::cv_status::timeout && feed.out.empty()) return feed.ended ? -1 : 0;
+    }
+}
+
+// What a feed has taken, into `st`.
+void feedStatus(Feed& feed, Status& st) {
+    std::lock_guard lock(feed.m);
+    if (feed.video.present) st.video = feed.video.codec;
+    if (feed.audio.present) st.audio = feed.audio.codec;
+    st.reports = feed.byReports;
+    st.packets = feed.packets;
+    st.lost = feed.lost;
+    st.dropped = feed.dropped;
+    st.keyframesAsked = feed.keyframesAsked;
+    st.queuedBytes = int64_t(feed.outBytes);
+    st.mostQueuedBytes = int64_t(feed.mostOut);
+    st.mostHeldBytes = int64_t(feed.mostHeld);
+    st.mostHeldSound = int(feed.mostHeldSound);
+    st.mostTimingKept = int(feed.mostTiming);
+}
+
+// Waits until a feed has begun (true, with its description), has ended, or `stopped` says to give up.
+bool waitForFeed(Feed& feed, std::string& sdp, const std::function<bool()>& stopped, std::string* error, const char* endedWhy) {
+    for (;;) {
+        {
+            std::unique_lock lock(feed.m);
+            feed.cv.wait_for(lock, std::chrono::milliseconds(50), [&] { return feed.started || feed.ended; });
+            if (feed.started) {
+                sdp = feed.sdp;
+                feed.reading = true;
+                return true;
+            }
+            if (feed.ended) {
+                if (error) *error = endedWhy;
+                return false;
+            }
+        }
+        if (stopped && stopped()) {
+            if (error) *error = "Stopped";
+            return false;
+        }
+    }
+}
+
+}  // namespace
+
 Endpoint::Endpoint() : d_(std::make_unique<Impl>()) {}
 
 Endpoint::~Endpoint() { stop(); }
@@ -1532,20 +1646,7 @@ int Endpoint::read(uint8_t* buf, int size, int waitMs) {
         std::lock_guard lock(d_->m);
         feed = d_->active;
     }
-    if (!feed) return -1;
-    std::unique_lock lock(feed->m);
-    for (;;) {
-        if (!feed->out.empty()) {
-            std::vector<uint8_t> d = std::move(feed->out.front());
-            feed->out.pop_front();
-            feed->outBytes -= d.size();
-            if (int(d.size()) > size) continue;  // (larger than any RTP packet a reader takes)
-            std::memcpy(buf, d.data(), d.size());
-            return int(d.size());
-        }
-        if (feed->ended) return -1;
-        if (feed->cv.wait_for(lock, std::chrono::milliseconds(std::max(0, waitMs))) == std::cv_status::timeout && feed->out.empty()) return feed->ended ? -1 : 0;
-    }
+    return feed ? readFeed(*feed, buf, size, waitMs) : -1;
 }
 
 double Endpoint::frameRate() const {
@@ -1572,23 +1673,303 @@ Status Endpoint::status() const {
         st.ended = d.ended;
         feed = d.session ? d.session->feed : d.active;
     }
-    if (feed) {
-        std::lock_guard lock(feed->m);
-        if (feed->video.present) st.video = feed->video.codec;
-        if (feed->audio.present) st.audio = feed->audio.codec;
-        st.reports = feed->byReports;
-        st.packets = feed->packets;
-        st.lost = feed->lost;
-        st.dropped = feed->dropped;
-        st.keyframesAsked = feed->keyframesAsked;
-        st.queuedBytes = int64_t(feed->outBytes);
-        st.mostQueuedBytes = int64_t(feed->mostOut);
-        st.mostHeldBytes = int64_t(feed->mostHeld);
-        st.mostHeldSound = int(feed->mostHeldSound);
-        st.mostTimingKept = int(feed->mostTiming);
-    }
+    if (feed) feedStatus(*feed, st);
     return st;
 }
+
+// ---- The WHEP player.
+
+namespace {
+
+struct HttpAnswer {
+    int status = 0;
+    std::vector<std::pair<QByteArray, QByteArray>> headers;  // (names in lower case)
+    QByteArray body;
+    QByteArray header(const char* name) const {
+        for (const auto& [k, v] : headers)
+            if (k == name) return v;
+        return {};
+    }
+};
+
+// One HTTP/1.1 request, waited for on this thread (`timeoutMs` in all): over TLS for https, the server's certificate
+// taken when it is the one `fingerprint` names (SHA-256, lower-case hex) or, with none named, when this computer's
+// trusted authorities sign it.
+bool httpRequest(const QUrl& url, const QByteArray& method, const std::vector<std::pair<QByteArray, QByteArray>>& headers,
+                 const QByteArray& body, const std::string& fingerprint, int timeoutMs, HttpAnswer& out, std::string* error) {
+    auto fail = [&](const std::string& why) {
+        if (error) *error = why;
+        return false;
+    };
+    const bool tls = url.scheme() == QLatin1String("https");
+    const int port = url.port(tls ? 443 : 80);
+    QElapsedTimer clock;
+    clock.start();
+    auto left = [&] { return int(std::max<qint64>(1, timeoutMs - clock.elapsed())); };
+    QSslSocket c;
+    if (tls) {
+        QSslConfiguration conf = QSslConfiguration::defaultConfiguration();
+        conf.setProtocol(QSsl::TlsV1_2OrLater);
+        // (a certificate of the server's own is checked by its fingerprint below, not by an authority)
+        conf.setPeerVerifyMode(fingerprint.empty() ? QSslSocket::VerifyPeer : QSslSocket::QueryPeer);
+        c.setSslConfiguration(conf);
+        c.connectToHostEncrypted(url.host(), quint16(port));
+        if (!c.waitForEncrypted(left())) {
+            const QList<QSslError> errors = c.sslHandshakeErrors();
+            return fail("Cannot reach " + url.toString().toStdString() + " over HTTPS: " +
+                        (errors.isEmpty() ? c.errorString() : errors.first().errorString()).toStdString());
+        }
+        if (!fingerprint.empty()) {
+            const QByteArray got = QCryptographicHash::hash(c.peerCertificate().toDer(), QCryptographicHash::Sha256).toHex();
+            if (got.toStdString() != fingerprint) return fail("The server's certificate is not the one its fingerprint names");
+        }
+    } else {
+        c.connectToHost(url.host(), quint16(port));
+        if (!c.waitForConnected(left())) return fail("Cannot reach " + url.toString().toStdString() + ": " + c.errorString().toStdString());
+    }
+    QByteArray req = method + " " + url.path(QUrl::FullyEncoded).toUtf8();
+    if (url.hasQuery()) req += "?" + url.query(QUrl::FullyEncoded).toUtf8();
+    req += " HTTP/1.1\r\nHost: " + url.host().toUtf8() + ":" + QByteArray::number(port) + "\r\nConnection: close\r\n";
+    for (const auto& [k, v] : headers) req += k + ": " + v + "\r\n";
+    req += "Content-Length: " + QByteArray::number(body.size()) + "\r\n\r\n" + body;
+    c.write(req);
+    QByteArray got;
+    qsizetype headEnd = -1, length = -1;
+    while (clock.elapsed() < timeoutMs) {
+        if (c.bytesAvailable() == 0 && !c.waitForReadyRead(left())) {
+            if (c.state() != QAbstractSocket::ConnectedState) break;
+            continue;
+        }
+        got += c.readAll();
+        if (got.size() > kMaxHeader + kMaxBody) return fail("The server's answer is too long");
+        if (headEnd < 0 && (headEnd = got.indexOf("\r\n\r\n")) >= 0) {
+            const QList<QByteArray> lines = got.left(headEnd).split('\n');
+            const QList<QByteArray> status = lines.value(0).trimmed().split(' ');
+            out.status = status.value(1).toInt();
+            for (qsizetype i = 1; i < lines.size(); ++i) {
+                const qsizetype colon = lines[i].indexOf(':');
+                if (colon <= 0) continue;
+                out.headers.emplace_back(lines[i].left(colon).trimmed().toLower(), lines[i].mid(colon + 1).trimmed());
+            }
+            bool ok = false;
+            const QByteArray l = out.header("content-length");
+            if (!l.isEmpty()) length = l.toLongLong(&ok);
+            if (!ok) length = -1;
+        }
+        if (headEnd >= 0 && length >= 0 && got.size() >= headEnd + 4 + length) break;
+    }
+    if (headEnd < 0) return fail("No answer from " + url.toString().toStdString());
+    out.body = got.mid(headEnd + 4, length >= 0 ? length : -1);
+    return true;
+}
+
+}  // namespace
+
+struct Player::Impl {
+    PlayerSettings settings;
+    QUrl url;
+    std::shared_ptr<rtc::PeerConnection> pc;
+    std::vector<std::shared_ptr<rtc::Track>> tracks;
+    std::shared_ptr<Feed> feed;
+    QUrl resource;  // the session's address at the server
+    mutable std::mutex m;
+
+    void close() {
+        std::shared_ptr<rtc::PeerConnection> p;
+        std::vector<std::shared_ptr<rtc::Track>> t;
+        {
+            std::lock_guard lock(m);
+            p = std::move(pc);
+            t = std::move(tracks);
+            pc.reset();
+            tracks.clear();
+        }
+        if (feed) feed->end();
+        if (!p) return;
+        try {
+            p->resetCallbacks();
+            for (const auto& track : t) track->resetCallbacks();
+            p->close();
+        } catch (const std::exception&) {
+        }
+    }
+};
+
+Player::Player() : d_(std::make_unique<Impl>()) {}
+Player::~Player() { stop(); }
+
+bool Player::start(const PlayerSettings& settings, std::string* error) {
+    stop();
+    Impl& d = *d_;
+    auto fail = [&](const std::string& why) {
+        d.close();
+        if (error) *error = why;
+        return false;
+    };
+    if (!available(error)) return false;
+    d.settings = settings;
+    d.url = QUrl(QString::fromStdString(settings.url), QUrl::StrictMode);
+    if (!d.url.isValid() || (d.url.scheme() != QLatin1String("https") && d.url.scheme() != QLatin1String("http")) || d.url.host().isEmpty())
+        return fail("A WHEP server's address is https://host:port/path");
+    rtc::Configuration conf;
+    for (const std::string& ice : settings.iceServers) {
+        try {
+            rtc::IceServer server(ice);
+            if (server.type == rtc::IceServer::Type::Turn && server.relayType != rtc::IceServer::RelayType::TurnUdp) continue;
+            conf.iceServers.push_back(std::move(server));
+        } catch (const std::exception& e) {
+            return fail(std::string("ICE server ") + ice + ": " + e.what());
+        }
+    }
+    d.feed = std::make_shared<Feed>();
+    d.resource.clear();
+    auto gathered = std::make_shared<std::promise<void>>();
+    auto gatheredOnce = std::make_shared<std::atomic<bool>>(false);
+    try {
+        d.pc = std::make_shared<rtc::PeerConnection>(conf);
+        d.pc->onGatheringStateChange([gathered, gatheredOnce](rtc::PeerConnection::GatheringState g) {
+            if (g == rtc::PeerConnection::GatheringState::Complete && !gatheredOnce->exchange(true)) gathered->set_value();
+        });
+        // A picture (H.264 in fragments, constrained baseline and the rest; VP8; VP9 profile 0) and Opus sound, each
+        // received only; the server answers with the one it sends.
+        rtc::Description::Video video("video", rtc::Description::Direction::RecvOnly);
+        video.addH264Codec(102, "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e01f");
+        video.addH264Codec(104, "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=640032");
+        video.addVP8Codec(96);
+        video.addVP9Codec(98, "profile-id=0");
+        rtc::Description::Audio audio("audio", rtc::Description::Direction::RecvOnly);
+        audio.addOpusCodec(111, "minptime=10;useinbandfec=1;stereo=1");
+        for (rtc::Description::Media* media : {static_cast<rtc::Description::Media*>(&video), static_cast<rtc::Description::Media*>(&audio)}) {
+            const bool isVideo = media == &video;
+            std::shared_ptr<rtc::Track> track = d.pc->addTrack(*media);
+            auto receiving = std::make_shared<rtc::RtcpReceivingSession>();
+            receiving->addToChain(std::make_shared<Tap>(d.feed, isVideo));
+            track->setMediaHandler(receiving);
+            track->onMessage([](rtc::message_variant) {});
+            d.tracks.push_back(std::move(track));
+        }
+        d.pc->setLocalDescription(rtc::Description::Type::Offer);
+    } catch (const std::exception& e) {
+        return fail(std::string("Cannot make an offer: ") + e.what());
+    }
+    if (gathered->get_future().wait_for(std::chrono::seconds(10)) != std::future_status::ready) return fail("This computer's addresses were not gathered");
+    const std::optional<rtc::Description> local = d.pc->localDescription();
+    if (!local) return fail("No offer was made");
+    std::vector<std::pair<QByteArray, QByteArray>> headers{{"Content-Type", "application/sdp"}};
+    if (!settings.token.empty()) headers.emplace_back("Authorization", "Bearer " + QByteArray::fromStdString(settings.token));
+    HttpAnswer answer;
+    std::string why;
+    if (!httpRequest(d.url, "POST", headers, QByteArray::fromStdString(std::string(*local)), settings.fingerprint, settings.timeoutMs, answer, &why))
+        return fail(why);
+    if (answer.status != 201) {
+        const std::string said = answer.body.left(200).trimmed().toStdString();
+        return fail("The WHEP server answered " + std::to_string(answer.status) + (said.empty() ? std::string() : ": " + said));
+    }
+    const QByteArray location = answer.header("location");
+    if (!location.isEmpty()) d.resource = d.url.resolved(QUrl(QString::fromUtf8(location)));
+    // Which codec each stream comes in: the answer's first for it (what was offered for it, of those Montage takes).
+    try {
+        const rtc::Description remote(answer.body.toStdString(), rtc::Description::Type::Answer);
+        std::lock_guard lock(d.feed->m);
+        for (int i = 0; i < remote.mediaCount(); ++i) {
+            const auto entry = remote.media(i);
+            const rtc::Description::Media* const* mp = std::get_if<const rtc::Description::Media*>(&entry);
+            if (!mp || !*mp) continue;
+            const rtc::Description::Media& media = **mp;
+            const bool isVideo = media.type() == "video";
+            if (!isVideo && media.type() != "audio") continue;
+            const auto dir = media.direction();
+            if (dir != rtc::Description::Direction::SendOnly && dir != rtc::Description::Direction::SendRecv) continue;
+            Stream& stream = isVideo ? d.feed->video : d.feed->audio;
+            if (stream.present) continue;
+            for (int pt : media.payloadTypes()) {
+                const rtc::Description::Media::RtpMap* map = media.rtpMap(pt);
+                if (!map) continue;
+                const QString format = lower(map->format);
+                const std::string codec = format == "h264" ? "h264" : format == "vp8" ? "vp8" : format == "vp9" ? "vp9" : format == "opus" ? "opus" : "";
+                if (codec.empty() || (codec == "opus") == isVideo) continue;
+                std::string fmtp;
+                for (const std::string& one : map->fmtps) fmtp += (fmtp.empty() ? "" : ";") + one;
+                stream.present = true;
+                stream.pt = pt;
+                stream.clock = isVideo ? 90000 : 48000;
+                stream.codec = codec;
+                stream.fmtp = fmtp;
+                break;
+            }
+        }
+        if (!d.feed->video.present && !d.feed->audio.present) return fail("The WHEP server sends no picture or sound Montage takes: H.264, VP8 or VP9 pictures and Opus sound");
+    } catch (const std::exception& e) {
+        return fail(std::string("The WHEP server's answer is not one Montage can read: ") + e.what());
+    }
+    try {
+        d.pc->setRemoteDescription(rtc::Description(answer.body.toStdString(), rtc::Description::Type::Answer));
+    } catch (const std::exception& e) {
+        return fail(std::string("The WHEP server's answer is not one Montage can take: ") + e.what());
+    }
+    std::weak_ptr<Feed> wf = d.feed;
+    d.pc->onStateChange([wf](rtc::PeerConnection::State state) {
+        if (state != rtc::PeerConnection::State::Failed && state != rtc::PeerConnection::State::Closed) return;
+        if (auto f = wf.lock()) f->end();
+    });
+    // (the first keyframe asked for as soon as the picture's track opens)
+    for (const auto& track : d.tracks)
+        if (track->description().type() == "video") {
+            std::weak_ptr<rtc::Track> wt = track;
+            track->onOpen([wt] {
+                if (auto t = wt.lock()) {
+                    try {
+                        t->requestKeyframe();
+                    } catch (const std::exception&) {
+                    }
+                }
+            });
+        }
+    return true;
+}
+
+void Player::stop() {
+    Impl& d = *d_;
+    const bool had = d.pc != nullptr;
+    d.close();
+    // (the session ended at the server, as WHEP asks: a moment at most, whether or not it answers)
+    if (had && d.resource.isValid() && !d.resource.isEmpty()) {
+        std::vector<std::pair<QByteArray, QByteArray>> headers;
+        if (!d.settings.token.empty()) headers.emplace_back("Authorization", "Bearer " + QByteArray::fromStdString(d.settings.token));
+        HttpAnswer ignored;
+        httpRequest(d.resource, "DELETE", headers, {}, d.settings.fingerprint, 2000, ignored, nullptr);
+    }
+    d.resource.clear();
+}
+
+bool Player::waitForMedia(std::string& sdp, const std::function<bool()>& stopped, std::string* error) {
+    if (!d_->feed) {
+        if (error) *error = "The player has not started";
+        return false;
+    }
+    return waitForFeed(*d_->feed, sdp, stopped, error, "The WHEP server ended the stream before any picture came");
+}
+
+int Player::read(uint8_t* buf, int size, int waitMs) { return d_->feed ? readFeed(*d_->feed, buf, size, waitMs) : -1; }
+
+double Player::frameRate() const {
+    if (!d_->feed) return 0;
+    std::lock_guard lock(d_->feed->m);
+    return d_->feed->fps;
+}
+
+Status Player::status() const {
+    Status st;
+    if (!d_->feed) return st;
+    feedStatus(*d_->feed, st);
+    std::lock_guard lock(d_->feed->m);
+    st.sender = d_->pc != nullptr && !d_->feed->ended;
+    st.ended = d_->feed->ended;
+    st.from = d_->settings.url;
+    return st;
+}
+
+std::string Player::session() const { return d_->resource.toString().toStdString(); }
 
 #endif
 

@@ -9,6 +9,7 @@
 #include "OGraf.h"
 #include "Ofx.h"
 
+#include "core/StageTimes.h"
 #include "core/ColorGroups.h"
 #include "core/FilmCount.h"
 #include "core/CompositeGraph.h"
@@ -445,7 +446,8 @@ void applyLipSync(const Project& p, const Sequence& seq, const Clip& c, const Ef
     // Each face's track, by its order from the left (the first's for the rest).
     std::vector<int> tracks;
     for (int k = 0; k < (every ? 4 : 1); ++k) tracks.push_back(lipSyncTrack(seq, lipSyncTrackId(e, k)));
-    if (tracks[0] < 0) return;  // (its track deleted: nothing to speak)
+    // (every track deleted: nothing to speak; with Every Face, the faces whose tracks remain still speak)
+    if (std::none_of(tracks.begin(), tracks.end(), [](int t) { return t >= 0; })) return;
     if (!lipSyncAvailable() || !lipSyncModel().installed() || !faceModel().installed() || !faceMeshModel().installed()) {
         if (o.issues && o.highQuality) o.issues->note("Lip Sync needs its models: add the effect once in the app or run scripts/fetch-models.sh --lipsync");
         return;
@@ -861,6 +863,32 @@ void sourceSize(const Geometry& g, double scale, int nativeW, int nativeH, int& 
     h = int(std::ceil(std::min<double>(nativeH, std::max(1.0, wantH))));
 }
 
+// Where a clip's analysed depth (media/VideoDepth.h) comes from: the video file it shows (for the right eye of stereo
+// footage, that eye's picture, analysed on its own: the eyes' disparity puts things elsewhere in it) at a media time,
+// and, for a view reframed from 360°, the view: the analysis is of the whole sphere, and the view's depth is its part.
+struct ClipDepthSource {
+    std::string path;  // "" none
+    double seconds = -1;
+    bool sphere = false;
+    double yaw = 0, pitch = 0, roll = 0, fov = 0, span = 360;
+    SphereView view = SphereView::Flat;
+    double aspect = 1;  // the view's height over its width
+};
+ClipDepthSource clipDepthSource(const MediaItem& m, const Sequence& seq, const Clip& c, FrameTime lt, int eye, double seconds);
+// The analysed depth of the picture the clip shows (null where there is none).
+std::shared_ptr<const DepthMap> analysedClipDepth(const ClipDepthSource& s);
+
+// A nested sequence's depth as its clips' are composited: at each pixel of its frame (w x h), the depth of the clips
+// with an analysis, premultiplied by how much of the pixel they cover, and that cover; where they do not cover it
+// (clips without one, or nothing), the still model's depth of the flattened picture shows.
+struct NestedDepth {
+    int width = 0, height = 0;
+    std::vector<float> depth, cover;
+};
+std::shared_ptr<const NestedDepth> sequenceDepth(const Project& p, const Sequence& seq, FrameTime t, const RenderOptions& o, int w, int h);
+// Its depth over `base` (the still model's of the flattened picture, null for none: 0 there).
+std::shared_ptr<const DepthMap> nestedDepthOver(const NestedDepth& n, const DepthMap* base);
+
 // A clip's picture as it comes (decoded, generated or rendered, through the effects that run on the source and the
 // input transform into the working space), where it goes, and what its effects need to know of it.
 struct ClipSource {
@@ -887,6 +915,8 @@ struct ClipSource {
     uint64_t sourceMedia = 0;   // and its media, and whether it was reframed from 360° (or is a right eye), for analyses made from it
     bool reframed = false;
     std::string sourcePath;     // the video file, for its analysed depth (media/VideoDepth.h); "" for any other picture
+    ClipDepthSource depth;      // where the picture's analysed depth comes from (the file's, its right eye's, the sphere's)
+    std::shared_ptr<const NestedDepth> nestedDepth;  // a nested sequence's: its clips' depths composited (sequenceDepth)
     std::string exrFile;        // the OpenEXR file the frame was read from (its Cryptomattes), "" for any other
     ofx::FrameFetch ofxFetch;   // the clip's source at other clip frames, for OpenFX plugins that ask (render/Ofx.h)
     ofx::InputResolver ofxInputs;  // the pictures OpenFX plugins' further inputs are connected to
@@ -1452,6 +1482,13 @@ bool clipSource(const Project& p, const Sequence& seq, const Clip& c, FrameTime 
             if (nested->multicam) no.soloVideoTrack = std::clamp(c.angle, 0, std::max(0, int(nested->videoTracks.size()) - 1));
             FrameTime nf = FrameTime(std::floor(c.sourceFrameAt(t) * nested->fpsValue() / seq.fpsValue() + 1e-6));
             src = renderSequenceFrame(p, *nested, nf, no);
+            // Its depth, for the depth effects on it: its own clips' depths composited as their pictures are (each its
+            // analysis, or the still model's on its layer), rather than the still model's guess at the flattened picture.
+            if (!src.empty()) {
+                const std::vector<const Effect*> chain = gradeChain(seq, c);
+                if (std::any_of(chain.begin(), chain.end(), [&](const Effect* e) { return needsDepth(*e, lt); }))
+                    if (auto d = sequenceDepth(p, *nested, nf, no, src.width, src.height); d && !d->cover.empty()) out.nestedDepth = d;
+            }
             if (const Effect* rg = replaceGrainEffect(seq, c); rg && !src.empty())
                 applyRemoveGrain(*rg, lt, src, {}, {}, nestedSpace, sequenceColorSpace(seq), effectPixelScale(c, lt, g.sx, mw, src.width), -1);
             else if (const Effect* nr = denoiseEffect(seq, c); nr && !src.empty())
@@ -1546,6 +1583,11 @@ bool clipSource(const Project& p, const Sequence& seq, const Clip& c, FrameTime 
             if (m->kind == MediaKind::Video) sourceSeconds = sec;
             out.adaptive = clipAdaptiveHdr(*m, path, sec, seq, o.highQuality || o.slowEffects, o.issues);
             if (m->kind == MediaKind::Video && c.layer.empty()) out.sourcePath = m->path;
+            if (m->kind == MediaKind::Video && c.layer.empty()) {
+                int eye = 0;
+                if (!m->stereo.empty() && path == eyePath(m->path, 1)) eye = 1;  // (the right eye's own picture, not the proxy's left)
+                out.depth = clipDepthSource(*m, seq, c, lt, eye, sec);
+            }
             sourceMedia = m->id;
             exrFile = exrFrameFile(m->path, sec);
             if (fetchesFrames) {
@@ -1941,9 +1983,17 @@ Image finishClipLayer(const Sequence& seq, const Clip& c, const RenderOptions& o
     const SceneGrading* scene = currentSceneGrading();
     // The picture's depth, once, for the effects that work by distance.
     std::shared_ptr<const DepthMap> depth;
-    // (The clip's analysed depth where it has one, steady through the shot: not of a reframed view or the other eye.)
+    // (The clip's analysed depth where it has one, steady through the shot: its file's, its right eye's, a 360° view's
+    // from the sphere's; a nested sequence's, its clips' composited.)
     if (std::any_of(chain.begin(), chain.end(), [&](const Effect* e) { return needsDepth(*e, lt); })) {
-        if (!reframed && !cs.sourcePath.empty() && sourceSeconds >= 0) depth = analysedDepth(cs.sourcePath, sourceSeconds);
+        if (cs.nestedDepth) {
+            // (the still model's under the clips without an analysis, where it is needed)
+            const bool whole = std::all_of(cs.nestedDepth->cover.begin(), cs.nestedDepth->cover.end(), [](float a) { return a >= 1 - 1e-6f; });
+            std::shared_ptr<const DepthMap> base = !whole && depthFindable() ? depthIn(scene ? asShown(src, scene->working) : src) : nullptr;
+            depth = nestedDepthOver(*cs.nestedDepth, base.get());
+        } else {
+            depth = analysedClipDepth(cs.depth);
+        }
         if (!depth && depthFindable()) depth = depthIn(scene ? asShown(src, scene->working) : src);
     }
     DepthScope depthScope(depth);
@@ -2523,6 +2573,151 @@ bool canvasToFrame(const Sequence& seq, const Geometry& g, double scale, int X, 
     return u >= 0 && v >= 0 && u <= 1 && v <= 1;
 }
 
+ClipDepthSource clipDepthSource(const MediaItem& m, const Sequence& seq, const Clip& c, FrameTime lt, int eye, double seconds) {
+    ClipDepthSource s;
+    if (m.kind != MediaKind::Video || !c.layer.empty()) return s;
+    s.path = eye ? eyePath(m.path, 1) : m.path;
+    s.seconds = seconds;
+    if (const Effect* vr = enabledEffect(seq, c, "reframe_360")) {
+        s.sphere = true;
+        s.yaw = vr->p("yaw", lt, 0), s.pitch = vr->p("pitch", lt, 0), s.roll = vr->p("roll", lt, 0), s.fov = vr->p("fov", lt, 100);
+        s.view = SphereView(std::clamp(int(vr->p("projection", lt, 0)), 0, 2));
+        s.span = projectionSpan(m.projection);
+        s.aspect = double(std::max(1, seq.height)) / std::max(1, seq.width);  // (a view at the sequence's shape)
+    }
+    return s;
+}
+
+std::shared_ptr<const DepthMap> analysedClipDepth(const ClipDepthSource& s) {
+    if (s.path.empty() || s.seconds < 0) return nullptr;
+    std::shared_ptr<const DepthMap> d = analysedDepth(s.path, s.seconds);
+    if (!d || !s.sphere) return d;
+    // The view's part of the sphere's depth, at the analysis's own detail: as many pixels across as the view's share of
+    // the sphere's longitude takes of the analysis.
+    const double across = s.view == SphereView::Flat ? std::clamp(s.fov, 20.0, 170.0) : 180.0;
+    const int w = std::clamp(int(std::lround(d->width * across / std::max(1.0, s.span))), 2, 2048);
+    const int h = std::clamp(int(std::lround(w * s.aspect)), 1, 2048);
+    // (the last few, for a paused or repainted frame)
+    struct Kept {
+        std::shared_ptr<const DepthMap> from;
+        double yaw, pitch, roll, fov, span;
+        SphereView view;
+        int w, h;
+        std::shared_ptr<const DepthMap> view_;
+    };
+    static std::mutex mutex;
+    static std::deque<Kept> kept;
+    {
+        const std::lock_guard<std::mutex> lock(mutex);
+        for (const Kept& k : kept)
+            if (k.from == d && k.yaw == s.yaw && k.pitch == s.pitch && k.roll == s.roll && k.fov == s.fov && k.span == s.span &&
+                k.view == s.view && k.w == w && k.h == h)
+                return k.view_;
+    }
+    auto out = std::make_shared<DepthMap>();
+    static_cast<ValueMap&>(*out) = reframeEquirectValues(*d, s.yaw, s.pitch, s.roll, s.fov, s.view, w, h, s.span);
+    if (out->empty()) return nullptr;
+    const std::lock_guard<std::mutex> lock(mutex);
+    kept.push_front({d, s.yaw, s.pitch, s.roll, s.fov, s.span, s.view, w, h, out});
+    if (kept.size() > 4) kept.pop_back();
+    return out;
+}
+
+// The analysed depth of what each visible clip of `seq` at `t` shows, composited bottom to top onto its frame (w x h)
+// as the clips are, each by how much of a pixel its frame covers and its opacity: an analysed clip's depth goes over
+// what is below it; one without an analysis hides what is below (the still model's shows there); a nested sequence
+// brings its own, made the same way. (By the clip's frame, not its picture's alpha: a keyed clip's hole shows the
+// still model's depth of what shows through it, not its analysis below.)
+bool compositeDepth(const Project& p, const Sequence& seq, FrameTime t, const RenderOptions& o, int w, int h, std::vector<float>& depth,
+                    std::vector<float>& cover) {
+    depth.assign(size_t(w) * size_t(h), 0.0f);
+    cover.assign(size_t(w) * size_t(h), 0.0f);
+    if (o.depth > 8) return false;
+    bool any = false;
+    const double scale = double(w) / std::max(1, seq.width);
+    for (size_t ti = 0; ti < seq.videoTracks.size(); ++ti) {
+        const Track& track = seq.videoTracks[ti];
+        if (o.soloVideoTrack >= 0 ? int(ti) != o.soloVideoTrack : track.muted) continue;
+        const Clip* c = clipAt(track, t);
+        if (!c || !c->enabled) continue;
+        Geometry g;
+        if (!clipGeometry(p, seq, *c, t, g) || g.opacity <= 0) continue;
+        const FrameTime lt = t - c->start;
+        const MediaItem* m = c->isGenerator() ? nullptr : p.findMedia(c->mediaId);
+        // What the clip brings: a map over its frame and how much of it is known (1, or a nested one's own cover).
+        std::shared_ptr<const DepthMap> analysed;
+        std::vector<float> nd, nc;
+        int nw = 0, nh = 0;
+        if (m && m->kind == MediaKind::Sequence) {
+            if (const Sequence* nested = p.findSequence(m->sequenceId); nested && nested != &seq) {
+                RenderOptions no = o;
+                no.depth = o.depth + 1;
+                no.soloVideoTrack = nested->multicam ? std::clamp(c->angle, 0, std::max(0, int(nested->videoTracks.size()) - 1)) : -1;
+                nw = std::clamp(int(std::lround(nested->width * std::min(1.0, 512.0 / std::max(1, std::max(nested->width, nested->height))))), 1, 512);
+                nh = std::clamp(int(std::lround(double(nw) * nested->height / std::max(1, nested->width))), 1, 512);
+                const FrameTime nf = FrameTime(std::floor(c->sourceFrameAt(t) * nested->fpsValue() / seq.fpsValue() + 1e-6));
+                if (!compositeDepth(p, *nested, nf, no, nw, nh, nd, nc)) nd.clear(), nc.clear();
+            }
+        } else if (m && m->kind == MediaKind::Video && m->hasVideo) {
+            const double fd = m->fps.valid() ? 1.0 / m->fps.toDouble() : 1.0 / 30;
+            const double sec = std::clamp(c->sourceFrameAt(t) / seq.fpsValue(), 0.0, std::max(0.0, m->duration - fd * 0.5));
+            int eye = 0;
+            if (!m->stereo.empty()) {
+                eye = o.eye;
+                if (const Effect* s3d = enabledEffect(seq, *c, "stereo_3d"); s3d && s3d->p("swap_eyes", lt, 0) > 0.5) eye = 1 - eye;
+                if (eye && !fileOnline(m->path)) eye = 0;
+            }
+            analysed = analysedClipDepth(clipDepthSource(*m, seq, *c, lt, eye, sec));
+        }
+        const bool known = analysed || !nc.empty();
+        any = any || known;
+        const float opacity = float(std::clamp(g.opacity, 0.0, 1.0));
+        auto sampled = [](const std::vector<float>& v, int W, int H, double u, double vv) {
+            const double x = std::clamp(u * W - 0.5, 0.0, double(W - 1)), y = std::clamp(vv * H - 0.5, 0.0, double(H - 1));
+            const int x0 = int(x), y0 = int(y), x1 = std::min(W - 1, x0 + 1), y1 = std::min(H - 1, y0 + 1);
+            const float tx = float(x - x0), ty = float(y - y0);
+            auto at = [&](int X, int Y) { return v[size_t(Y) * size_t(W) + size_t(X)]; };
+            return (at(x0, y0) * (1 - tx) + at(x1, y0) * tx) * (1 - ty) + (at(x0, y1) * (1 - tx) + at(x1, y1) * tx) * ty;
+        };
+        for (int Y = 0; Y < h; ++Y)
+            for (int X = 0; X < w; ++X) {
+                double u, v;
+                if (!canvasToFrame(seq, g, scale, X, Y, u, v)) continue;
+                if (u < g.cl || u > 1 - g.cr || v < g.ct || v > 1 - g.cb) continue;  // (cropped away)
+                const size_t i = size_t(Y) * size_t(w) + size_t(X);
+                float d = 0, a = 0;
+                if (analysed) d = analysed->at(u, v), a = 1;
+                else if (!nc.empty()) d = sampled(nd, nw, nh, u, v), a = sampled(nc, nw, nh, u, v);
+                depth[i] = depth[i] * (1 - opacity) + opacity * d;
+                cover[i] = cover[i] * (1 - opacity) + opacity * a;
+            }
+    }
+    return any;
+}
+
+std::shared_ptr<const NestedDepth> sequenceDepth(const Project& p, const Sequence& seq, FrameTime t, const RenderOptions& o, int w, int h) {
+    if (w <= 0 || h <= 0) return nullptr;
+    // (at the depth models' detail, not the picture's)
+    const double k = std::min(1.0, 1024.0 / std::max(w, h));
+    auto out = std::make_shared<NestedDepth>();
+    out->width = std::max(1, int(std::lround(w * k))), out->height = std::max(1, int(std::lround(h * k)));
+    if (!compositeDepth(p, seq, t, o, out->width, out->height, out->depth, out->cover)) return nullptr;
+    return out;
+}
+
+std::shared_ptr<const DepthMap> nestedDepthOver(const NestedDepth& n, const DepthMap* base) {
+    auto out = std::make_shared<DepthMap>();
+    out->width = n.width, out->height = n.height;
+    out->values.resize(n.depth.size());
+    for (int y = 0; y < n.height; ++y)
+        for (int x = 0; x < n.width; ++x) {
+            const size_t i = size_t(y) * size_t(n.width) + size_t(x);
+            const float under = base && !base->empty() ? base->at((x + 0.5) / n.width, (y + 0.5) / n.height) : 0.0f;
+            out->values[i] = n.depth[i] + (1 - n.cover[i]) * under;
+        }
+    return out;
+}
+
 // A clip effect's mask (empty: none) drawn over the clip's own frame and carried onto the canvas, for the effects run
 // where tracks are composited: `layer` (null for a mask that does not look at the picture, maskSeesPicture's false)
 // on a canvas LW by LH pixels.
@@ -2672,10 +2867,17 @@ void replaceSky(const Project& p, const Sequence& seq, size_t ti, const Clip& c,
     // for a steady sky.
     auto analysedOnLayer = [&](FrameTime at, int w, int h) -> std::shared_ptr<const ValueMap> {
         const MediaItem* m = c.isGenerator() ? nullptr : p.findMedia(c.mediaId);
-        if (!m || m->kind != MediaKind::Video || !c.layer.empty() || !m->stereo.empty() || enabledEffect(seq, c, "reframe_360")) return nullptr;
+        if (!m || m->kind != MediaKind::Video || !c.layer.empty()) return nullptr;
         const double fd = m->fps.valid() ? 1.0 / m->fps.toDouble() : 1.0 / 30;
         const double sec = std::clamp(c.sourceFrameAt(at) / seq.fpsValue(), 0.0, std::max(0.0, m->duration - fd * 0.5));
-        std::shared_ptr<const DepthMap> d = analysedDepth(m->path, sec);
+        // (the eye shown's own, a 360° view's part of the sphere's)
+        int eye = 0;
+        if (!m->stereo.empty()) {
+            eye = o.eye;
+            if (const Effect* s3d = enabledEffect(seq, c, "stereo_3d"); s3d && s3d->p("swap_eyes", at - c.start, 0) > 0.5) eye = 1 - eye;
+            if (eye && !fileOnline(m->path)) eye = 0;
+        }
+        std::shared_ptr<const DepthMap> d = analysedClipDepth(clipDepthSource(*m, seq, c, at - c.start, eye, sec));
         Geometry ag;
         if (!d || !clipGeometry(p, seq, c, at, ag)) return nullptr;
         auto out = std::make_shared<ValueMap>();
@@ -3524,7 +3726,16 @@ GpuLayerResult gpuClipLayer(const Project& p, const Sequence& seq, const Clip& c
     // the media time, for object masks.
     std::shared_ptr<const DepthMap> depth;
     if (std::any_of(chain.begin(), chain.end(), [&](const Effect* e) { return needsDepth(*e, cs.lt); })) {
-        if (!cs.reframed && !cs.sourcePath.empty() && cs.sourceSeconds >= 0) depth = analysedDepth(cs.sourcePath, cs.sourceSeconds);
+        if (cs.nestedDepth) {
+            std::shared_ptr<const DepthMap> base;
+            if (!std::all_of(cs.nestedDepth->cover.begin(), cs.nestedDepth->cover.end(), [](float a) { return a >= 1 - 1e-6f; }) && depthFindable()) {
+                if (!readable) return cpu("its depth, worked out from the picture");
+                base = depthIn(shown());
+            }
+            depth = nestedDepthOver(*cs.nestedDepth, base.get());
+        } else {
+            depth = analysedClipDepth(cs.depth);
+        }
         if (!depth && depthFindable()) {
             if (!readable) return cpu("its depth, worked out from the picture");
             depth = depthIn(shown());
@@ -4310,6 +4521,7 @@ QImage renderProgramFrameRgba8(const Project& p, const Sequence& seq, FrameTime 
     RenderOptions cpu = o;
     cpu.gpu = false;
     const Image img = renderProgramFrame(p, seq, t, cpu);
+    const stages::Scope stage("display");  // (core/StageTimes.h: the monitor's 8-bit picture)
     q = QImage(img.width, img.height, QImage::Format_RGBA8888);
     if (img.width > 0) toRgba8(img, q.bits(), size_t(q.bytesPerLine()));
     return q;

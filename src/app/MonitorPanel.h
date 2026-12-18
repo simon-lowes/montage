@@ -104,6 +104,7 @@ public:
     void clearTwoUp();
     bool twoUp() const { return twoUp_; }
     QString twoUpLabel(bool right) const { return twoUpLabels_[right ? 1 : 0]; }
+    const QImage& twoUpImage(bool right) const { return twoUpImages_[right ? 1 : 0]; }
     // Where each half's picture is drawn.
     QRectF twoUpRect(bool right) const;
     // Look around (a 360° view): dragging the picture reports how far it moved, as fractions of its width and

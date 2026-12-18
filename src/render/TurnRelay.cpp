@@ -23,10 +23,12 @@
 #include <QUdpSocket>
 #include <QtEndian>
 #include <algorithm>
+#include <cmath>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <cstring>
+#include <deque>
 #include <iterator>
 #include <map>
 #include <mutex>
@@ -90,9 +92,22 @@ const int kNoncesKept = 64;   // nonces from unsigned challenges one asking keep
 const int kNoncesEver = 64;   // and tries in all
 // and tries begun at once and then each first wait to send again (kResendMs[0]) since the asking was first sent, at most:
 // those made up on the way cannot use up the tries before the relay's own answer comes (within three such waits), and
-// all of them can be tried within a sixth of the asking's time, the relay's nonce last where every one made up is
-// named in answer to every sending as the relay's is
+// all of them can be tried within a sixth of the asking's time. Where every one made up is named in answer to every
+// sending as the relay's is, the relay's is as likely as any of them to be tried (they weigh the same, and the order
+// they come in decides nothing): with more of them than tries, or with the relay's answers coming late, an asking
+// may end without it. The next asking then knows better (see kNoncesRemembered), and tries the relay's before them
 const int kNoncesEachWait = 16;
+// What askings that ended with no signed answer leave for the bridge's next ones (this many of each at most, the
+// oldest let go): the nonces they tried whose sendings were answered by a challenge ("tried in vain": none of them is
+// the relay's), and how many such askings named each of the others (one tried with no answer at all among them, as the
+// relay's signed answer may have been lost on the way). A nonce tried in vain comes after every other, is tried in at
+// most kNoncesVainTried sendings of an asking, and is the first to give its place to another; one named by more
+// askings that ended so comes before one named by fewer, and the kNoncesTried named by most are tried as the next
+// asking is first sent, before anything on the way can answer it. The relay names its own in answer to every asking
+// and one made up never works, so an asking that ends without the relay's is followed by one that tries it first,
+// whether those on the way name the same nonces again or new ones, and however late the relay's answers come
+const int kNoncesRemembered = 256;
+const int kNoncesVainTried = kNoncesEver / 2;
 const int kLookupMs = 5000;   // how long the relay's name is looked up for
 const int kAliasReceiveBuffer = 2 << 20;  // bytes a viewer's socket on this computer holds for the bridge
 const int kReleaseMs = 250;   // how long the address given back waits for the relay's answer, each time
@@ -630,13 +645,19 @@ struct RelayBridge::Impl {
             QByteArray nonce;
             std::set<QByteArray> by;
             bool tried = false;
+            bool refused = false;  // (tried) its sending answered by a challenge
         };
         std::vector<Named> named;  // in the order first named, kNoncesKept at most
+        // Nonces turned away from `named` (no place there, or one given up), their sendings still counted, so one named
+        // again weighs as much as if it had kept its place: kNoncesKept at most, the one that weighs least (any of
+        // those) giving way to one that weighs as much.
+        std::vector<Named> aside;
         // How many nonces each sending's answers named, by sending: the relay answers each sending once, so a sending
         // answered with n nonces gives each of them 1/n of a sending's weight (see answered()).
         std::map<QByteArray, int> names;
         int waiting = 0;           // sendings under a tried nonce not yet answered by a challenge, kNoncesTried at most
         int tried = 0;             // nonces tried in all, kNoncesEver at most
+        int triedVain = 0;         // of those, ones tried in vain before (see kNoncesRemembered), kNoncesVainTried at most
         qint64 begun = -1;         // when the asking was first sent (now()), for kNoncesEachWait
     };
     struct Request {
@@ -669,6 +690,11 @@ struct RelayBridge::Impl {
     std::map<QByteArray, Alias> aliases;  // by the viewer's address and port
     std::set<QByteArray> permitted;
     QByteArray realm, nonce, key, algorithms;
+    // What askings that ended with no signed answer left (see kNoncesRemembered): the nonces they tried, oldest first,
+    // and how many of them named each of the others (cleared when an answer is signed).
+    std::deque<QByteArray> triedInVain;
+    std::set<QByteArray> inVain;  // (the same, to look up)
+    std::map<QByteArray, int> namedBefore;
     QByteArray md5Key;  // (the key as MD5 makes it, whatever was chosen: libjuice's relay signs its answers with it)
     quint16 algorithm = 0;  // (0: none named, the key is MD5's)
     QByteArray icePassword;  // Montage's end's, once said
@@ -776,9 +802,25 @@ struct RelayBridge::Impl {
         }
         r.sends = stream ? int(std::size(kResendMs)) : 1;
         r.resendAt = now() + (stream ? std::accumulate(std::begin(kResendMs), std::end(kResendMs), 0) : kResendMs[0]);
-        if (r.unsure->begun < 0) r.unsure->begun = now();
+        const bool first = r.unsure->begun < 0;
+        if (first) r.unsure->begun = now();
         outer->write(build(r, id));
         requests[id] = std::move(r);
+        // (a new asking after one that ended with no signed answer: the nonces that asking left as named, those named
+        // by the most first, kNoncesTried of them, are tried beside it at once, before it is answered at all: the
+        // relay's own among them where it was named, though its answers come late, or are lost among many made up)
+        if (first && !key.isEmpty() && !namedBefore.empty()) {
+            std::vector<std::pair<int, QByteArray>> best;
+            for (const auto& [n, count] : namedBefore) best.emplace_back(count, n);
+            // (of those named as often, any at random: the nonces' bytes are for anyone on the way to choose)
+            for (size_t k = best.size(); k > 1; --k) std::swap(best[k - 1], best[QRandomGenerator::global()->bounded(quint32(k))]);
+            std::stable_sort(best.begin(), best.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+            if (int(best.size()) > kNoncesTried) best.resize(size_t(kNoncesTried));
+            const Request model = requests[id];
+            for (const auto& [count, n] : best)
+                if (n != model.nonce) model.unsure->named.push_back({n, {}, false});
+            tryNamed(model.unsure, model);
+        }
         return id;
     }
     // Whether another sending of the same asking (under another nonce) still waits for its answer.
@@ -814,6 +856,7 @@ struct RelayBridge::Impl {
             requests.erase(it);
             // (the asking ends with its last sending: one under another nonce, which keeps the first one's times, may still wait)
             if (othersWait(r)) continue;
+            remember(*r.unsure);
             if (r.unsure->held) {
                 if (r.done) r.done(r.unsure->held.get());
                 continue;
@@ -939,32 +982,117 @@ struct RelayBridge::Impl {
         return any;
     }
 
-    // What each nonce an asking keeps in mind weighs: for each sending whose answers named it, 1/n of a sending where they
-    // named n nonces.
-    static std::vector<double> weighed(const Unsigned& unsure) {
+    // What a nonce named in answer to an asking weighs: for each sending whose answers named it, 1/n of a sending where
+    // they named n nonces.
+    static double weightOf(const Unsigned& unsure, const Unsigned::Named& e) {
+        double w = 0;
+        for (const QByteArray& by : e.by)
+            if (const auto k = unsure.names.find(by); k != unsure.names.end() && k->second > 0) w += 1.0 / k->second;
+        return w;
+    }
+    static std::vector<double> weighed(const Unsigned& unsure, const std::vector<Unsigned::Named>& among) {
         std::vector<double> out;
-        out.reserve(unsure.named.size());
-        for (const Unsigned::Named& e : unsure.named) {
-            double w = 0;
-            for (const QByteArray& by : e.by)
-                if (const auto k = unsure.names.find(by); k != unsure.names.end() && k->second > 0) w += 1.0 / k->second;
-            out.push_back(w);
-        }
+        out.reserve(among.size());
+        for (const Unsigned::Named& e : among) out.push_back(weightOf(unsure, e));
         return out;
     }
-    // The nonces that weigh most (the first named of those) tried beside the asking, each in a sending of its own made
-    // from `model`, while fewer than kNoncesTried sendings under tried nonces wait unanswered, within kNoncesEachWait
-    // at once and for each first wait to send again since the asking was first sent.
+    // Where a nonce stands by what askings that ended with no signed answer left (see kNoncesRemembered): 0 tried in
+    // vain, else 1 and how many of them named it.
+    int placeOf(const QByteArray& nonce) const {
+        if (inVain.count(nonce)) return 0;
+        const auto k = namedBefore.find(nonce);
+        return 1 + (k == namedBefore.end() ? 0 : k->second);
+    }
+    std::vector<int> placesOf(const std::vector<Unsigned::Named>& among) const {
+        std::vector<int> out;
+        out.reserve(among.size());
+        for (const Unsigned::Named& e : among) out.push_back(placeOf(e.nonce));
+        return out;
+    }
+    // Of the untried nonces in `among` (and not tried in vain, where `vainToo` is false), the one that comes first (or
+    // last): by where it stands, then by what it weighs; of those that stand and weigh as much, any one at random: the
+    // order they are named in is for anyone on the way to choose, so it decides nothing. among.size() when none is.
+    static size_t chosen(const std::vector<Unsigned::Named>& among, const std::vector<int>& stands, const std::vector<double>& weights,
+                         bool most, bool vainToo = true) {
+        constexpr double kLevel = 1e-9;  // (weights this near are as much: sums of the same shares in another order)
+        // (-1, 0 or 1: e before, level with or after f, taken the way asked)
+        auto order = [&](size_t e, size_t f) {
+            const int by = stands[e] != stands[f] ? (stands[e] > stands[f] ? 1 : -1)
+                           : std::abs(weights[e] - weights[f]) <= kLevel ? 0 : weights[e] > weights[f] ? 1 : -1;
+            return most ? by : -by;
+        };
+        size_t found = among.size();
+        int level = 0;
+        for (size_t e = 0; e < among.size(); ++e) {
+            if (among[e].tried || (!vainToo && stands[e] == 0)) continue;
+            const int by = found == among.size() ? 1 : order(e, found);
+            if (by > 0) {
+                found = e;
+                level = 1;
+            } else if (by == 0 && QRandomGenerator::global()->bounded(++level) == 0) {
+                found = e;
+            }
+        }
+        return found;
+    }
+    // Whether a nonce comes at least as far as one already kept, by where it stands, then by what it weighs.
+    static bool asFar(int stands, double weight, int keptStands, double keptWeight) {
+        return stands != keptStands ? stands > keptStands : weight >= keptWeight - 1e-9;
+    }
+    // A nonce turned away from those kept in mind, its tally kept beside them while there is room, or while it comes as
+    // far as the one there that comes last.
+    void putAside(Unsigned& unsure, Unsigned::Named e) {
+        e.tried = false;
+        if (int(unsure.aside.size()) < kNoncesKept) {
+            unsure.aside.push_back(std::move(e));
+            return;
+        }
+        const std::vector<double> weights = weighed(unsure, unsure.aside);
+        const std::vector<int> stands = placesOf(unsure.aside);
+        const size_t last = chosen(unsure.aside, stands, weights, false);
+        if (last < weights.size() && asFar(placeOf(e.nonce), weightOf(unsure, e), stands[last], weights[last])) unsure.aside[last] = std::move(e);
+    }
+    // What an asking that ended with no signed answer leaves for those after it: the nonces it tried whose sendings
+    // were answered by a challenge were tried in vain, and each of the others it kept in mind was named once more (one
+    // tried with no answer at all among them: the relay's signed answer may have been lost on the way).
+    void remember(const Unsigned& unsure) {
+        auto named = [&](const QByteArray& n) {
+            if (placeOf(n) == 0) return;
+            if (auto k = namedBefore.find(n); k != namedBefore.end()) ++k->second;
+            else if (int(namedBefore.size()) < kNoncesRemembered) namedBefore.emplace(n, 1);
+        };
+        for (const Unsigned::Named& e : unsure.named) {
+            if (!e.tried || !e.refused) {
+                named(e.nonce);
+                continue;
+            }
+            namedBefore.erase(e.nonce);
+            if (!inVain.insert(e.nonce).second) continue;
+            triedInVain.push_back(e.nonce);
+            if (int(triedInVain.size()) > kNoncesRemembered) {
+                inVain.erase(triedInVain.front());
+                triedInVain.pop_front();
+            }
+        }
+        for (const Unsigned::Named& e : unsure.aside) named(e.nonce);
+    }
+    // The nonces that come first (see chosen()) tried beside the asking, each in a sending of its own made from
+    // `model`, while fewer than kNoncesTried sendings under tried nonces wait unanswered, within kNoncesEachWait at once
+    // and for each first wait to send again since the asking was first sent; those tried in vain before only where no
+    // other is left untried, and in kNoncesVainTried sendings at most.
     void tryNamed(const std::shared_ptr<Unsigned>& unsureOf, const Request& model) {
         Unsigned& unsure = *unsureOf;
         const qint64 waits = unsure.begun < 0 ? 0 : std::max<qint64>(0, now() - unsure.begun) / kResendMs[0];
         const int allowed = int(std::min<qint64>(kNoncesEver, kNoncesEachWait * (1 + std::min<qint64>(waits, kNoncesEver))));
         std::vector<double> weights;
+        std::vector<int> stands;
         while (unsure.waiting < kNoncesTried && unsure.tried < allowed) {
-            if (weights.empty()) weights = weighed(unsure);
-            size_t best = weights.size();
-            for (size_t e = 0; e < weights.size(); ++e)
-                if (!unsure.named[e].tried && (best == weights.size() || weights[e] > weights[best])) best = e;
+            if (weights.empty()) weights = weighed(unsure, unsure.named), stands = placesOf(unsure.named);
+            size_t best = chosen(unsure.named, stands, weights, true, false);
+            if (best == weights.size() && unsure.triedVain < kNoncesVainTried) {
+                best = chosen(unsure.named, stands, weights, true);
+                if (best != weights.size()) ++unsure.triedVain;
+            }
             if (best == weights.size()) break;
             Unsigned::Named& chosen = unsure.named[best];
             chosen.tried = true;
@@ -996,10 +1124,13 @@ struct RelayBridge::Impl {
     // nonces come). At most kNoncesTried sendings under tried nonces wait at once (one a challenge answers no longer
     // waits), at most kNoncesEachWait more are begun for each first wait to send again (so challenges made up
     // and sent at once, faster than the relay can answer, cannot use up the tries before its answer comes), and the
-    // nonce tried next is the one the most sendings' answers named, each sending's weight shared among the nonces
-    // named in answer to it: the relay answers each sending once, naming its own, so one made up on the way is level
-    // with it only where it is named in answer to every sending the relay's is, and naming more nonces in answer to
-    // a sending makes none of them weigh more. A challenge that names another realm, has no
+    // nonce tried next is the one that comes first by what earlier askings left (see kNoncesRemembered), then the one
+    // the most sendings' answers named, each sending's weight shared among the nonces named in answer to it, and any
+    // one of those that come as far at random: the relay answers each sending once,
+    // naming its own, so one made up on the way is level with it only where it is named in answer to every sending
+    // the relay's is, and naming more nonces in answer to a sending makes none of them weigh more. A nonce that finds
+    // no place among those kept in mind keeps its tally beside them, so the relay's, named again, comes back with all
+    // it was named for. A challenge that names another realm, has no
     // nonce, or is a 401 to a sending that already carried the login, is counted as unsigned too, and held: it is the
     // asking's answer only if nothing signed comes by the time its six seconds are up (an answer from anyone on the
     // way does not win the race with the relay's). Over TLS nothing on the way can send one, so a challenge held
@@ -1020,33 +1151,49 @@ struct RelayBridge::Impl {
             if (challenge && waiting.tried && !waiting.spent) {
                 waiting.spent = true;
                 --unsure.waiting;
+                for (Unsigned::Named& e : unsure.named)
+                    if (e.nonce == waiting.nonce) e.refused = true;
             }
             const bool inUse = n && std::any_of(requests.begin(), requests.end(), [&](const auto& e) { return e.second.unsure == unsureOf && e.second.nonce == *n; });
             const bool usable = n && !n->isEmpty() && !inUse && (answerCode == 438 || waiting.logins == 0) && (!rl || *rl == realm);
             if (usable) {
                 auto named = std::find_if(unsure.named.begin(), unsure.named.end(), [&](const Unsigned::Named& e) { return e.nonce == *n; });
+                auto aside = named != unsure.named.end() ? unsure.aside.end()
+                                                         : std::find_if(unsure.aside.begin(), unsure.aside.end(), [&](const Unsigned::Named& e) { return e.nonce == *n; });
                 // (another nonce named in answer to this sending: each it named now weighs less)
-                if (named == unsure.named.end() || !named->by.count(id)) ++unsure.names[id];
-                if (named == unsure.named.end()) {
+                if (named != unsure.named.end() ? !named->by.count(id) : aside == unsure.aside.end() || !aside->by.count(id)) ++unsure.names[id];
+                if (named != unsure.named.end()) {
+                    named->by.insert(id);
+                } else {
+                    // (one turned away before comes back with the sendings that named it then)
+                    Unsigned::Named entry{*n, {}, false};
+                    if (aside != unsure.aside.end()) {
+                        entry = std::move(*aside);
+                        unsure.aside.erase(aside);
+                    }
+                    entry.by.insert(id);
                     if (int(unsure.named.size()) >= kNoncesKept) {
-                        // (full: the untried nonce that weighs least, the first named of those, makes way, if this one
-                        // weighs as much. However many are made up and named in answer to a sending, the relay's, named
-                        // in answer to each, weighs as much as any of them, and makes way only for one named in answer
-                        // to as many sendings, as often; a sending answered by the relay alone gives it its whole
-                        // weight, so it takes a place back from those named only in answer to others)
-                        const std::vector<double> weights = weighed(unsure);
-                        size_t least = weights.size();
-                        for (size_t e = 0; e < weights.size(); ++e)
-                            if (!unsure.named[e].tried && (least == weights.size() || weights[e] < weights[least])) least = e;
-                        if (least < weights.size() && 1.0 / unsure.names[id] >= weights[least]) unsure.named.erase(unsure.named.begin() + qsizetype(least));
+                        // (full: the untried nonce that comes last, any of those, makes way if this one comes as
+                        // far, and is put aside with its tally. However many are made up and named in answer to a
+                        // sending, the relay's, named in answer to each, weighs as much as any of them, and makes way
+                        // only for one named in answer to as many sendings, as often; a sending answered by the relay
+                        // alone gives it its whole weight, so it takes a place back from those named only in answer
+                        // to others. Where every one made up is named in answer to every sending too, the relay's is
+                        // as likely as any of them to keep its place and to be tried next, whatever order they come
+                        // in, until an asking ends without it: from then on those tried make way for it, and it is
+                        // tried before them)
+                        const std::vector<double> weights = weighed(unsure, unsure.named);
+                        const std::vector<int> stands = placesOf(unsure.named);
+                        const size_t last = chosen(unsure.named, stands, weights, false);
+                        if (last < weights.size() && asFar(placeOf(entry.nonce), weightOf(unsure, entry), stands[last], weights[last])) {
+                            Unsigned::Named out = std::move(unsure.named[last]);
+                            unsure.named.erase(unsure.named.begin() + qsizetype(last));
+                            putAside(unsure, std::move(out));
+                        }
                     }
-                    named = unsure.named.end();  // (the end as it is now)
-                    if (int(unsure.named.size()) < kNoncesKept) {
-                        unsure.named.push_back({*n, {}, false});
-                        named = std::prev(unsure.named.end());
-                    }
+                    if (int(unsure.named.size()) < kNoncesKept) unsure.named.push_back(std::move(entry));
+                    else putAside(unsure, std::move(entry));
                 }
-                if (named != unsure.named.end()) named->by.insert(id);
             }
             const Request model = waiting;
             tryNamed(unsureOf, model);
@@ -1074,6 +1221,9 @@ struct RelayBridge::Impl {
         // (the asking's sendings under other nonces are answered with this one; its nonce is the relay's)
         for (auto e = requests.begin(); e != requests.end();) e = e->second.unsure == r.unsure ? requests.erase(e) : std::next(e);
         if (r.tried) nonce = r.nonce;
+        // (the relay's nonce is known: what askings that ended without it left is for those who name it no more)
+        if (inVain.erase(nonce)) triedInVain.erase(std::find(triedInVain.begin(), triedInVain.end(), nonce));
+        namedBefore.clear();
         // (the relay answers in a way Montage can check again: a request lost to unsigned answers no longer stands)
         if (unprovenStands) {
             unprovenStands = false;

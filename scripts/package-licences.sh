@@ -66,5 +66,7 @@ if [ -n "$FFSHARE" ] && [ -d "$FFSHARE" ]; then
   [ -s "$FFSHARE/buildconf.txt" ] && cp "$FFSHARE/buildconf.txt" "$OUT/ffmpeg/"
   # OpenAPV (BSD-3-Clause), linked into FFmpeg's libavcodec.
   [ -s "$FFSHARE/OpenAPV-LICENSE.txt" ] && cp "$FFSHARE/OpenAPV-LICENSE.txt" "$OUT/ffmpeg/"
+  # VVenC (BSD-3-Clause-Clear), linked into libavcodec too, with the licences of the code it carries.
+  for f in "$FFSHARE"/VVenC-*.txt; do [ -s "$f" ] && cp "$f" "$OUT/ffmpeg/"; done
 fi
 echo "Licences for Montage, its vendored headers and compiled-in libraries are in $OUT"

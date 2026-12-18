@@ -10,6 +10,10 @@
 //
 // Snapshots: every few minutes of editing, a timestamped copy goes to
 // snapshots/<project>/, keeping the newest N.
+//
+// Project history (File › Project History, app/ProjectHistoryDialog.h) is built on those snapshots: each save keeps
+// a version there too, the editor can keep one under a name of their own, and restoring one first keeps the project
+// as it was. snapshots/<project>/versions.json says what each file is (a file it does not name is an auto-save).
 #pragma once
 
 #include <QDateTime>
@@ -63,9 +67,33 @@ public:
     // Writes the live recovery copy now (and a snapshot if one is due).
     void saveNow();
 
+    // ---- Project history ----
+    struct Version {
+        QString file;         // the saved copy (.montage)
+        QString kind;         // "auto" (every few minutes), "saved" (on each save), "named", "restore" (before a restore)
+        QString name;         // a named version's name; for "restore", the version restored over it
+        QDateTime time;
+        QString projectPath;  // the project file it was a version of ("" when untitled or not known)
+    };
+    // The kind as the editor reads it ("Auto-save", "Saved", "Named", "Before restoring").
+    static QString kindText(const QString& kind);
+    // The open project's versions, newest first (versions of another project file of the same name are left out).
+    QList<Version> versions() const;
+    QList<Version> versions(const QString& projectName, const QString& projectPath) const;
+    // Keeps the open project as it is now as a version; its file, or "" when it is the same as the newest version
+    // (nothing is written) or writing failed (`error`).
+    QString saveVersion(const QString& kind, const QString& name = QString(), QString* error = nullptr);
+    // Brings `file` back as the open project in one undo step ("Restore Version of …"), the project as it was kept as
+    // a version first, the playhead, marks and the sequence in view as they are.
+    bool restoreVersion(const QString& file, QString* error = nullptr);
+    bool renameVersion(const QString& file, const QString& name);
+    void setVersionOnSave(bool on) { versionOnSave_ = on; }
+
 private:
     void writeSessionInfo();
     void takeSnapshot();
+    QString writeVersion(const QString& kind, const QString& name, QString* error);
+    void prune(const QString& dir);
 
     EditorState* state_;
     QString base_;
@@ -76,6 +104,8 @@ private:
     int maxSnapshots_ = 20;
     QDateTime lastSnapshot_;
     bool dirtySinceSnapshot_ = false;
+    bool versionOnSave_ = true;
+    uint64_t generation_ = 0;  // the project open when the file state last changed (EditorState::projectGeneration)
 };
 
 }  // namespace montage

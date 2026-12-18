@@ -126,6 +126,35 @@ Image reframeEquirect(const Image& equirect, double yaw, double pitch, double ro
     return out;
 }
 
+ValueMap reframeEquirectValues(const ValueMap& equirect, double yaw, double pitch, double roll, double fov, SphereView view, int w, int h,
+                               double span) {
+    ValueMap out;
+    if (equirect.empty() || w <= 0 || h <= 0 || equirect.values.size() < size_t(equirect.width) * size_t(equirect.height)) return out;
+    out.width = w, out.height = h;
+    out.values.assign(size_t(w) * size_t(h), 0.0f);
+    const ViewMap map(yaw, pitch, roll, fov, view, span);
+    const int W = equirect.width, H = equirect.height;
+    const double aspect = double(h) / w;
+    parallelRows(h, [&](int y0, int y1) {
+        for (int py = y0; py < y1; ++py)
+            for (int px = 0; px < w; ++px) {
+                double fx, fy;
+                if (!map.at((px + 0.5) / w, (py + 0.5) / h, aspect, fx, fy)) continue;  // (behind a VR180 camera: none)
+                // (bilinear as the picture is sampled: round in longitude, clamped at the poles)
+                double x = fx * W - 0.5, y = std::clamp(fy * H - 0.5, 0.0, double(H - 1));
+                if (!map.whole) x = std::clamp(x, 0.0, double(W - 1));
+                const double gx = std::floor(x), gy = std::floor(y);
+                const float tx = float(x - gx), ty = float(y - gy);
+                const int x0 = ((int(gx) % W) + W) % W, x1 = map.whole ? (x0 + 1) % W : std::min(W - 1, x0 + 1);
+                const int ya = int(gy), yb = std::min(H - 1, ya + 1);
+                auto v = [&](int X, int Y) { return equirect.values[size_t(Y) * size_t(W) + size_t(X)]; };
+                out.values[size_t(py) * size_t(w) + size_t(px)] =
+                    (v(x0, ya) * (1 - tx) + v(x1, ya) * tx) * (1 - ty) + (v(x0, yb) * (1 - tx) + v(x1, yb) * tx) * ty;
+            }
+    });
+    return out;
+}
+
 bool reframeSourcePoint(double yaw, double pitch, double roll, double fov, SphereView view, double span, double aspect, double u, double v,
                         double& fx, double& fy) {
     const ViewMap map(yaw, pitch, roll, fov, view, span);

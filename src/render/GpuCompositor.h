@@ -49,6 +49,29 @@ bool takesSplats(std::string* why = nullptr);  // it sorts and blends Gaussian s
 size_t textureBudget();    // the most texture memory a frame may hold, bytes (0: no budget known, nothing is refused)
 void shutdown();           // (before the application goes; initialize() again is allowed)
 
+// Several devices drawing at once (render/FrameSpread.h: an export's frames made on each in turn). The first is
+// initialize()'s, which opens as many more as the playback/gpuDevices setting asks; openDevices opens or closes them to
+// `count` in all: on Vulkan each on a GPU of its own while there is one no device is on yet, then further devices on
+// each in turn; elsewhere further devices on the same GPU (one context more, on OpenGL opened from the GUI thread). The
+// further ones share nothing with decoders or plug-ins: hardware frames are copied to them and plug-ins that draw with
+// OpenGL draw their frames on the CPU there. Returns how many are open (0 without a GPU compositor).
+int openDevices(int count, std::string* why = nullptr);
+int deviceCount();
+std::string deviceName(int device);
+// What this thread asks of the GPU (frames, and what it can take) goes to `device` while this lives (0 the first; one
+// not open: the first).
+class DeviceScope {
+public:
+    explicit DeviceScope(int device);
+    ~DeviceScope();
+    DeviceScope(const DeviceScope&) = delete;
+    DeviceScope& operator=(const DeviceScope&) = delete;
+
+private:
+    int previous_;
+};
+int currentDevice();
+
 // A colour step written in GLSL at run time (render/Ocio's OpenColorIO transforms, from OCIO's own GPU shaders):
 // GLSL 4.40 declaring its textures from binding 2 up, in `textures`' order, and `vec4 function(vec4)` on straight
 // colour. Compiled once a key.
@@ -239,14 +262,38 @@ struct Frame {
 // could not (`why`, where it knows: the texture budget), so the caller renders on the CPU.
 bool execute(const Frame& frame, Image* out, QImage* out8 = nullptr, std::string* why = nullptr);
 
+// A network's layers on the GPU (render/VideoDepthGpu: the video depth network), on the device in scope: steps on flat
+// buffers of floats (render/shaders/gpunet.comp says each), run in order and waited for. Buffers 0 to constants - 1 are
+// the program's constants (its weights: uploaded once and kept on the device while the program's vectors live), the
+// rest its working buffers, made for the run; `inputs` go into working buffers before the first step, `outputs` are read
+// back after the last. False, with why, where the device has no compute or a buffer could not be made.
+struct NetStep {
+    int op = 0;
+    int a = -1, b = -1, c = -1, out = -1;  // the buffers it reads (-1: none) and the one it writes
+    size_t threads = 0;
+    float p[64] = {};                      // (its settings; whole numbers as ints' bits: NetStep::whole)
+    static float whole(int v);
+};
+struct NetProgram {
+    std::vector<std::shared_ptr<const std::vector<float>>> constants;
+    std::vector<size_t> buffers;  // the working buffers' sizes, in floats
+    std::vector<NetStep> steps;
+};
+bool runNet(const NetProgram& program, const std::vector<std::pair<int, const float*>>& inputs,
+            const std::vector<std::pair<int, float*>>& outputs, std::string* why = nullptr);
+// Whether the device in scope runs them (it has compute).
+bool runsNets(std::string* why = nullptr);
+
 struct Stats {
     long gpuFrames = 0, cpuFrames = 0;  // frames asked of the GPU path: drawn there, or fallen back
+    std::vector<long> deviceFrames;     // of those drawn there, how many each device drew (by its number: openDevices)
     long gpuLayers = 0, cpuLayers = 0;  // their layers: drawn from the source, or made on the CPU and uploaded
     long filterPasses = 0, mixPasses = 0;  // passes of filters (gpufilter.frag) and of transitions and mattes (gpumix.frag)
     long shaderBuilds = 0;                 // shader steps built (ShaderStep, once a key), since resetStats
     long shapeLayers = 0;                  // Shape layers drawn on the GPU (Layer::shapes)
     long blurredLayers = 0, blurPlacements = 0;  // layers drawn with their transform's motion blur, and their placements
     long textureSteps = 0;                 // texture steps run (TextureStep: plug-ins drawing into the compositor's textures)
+    long netRuns = 0, netSteps = 0;        // networks run (runNet) and their steps, since resetStats
     // Splat layers sorted and blended on the GPU (Layer::splats), their splats, and the batches they took (one a
     // layer within the budget); and why the last splat clip was drawn on the CPU instead (countSplatsOnCpu).
     long splatLayers = 0, splatsDrawn = 0, splatBatches = 0;
@@ -289,7 +336,7 @@ void setTextureLimitForTesting(size_t bytes);
 void setIdleReleaseForTesting(int ms);
 void countFallback(const std::string& why);  // (render/Compositor's bookkeeping)
 void countSplatsOnCpu(const std::string& why);  // (a splat clip drawn on the CPU, and why: logged with MONTAGE_GPU_LOG)
-// Tests: splats refused as on a device without compute (false), or taken again.
+// Tests: compute refused as on a device without it (false: splats drawn on the CPU, networks run elsewhere), or taken again.
 void setSplatsForTesting(bool take);
 void countLayer(bool onGpu, const std::string& how = {});  // (and with MONTAGE_GPU_LOG, says how it was drawn)
 

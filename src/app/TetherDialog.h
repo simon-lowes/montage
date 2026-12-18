@@ -33,7 +33,9 @@ public:
     void setProgram(const QString& program);  // the gphoto2 to run
     void setFolder(const QString& dir);       // where the shots are saved
     void setBin(const QString& bin);          // the bin they land in
-    bool detect();                            // the cameras gphoto2 finds, into the list; false (and why, as status) if none
+    // The cameras gphoto2 finds, into the list; false (and why, as status) if none. gphoto2 looks (for up to half a
+    // minute) off the window's thread, which goes on meanwhile; Detect is unavailable until it is done.
+    bool detect();
     bool start();                             // false, and why as status, when it cannot
     void stop();
     void capture();
@@ -67,6 +69,8 @@ private:
     QLabel *picture_, *status_, *count_;
     QString binName_;
     bool overLink_ = false;  // a start asked for over the agent link
+    QString linkFolder_;     // the folder it named (for that session only: not shown here, nor kept for the next)
+    bool detecting_ = false;
     int shots_ = 0;
     std::vector<Id> imported_;
 };

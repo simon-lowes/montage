@@ -56,6 +56,7 @@ public:
     QString token() const { return token_; }
     QString url() const;
     bool busy() const { return busy_; }
+    EditorState* editorState() const { return state_; }
 
     // One JSON-RPC message, as the HTTP endpoint takes it; `done` gets the answer ("" for a notification), now or
     // once the tool has run.

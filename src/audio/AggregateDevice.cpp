@@ -31,6 +31,7 @@
 #include <cstring>
 #include <memory>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "AudioDeviceInternal.h"
@@ -375,6 +376,9 @@ struct Delay {
 class AggregateStream final : public Stream {
 public:
     ~AggregateStream() override {
+        quit_.store(true);
+        preparer_.post();
+        if (preparerThread_.joinable()) preparerThread_.join();
         main_.reset();  // (its callback is the one that reaches the others' rings)
         subs_.clear();
     }
@@ -414,7 +418,10 @@ public:
             StreamCallbacks sc;
             Link* raw = link.get();
             sc.process = [raw](const float* in, int ic, float* out, int oc, int frames) { raw->process(in, ic, out, oc, frames); };
-            sc.rateChanged = [raw](int r) { raw->rate = r; };
+            sc.rateChanged = [this, raw](int r) {
+                raw->rate = r;
+                askPrepare(0);
+            };
             sc.lost = [this](const std::string& why) { tellLost(why); };
             // (the ring and its cushion before the callbacks can run)
             link->out.init(link->outCh, 4 * kMaxFrames);
@@ -437,7 +444,7 @@ public:
         mc.process = [this](const float* in, int ic, float* out, int oc, int frames) { process(in, ic, out, oc, frames); };
         mc.rateChanged = [this](int r) {
             rate_ = r;
-            if (cb_.rateChanged) cb_.rateChanged(r);
+            askPrepare(r);  // (the owner told once the cushions are made again for it)
         };
         mc.lost = [this](const std::string& why) { tellLost(why); };
         // (made before the first device's callback can run)
@@ -445,11 +452,14 @@ public:
         outAll_.assign(size_t(kMaxFrames) * size_t(std::max(1, totalOut_)), 0.0f);
         scratch_.assign(size_t(kMaxFrames) * 64, 0.0f);
         std::vector<std::string> names(outputNames.begin(), outputNames.begin() + std::min<size_t>(outputNames.size(), size_t(mainOut_)));
-        prepared_ = false;
+        prepared_.store(false);
         main_ = openStream(first, rate, mainIn_, mainOut_, names, std::move(mc), error);
         if (!main_) return false;
         rate_ = main_->sampleRate();
         prepare();
+        prepared_.store(true);  // (what prepare made is the callback's from here: published to it)
+        // A rate changed later (the first device's, or another's) makes them again, away from the callbacks' threads.
+        preparerThread_ = std::thread([this] { prepareWhenAsked(); });
         return true;
     }
 
@@ -503,6 +513,29 @@ private:
         if (cb_.lost) cb_.lost(why);
     }
 
+    // A device's rate changed (on its callback's thread, maybe within the first device's callback): the callback goes
+    // silent at once and the preparer makes the cushions again for the new rate; `told` (not 0) is then passed on.
+    void askPrepare(int told) {
+        if (told) toldRate_.store(told);
+        prepared_.store(false);  // (what was made for the rate before is not steered by at the new one)
+        prepareAsked_.store(true);
+        preparer_.post();
+    }
+    void prepareWhenAsked() {
+        while (!quit_.load()) {
+            preparer_.wait(200);
+            if (quit_.load() || !prepareAsked_.exchange(false)) continue;
+            // (the callback seen out of the structures before they are made again: it checks prepared_ inside busy_,
+            // both sequentially consistent, so either it sees prepared_ false or this sees it busy and waits)
+            prepared_.store(false);
+            while (busy_.load()) std::this_thread::yield();
+            rate_ = main_->sampleRate() > 0 ? main_->sampleRate() : rate_.load();
+            prepare();
+            prepared_.store(true);
+            if (const int r = toldRate_.exchange(0); r && cb_.rateChanged) cb_.rateChanged(r);
+        }
+    }
+
     // The cushions, delay lines and interpolators, from the devices' latencies and buffers.
     void prepare() {
         const Latency ml = main_->latency();
@@ -529,19 +562,30 @@ private:
             l.table = sincTable(0.94 * std::min(1.0, rho));
             l.outFifo.init(l.outCh, kMaxFrames + 4 * kTaps);
             l.inFifo.init(l.inCh, int(kMaxFrames * std::max(1.0, rho) * 1.01) + 4 * kTaps);
+            // (and its steering begun afresh, as when it opened: frames still to pass over or pad, from before, would
+            // otherwise be taken at the new rate, and the path closed block after block for a second or more)
+            l.inStarted = false, l.outStarted.store(false);
+            l.padIn = l.dropOut = 0;
+            l.iIn = l.iOut = 0;
+            l.slipIn = l.slipOut = false;
+            l.offIn = l.offOut = false;
         }
         pathOut_ = ml.output + delayOut_, pathIn_ = ml.input + delayIn_;
         outDelay_.init(mainOut_, delayOut_);
         inDelay_.init(mainIn_, delayIn_);
         mainFrames_ = 0;
         mainClock_ = ClockFollower{};
-        prepared_ = true;
     }
 
     // The first device's callback.
     void process(const float* in, int ic, float* out, int oc, int frames) noexcept {
         const rtguard::Scope scope;
-        if (!prepared_) {
+        busy_.store(true);
+        struct Done {
+            std::atomic<bool>& b;
+            ~Done() { b.store(false); }
+        } leaving{busy_};
+        if (!prepared_.load()) {
             std::fill(out, out + size_t(frames) * size_t(oc), 0.0f);
             return;
         }
@@ -752,9 +796,14 @@ private:
     std::atomic<int> rate_{48000};
     std::atomic<bool> lostTold_{false};
     int mainOut_ = 2, mainIn_ = 0, totalOut_ = 2, totalIn_ = 0;
-    int delayOut_ = 0, delayIn_ = 0;
+    std::atomic<int> delayOut_{0}, delayIn_{0};  // (read by latency() on any thread)
     double pathOut_ = 0, pathIn_ = 0;  // every path's length (the first device's frames)
-    bool prepared_ = false;
+    // The callback's structures made (by open, or the preparer after a rate change) and published to it; busy_ while
+    // the callback runs. Atomic both: the first device's callback starts inside openStream, before prepare.
+    std::atomic<bool> prepared_{false}, busy_{false}, prepareAsked_{false}, quit_{false};
+    std::atomic<int> toldRate_{0};
+    rtguard::Wake preparer_;
+    std::thread preparerThread_;
     int64_t mainFrames_ = 0;
     int64_t epochNs_ = 0;
     ClockFollower mainClock_;

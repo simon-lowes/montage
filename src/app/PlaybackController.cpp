@@ -75,6 +75,11 @@ public:
             QMutexLocker lock(&m_);
             pending_ = r;
             has_ = true;
+            // Paused, a frame being drawn that is no longer wanted (another frame, or the project changed since) is
+            // stopped part way: a slow one (a shader's loops, a slow effect) does not hold up the frame asked for now.
+            // Playing, frames are let finish: one drawn late is still shown.
+            if (r.direction == 0 && drawing_ && (r.frame != drawingFrame_ || r.project != drawingProject_ || r.sequence != drawingSequence_))
+                stale_ = true;
         }
         QMetaObject::invokeMethod(this, &RenderWorker::process, Qt::QueuedConnection);
     }
@@ -191,7 +196,21 @@ private:
     // The frame, with the conform reference's frame for it (render/ConformCheck.h): kept with it for the wipe, or their
     // difference in its place. Rendered and kept together, the reference plays in step with the picture.
     Rendered render(const Request& r, FrameTime t) {
+        {
+            QMutexLocker lock(&m_);
+            drawing_ = true, drawingFrame_ = t, drawingProject_ = r.project, drawingSequence_ = r.sequence;
+            stale_ = false;
+        }
+        struct Done {
+            RenderWorker* w;
+            ~Done() {
+                QMutexLocker lock(&w->m_);
+                w->drawing_ = false;
+                w->drawingProject_.reset();
+            }
+        } done{this};
         Rendered out = renderPicture(r, t);
+        if (stale_) return {};
         const Sequence* s = r.project ? r.project->findSequence(r.sequence) : nullptr;
         if (out.view.isNull() || !s || !r.conform.on() || r.conform.sequence != s->id) return out;
         const int w = out.view.width(), h = out.view.height();
@@ -221,6 +240,7 @@ private:
         const Sequence* s = r.project->findSequence(r.sequence);
         if (!s) return {};
         RenderOptions o;
+        o.cancel = &stale_;
         o.scale = r.scale;
         o.useProxies = r.proxies;
         o.offlineProxies = true;  // (viewing: an offline file plays its proxy)
@@ -237,6 +257,7 @@ private:
             g.gpu = false;
             g.trimTarget.clear();
             Image img = renderProgramFrame(r.grain->cleanProject(), r.grain->cleanSequence(), t, g);
+            if (stale_) return {};
             r.grain->apply(t, img);
             if (!sameColorSpace(sequenceColorSpace(*s), rec709Space())) convertColor(img, sequenceColorSpace(*s), rec709Space(), s->hdrPeakNits);
             Rendered out;
@@ -264,10 +285,12 @@ private:
         // A Rec.709 frame for the viewer alone comes back from the GPU as 8-bit, with no float picture in between.
         if (r.gpu && !other && !dest) {
             out.view = renderProgramFrameRgba8(*r.project, *s, t, o);
+            if (stale_) return {};
             return out;
         }
         if (other) own.displaySpace.clear();
         Image img = renderProgramFrame(*r.project, *s, t, own);
+        if (stale_) return {};  // (stopped part way: neither shown nor sent)
         // To the reference output as rendered (moved there when the viewer's picture needs no conversion).
         std::shared_ptr<const Image> sent;
         if (dest) {
@@ -382,6 +405,12 @@ private:
     QMutex m_;
     Request pending_;
     bool has_ = false;
+    // The frame being drawn (under m_), and whether a request since has made it unwanted (render/Compositor.h's cancel).
+    bool drawing_ = false;
+    FrameTime drawingFrame_ = 0;
+    std::shared_ptr<const Project> drawingProject_;
+    Id drawingSequence_ = 0;
+    std::atomic<bool> stale_{false};
     QMutex sinkM_;
     std::vector<std::shared_ptr<output::Scheduler>> sinks_;
     Request ctx_;  // context of the cached frames (render-thread only)

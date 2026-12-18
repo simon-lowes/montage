@@ -1,0 +1,78 @@
+// Montage — frames made on several GPUs at once (render/FrameSpread.h).
+#include "FrameSpread.h"
+
+#include <algorithm>
+
+#include "GpuCompositor.h"
+
+namespace montage {
+
+FrameSpread::FrameSpread(FrameTime from, FrameTime to, int devices, Make make, int ahead)
+    : from_(from), to_(std::max(from, to)), next_(from), taken_(from), make_(std::move(make)) {
+    devices = std::max(1, devices);
+    ahead_ = ahead > 0 ? ahead : 2 * devices;
+    for (int d = 0; d < devices; ++d) threads_.emplace_back([this, d] { work(d); });
+}
+
+FrameSpread::~FrameSpread() {
+    {
+        std::lock_guard lock(mutex_);
+        stop_ = true;
+    }
+    changed_.notify_all();
+    for (std::thread& t : threads_) t.join();
+}
+
+void FrameSpread::work(int device) {
+    const gpu::DeviceScope scope(device);
+    for (;;) {
+        FrameTime f;
+        {
+            std::unique_lock lock(mutex_);
+            changed_.wait(lock, [&] { return stop_ || next_ >= to_ || next_ < taken_ + ahead_; });
+            if (stop_ || next_ >= to_) return;
+            f = next_++;
+        }
+        Image img;
+        try {
+            img = make_(f);
+        } catch (...) {
+            img = Image();
+        }
+        {
+            std::lock_guard lock(mutex_);
+            if (f >= taken_) made_[f] = std::move(img);  // (unless passed over meanwhile)
+            madeOn_[f] = device;
+        }
+        changed_.notify_all();
+    }
+}
+
+Image FrameSpread::take(FrameTime f) {
+    std::unique_lock lock(mutex_);
+    // (frames passed over are let go, and the frames ahead counted from this one)
+    if (f > taken_) {
+        taken_ = f;
+        made_.erase(made_.begin(), made_.lower_bound(f));
+        changed_.notify_all();
+    }
+    changed_.wait(lock, [&] { return made_.count(f) > 0 || f < from_ || f >= to_ || (f < next_ && madeOn_.count(f) && !made_.count(f)); });
+    const auto it = made_.find(f);
+    if (it == made_.end()) return {};
+    Image img = std::move(it->second);
+    made_.erase(it);
+    taken_ = std::max(taken_, f + 1);
+    lock.unlock();
+    changed_.notify_all();
+    return img;
+}
+
+int FrameSpread::deviceOf(FrameTime f) const {
+    std::lock_guard lock(mutex_);
+    const auto it = madeOn_.find(f);
+    return it == madeOn_.end() ? -1 : it->second;
+}
+
+int exportDevices(bool gpu) { return gpu ? std::max(1, gpu::deviceCount()) : 1; }
+
+}  // namespace montage

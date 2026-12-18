@@ -32,6 +32,7 @@
 
 #include "core/Cea708.h"
 #include "media/JpegXs.h"
+#include "render/St2110Bypass.h"
 #include "render/VideoPacking.h"
 
 namespace montage::st2110 {
@@ -421,13 +422,13 @@ std::string videoSdp(const VideoFormat& f, const Endpoint& to, int pt, const Sdp
     if (f.jpegXs()) {
         // ST 2110-22 (its frame size, TP and SSN, and the bandwidth) with RFC 9134's parameters (sequential packets).
         s << "a=rtpmap:" << pt << " jxsv/90000\r\n"
-          << "a=fmtp:" << pt << " packetmode=" << f.packetMode << "; transmode=1";
+          << "a=fmtp:" << pt << " packetmode=" << f.packetMode << "; transmode=" << (f.sequential ? 1 : 0);
         if (!f.profile.empty()) s << "; profile=" << f.profile;
         if (!f.level.empty()) s << "; level=" << f.level;
         if (!f.sublevel.empty()) s << "; sublevel=" << f.sublevel;
         s << "; sampling=" << samplingName(f.sampling) << "; width=" << f.width << "; height=" << f.height << "; depth=" << f.depth
           << "; exactframerate=" << rateText(f.fps) << "; colorimetry=" << f.colorimetry << "; TCS=" << f.tcs
-          << "; RANGE=NARROW; SSN=ST2110-22:2022; TP=2110TPW" << (f.interlaced ? "; interlace" : "") << "\r\n"
+          << "; RANGE=NARROW; SSN=ST2110-22:2022; TP=" << (f.narrow ? "2110TPN" : "2110TPW") << (f.interlaced ? "; interlace" : "") << "\r\n"
           << sdpClock(o);
         return sdpStreams(to, o, to2, "video", pt, s.str(), f.bandwidthKbps);
     }
@@ -435,7 +436,7 @@ std::string videoSdp(const VideoFormat& f, const Endpoint& to, int pt, const Sdp
     s << "a=rtpmap:" << pt << " raw/90000\r\n"
       << "a=fmtp:" << pt << " sampling=" << samplingName(f.sampling) << "; width=" << f.width << "; height=" << f.height
       << "; exactframerate=" << rateText(f.fps) << "; depth=" << f.depth << "; TCS=" << f.tcs << "; colorimetry=" << f.colorimetry
-      << "; RANGE=NARROW; PM=2110GPM; SSN=ST2110-20:2017; TP=2110TPW" << (f.interlaced ? "; interlace" : "") << "\r\n"
+      << "; RANGE=NARROW; PM=2110GPM; SSN=ST2110-20:2017; TP=" << (f.narrow ? "2110TPN" : "2110TPW") << (f.interlaced ? "; interlace" : "") << "\r\n"
       << sdpClock(o);
     return sdpStreams(to, o, to2, "video", pt, s.str());
 }
@@ -523,6 +524,58 @@ std::map<std::string, std::string> sdpParameters(const std::string& sdp, std::st
         }
     }
     return out;
+}
+
+// ---- ST 2110-21.
+
+double activeShare(const VideoFormat& f) {
+    // (the frame's lines in all, of the raster its active lines belong to: 1125 for 1080 and the formats above it,
+    // scaled; 750 for 720; 625 for 576; 525 for 486 and 480)
+    const int h = f.height;
+    if (h == 720) return 720.0 / 750;
+    if (h == 576) return 576.0 / 625;
+    if (h == 486 || h == 480) return 487.0 / 525;
+    return 1080.0 / 1125;
+}
+
+PacingMeasure measurePacing(const std::vector<int64_t>& t, const VideoFormat& f, bool narrow) {
+    PacingMeasure m;
+    m.packets = int(t.size());
+    if (t.empty() || !f.fps.valid()) return m;
+    // (an interlaced format's packets come a field at a time: TFRAME is the field's)
+    const double frame = double(f.fps.den) / double(f.fps.num) / (f.interlaced ? 2 : 1);
+    const double n = double(t.size()), active = activeShare(f);
+    m.cmax = narrow ? std::max(4, int(n / (43200 * active * frame))) : std::max(16, int(n / (21600 * active * frame)));
+    m.vrxFull = narrow ? std::max(8, int(n / (27000 * frame))) : std::max(720, int(n / (300 * frame)));
+    const double trs = frame * active / n * 1e9, drain = frame / n / 1.1 * 1e9;
+    m.trsUs = trs / 1000;
+    // The network compatibility model: a bucket drained of a packet every `drain` from the first packet's arrival
+    // (never below empty), each arrival one more.
+    double level = 0;
+    int64_t last = t.front();
+    for (const int64_t at : t) {
+        level = std::max(0.0, level - double(at - last) / drain) + 1;
+        last = at;
+        m.cinstMax = std::max(m.cinstMax, int(std::ceil(level - 1e-9)));
+    }
+    // The virtual receiver buffer: drained of one packet every TRS, from the moment that puts the first drain no
+    // earlier than any packet's arrival allows (the receiver's own delay, as a measuring receiver finds it); VRX after
+    // each arrival is what has come less what has drained.
+    double offset = 0;
+    for (size_t i = 0; i < t.size(); ++i) offset = std::max(offset, double(t[i] - t.front()) - double(i) * trs);
+    for (size_t i = 0; i < t.size(); ++i) {
+        const double since = double(t[i] - t.front()) - offset;  // (time from the first drain slot)
+        const int drained = since < 0 ? 0 : int(std::floor(since / trs)) + 1;
+        m.vrxMax = std::max(m.vrxMax, int(i + 1) - std::min(drained, int(i)));
+    }
+    double gaps = 0;
+    for (size_t i = 1; i < t.size(); ++i) {
+        const double g = double(t[i] - t[i - 1]) / 1000;
+        gaps += g;
+        m.worstGapUs = std::max(m.worstGapUs, g);
+    }
+    if (t.size() > 1) m.meanGapUs = gaps / double(t.size() - 1);
+    return m;
 }
 
 // ---- RTP.
@@ -1174,6 +1227,9 @@ struct Sender::Sockets {
     std::function<bool(int, int, uint64_t)> drop;
     bool pathOn[4][2] = {{true, true}, {true, true}, {true, true}, {true, true}};
     uint64_t sent[4] = {0, 0, 0, 0};
+    // Kernel bypass (each path's queue, and each stream's route on it; -1 none: that stream goes by the socket)
+    std::unique_ptr<bypass::Queue> queue[2];
+    int route[4][2] = {{-1, -1}, {-1, -1}, {-1, -1}, {-1, -1}};
     int64_t queueDrops = 0;  // packets the system's queue had no room for
     int64_t errors[2] = {0, 0};  // packets each path could not send (its interface down, no route)
 #ifdef _WIN32
@@ -1203,6 +1259,11 @@ struct Sender::Sockets {
             ++tried;  // (a leg turned off is not one that can fail)
             if (drop && drop(stream, path, index)) continue;
             const sockaddr_in& a = *(path ? second : first)[stream];
+            if (queue[path] && route[stream][path] >= 0 && size <= queue[path]->maxPayload()) {
+                // (past the kernel: a queue still full after a few milliseconds loses the packet)
+                if (!queue[path]->send(route[stream][path], data, size)) ++queueDrops;
+                continue;
+            }
             // (a queue still full after a few milliseconds loses the packet, as a network would: the stream goes on)
             bool sent = false, full = false;
             for (int tries = 0; !sent && tries < 100; ++tries) {
@@ -1371,6 +1432,9 @@ bool Sender::open(const SenderOptions& o, const VideoFormat& video, const AudioF
     s_->video = socketAddress(o.video);
     s_->audio = socketAddress(o.audio);
     s_->anc = socketAddress(o.anc);
+    vf.narrow = o.narrow;
+    bypassNote_.clear();
+    if (o.kernelBypass) openBypass(o);
     o_ = o;
     video_ = vf;
     audio_ = audio;
@@ -1390,7 +1454,7 @@ bool Sender::open(const SenderOptions& o, const VideoFormat& video, const AudioF
     nextMetadata_.clear();
     frames_ = 0;
     ptpNowNs(&clock_);
-    source_ = sourceAddress(o.interfaceAddress, s_->video);
+    source_ = kernelBypassing() && !o.bypassSource.empty() ? o.bypassSource : sourceAddress(o.interfaceAddress, s_->video);
     source2_ = o.redundant ? sourceAddress(o.interfaceAddress2, s_->video2) : std::string();
     return true;
 }
@@ -1399,6 +1463,57 @@ void Sender::close() {
     s_.reset();
     jxs_.reset();
 }
+
+void Sender::openBypass(const SenderOptions& o) {
+    // Each path's interface queue and each stream's route on it, from the socket's own port (so a receiver's filters
+    // see the same sender); any part that cannot be made leaves every stream on the sockets, and says why.
+    std::string why;
+    if (!bypass::supported(&why)) {
+        bypassNote_ = why;
+        return;
+    }
+    const int paths = o.redundant ? 2 : 1;
+    const Endpoint* ends[4][2] = {{&o.video, &o.video2}, {&o.audio, &o.audio2}, {&o.anc, &o.anc2}, {&o.metadata, &o.metadata2}};
+    const bool on[4] = {o.sendVideo, o.sendAudio, o.sendAnc, o.sendMetadata};
+    for (int path = 0; path < paths; ++path) {
+        const sock_t sock = path ? s_->s2 : s_->s;
+        sockaddr_in local{};
+        socklen_t len = sizeof local;
+        if (::getsockname(sock, reinterpret_cast<sockaddr*>(&local), &len) != 0 || local.sin_port == 0) {
+            // (a socket not yet bound: bound now, to any port, so its port can be named)
+            sockaddr_in any{};
+            any.sin_family = AF_INET;
+            ::bind(sock, reinterpret_cast<const sockaddr*>(&any), sizeof any);
+            len = sizeof local;
+            ::getsockname(sock, reinterpret_cast<sockaddr*>(&local), &len);
+        }
+        auto q = std::make_unique<bypass::Queue>();
+        if (!q->open(path ? o.interfaceAddress2 : o.interfaceAddress, ends[0][path]->address, &why)) {
+            bypassNote_ = why;
+            s_->queue[0].reset();
+            return;
+        }
+        for (int stream = 0; stream < 4; ++stream) {
+            if (!on[stream]) continue;
+            const Endpoint& e = *ends[stream][path];
+            const sockaddr_in to = socketAddress(e);
+            auto prime = [sock, to] {
+                ::sendto(sock, reinterpret_cast<const char*>(""), 0, 0, reinterpret_cast<const sockaddr*>(&to), sizeof to);
+            };
+            const int r = q->addRoute(o.bypassSource, ntohs(local.sin_port), e.address, e.port, std::clamp(o.ttl, 1, 255), 34, prime, &why);
+            if (r < 0) {
+                bypassNote_ = why;
+                s_->queue[0].reset();
+                for (auto& row : s_->route) row[0] = row[1] = -1;
+                return;
+            }
+            s_->route[stream][path] = r;
+        }
+        s_->queue[path] = std::move(q);
+    }
+}
+
+bool Sender::kernelBypassing() const { return s_ && s_->queue[0] != nullptr; }
 
 bool Sender::isOpen() const { return s_ != nullptr; }
 int64_t Sender::packetsDropped() const { return s_ ? s_->queueDrops : 0; }
@@ -1606,7 +1721,51 @@ bool Sender::sendFrame(const std::function<bool(int field, uint32_t ts, const Pa
         const int64_t span = (fEnd - vStart) * 9 / 10;
         if (!waitUntil(vStart)) return false;
         if (const int64_t late = ptpNowNs() - vStart; late > 0) vStart += late;
-        size_t i = 0;
+        if (video_.narrow && !packets.empty()) {
+            // Narrow (ST 2110-21's gapped type N): packet i at vStart + i TRS, TRS the field's active time over its
+            // packets, each waited for to the microsecond (a sleep to just before it, then a spin). One held up (a busy
+            // machine) goes as soon as it can and those after it catch up to their slots, no faster than ST 2110-21's
+            // network model lets them (a bucket drained every TFRAME / NPACKETS / 1.1, kept below CMAX): a receiver's
+            // buffer then holds at most what the hold-up left, where moving every later slot on would add each
+            // hold-up's to the last.
+            // (a sleep is only ever asked for to `sleepMargin_` before the slot: that margin grows to the most a sleep
+            // has been seen to overrun, so where the system's timer is coarse (Windows' 15.6 ms) the slots are spun for)
+            const double field = double(fEnd - fStart), n = double(packets.size());
+            const double trs = field * activeShare(video_) / n, drain = field / n / 1.1;
+            const double most = std::max(4.0, std::floor(n / (43200 * activeShare(video_) * field / 1e9))) - 1;
+            double level = 0;
+            int64_t lastSent = 0;
+            auto waitFor = [&](int64_t due) {
+                for (;;) {
+                    const int64_t now = ptpNowNs(), left = due - now;
+                    if (left <= 0) return true;
+                    if (stopped()) return false;
+                    if (left > sleepMargin_ + 100000) {
+                        const int64_t want = std::min<int64_t>(left - sleepMargin_, 2000000);
+                        std::this_thread::sleep_for(std::chrono::nanoseconds(want));
+                        const int64_t over = ptpNowNs() - now - want;
+                        if (over > sleepMargin_) sleepMargin_ = std::min<int64_t>(over + 100000, 50000000);
+                    }
+                }
+            };
+            for (size_t k = 0; ok && k < packets.size(); ++k) {
+                const int64_t due = vStart + int64_t(double(k) * trs);
+                if (!waitFor(due)) return false;
+                if (k > 0) {
+                    // (catching up: not until the bucket has room)
+                    const double held = std::max(0.0, level - double(ptpNowNs() - lastSent) / drain);
+                    if (held > most - 1 && !waitFor(lastSent + int64_t((level - (most - 1)) * drain) + 1)) return false;
+                }
+                const int64_t now = ptpNowNs();
+                if (now - due > int64_t(2 * trs)) ++slips_;
+                level = (k > 0 ? std::max(0.0, level - double(now - lastSent) / drain) : 0.0) + 1;
+                lastSent = now;
+                ok = s_->to(0, packets[k].data(), packets[k].size());
+                if ((k & 15) == 0) sendAudioDue(ptpNowNs());
+            }
+            sendAudioDue(ptpNowNs());
+        }
+        size_t i = video_.narrow ? packets.size() : 0;
         while (ok && i < packets.size()) {
             const int64_t t = ptpNowNs();
             const size_t due = std::min(packets.size(), size_t(std::max<int64_t>(1, (t - vStart) * int64_t(packets.size()) / std::max<int64_t>(1, span) + 1)));

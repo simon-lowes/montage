@@ -6,6 +6,7 @@
 #include <QFileInfo>
 #include <QHBoxLayout>
 #include <QHeaderView>
+#include <QInputDialog>
 #include <QLabel>
 #include <QMessageBox>
 #include <QPushButton>
@@ -24,6 +25,7 @@
 #include "Settings.h"
 #include "core/Preferences.h"
 #include "render/BackgroundJobs.h"
+#include "render/FarmStore.h"
 
 namespace montage {
 
@@ -106,11 +108,17 @@ RenderQueuePanel::RenderQueuePanel(RenderQueue* queue, QWidget* parent) : QWidge
     choose->setObjectName(QStringLiteral("farmChoose"));
     choose->setToolTip(tr("A folder every computer reaches (a network share); start a render node on each with\n"
                           "montage-cli node <folder>"));
+    // (Or a farm server's job database on the local network: `montage-cli farm-server`.)
+    auto* server = new QPushButton(tr("Farm Server…"), farmBox);
+    server->setObjectName(QStringLiteral("farmServer"));
+    server->setToolTip(tr("A farm server's job database on the local network, started on one computer with\n"
+                          "montage-cli farm-server --database FILE, which prints its address with its key"));
     nodes_ = new QLabel(farmBox);
     nodes_->setObjectName(QStringLiteral("farmNodes"));
     farmRow->addWidget(farmLabel_, 1);
     farmRow->addWidget(nodes_);
     farmRow->addWidget(choose);
+    farmRow->addWidget(server);
     farmLay->addLayout(farmRow);
     farmList_ = new QTreeWidget(farmBox);
     farmList_->setObjectName(QStringLiteral("farmJobs"));
@@ -156,10 +164,27 @@ RenderQueuePanel::RenderQueuePanel(RenderQueue* queue, QWidget* parent) : QWidge
     connect(&reading_, &QFutureWatcher<FarmView>::finished, this, [this] {
         // (A read of a farm since changed is dropped.)
         if (reading_.future().resultCount() && reading_.result().farm == farm_) showFarm(reading_.result());
+        if (readAgain_) {
+            readAgain_ = false;
+            refreshFarm();
+        }
     });
     connect(choose, &QPushButton::clicked, this, [this] {
         const QString f = QFileDialog::getExistingDirectory(this, tr("Render Farm Folder"), farm_);
         if (!f.isEmpty()) setFarmFolder(f);
+    });
+    connect(server, &QPushButton::clicked, this, [this] {
+        bool ok = false;
+        const QString was = FarmStore::isServer(farm_.toStdString()) ? farm_ : QString();
+        const QString a = QInputDialog::getText(this, tr("Render Farm Server"), tr("The farm server's address (montage-farm://KEY@host:port):"),
+                                                QLineEdit::Password, was, &ok)
+                              .trimmed();
+        if (!ok || a.isEmpty()) return;
+        if (!FarmStore::isServer(a.toStdString())) {
+            QMessageBox::warning(this, tr("Render Farm"), tr("A farm server's address starts with montage-farm://"));
+            return;
+        }
+        setFarmFolder(a);
     });
     connect(send_, &QPushButton::clicked, this, [this] { sendToFarm(selectedJob()); });
     auto farmAction = [this](bool (*act)(const std::string&, const std::string&, std::string*)) {
@@ -191,7 +216,11 @@ RenderQueuePanel::RenderQueuePanel(RenderQueue* queue, QWidget* parent) : QWidge
 void RenderQueuePanel::setFarmFolder(const QString& folder) {
     farm_ = folder;
     appSettings().setValue(QStringLiteral("renderFarm/folder"), folder);
-    farmLabel_->setText(folder.isEmpty() ? tr("No render farm folder") : tr("Farm: %1").arg(QDir::toNativeSeparators(folder)));
+    // (A farm server's key is never shown.)
+    const bool server = FarmStore::isServer(folder.toStdString());
+    farmLabel_->setText(folder.isEmpty() ? tr("No render farm folder")
+                        : server     ? tr("Farm server: %1").arg(QString::fromStdString(FarmStore::shown(folder.toStdString())))
+                                     : tr("Farm: %1").arg(QDir::toNativeSeparators(folder)));
     farmLabel_->setToolTip(farmLabel_->text());
     if (folder.isEmpty()) farmTimer_->stop();
     else farmTimer_->start();
@@ -312,6 +341,17 @@ std::string RenderQueuePanel::selectedFarmJob() const {
 }
 
 void RenderQueuePanel::refreshFarm() {
+    // (A farm server is read on a worker: one not answering would hold the window while its client waits for it.)
+    // (One asked while a read goes is made after it, so what an action changed is shown.)
+    if (FarmStore::isServer(farm_.toStdString())) {
+        if (reading_.isRunning()) {
+            readAgain_ = true;
+            return;
+        }
+        const QString farm = farm_;
+        reading_.setFuture(QtConcurrent::run([farm] { return FarmView{farm, farmJobs(farm.toStdString()), farmNodes(farm.toStdString())}; }));
+        return;
+    }
     FarmView v;
     if (!farm_.isEmpty()) v = {farm_, farmJobs(farm_.toStdString()), farmNodes(farm_.toStdString())};
     showFarm(v);
@@ -344,13 +384,21 @@ void RenderQueuePanel::showFarm(const FarmView& view) {
             }
         }
     }
+    // The nodes answering (not stopped, their heartbeat moving here): what a waiting job may wait on.
+    std::vector<FarmNodeInfo> answering;
+    for (const FarmNodeInfo& n : view.nodes)
+        if (n.state != "stopped" && !beats_.stale("node|" + n.name, n.beat)) answering.push_back(n);
     const FarmJob* sel = nullptr;
     for (int i = 0; i < int(jobs.size()); ++i) {
         const FarmJob& j = jobs[size_t(i)];
         if (j.id == keep) sel = &j;
         QString status;
         switch (j.state) {
-            case FarmState::Waiting: status = tr("Waiting for a node"); break;
+            case FarmState::Waiting:
+                // (Beyond every answering node's limits: said why.)
+                if (const std::string why = farmJobBlocked(j, answering); !why.empty()) status = tr("Waiting: %1").arg(QString::fromStdString(why));
+                else status = tr("Waiting for a node");
+                break;
             case FarmState::Rendering:
                 status = j.cancelRequested ? tr("Cancelling") : tr("Rendering %1%").arg(int(j.progress * 100));
                 // (Its heartbeat unchanged for a minute here: a node watching the farm will take the job back.)
@@ -368,13 +416,11 @@ void RenderQueuePanel::showFarm(const FarmView& view) {
         it->setToolTip(3, status);
     }
     QStringList nodes;
-    int alive = 0;
-    for (const FarmNodeInfo& n : view.nodes) {
-        // (A node whose heartbeat has not moved for a minute here is not counted: it crashed, or its computer is off.)
-        if (n.state == "stopped" || beats_.stale("node|" + n.name, n.beat)) continue;
-        ++alive;
-        nodes << QString::fromStdString(n.name) + ": " + (n.state == "rendering" ? tr("rendering") : tr("idle"));
-    }
+    // (A node whose heartbeat has not moved for a minute here is not counted: it crashed, or its computer is off.)
+    for (const FarmNodeInfo& n : answering)
+        nodes << QString::fromStdString(n.name) + ": " + (n.state == "rendering" ? tr("rendering") : tr("idle")) + " (" +
+                     QString::fromStdString(farmLimitsText(n.limits)) + ")";
+    const int alive = int(answering.size());
     nodes_->setText(farm_.isEmpty() ? QString() : alive ? tr("%n node(s)", nullptr, alive) : tr("No nodes running"));
     nodes_->setToolTip(nodes.join('\n'));
     farmCancel_->setEnabled(sel && (sel->state == FarmState::Waiting || (sel->state == FarmState::Rendering && !sel->cancelRequested)));

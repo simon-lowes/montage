@@ -384,18 +384,15 @@ public:
                 if (!a.is(PObj::Num) || !b.is(PObj::Num)) break;
                 where.push_back({int(a.n), size_t(b.n)});
             }
-            // (each object read from its own bytes, up to the next one's: offsets that go back or past the stream
-            // are not taken, so no byte is read for more than one object)
-            for (size_t i = 0, last = 0; i < where.size(); ++i) {
-                const auto& [num, off] = where[i];
-                if (first > body.size() || off > body.size() - first || (i > 0 && off <= last)) continue;
-                last = off;
-                size_t end = body.size();
-                for (size_t j = i + 1; j < where.size(); ++j)
-                    if (where[j].second > off) {
-                        end = where[j].second > body.size() - first ? body.size() : first + where[j].second;
-                        break;
-                    }
+            // (each object read from its own bytes, up to the next object taken: offsets that go back or past the
+            // stream are not taken, as objects or as the end of the one before, so no byte is read for more than one)
+            if (first > body.size()) continue;
+            std::vector<std::pair<int, size_t>> taken;
+            for (const auto& [num, off] : where)
+                if (off <= body.size() - first && (taken.empty() || off > taken.back().second)) taken.push_back({num, off});
+            for (size_t i = 0; i < taken.size(); ++i) {
+                const auto& [num, off] = taken[i];
+                const size_t end = i + 1 < taken.size() ? first + taken[i + 1].second : body.size();
                 if (objects_.count(num) && !inStreams_.count(num)) continue;
                 const std::string own = body.substr(first + off, end - (first + off));
                 Lexer lx(own);
@@ -983,12 +980,13 @@ private:
         if (visible) Matrix{gs_.hscale, 0, 0, 1, 0, gs_.rise}.then(tm_).then(gs_.ctm).map(0, 0, run_.expectX, run_.expectY);
     }
 
-    void image(const PObj& x) {
+    // An image XObject as a data URI (empty if it is not drawn).
+    std::string imageUri(const PObj& x) {
         std::string filter;
         const std::string bytes = doc_.decoded(x, &filter);
         const int w = int(doc_.resolve(x["Width"]).n), h = int(doc_.resolve(x["Height"]).n);
-        if (w <= 0 || h <= 0 || bytes.empty() || w > 30000 || h > 30000) return;
-        if (int64_t(w) * h > kMaxImagePixels) return;  // (an image is made in memory before it is written out)
+        if (w <= 0 || h <= 0 || bytes.empty() || w > 30000 || h > 30000) return {};
+        if (int64_t(w) * h > kMaxImagePixels) return {};  // (an image is made in memory before it is written out)
         const PObj smask = doc_.resolve(x["SMask"]);
         QImage img;
         std::string uri;
@@ -1000,7 +998,7 @@ private:
             const bool stencil = doc_.resolve(x["ImageMask"]).n != 0;
             if (stencil || bpc == 1) {
                 const size_t row = size_t((w + 7) / 8);
-                if (bytes.size() < row * size_t(h)) return;  // (an image without the bytes for its size)
+                if (bytes.size() < row * size_t(h)) return {};  // (an image without the bytes for its size)
                 img = QImage(w, h, QImage::Format_ARGB32);
                 const Color c = gs_.fill;
                 for (int y = 0; y < h; ++y)
@@ -1022,7 +1020,7 @@ private:
                     paletteComponents_ = std::max(1, componentsOf(base, PObj{}));
                 }
                 const int per = n == -2 ? 1 : std::max(1, std::abs(n));
-                if (bytes.size() < size_t(w) * size_t(h) * size_t(per)) return;
+                if (bytes.size() < size_t(w) * size_t(h) * size_t(per)) return {};
                 img = QImage(w, h, QImage::Format_ARGB32);
                 for (int y = 0; y < h; ++y)
                     for (int i = 0; i < w; ++i) {
@@ -1041,8 +1039,8 @@ private:
                         else r = g = b = p[0];
                         img.setPixel(i, y, qRgb(r, g, b));
                     }
-            } else return;
-        } else return;  // (a filter not read here)
+            } else return {};
+        } else return {};  // (a filter not read here)
         if (!img.isNull() && smask.is(PObj::Dict)) {
             std::string mf;
             const std::string alpha = doc_.decoded(smask, &mf);
@@ -1067,6 +1065,24 @@ private:
             img.save(&buf, "PNG");
             uri = "data:image/png;base64," + png.toBase64().toStdString();
         }
+        return uri;
+    }
+
+    // An image drawn: each image (a stencil's in each colour) made into a URI once however often it is drawn, and no more
+    // than kMaxImageUriBytes of them on a page (an image drawn thousands of times would otherwise be written out each
+    // time: gigabytes of SVG from one megabyte of picture).
+    std::map<std::pair<const void*, std::string>, std::string> imageUris_;
+    size_t imageUriBytes_ = 0;
+    static constexpr size_t kMaxImageUriBytes = size_t(256) << 20;
+    void image(const PObj& x) {
+        if (!x.stream) return;  // (an image is a stream)
+        const bool stencil = doc_.resolve(x["ImageMask"]).n != 0;
+        const std::pair<const void*, std::string> key{x.stream.get(), stencil ? hexColor(gs_.fill) : std::string()};
+        auto it = imageUris_.find(key);
+        if (it == imageUris_.end()) it = imageUris_.emplace(key, imageUri(x)).first;
+        const std::string& uri = it->second;
+        if (uri.empty() || uri.size() > kMaxImageUriBytes - imageUriBytes_) return;
+        imageUriBytes_ += uri.size();
         // The image fills the unit square of its space, its first row at the top.
         const Matrix m = Matrix{1, 0, 0, -1, 0, 1}.then(gs_.ctm).then(page_);
         std::string e = "<image x=\"0\" y=\"0\" width=\"1\" height=\"1\" preserveAspectRatio=\"none\" transform=\"" + matrixAttr(m) + "\"";

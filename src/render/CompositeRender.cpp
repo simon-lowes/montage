@@ -411,7 +411,18 @@ struct Renderer {
             shader::valueBlock(*program, compositeShaderValues(*e, *program, lt), W, H, double(lt) / seq.fpsValue(), double(lt));
         out->img = Image(W, H, Image::Uninitialized{});
         float* px = out->img.px.data();
-        parallelRows(H, [&](int y0, int y1) { shader::run(*program, pictures, values, W, H, y0, y1, px); });
+        std::atomic<int64_t> turns{0};
+        parallelRows(H, [&](int y0, int y1) { shader::run(*program, pictures, values, W, H, y0, y1, px, o.cancel, &turns); });
+        if (turns.load() > shader::frameTurnLimit(W, H)) {
+            // (loops past what a frame is given on the CPU: its first input passed on, as for a program that does not
+            // compile)
+            const Out* passed = nullptr;
+            for (const auto& [input, x] : in)
+                if (input == 0) passed = x.get();
+            out->img = passed ? passed->img : blank();
+            out->displayReferred = passed && passed->displayReferred;
+            return out;
+        }
         out->displayReferred = first && first->displayReferred;  // (its inputs as they come; the lowest linked one's)
         runEffects(out->img, n.effects, 1);
         return out;

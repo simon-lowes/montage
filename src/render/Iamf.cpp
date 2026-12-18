@@ -630,11 +630,14 @@ bool readMp4(QFile& f, Mp4File& out, bool keepTraks, std::string& error) {
                 // Each sample's place: the chunks' offsets, each chunk's count from the sample-to-chunk runs.
                 const size_t count = sizes.size();
                 cur.offsets.reserve(count);
-                size_t k = 0;
+                // (the runs in order of their first chunks, as the format has them, followed along the chunks once: not
+                // every run looked through for every chunk, a trillion steps from a crafted file)
+                for (size_t j = 1; j < stsc.size(); ++j)
+                    if (stsc[j][0] <= stsc[j - 1][0]) return fail("A damaged MP4 (stsc out of order)");
+                size_t k = 0, run = 0;
                 for (size_t c = 0; c < chunks.size() && k < count; ++c) {
-                    uint32_t per = 0;
-                    for (const auto& e : stsc)
-                        if (e[0] <= c + 1) per = e[1];
+                    while (run < stsc.size() && stsc[run][0] <= c + 1) ++run;
+                    const uint32_t per = run ? stsc[run - 1][1] : 0;
                     uint64_t at2 = chunks[c];
                     for (uint32_t i = 0; i < per && k < count; ++i, ++k) {
                         cur.offsets.push_back(at2);
@@ -798,9 +801,12 @@ bool exportIamf(const Project& p, const Sequence& s, const IamfSettings& setting
     bitrate = codec == "opus" ? std::clamp(bitrate, 6000, 256000) : std::clamp(bitrate, 16000, 320000);
     IamfDemixFactors factors;
     if (!iamfDemixFactors(settings.demixMode, factors)) return fail("A demixing mode is 0, 1, 2, 4, 5 or 6");
-    // The overhead weight stays at its end of the range the mode moves it towards, so every frame demixes alike.
-    const int defaultW = factors.wStep < 0 ? 0 : 10;
-    const float w = weightOf(defaultW);
+    // The overhead weight's index starts at 0 before the first temporal unit and moves a step each unit (a parameter
+    // block in every one) the way the mode says, to 10 for modes 4 to 6 (IAMF 7.2.2): the downmix here follows it unit
+    // by unit, as a decoder will demix. (The default written is that start, so a decoder starting from it agrees.)
+    const int defaultW = 0;
+    auto weightAt = [&](int64_t unit) { return weightOf(int(std::clamp<int64_t>((unit + 1) * factors.wStep, 0, 10))); };
+    const float w = weightOf(factors.wStep < 0 ? 0 : 10);  // (the most the weight comes to: what the output gain allows for)
 
     // The substreams: a scene's components; a bed's layers, each adding its channels.
     std::vector<LayerPlan> plan;
@@ -1051,7 +1057,8 @@ bool exportIamf(const Project& p, const Sequence& s, const IamfSettings& setting
             float v[kChs] = {};
             for (int i = 0; i < frameSize; ++i) {
                 for (size_t c = 0; c < top->montage.size(); ++c) v[top->montage[c]] = mix[size_t(i) * size_t(channels) + c];
-                deriveChannels(v, top->s, top->t, factors, w);
+                // (each sample with the weight of the temporal unit the codec's delay puts it in)
+                deriveChannels(v, top->s, top->t, factors, weightAt((done + i + delay) / frameSize));
                 for (size_t k = 0; k < subs.size(); ++k)
                     for (size_t c = 0; c < subs[k].size(); ++c) subPcm[k][size_t(i) * subs[k].size() + c] = v[subs[k][c]] * gainOf[size_t(subs[k][c])];
                 if (i < n)
@@ -1590,9 +1597,12 @@ int demixModeOf(Obu& o, const IamfInfo& info, const Descriptors& d) {
     Reader& b = o.body;
     if (int64_t(b.leb()) != info.demixParameterId || info.demixParameterId < 0) return -1;
     if (d.demixParamMode == 1) {
-        b.leb();
-        if (b.leb() == 0)
-            for (uint64_t n = b.leb(), i = 0; i < n && !b.bad && i < (1u << 20); ++i) b.leb();
+        b.leb();  // duration
+        // (subblock durations, when not constant, come each before its own subblock's data: only the first's here)
+        if (b.leb() == 0) {
+            if (b.leb() == 0) return -1;  // no subblocks
+            b.leb();
+        }
     }
     const int mode = int(b.u8() >> 5);
     return b.bad ? -1 : mode;
@@ -1894,8 +1904,12 @@ bool decodeIamf(const std::string& path, IamfDecoded& out, const std::string& la
     if (info.sceneBased) {
         if (!layer.empty()) return fail("An ambisonic scene has no layers");
         if (info.ambisonicChannels <= 0 || info.ambisonicChannels > 25) return fail("A scene of an unread size");
+        // (a whole order's components, (order + 1)² of them, from the first: any other count is no order's)
+        const int order = int(std::lround(std::sqrt(double(info.ambisonicChannels)))) - 1;
+        if (order < 1 || ambisonicChannels(order) != info.ambisonicChannels)
+            return fail("A scene of " + std::to_string(info.ambisonicChannels) + " channels is not a whole ambisonic order of the first or higher");
         for (size_t k = 0; k < subCount; ++k) carries[k] = {int(k)};
-        out.layout = "ambix" + std::to_string(int(std::lround(std::sqrt(double(info.ambisonicChannels)))) - 1);
+        out.layout = ambisonicLayoutFor(order);
         out.channels = info.ambisonicChannels;
     } else {
         size_t k = 0;
@@ -1936,7 +1950,7 @@ bool decodeIamf(const std::string& path, IamfDecoded& out, const std::string& la
                 if (const int ch = outputGainChannel(*defs[l], bit); ch >= 0) gain[size_t(ch)] = float(std::pow(10.0, info.layers[l].outputGainDb / 20));
 
     int mode = info.defaultDemixMode >= 0 ? info.defaultDemixMode : 0;
-    int wIdx = std::clamp(info.defaultW >= 0 ? info.defaultW : 0, 0, 10);
+    int wIdx = 0;  // (IAMF 7.2.2: the weight's index starts at 0, whatever default the stream gives)
     // A temporal unit: its demixing mode (when it has a block) and each substream's frame.
     struct Frame {
         const uint8_t* data = nullptr;

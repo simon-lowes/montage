@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <sstream>
 
 #include <QFile>
@@ -155,6 +156,12 @@ std::vector<SdpStream> parseSdp(const std::string& sdp, std::string* error) {
         s.source[0] = m.source;
         const auto slash = m.rtpmap.find('/');
         s.encoding = m.rtpmap.substr(0, slash);
+        // (media subtype names are not case-sensitive, RFC 4855: "RAW", "JXSV" and "st2110-41" as other makers write
+        // them taken as the names below)
+        for (const char* name : {"raw", "jxsv", "smpte291", "L24", "L16", "AM824", "ST2110-41"})
+            if (s.encoding.size() == std::strlen(name) &&
+                std::equal(s.encoding.begin(), s.encoding.end(), name, [](char a, char b) { return std::tolower((unsigned char)a) == std::tolower((unsigned char)b); }))
+                s.encoding = name;
         if (m.address.empty() || m.port <= 0 || m.port > 65535) return fail("A stream in the SDP has no address and port");
         if (s.payloadType < 0) return fail("A stream in the SDP has no RTP payload type");
         if (s.encoding == "raw") {
@@ -168,6 +175,7 @@ std::vector<SdpStream> parseSdp(const std::string& sdp, std::string* error) {
             if (m.fmtp.count("TCS")) f.tcs = m.fmtp["TCS"];
             if (m.fmtp.count("colorimetry")) f.colorimetry = m.fmtp["colorimetry"];
             s.fullRange = m.fmtp["RANGE"].rfind("FULL", 0) == 0;
+            f.narrow = m.fmtp["TP"].rfind("2110TPN", 0) == 0;  // (TPN or TPNL)
             std::string why;
             if (!videoFormatOk(f, &why)) return fail(why);
         } else if (s.encoding == "jxsv") {
@@ -176,8 +184,11 @@ std::vector<SdpStream> parseSdp(const std::string& sdp, std::string* error) {
             f.codec = "jxsv";
             if (!m.fmtp.count("packetmode")) return fail("The JPEG XS stream's SDP gives no packetmode");
             f.packetMode = std::atoi(m.fmtp["packetmode"].c_str());
-            if (m.fmtp.count("transmode") && m.fmtp["transmode"] != "1")
-                return fail("Montage receives JPEG XS sent in order (RFC 9134's transmode 1)");
+            // (transmode 0: packets sent in any order, which RFC 9134 allows only in the slice mode)
+            if (m.fmtp.count("transmode") && m.fmtp["transmode"] != "1" && m.fmtp["transmode"] != "0")
+                return fail("RFC 9134's transmode is 0 or 1, not " + m.fmtp["transmode"]);
+            f.sequential = !m.fmtp.count("transmode") || m.fmtp["transmode"] != "0";
+            if (!f.sequential && f.packetMode != 1) return fail("JPEG XS sent out of order (transmode 0) must be in the slice packetization mode");
             if (!parseSampling(m.fmtp["sampling"], f.sampling))
                 return fail("Montage receives JPEG XS at YCbCr-4:2:2, YCbCr-4:4:4 and RGB, not " + m.fmtp["sampling"]);
             f.width = std::atoi(m.fmtp["width"].c_str());
@@ -191,6 +202,7 @@ std::vector<SdpStream> parseSdp(const std::string& sdp, std::string* error) {
             f.level = m.fmtp["level"];
             f.sublevel = m.fmtp["sublevel"];
             f.bandwidthKbps = m.kbps;
+            f.narrow = m.fmtp["TP"].rfind("2110TPN", 0) == 0;
             // (bits a pixel from the bandwidth, which counts the packets' headers too: near enough to size buffers)
             if (m.kbps > 0 && f.width > 0 && f.height > 0 && f.fps.valid())
                 f.bpp = std::clamp(double(m.kbps) * 1000 / f.fps.toDouble() / (double(f.width) * f.height), 0.5, 24.0);

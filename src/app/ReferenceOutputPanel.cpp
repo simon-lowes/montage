@@ -125,6 +125,9 @@ st2110::SenderOptions ReferenceOutputController::loadSt2110() {
     o.jpegXsPacketMode = s.value("output/st2110/jpegXsSlices", false).toBool() ? 1 : 0;
     o.sendMetadata = s.value("output/st2110/sendMetadata", false).toBool();
     o.aes3 = s.value("output/st2110/aes3", false).toBool();
+    // ST 2110-21's narrow sender, and kernel bypass where the system allows it.
+    o.narrow = s.value("output/st2110/narrow", false).toBool();
+    o.kernelBypass = s.value("output/st2110/kernelBypass", false).toBool();
     endpoint("output/st2110/metadata", o.metadata);
     endpoint("output/st2110/metadata2", o.metadata2);
     return o;
@@ -148,6 +151,8 @@ void ReferenceOutputController::saveSt2110(const st2110::SenderOptions& o) {
     s.setValue("output/st2110/jpegXsSlices", o.jpegXsPacketMode == 1);
     s.setValue("output/st2110/sendMetadata", o.sendMetadata);
     s.setValue("output/st2110/aes3", o.aes3);
+    s.setValue("output/st2110/narrow", o.narrow);
+    s.setValue("output/st2110/kernelBypass", o.kernelBypass);
     s.setValue("output/st2110/metadata", qs(st2110::endpointText(o.metadata)));
     s.setValue("output/st2110/metadata2", qs(st2110::endpointText(o.metadata2)));
 }
@@ -398,7 +403,9 @@ QByteArray ReferenceOutputController::toolJson() {
 "jpeg_xs_slices":{"type":"boolean","description":"JPEG XS sent a slice at a time (RFC 9134's slice packetization mode) instead of a codestream at a time"},
 "send_metadata":{"type":"boolean","description":"ST 2110-41: each frame's sequence frame number and time code as fast metadata"},
 "metadata":{"type":"string","description":"Where the fast metadata goes"},"metadata2":{"type":"string","description":"Its second path's address (ST 2022-7)"},
-"aes3":{"type":"boolean","description":"ST 2110-31: the sound sent as AES3 subframes (AM824) instead of ST 2110-30's PCM"}}},
+"aes3":{"type":"boolean","description":"ST 2110-31: the sound sent as AES3 subframes (AM824) instead of ST 2110-30's PCM"},
+"narrow":{"type":"boolean","description":"ST 2110-21: the video paced as a narrow sender (2110TPN, each packet in its own slot) instead of a wide one (2110TPW)"},
+"kernel_bypass":{"type":"boolean","description":"Packets written straight onto the network card's queue (AF_XDP, Linux, with CAP_NET_RAW), past the system's IP stack; elsewhere, or where the system does not allow it, through its sockets as usual"}}},
 "nmos":{"type":"object","description":"ST 2110's streams offered to broadcast controllers as an AMWA NMOS Node (IS-04 and IS-05; settings left out are the last used)","properties":{
 "enabled":{"type":"boolean"},
 "registry":{"type":"string","description":"The registry's Registration API, \"http://host:port\" (empty: found by DNS-SD)"},
@@ -527,6 +534,8 @@ QString ReferenceOutputController::runTool(const QJsonObject& args, QJsonObject&
             if (x.contains("jpeg_xs_slices")) o.jpegXsPacketMode = x.value("jpeg_xs_slices").toBool() ? 1 : 0;
             if (x.contains("send_metadata")) o.sendMetadata = x.value("send_metadata").toBool();
             if (x.contains("aes3")) o.aes3 = x.value("aes3").toBool();
+            if (x.contains("narrow")) o.narrow = x.value("narrow").toBool();
+            if (x.contains("kernel_bypass")) o.kernelBypass = x.value("kernel_bypass").toBool();
             st2110::setOutputOptions(o);
         }
         if (has("nmos")) {
@@ -706,6 +715,20 @@ ReferenceOutputPanel::ReferenceOutputPanel(ReferenceOutputController* controller
     st2110Aes3_->setChecked(so.aes3);
     st2110Aes3_->setToolTip(tr("AES3 subframes with channel status, for equipment that takes AES3 over IP, in place of ST 2110-30's PCM"));
     form->addRow(QString(), st2110Aes3_);
+    // ST 2110-21's sender type, and kernel bypass.
+    st2110Narrow_ = new QCheckBox(tr("Narrow pacing (ST 2110-21 narrow sender)"), this);
+    st2110Narrow_->setObjectName(QStringLiteral("outputSt2110Narrow"));
+    st2110Narrow_->setChecked(so.narrow);
+    st2110Narrow_->setToolTip(tr("Each video packet in a slot of its own through the frame's active lines, for receivers with small "
+                                 "buffers that ask for a narrow sender; otherwise sent as a wide sender"));
+    form->addRow(QString(), st2110Narrow_);
+    st2110Bypass_ = new QCheckBox(tr("Send past the system's network stack where allowed"), this);
+    st2110Bypass_->setObjectName(QStringLiteral("outputSt2110KernelBypass"));
+    st2110Bypass_->setChecked(so.kernelBypass);
+    st2110Bypass_->setToolTip(tr("On Linux, with the network capability (CAP_NET_RAW), packets go straight onto the network card's "
+                                 "queue (AF_XDP), which keeps narrow timing at high rates; elsewhere they go through the system's "
+                                 "sockets as usual"));
+    form->addRow(QString(), st2110Bypass_);
     // ST 2110-41: each frame's number and time code.
     st2110Meta_ = new QCheckBox(tr("Send each frame's number and time code as fast metadata (ST 2110-41)"), this);
     st2110Meta_->setObjectName(QStringLiteral("outputSt2110Metadata"));
@@ -832,9 +855,9 @@ void ReferenceOutputPanel::fillDevices() {
     hdr_->setEnabled(!network);  // (NDI and OMT carry the colour, not HDR10's mastering metadata)
     device_->setToolTip(network ? tr("The %1 source's name (other computers see \"<this computer> (Montage)\")").arg(qs(b->name())) : QString());
     const bool ip = b && b->name() == "ST 2110";
-    for (QWidget* w : std::initializer_list<QWidget*>{st2110Video_, st2110Audio_, st2110Data_, st2110Codec_, st2110Bpp_, st2110Slices_, st2110Aes3_, st2110Meta_,
-                                                      st2110MetaTo_, st2110Ttl_, st2110Clock_, st2110Redundant_, st2110Paths2_, st2110Interface2_, nmos_,
-                                                      nmosRegistry_, saveSdp_})
+    for (QWidget* w : std::initializer_list<QWidget*>{st2110Video_, st2110Audio_, st2110Data_, st2110Codec_, st2110Bpp_, st2110Slices_, st2110Aes3_,
+                                                      st2110Narrow_, st2110Bypass_, st2110Meta_, st2110MetaTo_, st2110Ttl_, st2110Clock_,
+                                                      st2110Redundant_, st2110Paths2_, st2110Interface2_, nmos_, nmosRegistry_, saveSdp_})
         form_->setRowVisible(w, ip);
     captions_->setEnabled(std::any_of(devices_.begin(), devices_.end(), [](const output::Device& d) { return d.captions; }));
     fillModes();    refresh();  // (Start, as there is a device now or not)
@@ -887,6 +910,8 @@ st2110::SenderOptions ReferenceOutputPanel::chosenSt2110() const {
     o.jpegXsPacketMode = st2110Slices_->isChecked() ? 1 : 0;
     o.sendMetadata = st2110Meta_->isChecked();
     o.aes3 = st2110Aes3_->isChecked();
+    o.narrow = st2110Narrow_->isChecked();
+    o.kernelBypass = st2110Bypass_->isChecked();
     if (!st2110::parseEndpoint(st2110MetaTo_->text().trimmed().toStdString(), o.metadata)) o.metadata = {st2110MetaTo_->text().trimmed().toStdString(), 0};
     return o;
 }

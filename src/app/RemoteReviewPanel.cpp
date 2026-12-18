@@ -18,10 +18,13 @@
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QSaveFile>
+#include <QSet>
 #include <QSpinBox>
 #include <QSslCertificate>
 #include <QStandardPaths>
+#include <QHeaderView>
 #include <QTimer>
+#include <QTreeWidget>
 #include <QVBoxLayout>
 #include <QtConcurrent>
 #include <algorithm>
@@ -249,6 +252,8 @@ void RemoteReviewController::sequenceChanged() {
 
 std::vector<output::ReviewPointer> RemoteReviewController::pointers() const { return backend_ ? backend_->pointers() : std::vector<output::ReviewPointer>{}; }
 
+int RemoteReviewController::bringBack(const QString& viewer) { return backend_ && scheduler_ ? backend_->bringBack(viewer.toStdString()) : 0; }
+
 void RemoteReviewController::paintOverlay(QPainter& p, const QRectF& picture) const {
     const std::vector<output::ReviewPointer> list = pointers();
     if (list.empty()) return;
@@ -349,6 +354,9 @@ QString RemoteReviewController::status() const {
             if (!sizes.isEmpty()) text += tr(" (%1)").arg(sizes.join(tr(", ")));
         }
         if (st.hdrViewers > 0) text += tr(", %n in HDR", "", st.hdrViewers);
+        // (reviewers holding a frame, or whose page is hidden: the list below brings them back)
+        const int apart = int(std::count_if(st.watchers.begin(), st.watchers.end(), [](const output::ReviewStats::Watcher& w) { return !w.following; }));
+        if (apart > 0) text += tr(", %n not following the live picture", "", apart);
         if (st.skipped > 0) text += tr(", %n frame(s) skipped (encoding fell behind)", "", int(std::min<int64_t>(st.skipped, 1 << 30)));
         if (!st.error.empty()) text += QStringLiteral(" (%1)").arg(qs(st.error));
         // (only through the relay: where each viewer's way through it has got to, and what the relay last refused it)
@@ -385,9 +393,10 @@ QString RemoteReviewController::status() const {
 
 QByteArray RemoteReviewController::toolJson() {
     return QByteArrayLiteral(R"json({"name":"montage_remote_review","title":"Live remote review",
-"description":"Streams the Program monitor to reviewers elsewhere as it plays or parks, at low latency, the timecode burnt in. Over SRT (or UDP): HEVC 10-bit (or H.264 8-bit) with stereo sound in an MPEG transport stream (AES-256 with a passphrase; Montage listening for a viewer, or calling a relay that viewers watch); viewers watch in Montage (File > Watch Remote Review) or any player that reads SRT (ffplay), and a Montage viewer's notes come back as markers. With webrtc: to any web browser, which opens a link to a page Montage serves (HTTPS) and plays H.264 (or AV1, VP9 or HEVC) with Opus sound over WebRTC, several viewers at once, each asked for the passphrase and each sent the size their connection takes (simulcast), an HDR sequence as 10-bit HDR to browsers that decode it, through a TURN relay of the user's own where one is given; their notes and drawings come back as markers at the frame they saw, and other WHEP players can pull the stream from /whep. \"status\": whether it is on, the viewers connected (at each size, and in HDR), the rate and the markers received. \"start\": settings left out are the last used (a passphrase is made when there is none; it is given back). \"stop\".",
+"description":"Streams the Program monitor to reviewers elsewhere as it plays or parks, at low latency, the timecode burnt in. Over SRT (or UDP): HEVC 10-bit (or H.264 8-bit) with stereo sound in an MPEG transport stream (AES-256 with a passphrase; Montage listening for a viewer, or calling a relay that viewers watch); viewers watch in Montage (File > Watch Remote Review) or any player that reads SRT (ffplay), and a Montage viewer's notes come back as markers. With webrtc: to any web browser, which opens a link to a page Montage serves (HTTPS) and plays H.264 (or AV1, VP9 or HEVC) with Opus sound over WebRTC, several viewers at once, each asked for the passphrase and each sent the size their connection takes (simulcast), an HDR sequence as 10-bit HDR to browsers that decode it, through a TURN relay of the user's own where one is given; their notes and drawings come back as markers at the frame they saw, and other WHEP players can pull the stream from /whep; a reviewer can hold a frame and step back through the last moments, and is shown as not following until they or Montage bring them back. \"status\": whether it is on, the viewers connected (at each size, and in HDR), each reviewer with whether they follow the live picture or hold a frame (which), the rate and the markers received. \"start\": settings left out are the last used (a passphrase is made when there is none; it is given back). \"bring_back\": reviewers holding a frame or away from the page shown the live picture again (one by its id, or every one); a note they are writing stays on its frame. \"stop\".",
 "inputSchema":{"type":"object","properties":{
-"action":{"type":"string","enum":["status","start","stop"]},
+"action":{"type":"string","enum":["status","start","stop","bring_back"]},
+"viewer":{"type":"string","description":"bring_back: the reviewer's id, as status gives it in reviewers (none: every reviewer not following)"},
 "webrtc":{"type":"boolean","description":"To web browsers over WebRTC (the address https://0.0.0.0:8443 unless one is given); false: over SRT (srt://0.0.0.0:9000 unless given)"},
 "address":{"type":"string","description":"srt://0.0.0.0:9000 (listening on every address), srt://relay:port?streamid=… (with listen false), udp://host:port, or for browsers https://0.0.0.0:8443 (TCP for the page and UDP for the media, both on that port)"},
 "listen":{"type":"boolean","description":"SRT: wait for a viewer to call (true) or call the address (false)"},
@@ -498,9 +507,23 @@ QString RemoteReviewController::runTool(const QJsonObject& args, QJsonObject& st
             return err;
         }
         structured["passphrase"] = qs(c.passphrase);
+    } else if (action == "bring_back") {
+        if (!running() || !browser()) {
+            isError = true;
+            return tr("No browser review is running");
+        }
+        const QString viewer = args.value("viewer").toString();
+        if (!viewer.isEmpty()) {
+            const std::vector<output::ReviewStats::Watcher> list = backend_->stats().watchers;
+            if (std::none_of(list.begin(), list.end(), [&](const output::ReviewStats::Watcher& w) { return qs(w.id) == viewer; })) {
+                isError = true;
+                return tr("No reviewer %1 is watching").arg(viewer);
+            }
+        }
+        structured["brought_back"] = bringBack(viewer);
     } else if (action != "status") {
         isError = true;
-        return tr("action is status, start or stop");
+        return tr("action is status, start, stop or bring_back");
     }
     structured["running"] = running();
     if (backend_) {
@@ -522,6 +545,19 @@ QString RemoteReviewController::runTool(const QJsonObject& args, QJsonObject& st
             structured["sizes"] = sizes;
             structured["hdr"] = settings_.hdr;
             structured["hdr_viewers"] = st.hdrViewers;
+            // (each viewer, following the live picture or not, and the frame they hold)
+            QJsonArray reviewers;
+            for (const output::ReviewStats::Watcher& w : st.watchers) {
+                QJsonObject r{{"id", qs(w.id)}, {"name", qs(w.name)}, {"page", w.page}, {"following", w.following},
+                              {"width", w.width}, {"height", w.height}, {"codec", qs(w.codec)}, {"hdr", w.hdr}};
+                if (!w.following) {
+                    r["not_following"] = qs(w.notFollowing);
+                    r["seconds"] = std::round(w.notFollowingFor * 10) / 10;
+                    if (w.heldFrame >= 0) r["held_frame"] = double(w.heldFrame), r["held_timecode"] = qs(w.heldTimecode);
+                }
+                reviewers.append(r);
+            }
+            structured["reviewers"] = reviewers;
             if (!settings_.turnServer.empty()) {
                 // (never the relay's password or secret; with a secret, when the link and its login run out)
                 QJsonObject turn{{"url", qs(settings_.turnServer)}, {"relay_only", settings_.relayOnly}};
@@ -798,7 +834,30 @@ RemoteReviewPanel::RemoteReviewPanel(RemoteReviewController* controller, QWidget
     status_->setObjectName(QStringLiteral("reviewStreamStatus"));
     status_->setWordWrap(true);
     v->addWidget(status_);
+    // A browser review's viewers: each following the live picture, holding a frame or away from the page, with a
+    // button that brings one back, and one for everyone.
+    reviewers_ = new QTreeWidget(this);
+    reviewers_->setObjectName(QStringLiteral("reviewStreamReviewers"));
+    reviewers_->setColumnCount(4);
+    reviewers_->setHeaderLabels({tr("Reviewer"), tr("Watching"), tr("Picture"), QString()});
+    reviewers_->setRootIsDecorated(false);
+    reviewers_->setSelectionMode(QAbstractItemView::NoSelection);
+    reviewers_->setMaximumHeight(160);
+    reviewers_->header()->setStretchLastSection(false);
+    reviewers_->header()->setSectionResizeMode(QHeaderView::ResizeToContents);
+    reviewers_->setVisible(false);
+    v->addWidget(reviewers_);
+    bringBack_ = new QPushButton(tr("Bring Everyone Back"), this);
+    bringBack_->setObjectName(QStringLiteral("reviewStreamBringBack"));
+    bringBack_->setToolTip(tr("Every reviewer holding a frame, or away from the page, is shown the live picture again; a note they are "
+                              "writing stays on its frame"));
+    bringBack_->setVisible(false);
+    connect(bringBack_, &QPushButton::clicked, this, [this] {
+        controller_->bringBack();
+        showReviewers();
+    });
     auto* buttons = new QHBoxLayout;
+    buttons->addWidget(bringBack_);
     start_ = new QPushButton(this);
     start_->setObjectName(QStringLiteral("reviewStreamStart"));
     auto* close = new QPushButton(tr("Close"), this);
@@ -905,6 +964,7 @@ void RemoteReviewPanel::refresh() {
     markersPort_->setEnabled(!on && markers_->isChecked());
     colour_->setEnabled(!on && !viewers_->currentData().toBool());
     status_->setText(controller_->status());
+    showReviewers();
     if (!on) {
         howTo_->clear();
         return;
@@ -940,6 +1000,63 @@ void RemoteReviewPanel::refresh() {
                                                             : tr(". Notes come back as markers: viewers set Markers to %1.").arg(hosts.join(tr(" or ")));
     }
     howTo_->setText(text);
+}
+
+// Each viewer of a browser review in the list, updated in place (a row and its button kept while they watch).
+void RemoteReviewPanel::showReviewers() {
+    std::vector<output::ReviewStats::Watcher> list;
+    if (controller_->running() && controller_->browser() && controller_->backend()) list = controller_->backend()->stats().watchers;
+    reviewers_->setVisible(!list.empty());
+    bringBack_->setVisible(!list.empty());
+    QSet<QString> watching;
+    bool apart = false;
+    for (const output::ReviewStats::Watcher& w : list) {
+        const QString id = qs(w.id);
+        watching.insert(id);
+        QTreeWidgetItem* item = nullptr;
+        for (int i = 0; i < reviewers_->topLevelItemCount() && !item; ++i)
+            if (reviewers_->topLevelItem(i)->data(0, Qt::UserRole).toString() == id) item = reviewers_->topLevelItem(i);
+        if (!item) {
+            item = new QTreeWidgetItem(reviewers_);
+            item->setData(0, Qt::UserRole, id);
+        }
+        item->setText(0, w.page ? qs(w.name) : tr("Another player"));
+        QString watchingText = tr("Following");
+        if (!w.following) {
+            const QString since = tr(" for %n s", "", int(std::min(w.notFollowingFor, 1e6)));
+            watchingText = w.notFollowing == "hidden"     ? tr("Away: the page is hidden") + since
+                           : w.notFollowing == "scrolled" ? tr("Away: the picture is scrolled out of view") + since
+                           : w.heldTimecode.empty()       ? tr("Holding a frame") + since
+                                                          : tr("Holding %1").arg(qs(w.heldTimecode)) + since;
+        }
+        item->setText(1, watchingText);
+        QStringList picture;
+        if (w.width > 0) picture << tr("%1 × %2").arg(w.width).arg(w.height);
+        if (!w.codec.empty()) picture << browserCodecs(w.codec == "h264" ? "libx264" : w.codec == "av1" ? "libsvtav1" : w.codec == "vp9" ? "libvpx-vp9" : "libx265");
+        if (w.hdr) picture << tr("HDR");
+        item->setText(2, picture.join(QStringLiteral(", ")));
+        // (a button only on the rows of those not following: the view shows every row's widget, so it comes and goes)
+        const bool away = w.page && !w.following;
+        QWidget* button = reviewers_->itemWidget(item, 3);
+        if (away && !button) {
+            auto* back = new QPushButton(tr("Bring Back"), reviewers_);
+            back->setObjectName(QStringLiteral("reviewStreamBringBack:%1").arg(id));
+            back->setToolTip(tr("Show this reviewer the live picture again"));
+            connect(back, &QPushButton::clicked, this, [this, id] {
+                controller_->bringBack(id);
+                showReviewers();
+            });
+            reviewers_->setItemWidget(item, 3, back);
+        } else if (!away && button) {
+            button->setObjectName(QString());
+            button->hide();
+            reviewers_->removeItemWidget(item, 3);
+        }
+        apart = apart || away;
+    }
+    for (int i = reviewers_->topLevelItemCount() - 1; i >= 0; --i)
+        if (!watching.contains(reviewers_->topLevelItem(i)->data(0, Qt::UserRole).toString())) delete reviewers_->takeTopLevelItem(i);
+    bringBack_->setEnabled(apart);
 }
 
 // ---------------------------------------------------------------------------

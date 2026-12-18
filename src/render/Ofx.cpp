@@ -35,6 +35,7 @@
 #include "core/ProjectLock.h"
 #include "media/SuperScale.h"
 #include "render/ColorSpace.h"
+#include "render/OfxCl.h"
 #include "render/OfxGl.h"
 #include "render/OfxRemote.h"
 #include "ofxColour.h"
@@ -298,6 +299,8 @@ struct ImageObj {
     void* owner = nullptr;  // the instance, for output images
     std::vector<float> f;
     std::vector<uint8_t> b;
+    cl::Session* cl = nullptr;  // an OpenCL render's: the picture is in `buffer` on the GPU (cl_mem)
+    void* buffer = nullptr;
 };
 
 struct EffectObj {
@@ -352,6 +355,7 @@ struct Instance {
     bool gl = false;            // rendering with OpenGL now
     bool glAttached = false;    // kOfxActionOpenGLContextAttached has been sent
     bool glRefused = false;     // it failed kOfxActionOpenGLContextAttached: rendered on the CPU
+    cl::Session* cl = nullptr;  // rendering with OpenCL now: its pictures are given as buffers on this queue's device
     gl::Target target;          // the OpenGL render's output
     std::vector<unsigned> textures;  // input textures it has not freed yet
     // Inputs given as the GPU compositor's textures, by clip name (a filter's Source, a transition's two sides), and
@@ -775,6 +779,14 @@ ImageObj* makeImage(const Instance& inst, const Image& from, bool isOutput, int 
         data = img->b.data();
         rowBytes = w * 4;
     }
+    if (inst.cl) {
+        // OpenCL Buffers render: the same rows in a buffer on the GPU (an output's cleared, as one in memory is).
+        img->buffer = inst.cl->buffer(size_t(h) * size_t(rowBytes), data);
+        if (!img->buffer) throw std::bad_alloc();  // (the device has no room: the plug-in is told so)
+        img->cl = inst.cl;
+        data = img->buffer;
+        if (!isOutput) img->f = {}, img->b = {};  // (read from the GPU only)
+    }
     PropertySet& p = img->props;
     p.setString(kOfxPropType, {kOfxTypeImage});
     p.setPointer(kOfxImagePropData, data);
@@ -837,6 +849,17 @@ OfxStatus clipReleaseImage(OfxPropertySetHandle h) {
     ImageObj* img = static_cast<ImageObj*>(self);
     void* out = nullptr;
     propGetPointer(h, "montage.output", 0, &out);
+    if (img->buffer) {
+        // An OpenCL render's: its output read back from the GPU once what the plug-in queued has run.
+        void* to = !img->f.empty() ? static_cast<void*>(img->f.data()) : static_cast<void*>(img->b.data());
+        const size_t bytes = !img->f.empty() ? img->f.size() * sizeof(float) : img->b.size();
+        const bool back = !out || img->cl->read(img->buffer, to, bytes);
+        img->cl->release(img->buffer);
+        if (!back) {
+            delete img;
+            return kOfxStatFailed;  // (no picture given back: the render counts as failed)
+        }
+    }
     if (out) {
         // Copied back when released (and again by render() if the plugin keeps it).
         Image* dst = static_cast<Image*>(out);
@@ -1477,6 +1500,8 @@ PropertySet& hostProps() {
         h->setPointer(kOfxPropHostOSHandle, nullptr);
         // OpenGL rendering (render/OfxGl; a plugin that needs it fails with why where there is none).
         h->setString(kOfxImageEffectPropOpenGLRenderSupported, {"true"});
+        // OpenCL Buffers render (render/OfxCl), where the system has a GPU device for it; else on the CPU.
+        h->setString(kOfxImageEffectPropOpenCLRenderSupported, {"true"});
         h->setString(kOfxImageEffectPropCPURenderSupported, {"true"});
         // Colour management (OpenFX 1.5): the core colourspaces of the native config.
         h->setString(kOfxImageEffectPropColourManagementStyle, {kOfxImageEffectColourManagementCore});
@@ -1644,6 +1669,7 @@ std::unique_ptr<Loaded> describe(Binary* bin, int index, std::string* error) {
                                              c->props.getInt(kOfxImageClipPropOptional) != 0});
     const std::string gpu = fp.getString(kOfxImageEffectPropOpenGLRenderSupported, "false");
     d.openGL = gpu == "true" || gpu == "needed" ? gpu : "false";
+    d.openCL = fp.getString(kOfxImageEffectPropOpenCLRenderSupported, "false") == "true";
     // Its on-screen controls: the Draw Suite's (V2) where it has both.
     void* entry = nullptr;
     for (const auto& [name, version] : {std::pair{kOfxImageEffectPluginPropOverlayInteractV2, 2}, std::pair{kOfxImageEffectPluginPropOverlayInteractV1, 1}}) {
@@ -1680,7 +1706,7 @@ QJsonObject toJson(const PluginDesc& d) {
                        {"binary", QString::fromStdString(d.binary)}, {"bundle", QString::fromStdString(d.bundle)}, {"index", d.index},
                        {"temporal", d.temporal}, {"float", d.floatImages}, {"colour", QString::fromStdString(d.colour)}, {"params", params},
                        {"context", QString::fromStdString(d.context)}, {"inputs", inputs}, {"openGL", QString::fromStdString(d.openGL)},
-                       {"overlay", d.overlay}};
+                       {"openCL", d.openCL}, {"overlay", d.overlay}};
 }
 
 PluginDesc fromJson(const QJsonObject& o) {
@@ -1705,6 +1731,7 @@ PluginDesc fromJson(const QJsonObject& o) {
                                      io.value("mask").toBool(), io.value("optional").toBool()});
     }
     d.openGL = o.value("openGL").toString("false").toStdString();
+    d.openCL = o.value("openCL").toBool();
     d.overlay = o.value("overlay").toInt();
     for (const QJsonValue& v : o.value("params").toArray()) {
         const QJsonObject po = v.toObject();
@@ -2381,7 +2408,9 @@ void updateConnections(Instance& inst, const Effect& e) {
     entry(kOfxActionEndInstanceChanged, h, handle(&reason), nullptr);
 }
 
-// Begin, Render and End sequence render; Render's status.
+// Begin, Render and End sequence render; Render's status. With OpenCL (inst.cl), the plug-in is told to render with it
+// on that queue: kOfxImageEffectPropOpenCLEnabled 1 (the header's own description has the two values the other way
+// round, but plug-ins and hosts take 1 as on, as for OpenGL).
 OfxStatus sendRender(Instance& inst, double t, bool gl) {
     auto entry = inst.plugin->plugin->mainEntry;
     const OfxImageEffectHandle h = reinterpret_cast<OfxImageEffectHandle>(&inst.obj);
@@ -2393,6 +2422,8 @@ OfxStatus sendRender(Instance& inst, double t, bool gl) {
     seq.setInt(kOfxImageEffectPropSequentialRenderStatus, {0});
     seq.setInt(kOfxImageEffectPropInteractiveRenderStatus, {0});
     seq.setInt(kOfxImageEffectPropOpenGLEnabled, {gl ? 1 : 0});
+    seq.setInt(kOfxImageEffectPropOpenCLEnabled, {inst.cl ? 1 : 0});
+    if (inst.cl) seq.setPointer(kOfxImageEffectPropOpenCLCommandQueue, inst.cl->queue());
     entry(kOfxImageEffectActionBeginSequenceRender, h, handle(&seq), nullptr);
     PropertySet args;
     args.setDouble(kOfxPropTime, {t});
@@ -2403,12 +2434,16 @@ OfxStatus sendRender(Instance& inst, double t, bool gl) {
     args.setInt(kOfxImageEffectPropInteractiveRenderStatus, {0});
     args.setInt(kOfxImageEffectPropRenderQualityDraft, {0});
     args.setInt(kOfxImageEffectPropOpenGLEnabled, {gl ? 1 : 0});
+    args.setInt(kOfxImageEffectPropOpenCLEnabled, {inst.cl ? 1 : 0});
+    if (inst.cl) args.setPointer(kOfxImageEffectPropOpenCLCommandQueue, inst.cl->queue());
     const OfxStatus st = entry(kOfxImageEffectActionRender, h, handle(&args), nullptr);
     entry(kOfxImageEffectActionEndSequenceRender, h, handle(&seq), nullptr);
     return st;
 }
 
 std::atomic<bool> gUseGpu{true};
+std::atomic<bool> gUseOpenGl{true}, gUseOpenCl{true};  // (each of the two, under gUseGpu)
+std::atomic<int> gOpenClRenders{0};
 
 // Who renders each one-at-a-time plug-in now, and which one each thread waits for: a wait that would close a loop
 // (this thread holds a plug-in another render waits for while waiting for the one it holds, as two of them stacked in
@@ -2558,7 +2593,7 @@ bool runRender(const PluginDesc& d, Loaded* l, Instance* inst, const Job& job, I
     };
     const ColourPlan plan = inst->colourStyle.empty() ? ColourPlan{} : planColour(*inst, space);
     // OpenGL, where the plug-in renders with it.
-    const bool gpu = d.openGL != "false" && gUseGpu && !inst->glRefused && !tNoGl && gl::available();
+    const bool gpu = d.openGL != "false" && gUseGpu && gUseOpenGl && !inst->glRefused && !tNoGl && gl::available();
     // The compositor's textures are read back first where the plug-in cannot take them as they are: it does not render
     // with OpenGL here, or its pictures are converted into another colourspace (which is done in memory). It then
     // renders as from pictures in memory, and its picture is written into the compositor's texture afterwards.
@@ -2681,6 +2716,25 @@ bool runRender(const PluginDesc& d, Loaded* l, Instance* inst, const Job& job, I
         // (From the compositor's textures: they are read back as the plug-in asks for them, and after a few such
         // renders in a row it is not given them again.)
         if (job.outTexture && !inMemory) noteTextureMiss(d, "it did not render them with OpenGL");
+        if (d.openCL && gUseGpu && gUseOpenCl && cl::available()) {
+            // OpenCL Buffers render: its pictures in buffers on the GPU, its output read back as it gives it back.
+            // Anything short of a picture (kOfxStatGPURenderFailed, a device short of memory) renders on the CPU.
+            cl::Session session;
+            if (session.open()) {
+                inst->error.clear();
+                inst->wrote = false;
+                inst->cl = &session;
+                struct Off {
+                    Instance* inst;
+                    ~Off() { inst->cl = nullptr; }
+                } off{inst};
+                st = sendRender(*inst, job.t, false);
+                rendered = ok(st) && inst->wrote && out.px.size() == size_t(job.width) * size_t(job.height) * 4;
+                if (rendered) ++gOpenClRenders;
+            }
+        }
+    }
+    if (!rendered) {
         inst->error.clear();
         inst->wrote = false;
         st = sendRender(*inst, job.t, false);
@@ -3050,6 +3104,10 @@ OwnMaskScope::~OwnMaskScope() { tOwnMask = previous_; }
 bool initializeGpu(std::string* why) { return gl::initialize(why); }
 bool gpuAvailable(std::string* why) { return gl::available(why); }
 void setGpuRendering(bool on) { gUseGpu = on; }
+void setOpenGlRendering(bool on) { gUseOpenGl = on; }
+void setOpenClRendering(bool on) { gUseOpenCl = on; }
+bool openClAvailable(std::string* why) { return cl::available(why); }
+int openClRenders() { return gOpenClRenders.load(); }
 bool gpuRendering() { return gUseGpu && gl::available(); }
 int gpuRenders() { return gGpuRenders.load(); }
 int gpuReadBacks() { return gGpuReadBacks.load(); }

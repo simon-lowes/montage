@@ -13,6 +13,7 @@
 
 #include "Decoder.h"
 #include "LtcTimecode.h"
+#include "SpatialAudio.h"
 
 namespace montage {
 
@@ -63,8 +64,12 @@ void takeDetails(MediaItem& m, const MediaItem& n, bool replace) {
     // A field stays one unless the new file has too few channels to be (or says it is one).
     if (n.ambisonic > 0) m.ambisonic = n.ambisonic;
     else if (n.channels < 4) m.ambisonic = 0;
+    // Its normalisation: what the new file says, where it says (its spatial audio box: N3D, or SN3D as AmbiX), else
+    // what the editor chose for the old one.
+    bool boxed = false, n3d = false;
     if (!n.ambisonicNorm.empty()) m.ambisonicNorm = n.ambisonicNorm;
     else if (!m.ambisonic) m.ambisonicNorm.clear();
+    else if (n.ambisonic > 0 && readSpatialAudioBox(n.path, nullptr, &boxed, &n3d) > 0 && boxed) m.ambisonicNorm = n3d ? "n3d" : "";
     if (!n.projection.empty()) m.projection = n.projection;
     if (!m.subclipOf) m.duration = n.duration;
     if (replace) {

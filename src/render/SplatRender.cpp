@@ -14,6 +14,7 @@ constexpr int kTile = 16;
 constexpr double kPi = 3.14159265358979323846;
 constexpr double kBlur = 0.3;  // px², added to each splat's covariance on the screen
 constexpr size_t kMaxEntries = size_t(1) << 27;  // splats in all the tiles together (512 MB of indices)
+constexpr uint64_t kShadowMapsOfWork = 64;      // texels a shadow map's splats reach in all, in whole maps
 
 using M3 = std::array<double, 9>;  // row-major
 
@@ -488,7 +489,21 @@ void splatShadowDepth(const SplatCloud& cloud, const Mat4& place, const SplatRen
     std::vector<uint32_t> order(all.size());
     for (size_t i = 0; i < order.size(); ++i) order[i] = uint32_t(i);
     std::stable_sort(order.begin(), order.end(), [&](uint32_t p, uint32_t q) { return all[p].depth < all[q].depth; });
-    // In bands of 64 rows, each its splats nearest first: each texel covered front to back until half of it is.
+    // At most 64 maps' worth of texels looked at in all (large or many splats each reaching across much of the map
+    // could otherwise ask for tens of billions a frame): the nearest kept, those beyond left out of the map.
+    {
+        const uint64_t kMaxShadowTexels = kShadowMapsOfWork * uint64_t(size) * uint64_t(size);
+        uint64_t texels = 0;
+        size_t kept = 0;
+        for (; kept < order.size(); ++kept) {
+            const Splat& sp = all[order[kept]];
+            texels += uint64_t(sp.x1 - sp.x0 + 1) * uint64_t(sp.y1 - sp.y0 + 1);
+            if (texels > kMaxShadowTexels) break;
+        }
+        order.resize(kept);
+    }
+    // In bands of 64 rows, each its splats nearest first: each texel covered front to back until half of it is (a row
+    // all covered, or a band, is not looked at again).
     constexpr int kBand = 64;
     const int bands = (size + kBand - 1) / kBand;
     std::vector<std::vector<uint32_t>> inBand(static_cast<size_t>(bands));
@@ -497,9 +512,13 @@ void splatShadowDepth(const SplatCloud& cloud, const Mat4& place, const SplatRen
     eachTask(bands, options.threads, [&](int b) {
         const int y0 = b * kBand, y1 = std::min(size, y0 + kBand);
         std::vector<float> left(size_t(y1 - y0) * size_t(size), 1.0f);  // (uncovered)
+        std::vector<int> open(size_t(y1 - y0), size);                   // (each row's texels not yet half covered)
+        int64_t openInBand = int64_t(y1 - y0) * size;
         for (const uint32_t i : inBand[size_t(b)]) {
+            if (openInBand == 0) break;
             const Splat& sp = all[i];
-            for (int y = std::max(y0, sp.y0); y <= std::min(y1 - 1, sp.y1); ++y)
+            for (int y = std::max(y0, sp.y0); y <= std::min(y1 - 1, sp.y1); ++y) {
+                if (open[size_t(y - y0)] == 0) continue;
                 for (int x = sp.x0; x <= sp.x1; ++x) {
                     float& T = left[size_t(y - y0) * size_t(size) + size_t(x)];
                     if (T < 0.5f) continue;  // (already half covered)
@@ -510,8 +529,11 @@ void splatShadowDepth(const SplatCloud& cloud, const Mat4& place, const SplatRen
                     if (T < 0.5f) {
                         float& z = depth[size_t(y) * size_t(size) + size_t(x)];
                         z = std::min(z, sp.depth);
+                        --open[size_t(y - y0)];
+                        --openInBand;
                     }
                 }
+            }
         }
     });
 }

@@ -1261,12 +1261,17 @@ bool exportImf(const Project& p, const Sequence& s, const ImfSettings& settings,
         if (bits != 10 && bits != 12) return fail("IMF pictures here are 10 or 12 bits");
         htj2k = !proresApp && (supplemental ? old.rsiz == kHtj2kRsiz : settings.htj2k);
         // (an earlier HTJ2K package: lossless when its pictures are coded with the reversible wavelet)
-        auto oldReversible = [&] {
+        // (its first picture unread, whether it is lossless is unknown: refused rather than guessed lossy)
+        int oldReversible = -1;  // 1 lossless, 0 lossy, -1 unread
+        if (supplemental && htj2k) {
             std::vector<uint8_t> cs;
             const dcp::ImfTrackReader* f = oldPicture->resources.empty() ? nullptr : oldFiles.get(oldPicture->resources.front().trackFile);
-            return f && f->frame(oldPicture->resources.front().entry, cs) && j2kReversible(cs.data(), cs.size());
-        };
-        lossless = !proresApp && (supplemental ? (htj2k ? oldReversible() : (old.rsiz & 0xff00) >= 0x0700) : settings.lossless);
+            if (f && f->frame(oldPicture->resources.front().entry, cs)) oldReversible = j2kWavelet(cs.data(), cs.size());
+            if (oldReversible < 0)
+                return fail("The earlier package's first picture cannot be read (not in it or the packages beside it, or not a codestream), so "
+                            "whether it is lossless is unknown: give the package with its picture track files");
+        }
+        lossless = !proresApp && (supplemental ? (htj2k ? oldReversible == 1 : (old.rsiz & 0xff00) >= 0x0700) : settings.lossless);
         if (!proresApp && !lossless && !supplemental && !(settings.megabitsPerSecond >= 20)) return fail("A lossy master needs at least 20 Mbit/s");
         if (htj2k && !htj2kAvailable()) return fail("This build of Montage has no HTJ2K encoder");
     }
@@ -1459,6 +1464,12 @@ bool exportImf(const Project& p, const Sequence& s, const ImfSettings& settings,
     // so its sources come in as they were shot: camera RAW and other scene-referred footage with all its light, above
     // the display's white too, and pictures made for a display back through the transform as before.
     std::string outputName, displayId;
+    // (an ungraded master of a display-referred sequence: the sequence rendered, and its own working space and output
+    // transform, as masters made before it was rendered scene-referred had it)
+    struct {
+        Sequence* seq = nullptr;
+        std::string workingSpace, outputTransform;
+    } displayReferred;
     double displayPeak = 100;
     OutputTransformKind outputKind = OutputTransformKind::Filmic;
     Project ungraded;
@@ -1483,6 +1494,7 @@ bool exportImf(const Project& p, const Sequence& s, const ImfSettings& settings,
             Sequence* plain = ungraded.findSequence(s.id);
             if (!plain) return fail("The sequence is not in the project");
             if (!scene) {
+                displayReferred = {plain, plain->workingSpace, plain->outputTransform};
                 // (the transform the master names: Montage's filmic one for the sequence's display)
                 plain->workingSpace = "acescct";
                 plain->outputTransform.clear();
@@ -1499,7 +1511,7 @@ bool exportImf(const Project& p, const Sequence& s, const ImfSettings& settings,
     } else if (!settings.targetFrames.empty()) {
         return fail("Target frames are for IMF Application #5 masters");
     }
-    const bool sceneRender = scene || (aces && !settings.graded);
+    bool sceneRender = scene || (aces && !settings.graded);
     auto acesAt = [&](int64_t k) {
         Image frame;
         if (k < programme) {
@@ -1544,6 +1556,9 @@ bool exportImf(const Project& p, const Sequence& s, const ImfSettings& settings,
             segNames.push_back(a.name);
         }
     }
+    // A segment replaced before others: where those start in the earlier composition, and in this one (as counted with
+    // this programme's padding taken to be the earlier one's: checked below).
+    int64_t oldAfterStart = -1, newAfterStart = -1, replacedLength = 0;
     if (supplemental && replacing) {
         // One segment of the earlier composition replaced: the segments before it are this programme's first frames, as
         // they were; those after it its last ones (with the padding), moved by what the new version adds or takes away.
@@ -1554,6 +1569,8 @@ bool exportImf(const Project& p, const Sequence& s, const ImfSettings& settings,
             return fail("With segment " + std::to_string(settings.replaceSegment) + " replaced, the programme is " + std::to_string(programme) +
                         " frames: the other segments alone are " + std::to_string(oldFrames - was.duration));
         const int64_t moved = length - was.duration;
+        if (settings.replaceSegment < int64_t(old.segments.size()))
+            oldAfterStart = was.start + was.duration, newAfterStart = was.start + length, replacedLength = length;
         for (int64_t k = 0; k < frames; ++k) {
             if (k < was.start) same[size_t(k)] = k;
             else if (k >= was.start + length) same[size_t(k)] = k - moved;
@@ -1659,20 +1676,16 @@ bool exportImf(const Project& p, const Sequence& s, const ImfSettings& settings,
                 stopped = stopped || (progress && !progress(0.05 * double(++checked) / double(std::max<int64_t>(1, toCheck))));
             }
         };
-        for (int64_t k = 0; k < frames && !stopped; ++k) {
-            if (same[size_t(k)] < 0) continue;
-            if (differs[size_t(stretchOf[size_t(k)])]) {  // (already to be made again)
-                stopped = progress && !progress(0.05 * double(++checked) / double(std::max<int64_t>(1, toCheck)));
-                continue;
-            }
+        // Starts checking composition frame k against the earlier package's frame j.
+        auto startCheck = [&](int64_t k, int64_t j) -> std::future<bool> {
             // (the earlier frame's codestream read here: the files are not shared between threads)
             std::vector<uint8_t> cs;
-            const std::vector<ImfResource> r = slice(*oldPicture, same[size_t(k)], 1);
+            const std::vector<ImfResource> r = slice(*oldPicture, j, 1);
             const dcp::ImfTrackReader* f = r.size() == 1 ? oldFiles.get(r[0].trackFile) : nullptr;
             if (!f || !f->frame(r[0].entry, cs)) cs.clear();
             if (aces) {
                 // ACES frames: the same within half float's precision.
-                checks.emplace_back(k, std::async(std::launch::async, [W, H, mine = acesAt(k), cs = std::move(cs)] {
+                return std::async(std::launch::async, [W, H, mine = acesAt(k), cs = std::move(cs)] {
                     try {
                         std::vector<float> theirs;
                         AcesContainerInfo info;
@@ -1687,15 +1700,13 @@ bool exportImf(const Project& p, const Sequence& s, const ImfSettings& settings,
                     } catch (...) {
                         return false;
                     }
-                }));
-                collect(inHand);
-                continue;
+                });
             }
             std::vector<uint16_t> mine = pictureAt(k);
             if (proresApp) {
                 std::vector<uint16_t> mine2 = fieldsApart ? pictureAt(k, true) : std::vector<uint16_t>{};
                 // (decoded to 16-bit R'G'B', compared at the master's 10 bits)
-                checks.emplace_back(k, std::async(std::launch::async, [&alikeTo, W, H, bits, fullRange, fields, proresProfile, colourId, fps,
+                return std::async(std::launch::async, [&alikeTo, W, H, bits, fullRange, fields, proresProfile, colourId, fps,
                                                                    mine = std::move(mine), mine2 = std::move(mine2), cs = std::move(cs)] {
                     try {
                         if (cs.empty()) return false;
@@ -1736,11 +1747,9 @@ bool exportImf(const Project& p, const Sequence& s, const ImfSettings& settings,
                     } catch (...) {
                         return false;
                     }
-                }));
-                collect(inHand);
-                continue;
+                });
             }
-            checks.emplace_back(k, std::async(std::launch::async, [&alikeTo, W, H, mine = std::move(mine), cs = std::move(cs)] {
+            return std::async(std::launch::async, [&alikeTo, W, H, mine = std::move(mine), cs = std::move(cs)] {
                 try {
                     std::vector<uint16_t> theirs;
                     int w = 0, h = 0, components = 0, bits = 0;
@@ -1749,13 +1758,51 @@ bool exportImf(const Project& p, const Sequence& s, const ImfSettings& settings,
                 } catch (...) {
                     return false;  // (out of memory: made again)
                 }
-            }));
+            });
+        };
+        // An ungraded master of a display-referred sequence made before those were rendered scene-referred holds the
+        // display's picture taken back through the output transform. Where the first frame kept from it matches only
+        // made that way, this one is made that way too: its frames kept, the new ones made as they are.
+        if (displayReferred.seq && sceneRender) {
+            int64_t k0 = 0;
+            while (k0 < programme && same[size_t(k0)] < 0) ++k0;
+            if (k0 < programme && !startCheck(k0, same[size_t(k0)]).get()) {
+                auto otherWay = [&] {
+                    std::swap(displayReferred.seq->workingSpace, displayReferred.workingSpace);
+                    std::swap(displayReferred.seq->outputTransform, displayReferred.outputTransform);
+                    sceneRender = !sceneRender;
+                };
+                otherWay();
+                if (!startCheck(k0, same[size_t(k0)]).get()) otherWay();
+            }
+        }
+        for (int64_t k = 0; k < frames && !stopped; ++k) {
+            if (same[size_t(k)] < 0) continue;
+            if (differs[size_t(stretchOf[size_t(k)])]) {  // (already to be made again)
+                stopped = progress && !progress(0.05 * double(++checked) / double(std::max<int64_t>(1, toCheck)));
+                continue;
+            }
+            checks.emplace_back(k, startCheck(k, same[size_t(k)]));
             collect(inHand);
         }
         collect(0);
         if (stopped) return fail("Stopped");
         for (int64_t k = 0; k < frames; ++k)
             if (same[size_t(k)] >= 0 && differs[size_t(stretchOf[size_t(k)])]) same[size_t(k)] = -1;
+        // The earlier package's padding is not written in it: the segments after the one replaced are found where this
+        // programme's padding puts them, which is right when the new version changes the length by whole sound samples.
+        // Not found there, but a few frames off (where a padding of another length would put them), the change is not
+        // whole samples: the later segments would start inside a sample, so it is refused.
+        if (newAfterStart >= 0 && newAfterStart < frames && same[size_t(newAfterStart)] < 0 && !wholeSamples(1))
+            for (int64_t off = -4; off <= 4; ++off) {
+                const int64_t k = newAfterStart + off;
+                if (off == 0 || k <= int64_t(old.segments[size_t(settings.replaceSegment - 1)].start) || k >= programme) continue;
+                if (!startCheck(k, oldAfterStart).get() || (k + 1 < programme && !startCheck(k + 1, oldAfterStart + 1).get())) continue;
+                const int64_t newLength = replacedLength + off, oldLength = oldAfterStart - old.segments[size_t(settings.replaceSegment - 1)].start;
+                return fail("Segment " + std::to_string(settings.replaceSegment) + "'s new version is " + std::to_string(newLength) + " frames, " +
+                            std::to_string(oldLength) + " before: at 29.97 and 59.94 fps a segment replaced before others changes length by a multiple "
+                            "of five frames (whole sound samples), so the segments after it still start on one");
+            }
     }
 
     // Encoders at once, within about 4 GiB for the frames waiting and being coded (an encode holds roughly 30 bytes a
@@ -3604,6 +3651,8 @@ std::vector<std::string> verifyImf(const std::string& folderPath, const std::fun
                              (h.rsiz == kHtj2kRsiz ? !(h.pcap & 0x00020000)  // (HTJ2K: its CAP marker names Part 15)
                                                    : (h.rsiz & 0xff00) < 0x0400 || (h.rsiz & 0xff00) > 0x0900))
                         issue(QStringLiteral("%1 is not in a JPEG 2000 IMF profile").arg(name));
+                    else if (h.rsiz == kHtj2kRsiz && j2kWavelet(tr.firstPacket.data(), tr.firstPacket.size()) < 0)
+                        issue(QStringLiteral("%1's first codestream has no coding style that can be read").arg(name));
                     else if (h.rsiz == kHtj2kRsiz && (h.ccap.empty() || bool(h.ccap.front() & 0x0020) == j2kReversible(tr.firstPacket.data(), tr.firstPacket.size())))
                         // (Part 15's Ccap: bit 5, HTIRV, set for the irreversible wavelet and only for it)
                         issue(QStringLiteral("%1's CAP marker says the %2 wavelet; its coding uses the other").arg(name, h.ccap.empty() || !(h.ccap.front() & 0x0020) ? "reversible" : "irreversible"));

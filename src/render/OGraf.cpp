@@ -26,8 +26,10 @@
 #include <QTemporaryDir>
 #include <QUrl>
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <condition_variable>
+#include <deque>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -899,6 +901,7 @@ struct Live {
     bool failed = false, done = false;
     std::atomic<bool> stop{false};
     std::chrono::steady_clock::time_point lastAsked = std::chrono::steady_clock::now();
+    uint64_t askedAs = 0;  // (the count of live frames asked for, of every graphic, when this one was last: gLiveMutex's)
     std::thread worker;
 
     static constexpr int kAhead = 12;
@@ -965,6 +968,7 @@ struct Live {
 };
 
 std::mutex gLiveMutex;
+uint64_t gLiveAsks = 0;  // (live frames asked for so far, of every graphic: gLiveMutex's)
 struct LiveRegistry {
     std::map<std::string, std::shared_ptr<Live>> lives;
     ~LiveRegistry() { stopAll(); }
@@ -988,8 +992,7 @@ LiveRegistry& liveRegistry() {
 }
 
 // Frame i of the job, drawn live; a null image (and why in gFailed) when it cannot be.
-QImage liveFrame(const OGrafJob& job, int i, bool again = true) {
-    const std::string key = ografCacheFolder(job);
+QImage liveFrame(const OGrafJob& job, const std::string& key, int i, bool again = true) {
     std::shared_ptr<Live> live;
     std::vector<std::shared_ptr<Live>> finished;
     {
@@ -1012,11 +1015,20 @@ QImage liveFrame(const OGrafJob& job, int i, bool again = true) {
         }
         auto& slot = lives[key];
         if (!slot) {
+            // Three kept that are not being shown; those asked for in the last two seconds or among the last eight
+            // frames asked for (on screen together, however long each took to start) kept as well, up to eight in all,
+            // so several graphics at once do not each start a browser again every frame.
+            const auto now = std::chrono::steady_clock::now();
             while (lives.size() > 3) {
                 auto oldest = lives.end();
-                for (auto it = lives.begin(); it != lives.end(); ++it)
-                    if (it->first != key && (oldest == lives.end() || it->second->lastAsked < oldest->second->lastAsked)) oldest = it;
-                if (oldest == lives.end()) break;
+                bool idle = false;
+                for (auto it = lives.begin(); it != lives.end(); ++it) {
+                    if (it->first == key) continue;
+                    const bool itIdle = now - it->second->lastAsked > std::chrono::seconds(2) && gLiveAsks - it->second->askedAs >= 8;
+                    if (oldest == lives.end() || (itIdle && !idle) || (itIdle == idle && it->second->lastAsked < oldest->second->lastAsked))
+                        oldest = it, idle = itIdle;
+                }
+                if (oldest == lives.end() || (!idle && lives.size() <= 8)) break;
                 oldest->second->stop = true;
                 oldest->second->cv.notify_all();
                 finished.push_back(oldest->second);
@@ -1029,6 +1041,7 @@ QImage liveFrame(const OGrafJob& job, int i, bool again = true) {
             slot->worker = std::thread([l] { l->run(); });
         }
         live = slot;
+        live->askedAs = ++gLiveAsks;
     }
     for (auto& f : finished)
         if (f->worker.joinable()) f->worker.join();
@@ -1049,7 +1062,7 @@ QImage liveFrame(const OGrafJob& job, int i, bool again = true) {
     // (It had just been let go for want of asking: a new one.)
     const bool ended = live->done;
     lock.unlock();
-    return ended && again ? liveFrame(job, i, false) : QImage();
+    return ended && again ? liveFrame(job, key, i, false) : QImage();
 }
 
 }  // namespace
@@ -1069,18 +1082,53 @@ void ografStopLive() { liveRegistry().stopAll(); }
 Image ografFrame(const Effect& g, FrameTime t, int w, int h, int sequenceWidth, int sequenceHeight, FrameTime duration, double fps, bool live) {
     Image img(w, h);
     if (w <= 0 || h <= 0 || sequenceWidth <= 0 || sequenceHeight <= 0) return img;
-    // Always rendered at the sequence's size (one render for every preview size and transform), then scaled.
-    const OGrafJob job = ografClipJob(g, sequenceWidth, sequenceHeight, fps, duration);
+    // Always rendered at the sequence's size (one render for every preview size and transform), then scaled. The job
+    // (its keyed data made into actions over the whole clip) and its folder (a hash of all of it) are kept for the few
+    // graphics last shown, not made again each frame: made again every two seconds, as the graphic's files are looked
+    // at.
+    struct Made {
+        Effect g;
+        int width, height;
+        double fps;
+        FrameTime duration;
+        std::shared_ptr<const OGrafJob> job;
+        std::string folder;
+        std::chrono::steady_clock::time_point at;
+    };
+    static std::mutex madeMutex;
+    static std::deque<Made> made;
+    std::shared_ptr<const OGrafJob> jobPtr;
+    std::string folder;
+    {
+        const auto now = std::chrono::steady_clock::now();
+        std::unique_lock lock(madeMutex);
+        auto it = std::find_if(made.begin(), made.end(), [&](const Made& m) {
+            return m.width == sequenceWidth && m.height == sequenceHeight && m.fps == fps && m.duration == duration && m.g == g;
+        });
+        if (it != made.end() && now - it->at <= std::chrono::seconds(2)) {
+            jobPtr = it->job;
+            folder = it->folder;
+        } else {
+            if (it != made.end()) made.erase(it);
+            lock.unlock();
+            jobPtr = std::make_shared<const OGrafJob>(ografClipJob(g, sequenceWidth, sequenceHeight, fps, duration));
+            folder = ografCacheFolder(*jobPtr);
+            lock.lock();
+            made.push_front({g, sequenceWidth, sequenceHeight, fps, duration, jobPtr, folder, now});
+            if (made.size() > 8) made.pop_back();
+        }
+    }
+    const OGrafJob& job = *jobPtr;
     if (job.manifest.empty() || job.frames <= 0) return img;
     const int i = int(std::clamp<FrameTime>(t, 0, job.frames - 1));
     // (Playback marks its thread live: audio/PluginHost.h.)
     live = live || plugins::renderingRealtime();
     QImage q;
-    if (ografCached(job)) {
-        q = QImage(qs(ografCacheFolder(job)) + QStringLiteral("/frame_%1.png").arg(i, 5, 10, QLatin1Char('0')));
+    if (!folder.empty() && QFileInfo::exists(qs(folder) + "/done")) {
+        q = QImage(qs(folder) + QStringLiteral("/frame_%1.png").arg(i, 5, 10, QLatin1Char('0')));
     } else if (live) {
         // Playing: drawn now, as it is shown (rather than the whole clip first).
-        q = liveFrame(job, i);
+        q = liveFrame(job, folder, i);
     } else {
         if (!prepare(job, false, {}, nullptr, nullptr)) return img;
         q = QImage(qs(ografCacheFolder(job)) + QStringLiteral("/frame_%1.png").arg(i, 5, 10, QLatin1Char('0')));

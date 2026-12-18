@@ -72,5 +72,9 @@ std::vector<std::string> hwEncoderCandidates(const std::string& family);
 // The first candidate that opens for this size and rate, or "" if none
 // (cached per family after the first successful probe).
 std::string pickHwEncoder(const std::string& family, int width, int height, int fpsNum, int fpsDen);
+// Hardware encoders refused on the calling thread (pickHwEncoder gives "", so a hardware export codes in software as
+// on a computer with none): a render node whose GPU is kept for other work (render/RenderFarm.h FarmLimits::gpu).
+void setHwEncodersOnThisThread(bool allowed);
+bool hwEncodersOnThisThread();
 
 }  // namespace montage

@@ -1019,12 +1019,15 @@ bool probeMedia(const std::string& path, MediaItem& out, std::string* error) {
         }
         // Time labels beside the file (ST 2120-1 JSON) or in its MXF header (ST 2134): what each of its frames came
         // from, kept with it (and passed on when it is delivered again). Without its own timecode the file takes its
-        // first frame's source timecode, and without a tape name its first frame's source.
+        // first frame's source timecode (only where the source ran at the file's own rate: a timecode counted at
+        // another rate, and its drop-frame flag, are not the file's), and without a tape name its first frame's source.
         if (std::vector<TimeLabel> labels; readTimeLabels(file, labels)) {
             m.metadata["time_labels"] = QJsonDocument::fromJson(timeLabelsJson(labels)).toJson(QJsonDocument::Compact).toStdString();
             TimeLabel first;
             if (timeLabelAt(labels, 0, first)) {
-                if (m.timecode < 0 && first.hasTimecode()) {
+                const bool fileRate = fr.num > 0 && fr.den > 0 && first.rate.num > 0 && first.rate.den > 0 &&
+                                      int64_t(first.rate.num) * fr.den == int64_t(fr.num) * first.rate.den;
+                if (m.timecode < 0 && first.hasTimecode() && fileRate) {
                     m.timecode = double(first.timecode) * first.rate.den / first.rate.num;
                     if (first.dropFrame) m.metadata["timecode_drop"] = "1";
                 }
@@ -3502,7 +3505,8 @@ AudioBufferPtr decodeAmbisonic(const std::string& path, int sampleRate, std::str
     const bool fuma = normalisation == "fuma", n3d = normalisation == "n3d";
     const int nch = ambisonicChannels(std::clamp(std::min(maxOrder, ambisonicOrderForChannels(n)), 1, fuma ? 3 : kMaxAmbisonicOrder));
     std::vector<int> map;
-    if (fuma || readSpatialAudioBox(uninterpretedPath(path), &map) <= 0 || int(map.size()) != n) map.clear();
+    // (a box with head-locked stereo maps only the field's channels: the pair after them is not part of it)
+    if (fuma || readSpatialAudioBox(uninterpretedPath(path), &map) <= 0 || int(map.size()) > n || int(map.size()) < nch) map.clear();
     // Each ACN component's channel and gain: Furse-Malham's channels (W X Y Z R S T U V K L M N O P Q, each harmonic
     // scaled to a peak of one, W 3 dB below that) put in ACN order and scaled to SN3D (W by √2, each other harmonic by
     // its SN3D peak); N3D's scaled by 1 / √(2l + 1) for order l.

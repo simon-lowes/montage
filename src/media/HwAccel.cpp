@@ -175,7 +175,15 @@ std::vector<std::string> hwEncoderCandidates(const std::string& family) {
 #endif
 }
 
+namespace {
+thread_local bool tNoHwEncoders = false;
+}  // namespace
+
+void setHwEncodersOnThisThread(bool allowed) { tNoHwEncoders = !allowed; }
+bool hwEncodersOnThisThread() { return !tNoHwEncoders; }
+
 std::string pickHwEncoder(const std::string& family, int width, int height, int fpsNum, int fpsDen) {
+    if (tNoHwEncoders) return {};
     static std::mutex m;
     static std::map<std::string, std::string> picked;
     std::lock_guard lock(m);

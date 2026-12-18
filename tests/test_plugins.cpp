@@ -39,6 +39,7 @@
 
 #include "audio/AraHost.h"
 #include "audio/AudioDevice.h"
+#include "audio/AudioDeviceInternal.h"
 #include "audio/PluginEffect.h"
 #include "audio/RtGuard.h"
 #include "audio/PluginHost.h"
@@ -4186,6 +4187,118 @@ private slots:
         QVERIFY2(std::fabs(st.more[0].ppm - 300) < 60, qPrintable(QString::number(st.more[0].ppm)));
     }
 
+    // Nightly 18 Dec #5 and its minor. Two devices at once, the first's rate changed from 48 kHz to 96 kHz mid-session
+    // (the second staying at 48 kHz): the aggregate makes its cushions and delays again for the new ratio (they were
+    // kept as made for the first rate), away from the callbacks, and only then says the rate changed. From two seconds
+    // after the change, pulses played on outputs 1 and 3 together still come back within a sample and a half of each
+    // other and of where they were played, and the engine reports the new rate once.
+    void severalDevicesFollowTheFirstOnesRate() {
+        audiodev::LoopbackOptions a;
+        a.reportedInput = 128;
+        a.reportedOutput = 128;
+        audiodev::LoopbackOptions b;
+        b.reportedInput = 64;
+        b.reportedOutput = 192;
+        audiodev::setLoopbackOptions(a);
+        audiodev::setSecondLoopbackOptions(b);
+        auto putBack = qScopeGuard([] {
+            audiodev::setLoopbackOptions({});
+            audiodev::setSecondLoopbackOptions({});
+        });
+        audiodev::Engine e;
+        audiodev::DeviceSettings s;
+        s.host = audiodev::Host::Loopback;
+        s.bufferFrames = 256;
+        s.sampleRate = 48000;
+        s.inputs = 2;
+        s.outputs = 2;
+        audiodev::MoreDevice second;
+        second.host = audiodev::Host::Loopback;
+        second.output = second.input = "loopback-b";
+        second.outputs = 2;
+        second.inputs = 2;
+        s.more = {second};
+        e.setSettings(s);
+        QVERIFY2(e.isOpen(), e.status().error.c_str());
+        constexpr int kEvery = 12000, kWidth = 32, kRate = 48000;
+        struct Pulses {
+            std::atomic<int64_t> pos{0};
+            int64_t render(float* out, int channels, int frames) {
+                const int64_t p = pos.fetch_add(frames);
+                std::fill(out, out + size_t(frames) * size_t(channels), 0.0f);
+                for (int i = 0; i < frames; ++i) {
+                    const int64_t k = (p + i) % kEvery;
+                    if (k >= kWidth) continue;
+                    const float v = 0.8f * float(0.5 - 0.5 * std::cos(2 * M_PI * (double(k) + 0.5) / kWidth));
+                    out[size_t(i) * size_t(channels)] = v;
+                    if (channels > 2) out[size_t(i) * size_t(channels) + 2] = v;
+                }
+                return p;
+            }
+        } pulses;
+        struct Both {
+            std::mutex m;
+            std::vector<float> one, three;
+            audiodev::TakeAligner aligner{0, true};
+        } got;
+        const int out = e.addOutput(&pulses, kRate, 4, [&](float* o, int ch, int n) { return pulses.render(o, ch, n); });
+        auto unhookOut = qScopeGuard([&] { e.removeOutput(out); });
+        QTest::qWait(1000);
+        audiodev::loopbackChangeRate(96000);
+        QTRY_COMPARE(e.status().rate, 96000);
+        QTest::qWait(500);
+        const int in = e.addInput(&pulses, kRate, [&](const float* i, int ch, int n, int64_t at) {
+            const audiodev::TakeAligner::Step step = got.aligner.next(at, n);
+            std::lock_guard<std::mutex> lock(got.m);
+            got.one.resize(got.one.size() + size_t(step.silence), 0.0f);
+            got.three.resize(got.three.size() + size_t(step.silence), 0.0f);
+            for (int k = step.skip; k < n; ++k) {
+                got.one.push_back(i[size_t(k) * size_t(ch)]);
+                got.three.push_back(ch > 2 ? i[size_t(k) * size_t(ch) + 2] : 0.0f);
+            }
+        });
+        auto unhookIn = qScopeGuard([&] { e.removeInput(in); });
+        QVERIFY(eventually([&] {
+            std::lock_guard<std::mutex> lock(got.m);
+            return got.one.size() >= size_t(6.2 * kRate);
+        }, 60000));
+        e.removeInput(in);
+        unhookIn.dismiss();
+        QCOMPARE(e.status().rateChanges, 1);
+        // (each path taken up afresh at the new rate: not closed again block after block, for a second or more, by what
+        // was left to pass over from before, 375 times a second; a busy computer's late callbacks close a few)
+        const audiodev::EngineStatus st = e.status();
+        QCOMPARE(int(st.more.size()), 1);
+        QVERIFY2(st.more[0].resyncs < 100, qPrintable(QString::number(st.more[0].resyncs)));
+        const auto centre = [](const std::vector<float>& x, int64_t from, int64_t to) {
+            double sum = 0, at = 0;
+            for (int64_t i = std::max<int64_t>(0, from); i < std::min<int64_t>(to, int64_t(x.size())); ++i) {
+                sum += double(x[size_t(i)]) * x[size_t(i)];
+                at += double(i) * x[size_t(i)] * x[size_t(i)];
+            }
+            return sum > 1e-6 ? at / sum : -1e9;
+        };
+        // (the recording's first sample is some pulse's phase: the pulses found by the first one's place)
+        int64_t first = 0;
+        for (int64_t i = 0; i < kEvery && i < int64_t(got.one.size()); ++i)
+            if (got.one[size_t(i)] > got.one[size_t(first)]) first = i;
+        first -= kWidth / 2;
+        double worstApart = 0, worstSpacing = 0;
+        int pulsesSeen = 0;
+        double last = -1;
+        for (int64_t p = first + 2 * kRate; p + kEvery < int64_t(got.one.size()); p += kEvery, ++pulsesSeen) {
+            const double one = centre(got.one, p - 600, p + 600), three = centre(got.three, p - 600, p + 600);
+            worstApart = std::max(worstApart, std::fabs(three - one));
+            if (last >= 0) worstSpacing = std::max(worstSpacing, std::fabs(one - last - kEvery));
+            last = one;
+        }
+        qInfo("%d pulses after the change: the two devices within %.2f samples of each other, spaced within %.2f", pulsesSeen,
+              worstApart, worstSpacing);
+        QVERIFY(pulsesSeen >= 12);
+        QVERIFY2(worstApart <= 1.5, qPrintable(QString::number(worstApart)));
+        QVERIFY2(worstSpacing <= 1.5, qPrintable(QString::number(worstSpacing)));
+    }
+
     void recordingLandsWherePlayedAfterADropout() {
         // The device held up for 120 ms (a busy computer) catches up at once, block after block, faster than sound is
         // made ahead for it: the output runs dry and the timeline stands still while the device goes on. A click played
@@ -5258,6 +5371,97 @@ private slots:
         e.removeOutput(out);
         e.setSettings(audiodev::DeviceSettings{});
         quit();
+    }
+
+    void blockClockFromDriverTimes() {
+        // A driver that gives each callback the time of its block by its own clock (a fixed 10 ms before its first
+        // sample goes out): callbacks every 256 frames at 48 kHz, most of them late by up to 3 ms, one in 50 on time.
+        // Each block's due time comes out as when it was due, however late its callback began; a driver that gives no
+        // sensible time gives none.
+        audiodev::detail::BlockClock clock;
+        const int64_t period = 5333333, start = int64_t(1e12);
+        uint32_t dice = 7;
+        int64_t worst = 0;
+        for (int k = 0; k < 3000; ++k) {
+            dice = dice * 1664525u + 1013904223u;
+            const int64_t due = start + k * period, late = k % 50 == 0 ? 0 : int64_t((dice >> 8) % 3000000);
+            const double lag = double(late) * 1e-9 - 0.010;  // (now, by the driver's clock, less its first sample's time out)
+            const int64_t got = clock.due(due + late, lag);
+            if (k >= 50) worst = std::max<int64_t>(worst, std::llabs(got - due));
+            QVERIFY2(got <= due + late, qPrintable(QString::number(k)));
+        }
+        QVERIFY2(worst < 1000, qPrintable(QString::number(worst)));  // (within a microsecond)
+        QCOMPARE(clock.due(start, std::nan("")), int64_t(0));
+        QCOMPARE(clock.due(start, 5.0), int64_t(0));
+    }
+
+    void jackBlocksDueByTheServersCycle() {
+        // Under JACK's dummy driver: each block's due time is the server's cycle start, given to the callback (and so
+        // to the aggregate, AudioDeviceInternal.h) for every block, never more than a period after the callback began,
+        // each later than the last and most a period after it.
+        const QString python = QStandardPaths::findExecutable(QStringLiteral("python3"));
+        if (python.isEmpty()) QSKIP("No python3 to drive the JACK server");
+        const QString server = QStringLiteral("montage-due-%1").arg(QCoreApplication::applicationPid());
+        qputenv("JACK_DEFAULT_SERVER", server.toUtf8());
+        qputenv("JACK_NO_AUDIO_RESERVATION", "1");
+        QProcess jack;
+        jack.start(python, {"-c", QString::fromUtf8(kJackServerScript), server});
+        QVERIFY(jack.waitForStarted(5000));
+        auto quit = qScopeGuard([&] {
+            jack.write("quit\n");
+            jack.closeWriteChannel();
+            if (!jack.waitForFinished(5000)) {
+                jack.kill();
+                jack.waitForFinished(2000);
+            }
+        });
+        const QString started = scriptLine(jack, 15000);
+        if (started != QLatin1String("started"))
+            QSKIP(qPrintable(QStringLiteral("No JACK server on the dummy driver here (%1)").arg(started.isEmpty() ? QStringLiteral("no answer") : started)));
+        if (audiodev::jackLibrary().empty()) QSKIP("No JACK library loads here");
+        audiodev::DeviceSettings s;
+        s.host = audiodev::Host::Jack;
+        s.bufferFrames = 256;
+        s.autoConnect = false;
+        struct Seen {
+            std::mutex m;
+            std::vector<std::pair<int64_t, int64_t>> blocks;  // (due, when the callback began)
+        } seen;
+        audiodev::StreamCallbacks cb;
+        cb.process = [&](const float*, int, float* out, int outputs, int frames) {
+            const int64_t now = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+            std::fill(out, out + size_t(frames) * size_t(outputs), 0.0f);
+            std::lock_guard<std::mutex> lock(seen.m);
+            if (seen.blocks.size() < 400) seen.blocks.emplace_back(audiodev::detail::blockTime(), now);
+        };
+        std::string err;
+        std::unique_ptr<audiodev::Stream> st;
+        QElapsedTimer t;
+        t.start();
+        while (!(st = audiodev::openStream(s, 0, 0, 2, {"L", "R"}, cb, &err)) && t.elapsed() < 10000) QThread::msleep(200);
+        QVERIFY2(st, err.c_str());
+        const int rate = st->sampleRate(), buffer = st->bufferFrames();
+        QVERIFY(rate > 0 && buffer > 0);
+        QVERIFY(eventually([&] {
+            std::lock_guard<std::mutex> lock(seen.m);
+            return seen.blocks.size() >= 400;
+        }, 20000));
+        st.reset();
+        const double periodNs = 1e9 * buffer / rate;
+        std::lock_guard<std::mutex> lock(seen.m);
+        int steady = 0;
+        for (size_t k = 0; k < seen.blocks.size(); ++k) {
+            const auto [due, began] = seen.blocks[k];
+            // (the server's start of the cycle is its own smoothed estimate: at most a period after the callback began)
+            QVERIFY2(due > 0 && due <= began + int64_t(periodNs) && began - due < int64_t(1e9),
+                     qPrintable(QStringLiteral("%1: %2 %3").arg(k).arg(due).arg(began)));
+            if (k == 0) continue;
+            const double step = double(due - seen.blocks[k - 1].first);
+            QVERIFY2(step > 0, qPrintable(QString::number(k)));
+            if (std::fabs(step - periodNs) < 0.25 * periodNs) ++steady;
+        }
+        // (most cycles a period after the last: the dummy driver keeps to its timer)
+        QVERIFY2(steady > int(seen.blocks.size()) / 2, qPrintable(QString::number(steady)));
     }
 
     void callbackGuardCounts() {

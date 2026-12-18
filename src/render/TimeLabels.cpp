@@ -100,9 +100,15 @@ Rational rationalOf(const QJsonValue& v) {
     return at > 0 ? Rational{t.left(at).toInt(), t.mid(at + 1).toInt()} : Rational{0, 1};
 }
 
+// The furthest a label's count, length or timecode may be (2^48 frames: millennia at any rate), so their sums cannot
+// overflow; a number beyond it (or not finite) reads as past it, and the label is refused.
+constexpr int64_t kMaxLabelFrames = int64_t(1) << 48;
+
 int64_t integerOf(const QJsonValue& v) {
     if (v.isObject()) return integerOf(v.toObject().value("Frames"));  // (BasicTimecode_Count, a record of Frames)
-    return v.isString() ? v.toString().toLongLong() : int64_t(std::llround(v.toDouble()));
+    if (v.isString()) return v.toString().toLongLong();
+    const double d = v.toDouble();
+    return std::isfinite(d) && std::fabs(d) < double(kMaxLabelFrames) ? int64_t(std::llround(d)) : kMaxLabelFrames;
 }
 
 // Whether `l` is what `last`'s next frame would be inferred to be (it runs straight on from it).
@@ -251,6 +257,9 @@ bool parseTimeLabelsJson(const QByteArray& json, std::vector<TimeLabel>& labels,
                 l.other.insert(it.key(), it.value());
             }
         }
+        auto beyond = [](int64_t n) { return n <= -kMaxLabelFrames || n >= kMaxLabelFrames; };
+        if (beyond(l.count) || beyond(l.duration) || beyond(l.timecode))
+            return fail("A TLX label's count, duration or timecode is beyond 2^48 frames");
         next = l.count + l.duration;
         labels.push_back(std::move(l));
     }

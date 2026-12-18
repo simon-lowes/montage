@@ -93,10 +93,16 @@ public:
         d.audioRates.clear();
         return {d};
     }
-    bool open(const Device& device, const Mode&, const Signal& signal, int, int, std::string* error) override {
+    bool open(const Device& device, const Mode& mode, const Signal& signal, int, int, std::string* error) override {
         close();
         if (!api().ok) {
             if (error) *error = api().error;
+            return false;
+        }
+        // (NDI's interlaced frames have their upper field first: a 525-line mode's lower-first fields would play out of
+        // order)
+        if (mode.interlaced && mode.lowerFirst) {
+            if (error) *error = "NDI carries interlaced pictures upper field first: choose a progressive mode, or 625-line or 1080i";
             return false;
         }
         NDIlib_send_create_t create;
@@ -144,8 +150,8 @@ public:
         vf.FourCC = f.format == PixelFormat::P216 ? NDIlib_FourCC_type_P216 : NDIlib_FourCC_type_UYVY;
         vf.frame_rate_N = f.fps.num;
         vf.frame_rate_D = f.fps.den;
-        vf.picture_aspect_ratio = float(f.width) / float(std::max(1, f.height));
-        vf.frame_format_type = NDIlib_frame_format_type_progressive;
+        vf.picture_aspect_ratio = float(f.width * f.pixelAspect.toDouble() / std::max(1, f.height));
+        vf.frame_format_type = f.interlaced ? NDIlib_frame_format_type_interleaved : NDIlib_frame_format_type_progressive;
         vf.timecode = timecode;
         vf.p_data = buf.data();
         vf.line_stride_in_bytes = int(f.stride);

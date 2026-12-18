@@ -193,6 +193,7 @@ int BrowserReviewBackend::receivers() { return 0; }
 ReviewStats BrowserReviewBackend::stats() const { return {}; }
 std::vector<RemoteMarker> BrowserReviewBackend::takeMarkers() { return {}; }
 std::vector<ReviewPointer> BrowserReviewBackend::pointers() const { return {}; }
+int BrowserReviewBackend::bringBack(const std::string&) { return 0; }
 
 #else
 
@@ -328,6 +329,32 @@ struct Choice {
     std::string fmtp;
 };
 
+// What a viewer's page asked for with its offer (WHEP's query): 10-bit HDR (`hdr=1`), in which 10-bit codecs it
+// decodes, best first (`tenbit=hevc,vp9`; none named: Montage's own order), and the codecs it found it could not play
+// (`avoid=hevc`), offered to it no more.
+struct Asked {
+    bool hdr = false;
+    std::vector<std::string> tenBit, avoid;
+    bool avoids(const std::string& codec) const { return std::find(avoid.begin(), avoid.end(), codec) != avoid.end(); }
+};
+
+Asked askedIn(const QByteArray& query) {
+    Asked a;
+    const auto codecs = [](const QByteArray& list) {
+        std::vector<std::string> out;
+        for (const QByteArray& c : list.split(','))
+            if ((c == "h264" || c == "av1" || c == "vp9" || c == "hevc") && std::find(out.begin(), out.end(), c.toStdString()) == out.end())
+                out.push_back(c.toStdString());
+        return out;
+    };
+    for (const QByteArray& kv : query.split('&')) {
+        if (kv == "hdr=1" || kv == "hdr=true") a.hdr = true;
+        else if (kv.startsWith("tenbit=")) a.tenBit = codecs(kv.mid(7));
+        else if (kv.startsWith("avoid=")) a.avoid = codecs(kv.mid(6));
+    }
+    return a;
+}
+
 // (`tenBit`: one that carries 10-bit pictures: VP9's profile 2, HEVC's Main 10)
 Choice choose(const rtc::Description::Media& m, const std::vector<std::string>& order, bool tenBit = false) {
     for (const std::string& want : order) {
@@ -454,6 +481,13 @@ struct Viewer {
     std::mutex m;  // the members below
     std::shared_ptr<rtc::DataChannel> channel;
     std::string author = "Reviewer", color = kPalette[0];
+    // What their page says it shows: the live picture (following), or a frame it holds, or nothing while the page is
+    // hidden or the picture scrolled away; since when it has not followed. (A player without the page follows.)
+    bool page = false, following = true;
+    int64_t heldFrame = -1;
+    std::string heldTimecode, notFollowing;  // notFollowing: "held", "hidden", "scrolled"
+    Clock::time_point notFollowingSince;
+    std::string tag = randomHex(4).toStdString();  // (who they are in Montage's list: not the session's secret)
     double markerBudget = kMarkerBurst, drawingBudget = double(kDrawingBurst), pointerBudget = kPointerRate;
     Clock::time_point budgetAt = Clock::now();
     // Their receiver reports on the picture: how many, and the share of packets lost in the last.
@@ -1116,11 +1150,8 @@ struct BrowserReviewBackend::Impl {
             if (!authorised(c, r)) return;
             if (expired()) return respond(c, "410 Gone", {}, "This review link has expired");
             if (!r.header("content-type").toLower().startsWith("application/sdp")) return respond(c, "415 Unsupported Media Type", {}, "An SDP offer, please");
-            // (?hdr=1: the player decodes 10-bit HDR and wants it)
-            const QByteArray query = r.path.mid(path.size() + 1);
-            bool hdr = false;
-            for (const QByteArray& kv : query.split('&')) hdr = hdr || kv == "hdr=1" || kv == "hdr=true";
-            return offer(c, r.body, hdr);
+            // (?hdr=1: the player decodes 10-bit HDR and wants it; tenbit= and avoid=: the codecs it takes, and does not)
+            return offer(c, r.body, askedIn(r.path.mid(path.size() + 1)));
         }
         if (path.startsWith("/whep/")) {
             if (r.method == "PATCH") return respond(c, "405 Method Not Allowed", {{"Allow", "DELETE"}}, {});  // (no trickle ICE)
@@ -1165,7 +1196,7 @@ struct BrowserReviewBackend::Impl {
 
     // A viewer's offer: their connection made, answered once its candidates are gathered. Only through the relay,
     // the relay is first asked for an address for this viewer, and the offer answered from behind that bridge.
-    void offer(QSslSocket* c, const QByteArray& sdp, bool hdr) {
+    void offer(QSslSocket* c, const QByteArray& sdp, const Asked& hdr) {
         {
             // (offers still waiting for the relay count too: each holds a bridge and an address at the relay)
             std::lock_guard lock(m);
@@ -1216,7 +1247,7 @@ struct BrowserReviewBackend::Impl {
         });
     }
 
-    void answerOffer(QSslSocket* c, const QByteArray& offered, bool hdr, const std::shared_ptr<RelayBridge>& bridge, bool beside = false) {
+    void answerOffer(QSslSocket* c, const QByteArray& offered, const Asked& hdr, const std::shared_ptr<RelayBridge>& bridge, bool beside = false) {
         // (behind a bridge, each address the viewer offers is a loopback port of the bridge's; beside one, each of
         // its addresses at a relay has a loopback port of the bridge's too)
         const auto alias = [&](const std::string& ip, uint16_t p) { return bridge->peer(ip, p); };
@@ -1300,7 +1331,7 @@ struct BrowserReviewBackend::Impl {
         QTimer::singleShot(3000, c, [later] { later(); });  // (what was gathered by then)
     }
 
-    std::shared_ptr<Viewer> makeViewer(const std::string& sdp, const QString& address, bool wantsHdr, std::string& why,
+    std::shared_ptr<Viewer> makeViewer(const std::string& sdp, const QString& address, const Asked& asked, std::string& why,
                                        const std::shared_ptr<RelayBridge>& bridge, bool beside = false) {
         const rtc::Description offered(sdp, rtc::Description::Type::Offer);
         auto v = std::make_shared<Viewer>();
@@ -1330,16 +1361,21 @@ struct BrowserReviewBackend::Impl {
         }
         v->pc = std::make_shared<rtc::PeerConnection>(conf);
         // Only codecs this FFmpeg can encode are offered back: a browser picked one it cannot would see no picture.
+        // Nor those the viewer's page found it could not play.
         std::vector<std::string> order;
         for (const std::string& c : {settings.codec, std::string("h264"), std::string("av1"), std::string("vp9"), std::string("hevc")})
-            if (std::find(order.begin(), order.end(), c) == order.end() && canEncode(c)) order.push_back(c);
-        // 10-bit HDR to a player that asks for it, of an HDR sequence, in VP9 profile 2 or HEVC Main 10 (the preferred
-        // first), its transfer given by the colour space extension. (Not AV1: Chrome's WebRTC decodes 8-bit AV1 only,
-        // whatever its media capabilities say.)
+            if (std::find(order.begin(), order.end(), c) == order.end() && !asked.avoids(c) && canEncode(c)) order.push_back(c);
+        // 10-bit HDR to a player that asks for it, of an HDR sequence, in VP9 profile 2 or HEVC Main 10, its transfer
+        // given by the colour space extension: in the order the page gives (it knows which its browser decodes in
+        // hardware), else the preferred first. (Not AV1: Chrome's WebRTC decodes 8-bit AV1 only, whatever its media
+        // capabilities say.)
         std::vector<std::string> tenBit;
-        if (wantsHdr && settings.hdr && hdrSignal)
-            for (const std::string& c : {settings.codec, std::string("vp9"), std::string("hevc")})
-                if ((c == "vp9" || c == "hevc") && std::find(tenBit.begin(), tenBit.end(), c) == tenBit.end() && canEncode(c, true)) tenBit.push_back(c);
+        if (asked.hdr && settings.hdr && hdrSignal) {
+            const std::vector<std::string> wanted = !asked.tenBit.empty() ? asked.tenBit : std::vector<std::string>{settings.codec, "vp9", "hevc"};
+            for (const std::string& c : wanted)
+                if ((c == "vp9" || c == "hevc") && std::find(tenBit.begin(), tenBit.end(), c) == tenBit.end() && !asked.avoids(c) && canEncode(c, true))
+                    tenBit.push_back(c);
+        }
         const rtc::Description& o = offered;
         for (int i = 0; i < o.mediaCount(); ++i) {
             const auto entry = o.media(i);
@@ -1487,6 +1523,11 @@ struct BrowserReviewBackend::Impl {
                 auto v = wv.lock();
                 if (const std::string* s = std::get_if<std::string>(&data); v && s) message(v, *s);
             });
+            // (the page's channel closes when the page closes its connection, as it does when it is left: the viewer
+            // has gone, without waiting the half minute their connection's checks take to fail)
+            dc->onClosed([wv] {
+                if (auto v = wv.lock()) v->gone = true;
+            });
             if (dc->isOpen()) hello(*v);
         });
         {
@@ -1559,6 +1600,20 @@ struct BrowserReviewBackend::Impl {
             QString name = o.value("author").toString().simplified().left(100);
             std::lock_guard lock(v->m);
             if (!name.isEmpty()) v->author = name.toStdString();
+            v->page = true;
+            return;
+        }
+        if (t == "follow") {
+            // (whether their page follows the live picture, and if not the frame it holds or why)
+            const bool on = o.value("on").toBool(true);
+            const QString why = o.value("why").toString();
+            std::lock_guard lock(v->m);
+            v->page = true;
+            if (on != v->following) v->notFollowingSince = Clock::now();
+            v->following = on;
+            v->heldFrame = on ? -1 : std::max<int64_t>(-1, o.value("f").toInteger(-1));
+            v->heldTimecode = on ? std::string() : o.value("tc").toString().left(32).toStdString();
+            v->notFollowing = on ? std::string() : why == "hidden" || why == "scrolled" ? why.toStdString() : std::string("held");
             return;
         }
         if (t == "note") {
@@ -2506,7 +2561,47 @@ ReviewStats BrowserReviewBackend::stats() const {
     }
     s.bridgeThreads = RelayBridge::threads();
     s.markers = d_->markerCount;
+    // (each viewer watching, in the order they came, with what their page shows)
+    std::vector<std::shared_ptr<Viewer>> watching;
+    for (const auto& [id, v] : d_->viewers)
+        if (v->connected && !v->gone && d_->open) watching.push_back(v);
+    std::sort(watching.begin(), watching.end(), [](const auto& a, const auto& b) { return a->created < b->created; });
+    const auto now = Clock::now();
+    for (const auto& v : watching) {
+        ReviewStats::Watcher w;
+        w.codec = v->codec;
+        w.hdr = v->hdr;
+        if (v->video && !d_->ladder.empty()) {
+            const Rung& g = d_->ladder[size_t(std::clamp(v->rung.load(), 0, int(d_->ladder.size()) - 1))];
+            w.width = g.width, w.height = g.height;
+        }
+        std::lock_guard vl(v->m);
+        w.id = v->tag;
+        w.name = v->page ? v->author : std::string();
+        w.page = v->page;
+        w.following = v->following;
+        w.notFollowing = v->notFollowing;
+        w.heldFrame = v->heldFrame;
+        w.heldTimecode = v->heldTimecode;
+        if (!v->following) w.notFollowingFor = std::chrono::duration<double>(now - v->notFollowingSince).count();
+        s.watchers.push_back(std::move(w));
+    }
     return s;
+}
+
+int BrowserReviewBackend::bringBack(const std::string& viewer) {
+    std::vector<std::shared_ptr<Viewer>> told;
+    {
+        std::lock_guard lock(d_->m);
+        for (const auto& [id, v] : d_->viewers) {
+            if (!v->connected || v->gone) continue;
+            std::lock_guard vl(v->m);
+            if ((viewer.empty() || v->tag == viewer) && v->page && !v->following) told.push_back(v);
+        }
+    }
+    // (their page follows again, and says so: the list shows it once it has)
+    for (const auto& v : told) Impl::sendText(*v, {{"t", "follow"}});
+    return int(told.size());
 }
 
 std::vector<RemoteMarker> BrowserReviewBackend::takeMarkers() {

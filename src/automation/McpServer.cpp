@@ -215,6 +215,7 @@
 #include "render/Titles.h"
 #include "render/Exporter.h"
 #include "render/RenderFarm.h"
+#include "render/FarmStore.h"
 #include "render/SegmentedExport.h"
 #include "render/StreamingPackage.h"
 #include "render/LivePackage.h"
@@ -491,6 +492,8 @@ QString tc(FrameTime f, const Sequence& s) { return QString::fromStdString(forma
 double secs(FrameTime f, const Sequence& s) { return double(f) / s.fpsValue(); }
 
 QString absolute(const QString& path) { return QString::fromStdString(std::filesystem::absolute(path.toStdString()).string()); }
+// A render farm's argument: a farm server's address as it is, a folder made absolute.
+std::string farmArg(const QString& farm) { return FarmStore::isServer(farm.toStdString()) ? farm.toStdString() : absolute(farm).toStdString(); }
 
 // A model's "projection" argument: a track's picture projected onto it through a camera, as the proj_* settings.
 void projectionArg(const QJsonObject& a, const Sequence& s, Clip& c) {
@@ -3690,7 +3693,7 @@ void McpServer::Impl::addTools() {
             } else if (action == "save_compound") {
                 const int key = nodeArg();
                 const auto [g, fx] = graphOf();
-                const std::string json = g ? compoundToJson(s, *g, *fx, key, str(a, "name").toStdString()) : std::string();
+                const std::string json = g ? compoundToJson(s, *g, *fx, key, str(a, "name").toStdString(), &l.project) : std::string();
                 if (json.empty()) throw ArgError{"No compound node with that key (see action list)"};
                 QFile f(need(a, "path"));
                 if (!f.open(QIODevice::WriteOnly) || f.write(QByteArray::fromStdString(json)) != qint64(json.size()))
@@ -7067,13 +7070,13 @@ void McpServer::Impl::addTools() {
             "velocity_curve":{"type":"string","enum":["linear","soft","hard","drawn"]},
             "velocity_points":{"type":"array","items":{"type":"array","items":{"type":"integer"}},"description":"drawn: [velocity in, velocity out] pairs"},
             "output":{"type":"string","description":"The track this slot's part of a pass is recorded onto (A2...; \"\" this one)"},
-            "clip_per_hit":{"type":"boolean","description":"play: one clip a note (kept for the track's later passes)"},
-            "sensitivity":{"type":"number","default":50},"min_gap":{"type":"number","default":0.05},
-            "notes":{"type":"array","items":{"type":"object","properties":{"key":{"type":"integer"},"velocity":{"type":"integer","default":100},
             "device_output":{"type":"integer","description":"The first of the pair of device outputs the slot plays live straight to (3 for outputs 3-4), 0 the mix"},
             "sync_beats":{"type":"number","description":"Notes start on the clock's next multiple of this many beats (0.25, 0.5, 1, 2, 4); 0 as played"},
             "clock":{"type":"string","enum":["","tempo","midi"],"description":"load: the clock the track's following slots start on"},
             "bpm":{"type":"number","description":"load: the tempo clock's beats a minute"},
+            "clip_per_hit":{"type":"boolean","description":"play: one clip a note (kept for the track's later passes)"},
+            "sensitivity":{"type":"number","default":50},"min_gap":{"type":"number","default":0.05},
+            "notes":{"type":"array","items":{"type":"object","properties":{"key":{"type":"integer"},"velocity":{"type":"integer","default":100},
                 "at":{"type":["number","string"]},"length":{"type":"number","default":0.1}},"required":["key","at"]}},
             "seed":{"type":"integer","description":"play: the hits' random variation (default 1)"},
             "lane":{"type":["number","string"],"description":"revoice: the pass's lane, by id or name"}},"required":["project","action"]})json",
@@ -7207,9 +7210,6 @@ void McpServer::Impl::addTools() {
                 if (a.contains("choke")) sl.choke = std::clamp(a.value("choke").toInt(), 0, 16);
                 if (a.contains("pitch_variation")) sl.pitchVariation = std::clamp(a.value("pitch_variation").toDouble(), 0.0, 12.0);
                 if (a.contains("level_variation")) sl.levelVariation = std::clamp(a.value("level_variation").toDouble(), 0.0, 24.0);
-                check(sampler::setSlot(s, track, sl));
-                kit();  // (every sound readable)
-                save(l);
                 if (a.contains("device_output")) sl.deviceOutput = std::clamp(a.value("device_output").toInt(), 0, 255);
                 if (a.contains("sync_beats")) sl.syncBeats = std::clamp(a.value("sync_beats").toDouble(), 0.0, 64.0);
                 if (a.contains("clock")) {
@@ -7218,6 +7218,9 @@ void McpServer::Impl::addTools() {
                     trackAt(s, track)->sampler.clock = c.toStdString();
                 }
                 if (a.contains("bpm")) trackAt(s, track)->sampler.bpm = std::clamp(a.value("bpm").toDouble(), 20.0, 300.0);
+                check(sampler::setSlot(s, track, sl));
+                kit();  // (every sound readable)
+                save(l);
                 return ok(QStringLiteral("Key %1 \"%2\": %3 sound(s)").arg(key).arg(QString::fromStdString(sl.name)).arg(sl.sounds.size()),
                           {{"key", key}, {"sounds", int(sl.sounds.size())}});
             }
@@ -11164,10 +11167,31 @@ void McpServer::Impl::addTools() {
                 field("originating_system", ebuMeta.originatingSystem);
                 field("aspect_ratio", ebuMeta.aspectRatio);
                 field("active_format", ebuMeta.activeFormat);
-                ebuMeta.topBarEnd = e.value("top_bar_end").toInt(-1), ebuMeta.bottomBarStart = e.value("bottom_bar_start").toInt(-1);
-                ebuMeta.leftBarEnd = e.value("left_bar_end").toInt(-1), ebuMeta.rightBarStart = e.value("right_bar_start").toInt(-1);
+                // (each bar a line or pixel of the picture, from 0: a negative, a fraction or text is refused, not left out)
+                auto bar = [&](const char* key, int size, const char* unit) {
+                    if (!e.contains(key)) return -1;
+                    const QJsonValue v = e.value(key);
+                    if (!wholeJsonNumber(v) || v.toDouble() < 0 || v.toDouble() >= size)
+                        throw ArgError{QStringLiteral("\"%1\" is a %2 of the picture, 0 to %3").arg(QLatin1String(key), QLatin1String(unit)).arg(size - 1)};
+                    return int(v.toDouble());
+                };
+                ebuMeta.topBarEnd = bar("top_bar_end", s.height, "line"), ebuMeta.bottomBarStart = bar("bottom_bar_start", s.height, "line");
+                ebuMeta.leftBarEnd = bar("left_bar_end", s.width, "pixel"), ebuMeta.rightBarStart = bar("right_bar_start", s.width, "pixel");
+                if ((ebuMeta.bottomBarStart >= 0 && ebuMeta.bottomBarStart <= ebuMeta.topBarEnd) ||
+                    (ebuMeta.rightBarStart >= 0 && ebuMeta.rightBarStart <= ebuMeta.leftBarEnd))
+                    throw ArgError{"Bar data: the bottom (or right) bar starts after the top (or left) one ends"};
                 if ((ebuMeta.topBarEnd >= 0 || ebuMeta.bottomBarStart >= 0) && (ebuMeta.leftBarEnd >= 0 || ebuMeta.rightBarStart >= 0))
                     throw ArgError{"Bar data is top and bottom bars or left and right ones, not both"};
+                // (bar data in pairs, each a line or pixel from 0; an aspect ratio of two whole numbers; an AFD code of
+                // four binary digits)
+                if ((ebuMeta.topBarEnd >= 0) != (ebuMeta.bottomBarStart >= 0) || (ebuMeta.leftBarEnd >= 0) != (ebuMeta.rightBarStart >= 0))
+                    throw ArgError{"Bar data gives both bars: top_bar_end with bottom_bar_start, or left_bar_end with right_bar_start"};
+                if (!ebuMeta.aspectRatio.empty() &&
+                    !QRegularExpression(QStringLiteral("^[1-9][0-9]{0,4}:[1-9][0-9]{0,4}$")).match(QString::fromStdString(ebuMeta.aspectRatio)).hasMatch())
+                    throw ArgError{"\"aspect_ratio\" is width:height in whole numbers, e.g. 16:9"};
+                if (!ebuMeta.activeFormat.empty() &&
+                    !QRegularExpression(QStringLiteral("^[01]{4}$")).match(QString::fromStdString(ebuMeta.activeFormat)).hasMatch())
+                    throw ArgError{"\"active_format\" is the AFD code as four binary digits, e.g. 1000"};
             }
             if (pictures) {
                 std::string err;
@@ -11181,7 +11205,8 @@ void McpServer::Impl::addTools() {
                                       {"colours", r.colours}, {"files", files}});
             }
             if (!captionFormatKnown(ext))
-                throw ArgError{QStringLiteral("Unknown caption format \"%1\": use .srt, .vtt, .scc, .mcc, .ttml, .stl or .ass")
+                throw ArgError{QStringLiteral("Unknown caption format \"%1\": use .srt, .vtt, .scc, .mcc, .ttml, .stl or .ass, or an .xml file "
+                                              "with \"format\" ebu-tt-d or imsc-1.3")
                                    .arg(QString::fromStdString(ext))};
             const std::string data = exportCaptions(*t, s, ext, &ebuMeta);
             QFile o(path);
@@ -11291,7 +11316,7 @@ void McpServer::Impl::addTools() {
             "max_cps":{"type":"number"},"max_line_chars":{"type":"integer"},"max_lines":{"type":"integer"},
             "min_seconds":{"type":"number"},"max_seconds":{"type":"number"},"min_gap_frames":{"type":"integer"}},
             "required":["project","action"]})json",
-        false, [](const QJsonObject& a) {
+        false, [this](const QJsonObject& a) {
             Loaded l = open(a);
             Sequence& s = l.seq();
             const int index = a.value("track").toInt(0);
@@ -11314,15 +11339,27 @@ void McpServer::Impl::addTools() {
             for (const QJsonValue& v : a.value("shot_changes").toArray())
                 if (markShotChange(s, timeArg(v, s, "shot_changes"))) marked = true;
             // The shot changes inside the clips: footage not yet looked at is looked at now, and what is found kept with
-            // the project (core/StoredAnalysis.h), so it is looked at once.
-            if (lim.shotZoneSeconds > 0)
-                for (const Id id : footageWantingShotChanges(l.project, s)) {
-                    const MediaItem* m = l.project.findMedia(id);
+            // the project (core/StoredAnalysis.h), so it is looked at once. Each file is read whole: how far it has
+            // come goes out as the call's progress, and cancelling the call stops it (what was found before is kept).
+            if (lim.shotZoneSeconds > 0) {
+                const std::vector<Id> wanting = footageWantingShotChanges(l.project, s);
+                const std::atomic<bool>* cancel = cancelFlag();
+                for (size_t k = 0; k < wanting.size(); ++k) {
+                    const MediaItem* m = l.project.findMedia(wanting[k]);
+                    const QString what = QStringLiteral("Looking for shot changes in %1").arg(QString::fromStdString(m->name));
+                    progress(double(k) / double(wanting.size()), what);
                     std::string error;
-                    const std::vector<double> found = detectSceneCuts(analysisSource(*m), 0.5, {}, nullptr, &error);
+                    const std::vector<double> found = detectSceneCuts(
+                        analysisSource(*m), 0.5, [&](double f) { progress((double(k) + std::clamp(f, 0.0, 1.0)) / double(wanting.size()), what); }, cancel,
+                        &error);
+                    if (cancel && cancel->load()) {
+                        if (marked) save(l);
+                        return fail(QStringLiteral("Cancelled while looking for shot changes in %1").arg(QString::fromStdString(m->name)));
+                    }
                     if (!error.empty()) error = "Its shot changes could not be found: " + error;
-                    if (storeShotChanges(l.project, id, m->path, found, error)) marked = true;
+                    if (storeShotChanges(l.project, wanting[k], m->path, found, error)) marked = true;
                 }
+            }
             const std::vector<FrameTime> cuts = lim.shotZoneSeconds > 0 ? captionShotChanges(s, &l.project) : std::vector<FrameTime>();
             std::vector<size_t> chosen;
             for (const QJsonValue& v : a.value("captions").toArray()) {
@@ -14202,7 +14239,7 @@ void McpServer::Impl::addTools() {
     add("montage_export_dcp", "Export a DCP",
         "Make a Digital Cinema Package of the active sequence for cinemas and festivals: SMPTE (Bv2.1), 2K or 4K JPEG 2000 "
         "pictures in DCI X'Y'Z' in the Flat, Scope or full container (the frame fitted on black), both eyes of a "
-        "stereoscopic sequence with `stereo` (2K or 4K), 24-bit 48 kHz sound in "
+        "stereoscopic sequence with `stereo` (2K, as DCI defines 3D; 4K only with `stereo_4k_outside_dci`), 24-bit 48 kHz sound in "
         "5.1 (7.1 DS from a 7.1 sequence; a stereo mix on left and right), a composition playlist, packing list with "
         "hashes and asset map, in a folder under `folder` named by the Digital Cinema Naming Convention. 23.976 plays at "
         "24. `subtitles` names a caption track to send as SMPTE subtitles (or closed captions, or burned in). `encrypt` "
@@ -14219,14 +14256,15 @@ void McpServer::Impl::addTools() {
             "issuer":{"type":"string"},"studio":{"type":"string"},"facility":{"type":"string"},
             "in_out":{"type":"boolean","default":false,"description":"Only In to Out"},
             "resolution":{"type":"string","enum":["2k","4k"],"default":"2k"},
-            "stereo":{"type":"boolean","default":false,"description":"Stereoscopic 3D: both eyes (the sequence must be stereoscopic; 2K or 4K)"},
+            "stereo":{"type":"boolean","default":false,"description":"Stereoscopic 3D: both eyes (the sequence must be stereoscopic; 2K)"},
+            "stereo_4k_outside_dci":{"type":"boolean","default":false,"description":"With stereo and resolution 4k: make 4K stereoscopic, outside DCI (which defines 3D at 2K; cinema servers commonly refuse it), each eye held to half the DCI rate"},
             "standard":{"type":"string","enum":["smpte","interop"],"default":"smpte","description":"SMPTE, or the older Interop packaging"},
             "subtitles":{"type":"string","description":"A caption track, by name or language, to go with it"},
             "subtitles_as":{"type":"string","enum":["subtitles","closed_captions","burn_in"],"default":"subtitles"},
             "subtitle_language":{"type":"string","description":"RFC 5646; default: the caption track's"},
             "encrypt":{"type":"boolean","default":false,"description":"Encrypted track files; cinemas need KDMs (montage_make_kdm)"},
             "iab":{"type":"boolean","default":false,"description":"Immersive sound as well: the mix's beds and objects as an IAB track (ST 429-18, Application Profile 1); the 5.1 or 7.1 then goes in 16 channels with the sync signal (ST 429-19)"},
-            "farm":{"type":"string","description":"A render farm folder: send the package there instead of making it now, in `segments` (each node codes its share of the pictures, one wraps them with the sound and the rest); returns the join's job id. `folder` is where the nodes make it (each maps paths to its own)"},
+            "farm":{"type":"string","description":"A render farm folder (or a farm server's address, montage-farm://KEY@host:port): send the package there instead of making it now, in `segments` (each node codes its share of the pictures, one wraps them with the sound and the rest); returns the join's job id. `folder` is where the nodes make it (each maps paths to its own)"},
             "segments":{"type":"integer","minimum":1,"maximum":256,"default":4,"description":"With farm: how many shares of the pictures"},
             "dkdm_folder":{"type":"string","description":"With farm and encrypt: where the node that makes it writes the DKDM"}},"required":["project","folder"]})json",
         false, [this](const QJsonObject& a) {
@@ -14236,6 +14274,9 @@ void McpServer::Impl::addTools() {
             DcpSettings st;
             st.resolution = str(a, "resolution", "2k").toStdString();
             st.stereo = a.value("stereo").toBool();
+            st.stereo4kOutsideDci = a.value("stereo_4k_outside_dci").toBool();
+            if (st.stereo4kOutsideDci && !(st.stereo && st.resolution == "4k"))
+                throw ArgError{"stereo_4k_outside_dci goes with stereo and resolution 4k"};
             st.encrypt = a.value("encrypt").toBool();
             st.immersive = a.value("iab").toBool();
             st.standard = str(a, "standard", "smpte").toStdString();
@@ -14273,10 +14314,10 @@ void McpServer::Impl::addTools() {
                 const int segments = a.value("segments").toInt(4);
                 if (segments < 1 || segments > 256) throw ArgError{"\"segments\" is 1 to 256"};
                 std::string id, why;
-                const std::string farm = absolute(need(a, "farm")).toStdString();
+                const std::string farm = farmArg(need(a, "farm"));
                 if (!submitFarmDcp(farm, st.title, l.project, s.id, st, folder.toStdString(), segments, &id, &why)) return fail(QString::fromStdString(why));
                 return ok(QStringLiteral("Sent the DCP to the render farm as job %1").arg(QString::fromStdString(id)),
-                          QJsonObject{{"job", QString::fromStdString(id)}, {"farm", QString::fromStdString(farm)}, {"folder", folder}});
+                          QJsonObject{{"job", QString::fromStdString(id)}, {"farm", QString::fromStdString(FarmStore::shown(farm))}, {"folder", folder}});
             }
             QDir().mkpath(folder);
             DcpResult r;
@@ -14504,7 +14545,7 @@ void McpServer::Impl::addTools() {
             "iab":{"type":"boolean","default":false,"description":"Immersive sound as well: the programme's beds and objects as an IABSequence (ST 2067-201) in `language`"},
             "sadm":{"type":"boolean","default":false,"description":"Immersive sound as S-ADM: the same beds and objects as a Metadata-Guided Audio track file with an S-ADM frame each edit unit (ITU-R BS.2125), an MGASADMSignalSequence (ST 2067-203)"},
             "adm":{"type":"boolean","default":false,"description":"Immersive sound as ADM: the same beds and objects as an ADM audio track file, the sound with its axml and chna (ST 2067-204, ST 2131), an ADMAudioSequence"},
-            "farm":{"type":"string","description":"A render farm folder: send the package (Application #2E, not supplemental) there instead of making it now, in `segments` (each node codes its share of the pictures, one wraps them with the sound and the rest); returns the join's job id. `folder` is where the nodes make it (each maps paths to its own)"},
+            "farm":{"type":"string","description":"A render farm folder (or a farm server's address, montage-farm://KEY@host:port): send the package (Application #2E, not supplemental) there instead of making it now, in `segments` (each node codes its share of the pictures, one wraps them with the sound and the rest); returns the join's job id. `folder` is where the nodes make it (each maps paths to its own)"},
             "segments":{"type":"integer","minimum":1,"maximum":256,"default":4,"description":"With farm: how many shares of the pictures"},
             "segments_at_chapters":{"type":"boolean","default":false,"description":"The composition in segments (reels or acts), each starting at a chapter marker (named after it)"},
             "segment_starts":{"type":"array","description":"The composition in segments starting at these sequence frames (within what is exported)","items":{"type":"object","properties":{
@@ -14523,7 +14564,9 @@ void McpServer::Impl::addTools() {
                 st.segments.push_back({FrameTime(o.value("frame").toDouble()), str(o, "name").toStdString()});
             }
             if (a.contains("replace_segment")) {
-                if (!wholeJsonNumber(a.value("replace_segment")) || a.value("replace_segment").toDouble() < 1) throw ArgError{"\"replace_segment\" is 1 or more"};
+                if (!wholeJsonNumber(a.value("replace_segment")) || a.value("replace_segment").toDouble() < 1 ||
+                    a.value("replace_segment").toDouble() > double(std::numeric_limits<int>::max()))
+                    throw ArgError{"\"replace_segment\" is a segment's number, 1 or more"};
                 st.replaceSegment = int(a.value("replace_segment").toDouble());
             }
             st.title = str(a, "title", QFileInfo(need(a, "project")).completeBaseName()).toStdString();
@@ -14597,10 +14640,10 @@ void McpServer::Impl::addTools() {
                 const int segments = a.value("segments").toInt(4);
                 if (segments < 1 || segments > 256) throw ArgError{"\"segments\" is 1 to 256"};
                 std::string id, why;
-                const std::string farm = absolute(need(a, "farm")).toStdString();
+                const std::string farm = farmArg(need(a, "farm"));
                 if (!submitFarmImf(farm, st.title, l.project, s.id, st, folder.toStdString(), segments, &id, &why)) return fail(QString::fromStdString(why));
                 return ok(QStringLiteral("Sent the IMF package to the render farm as job %1").arg(QString::fromStdString(id)),
-                          QJsonObject{{"job", QString::fromStdString(id)}, {"farm", QString::fromStdString(farm)}, {"folder", folder}});
+                          QJsonObject{{"job", QString::fromStdString(id)}, {"farm", QString::fromStdString(FarmStore::shown(farm))}, {"folder", folder}});
             }
             QDir().mkpath(folder);
             ImfResult r;
@@ -14802,7 +14845,7 @@ void McpServer::Impl::addTools() {
             "av2_speed":{"type":"integer","minimum":0,"maximum":6,"default":6,"description":"AV2: AVM's speed preset, 0 slowest (smallest) to 6 fastest"},
             "av2_quality":{"type":"integer","minimum":0,"maximum":63,"default":32,"description":"AV2 without a bitrate: the quantiser, 0 (best) to 63"},
             "av2_10bit":{"type":"boolean","default":false,"description":"AV2: 10 bits (always for HDR)"},
-            "farm":{"type":"string","description":"A render farm folder: send the render there for its render nodes (montage-cli node) instead of rendering now; returns the job's id. The output is where the nodes write (each maps paths to its own)"},
+            "farm":{"type":"string","description":"A render farm folder (or a farm server's address, montage-farm://KEY@host:port): send the render there for its render nodes (montage-cli node) instead of rendering now; returns the job's id. The output is where the nodes write (each maps paths to its own)"},
             "streaming":{"type":"object","description":"A streaming package instead of a file: output is its folder. The sequence rendered once, encoded as a ladder of renditions whose segments start on keyframes at the same frames, packaged as CMAF for HLS (master.m3u8) and DASH (manifest.mpd), with the mix and audio_streams as languages, each caption track as WebVTT (and IMSC for DASH), chapters, and ad-break markers (montage_add_marker ad_break) as SCTE 35 cues","properties":{
                 "ladder":{"type":"array","items":{"type":"object","properties":{"width":{"type":"integer"},"height":{"type":"integer"},"bitrate":{"type":"integer","description":"bits a second"},"codec":{"type":"string","enum":["libx264","libx265","libsvtav1"]}},"required":["width","bitrate"]},"description":"The rungs (default: from the picture's size down to 360 lines)"},
                 "codec":{"type":"string","enum":["libx264","libx265","libsvtav1"],"default":"libx264","description":"The default ladder's codec"},
@@ -15263,7 +15306,7 @@ void McpServer::Impl::addTools() {
             }
             if (a.contains("farm")) {
                 // Sent to a render farm's nodes instead (render/RenderFarm.h): the project as it is now.
-                const std::string farm = absolute(need(a, "farm")).toStdString();
+                const std::string farm = farmArg(need(a, "farm"));
                 const int groups = stems == "buses" ? StemsByBus : stems == "roles" ? StemsByRole : stems == "tracks" ? StemsByTrack : 0;
                 std::string id, why;
                 const std::string name = s.name + " - " + QFileInfo(QString::fromStdString(st.path)).fileName().toStdString();
@@ -15271,7 +15314,7 @@ void McpServer::Impl::addTools() {
                 if (segments < 1 || segments > 256) throw ArgError{"\"segments\" is 1 to 256"};
                 if (!submitFarmJob(farm, name, l.project, s.id, st, groups, &id, &why, segments)) return fail(QString::fromStdString(why));
                 QString text = QStringLiteral("Sent to the render farm as %1 (montage_render_farm follows it)").arg(QString::fromStdString(id));
-                QJsonObject o{{"job", QString::fromStdString(id)}, {"farm", QString::fromStdString(farm)}, {"output", QString::fromStdString(st.path)}};
+                QJsonObject o{{"job", QString::fromStdString(id)}, {"farm", QString::fromStdString(FarmStore::shown(farm))}, {"output", QString::fromStdString(st.path)}};
                 if (segments > 1) {
                     int made = 0;
                     for (const FarmJob& j : farmJobs(farm)) made += j.group == id && j.pass != 1;
@@ -15374,11 +15417,11 @@ void McpServer::Impl::addTools() {
         "A render farm (a folder shared by computers running `montage-cli node <folder>`): its jobs (state, progress, node, "
         "output, error) or nodes, or a job cancelled (a rendering one stops within seconds), retried (a failed or cancelled "
         "one waits again) or removed. Jobs are sent with montage_render's farm argument.",
-        R"json({"type":"object","properties":{"farm":{"type":"string","description":"The farm's folder"},
+        R"json({"type":"object","properties":{"farm":{"type":"string","description":"The farm's folder, or its farm server's address (montage-farm://KEY@host:port)"},
             "action":{"type":"string","enum":["jobs","nodes","cancel","retry","remove"],"default":"jobs"},
             "job":{"type":"string","description":"The job's id, for cancel, retry and remove"}},"required":["farm"]})json",
         false, [this](const QJsonObject& a) {
-            const std::string farm = absolute(need(a, "farm")).toStdString();
+            const std::string farm = farmArg(need(a, "farm"));
             const QString action = str(a, "action", "jobs");
             std::string err;
             if (action == "jobs" || action == "nodes") {
@@ -15386,6 +15429,7 @@ void McpServer::Impl::addTools() {
                 QJsonArray list;
                 QStringList lines;
                 if (action == "jobs") {
+                    const std::vector<FarmNodeInfo> answering = farmNodesAnswering(farm);
                     for (const FarmJob& j : farmJobs(farm)) {
                         QJsonObject job{{"id", QString::fromStdString(j.id)}, {"name", QString::fromStdString(j.name)},
                                         {"state", farmStateName(j.state)}, {"progress", j.progress}, {"node", QString::fromStdString(j.node)},
@@ -15397,6 +15441,9 @@ void McpServer::Impl::addTools() {
                             job["join"] = QString::fromStdString(j.group);
                             job["segment"] = j.segment;
                         }
+                        // (What it needs of a node, and why it waits when no node answering may take it.)
+                        job["needs"] = QJsonObject{{"codec", QString::fromStdString(j.needs.codec)}, {"memory_gb", j.needs.memoryGb}, {"gpu", j.needs.gpu}};
+                        if (const std::string why = farmJobBlocked(j, answering); !why.empty()) job["blocked"] = QString::fromStdString(why);
                         list.append(job);
                         lines << QStringLiteral("%1 %2 %3").arg(QString::fromStdString(j.id), farmStateName(j.state), QString::fromStdString(j.name));
                     }
@@ -15405,7 +15452,8 @@ void McpServer::Impl::addTools() {
                 for (const FarmNodeInfo& n : farmNodes(farm)) {
                     list.append(QJsonObject{{"name", QString::fromStdString(n.name)}, {"host", QString::fromStdString(n.host)},
                                             {"state", QString::fromStdString(n.state)}, {"job", QString::fromStdString(n.job)},
-                                            {"updated", QString::fromStdString(n.updated)}});
+                                            {"updated", QString::fromStdString(n.updated)},
+                                            {"limits", QString::fromStdString(farmLimitsText(n.limits))}});
                     lines << QStringLiteral("%1 %2").arg(QString::fromStdString(n.name), QString::fromStdString(n.state));
                 }
                 return ok(lines.isEmpty() ? QStringLiteral("No nodes have run on this farm") : lines.join('\n'), QJsonObject{{"nodes", list}});

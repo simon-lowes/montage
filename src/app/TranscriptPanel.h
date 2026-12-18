@@ -55,6 +55,9 @@ public:
     // in `language`), made to fill their time and put over them on that clip's track, with the new words in the
     // transcript; one undo step. The caller has the speaker's consent. Returns the new clip, or 0.
     Id regenerateSelection(const QString& text, const std::string& language, QString* error = nullptr);
+    // Each of the words of `text` placed at the time it is said in the sound of `file` (media/WordAlign.h), off the
+    // window's thread behind a progress dialog that can cancel it; an empty transcript when cancelled or not read.
+    Transcript alignSaid(const std::string& file, const QString& text, const std::string& language);
     // Sequence: what the transcripts say translated into `to` (ISO 639-1) on this computer, each sentence whole, as a
     // hidden caption track "Transcript (<language>)" with a caption to each sentence at the time its words take; one
     // undo step. Returns the new track, or 0.

@@ -83,7 +83,9 @@ bool parseCndm(const uint8_t* data, size_t size, double t0, double t1, MotionDat
 // Blackmagic RAW: one reading (gyro "mogy", radians a second; accelerometer "moac", m/s²) at time t.
 bool parseBrawImu(const uint8_t* data, size_t size, double t, MotionData& out);
 // Insta360: the trailer at the end of a whole file's bytes (its metadata and gyro records); false when there is none.
-bool parseInsta360(const uint8_t* data, size_t size, MotionData& out, std::string* error = nullptr);
+// With the clip's length (seconds) known, a trailer holding more than ten thousand readings a second of it (and a
+// minute over) is refused: no camera reads its gyro that often, and each reading kept takes twice its bytes.
+bool parseInsta360(const uint8_t* data, size_t size, MotionData& out, std::string* error = nullptr, double clipSeconds = 0);
 // Gyroflow's CSV log (version 1.x): its scales and readout (a readout in another direction than top to bottom is not
 // used); its orientation line is not needed (the axes are found by syncMotionData).
 bool parseGcsv(const std::string& text, MotionData& out, std::string* error = nullptr);

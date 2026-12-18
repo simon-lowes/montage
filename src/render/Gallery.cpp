@@ -62,6 +62,9 @@ bool writeStill(const std::string& folder, const GalleryStill& s, std::string* e
                         {"grade", objectOf(clipToJsonString(graded))},
                         {"anchors", anchors},         {"shared_nodes", shared}};
     QJsonObject withHdr = o;
+    QJsonArray mattes;
+    for (const auto& [id, file] : s.matteMedia) mattes.append(QJsonObject{{"id", QString::number(id)}, {"path", qs(file)}});
+    if (!mattes.isEmpty()) withHdr.insert("matte_media", mattes);
     if (!s.hdrPicture.empty()) {
         withHdr.insert("hdr_picture", QFileInfo(qs(s.hdrPicture)).fileName());
         withHdr.insert("hdr_space", qs(s.hdrSpace));
@@ -117,6 +120,24 @@ bool readStill(const QString& json, const std::string& album, GalleryStill& out)
         }
         s.sharedNodes.push_back(node);
     }
+    for (const QJsonValue& v : o.value("matte_media").toArray()) {
+        const QJsonObject m = v.toObject();
+        if (const Id id = m.value("id").toString().toULongLong(); id && m.value("path").isString())
+            s.matteMedia[id] = m.value("path").toString().toStdString();
+    }
+    // A graph that does not hold together (a damaged or hand-made still, as a shared album can bring) is read as the
+    // stack it amounts to, and effects naming nodes not there are outside the graph, as a project file's are; applied
+    // as it was, the renderer would leave every node's effect out and refuse every later edit to the graph.
+    if (!s.graph.empty() && !validGrade(s.graph)) {
+        Sequence nodes;
+        nodes.sharedNodes = s.sharedNodes;
+        s.effects = flattenedEffects(nodes, s.graph, s.effects);
+        s.anchors.clear();
+        s.graph = {};
+    }
+    std::erase_if(s.effects, [&](const Effect& e) { return e.type == "grade_node" && !findGradeNode(s.graph, e.node); });
+    for (Effect& e : s.effects)
+        if (e.node && !findGradeNode(s.graph, e.node)) e.node = 0;
     out = std::move(s);
     return true;
 }
@@ -286,6 +307,7 @@ bool grabStill(const Project& p, const Sequence& s, FrameTime t, const std::stri
     still.height = view.height;
     gradeOf(*clip, still.effects, still.anchors);
     still.graph = clip->grade;
+    still.matteMedia = matteMediaFiles(p, still.graph);
     // (The shared nodes its grade shows, not its versions'.)
     for (const SharedNode& n : sharedNodesUsed(s, *clip)) {
         bool shows = false;
@@ -548,13 +570,16 @@ Result applyStillGrade(Project& p, Sequence& s, const GalleryStill& still, const
     std::string why;
     // The still's shared nodes (those its graph shows) once for them all: the sequence's own when one does just the
     // same (the same node, or a copy from an earlier apply), else a copy of the still's, fresh ids and all, so one of
-    // another project's (whose ids could be anything's here) or one changed since stays as the still has it.
+    // another project's (whose ids could be anything's here) or one changed since stays as the still has it. Those
+    // inside compound nodes count as those at the top do.
     std::map<Id, Id> sharedIds;
+    std::set<Id> shown;
+    forEachGradeNode(still.graph, [&](const GradeNode& g) {
+        if (g.shared) shown.insert(g.shared);
+    });
     auto adopt = [&] {
         for (const SharedNode& n : still.sharedNodes) {
-            if (sharedIds.count(n.id) ||
-                std::none_of(still.graph.nodes.begin(), still.graph.nodes.end(), [&](const GradeNode& g) { return g.shared == n.id; }))
-                continue;
+            if (sharedIds.count(n.id) || !shown.count(n.id)) continue;
             const std::string content = nodeContent(n);
             const SharedNode* same = findSharedNode(s, n.id);
             if (same && nodeContent(*same) != content) same = nullptr;
@@ -571,6 +596,9 @@ Result applyStillGrade(Project& p, Sequence& s, const GalleryStill& still, const
             s.sharedNodes.push_back(std::move(copy));
         }
     };
+    // Its mattes' media this project's own (another project's ids could be anything's here).
+    GradeGraph graph = still.graph;
+    adoptMatteMedia(p, graph, still.matteMedia);
     bool adopted = false;
     for (Id id : clips) {
         const auto loc = locate(s, id);
@@ -581,7 +609,7 @@ Result applyStillGrade(Project& p, Sequence& s, const GalleryStill& still, const
             continue;
         }
         if (!adopted) adopt(), adopted = true;
-        const Result r = replaceGrade(p, s, id, still.effects, still.anchors, still.graph, sharedIds);
+        const Result r = replaceGrade(p, s, id, still.effects, still.anchors, graph, sharedIds);
         if (r.ok) ++res.applied;
         else why = r.error;
     }

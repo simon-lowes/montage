@@ -14,9 +14,14 @@
 # (--enable-liboapv); its licence goes in that share folder too, and its command-line encoder and decoder (for the
 # APV tests, not packaged) under <stage>/oapv-apps.
 #
+# VVenC (BSD-3-Clause-Clear), the VVC (H.266) encoder, is built the same way from its release tag and linked into
+# libavcodec statically (--enable-libvvenc), on both systems from the same tag: Homebrew has VVenC but MSYS2 has no
+# package of it. Its licence, and those of the code it carries (nlohmann/json and SIMDe, MIT; parts of the VVC
+# reference software VTM, BSD-3-Clause), go in that share folder as VVenC-*.txt.
+#
 # Needs the external libraries below (Homebrew: x264 x265 libvpx svt-av1 dav1d opus lame openjpeg srt librist gnutls
 # nasm; MSYS2 UCRT64: x264 x265 libvpx svt-av1 dav1d opus lame openjpeg2 srt librist gnutls nasm amf-headers
-# ffnvcodec-headers libvpl), and git, CMake and Ninja for OpenAPV.
+# ffnvcodec-headers libvpl), and git, CMake and Ninja for OpenAPV and VVenC.
 #
 # The build is GPL-2.0-or-later (--enable-gpl, for x264 and x265) and never --enable-nonfree. Encoders Montage does
 # not offer for Dolby and DTS formats are left out. Its TLS (HTTPS, and the DTLS that the whip muxer, FFmpeg's own
@@ -28,6 +33,8 @@ VERSION=9.1
 SHA256=1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433
 OAPV_TAG=v0.2.1.3
 OAPV_COMMIT=390b5605c55ea5723802062a00876d67134f71d9
+VVENC_TAG=v1.14.0
+VVENC_COMMIT=9428ea8636ae7f443ecde89999d16b2dfc421524
 PREFIX=${1:?prefix}
 STAGE=${2:?stage}
 
@@ -35,7 +42,7 @@ FLAGS=(
   --enable-shared --disable-static --disable-doc --disable-debug --disable-ffplay
   --enable-gpl
   --enable-libx264 --enable-libx265 --enable-libvpx --enable-libsvtav1 --enable-libdav1d --enable-libopus
-  --enable-libmp3lame --enable-libopenjpeg --enable-libsrt --enable-librist --enable-liboapv
+  --enable-libmp3lame --enable-libopenjpeg --enable-libsrt --enable-librist --enable-liboapv --enable-libvvenc
   --enable-gnutls
   --disable-encoder=ac3,ac3_fixed,ac3_mf,eac3,dca,truehd,mlp
 )
@@ -55,7 +62,8 @@ esac
 SHARE="$PREFIX/share/montage-ffmpeg"
 CONFIGURE="./configure --prefix=$PREFIX ${FLAGS[*]}"
 BUILT="FFmpeg $VERSION: $CONFIGURE
-OpenAPV $OAPV_TAG ($OAPV_COMMIT), linked statically"
+OpenAPV $OAPV_TAG ($OAPV_COMMIT), linked statically
+VVenC $VVENC_TAG ($VVENC_COMMIT), linked statically"
 if [ "$(cat "$STAGE$SHARE/configure.txt" 2>/dev/null || true)" = "$BUILT" ]; then
   echo "FFmpeg $VERSION is already staged in $STAGE"
   exit 0
@@ -82,8 +90,21 @@ cmake -S "$tmp/openapv" -B "$tmp/openapv/build" -G Ninja -DCMAKE_BUILD_TYPE=Rele
 # Its pkg-config file names the shared library's folder and the headers' own; FFmpeg includes <oapv/oapv.h> and links
 # the static library, which needs the maths library and POSIX threads (winpthreads under MinGW).
 OAPV=(--extra-cflags="-I$tmp/oapv/include -DOAPV_STATIC_DEFINE" --extra-ldflags="-L$tmp/oapv/lib/oapv" --extra-libs="-lm -lpthread")
-export PKG_CONFIG_PATH="$tmp/oapv/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
-(cd "$tmp/ffmpeg-$VERSION" && ./configure --prefix="$PREFIX" "${FLAGS[@]}" "${OAPV[@]}" > "$tmp/configure.log" 2>&1) ||
+# VVenC: a static, position-independent library too (no link-time optimisation, whose objects only its own compiler
+# could link; and its warnings not errors, so a newer compiler than its own CI's does not stop the build).
+git -c advice.detachedHead=false clone -q --depth 1 --branch "$VVENC_TAG" https://github.com/fraunhoferhhi/vvenc.git "$tmp/vvenc"
+got=$(git -C "$tmp/vvenc" rev-parse HEAD)
+[ "$got" = "$VVENC_COMMIT" ] || { echo "VVenC $VVENC_TAG is commit $got, expected $VVENC_COMMIT" >&2; exit 1; }
+cmake -S "$tmp/vvenc" -B "$tmp/vvenc/build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$tmp/vvenc-install" \
+  -DCMAKE_INSTALL_LIBDIR=lib -DCMAKE_POSITION_INDEPENDENT_CODE=ON -DBUILD_SHARED_LIBS=OFF -DVVENC_LIBRARY_ONLY=ON \
+  -DVVENC_ENABLE_LINK_TIME_OPT=OFF -DVVENC_ENABLE_WERROR=OFF > "$tmp/vvenc.log" 2>&1 &&
+  cmake --build "$tmp/vvenc/build" -j"$jobs" >> "$tmp/vvenc.log" 2>&1 &&
+  cmake --install "$tmp/vvenc/build" >> "$tmp/vvenc.log" 2>&1 || { tail -n 40 "$tmp/vvenc.log" >&2; exit 1; }
+# FFmpeg links its pkg-config file's library alone; the static library also needs the C++ runtime (and the maths and
+# threads libraries OpenAPV's flags already add).
+case "$(uname -s)" in Darwin) VVENC=(--extra-libs=-lc++) ;; *) VVENC=(--extra-libs=-lstdc++) ;; esac
+export PKG_CONFIG_PATH="$tmp/oapv/lib/pkgconfig:$tmp/vvenc-install/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
+(cd "$tmp/ffmpeg-$VERSION" && ./configure --prefix="$PREFIX" "${FLAGS[@]}" "${OAPV[@]}" "${VVENC[@]}" > "$tmp/configure.log" 2>&1) ||
   { tail -n 40 "$tmp/configure.log" >&2; tail -n 60 "$tmp/ffmpeg-$VERSION/ffbuild/config.log" >&2 || true; exit 1; }
 make -C "$tmp/ffmpeg-$VERSION" -j"$jobs" > "$tmp/make.log" 2>&1 || { tail -n 60 "$tmp/make.log" >&2; exit 1; }
 rm -rf "$STAGE"
@@ -92,6 +113,10 @@ make -C "$tmp/ffmpeg-$VERSION" install DESTDIR="$STAGE" > /dev/null
 mkdir -p "$STAGE$SHARE"
 for f in LICENSE.md COPYING.GPLv2 COPYING.GPLv3 COPYING.LGPLv2.1 COPYING.LGPLv3; do cp "$tmp/ffmpeg-$VERSION/$f" "$STAGE$SHARE/"; done
 cp "$tmp/openapv/LICENSE" "$STAGE$SHARE/OpenAPV-LICENSE.txt"
+cp "$tmp/vvenc/LICENSE.txt" "$STAGE$SHARE/VVenC-LICENSE.txt"
+cp "$tmp/vvenc/thirdparty/nlohmann_json/LICENSE.MIT" "$STAGE$SHARE/VVenC-nlohmann-json-LICENSE.txt"
+cp "$tmp/vvenc/thirdparty/simde/COPYING" "$STAGE$SHARE/VVenC-SIMDe-COPYING.txt"
+cp "$tmp/vvenc/thirdparty/VTM_license.txt" "$STAGE$SHARE/VVenC-VTM-LICENSE.txt"
 mkdir -p "$STAGE/oapv-apps"
 for f in "$tmp"/oapv/bin/oapv_app_enc* "$tmp"/oapv/bin/oapv_app_dec*; do cp "$f" "$STAGE/oapv-apps/"; done
 cp "$tmp/$tarball" "$STAGE$SHARE/"

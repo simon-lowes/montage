@@ -328,6 +328,35 @@ void remapSharedNodes(GradeGraph& g, const std::map<Id, Id>& ids) {
     });
 }
 
+std::map<Id, std::string> matteMediaFiles(const Project& p, const GradeGraph& g) {
+    std::map<Id, std::string> files;
+    forEachGradeNode(g, [&](const GradeNode& n) {
+        if (n.kind != "matte" || !n.media) return;
+        if (const MediaItem* m = p.findMedia(n.media); m && !m->path.empty()) files[n.media] = m->path;
+    });
+    return files;
+}
+
+void adoptMatteMedia(const Project& p, GradeGraph& g, const std::map<Id, std::string>& files) {
+    forEachGradeNode(g, [&](GradeNode& n) {
+        if (n.kind != "matte" || !n.media) return;
+        const auto file = files.find(n.media);
+        const MediaItem* own = p.findMedia(n.media);
+        if (file == files.end()) {
+            if (!own) n.media = 0, n.enabled = false;
+            return;
+        }
+        if (own && own->path == file->second) return;
+        const auto same = std::find_if(p.media.begin(), p.media.end(), [&](const MediaItem& m) { return m.path == file->second; });
+        if (same != p.media.end()) {
+            n.media = same->id;
+        } else {
+            n.media = 0;
+            n.enabled = false;
+        }
+    });
+}
+
 void remapSharedNodes(Clip& c, const std::map<Id, Id>& ids) {
     remapSharedNodes(c.grade, ids);
     for (GradeVersion& v : c.gradeVersions) remapSharedNodes(v.grade, ids);
@@ -457,7 +486,8 @@ int sharedNodeUsers(const Sequence& s, Id id) {
     return users;
 }
 
-std::string compoundToJson(const Sequence& s, const GradeGraph& g, const std::vector<Effect>& effects, int key, const std::string& name) {
+std::string compoundToJson(const Sequence& s, const GradeGraph& g, const std::vector<Effect>& effects, int key, const std::string& name,
+                           const Project* p) {
     const GradeNode* found = findGradeNode(g, key);
     if (!found || found->kind != "compound") return {};
     GradeNode node = *found;
@@ -481,11 +511,16 @@ std::string compoundToJson(const Sequence& s, const GradeGraph& g, const std::ve
     });
     GradeGraph one;
     one.nodes.push_back(std::move(node));
-    const QJsonObject o{{"montage", "compound-node"},
-                        {"version", 1},
-                        {"name", QString::fromStdString(name)},
-                        {"graph", QJsonDocument::fromJson(QByteArray::fromStdString(gradeGraphToJsonString(one))).object()},
-                        {"effects", fx}};
+    QJsonObject o{{"montage", "compound-node"},
+                  {"version", 1},
+                  {"name", QString::fromStdString(name)},
+                  {"graph", QJsonDocument::fromJson(QByteArray::fromStdString(gradeGraphToJsonString(one))).object()},
+                  {"effects", fx}};
+    if (p) {
+        QJsonArray mattes;
+        for (const auto& [id, file] : matteMediaFiles(*p, one)) mattes.append(QJsonObject{{"id", QString::number(id)}, {"path", QString::fromStdString(file)}});
+        if (!mattes.isEmpty()) o.insert("matte_media", mattes);
+    }
     return QJsonDocument(o).toJson().toStdString();
 }
 
@@ -517,6 +552,11 @@ bool compoundFromJson(const std::string& json, SavedCompound& out, std::string* 
         Effect e;
         if (!effectFromJsonString(QJsonDocument(v.toObject()).toJson().toStdString(), e) || e.type.empty() || !inside.count(e.node)) continue;
         c.effects.push_back(std::move(e));
+    }
+    for (const auto& v : o.value("matte_media").toArray()) {
+        const QJsonObject m = v.toObject();
+        if (const Id id = m.value("id").toString().toULongLong(); id && m.value("path").isString())
+            c.matteMedia[id] = m.value("path").toString().toStdString();
     }
     out = std::move(c);
     return true;
@@ -937,6 +977,7 @@ Result insertCompound(Project& p, Sequence& s, Id clip, const SavedCompound& com
     };
     node.key = keys[node.key];
     renumber(node.inner);
+    adoptMatteMedia(p, node.inner, compound.matteMedia);
     {
         GradeGraph check;
         check.nodes.push_back(node);

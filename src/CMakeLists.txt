@@ -10,6 +10,7 @@ add_library(montage_engine STATIC
   core/ShapeContents.h core/ShapeContents.cpp
   core/ColorWarp.h core/ColorWarp.cpp
   core/LinearSolve.h core/LinearSolve.cpp
+  core/StageTimes.h core/StageTimes.cpp
   core/ObjectMask.h core/ObjectMask.cpp
   core/VisualIndex.h core/VisualIndex.cpp
   core/StoredAnalysis.h core/StoredAnalysis.cpp
@@ -52,6 +53,7 @@ add_library(montage_engine STATIC
   core/Effects.h core/Effects.cpp
   core/EditOps.h core/EditOps.cpp
   core/TimelineCompare.h core/TimelineCompare.cpp
+  core/VersionCompare.h core/VersionCompare.cpp
   core/ProjectMerge.h core/ProjectMerge.cpp
   core/Reconform.h core/Reconform.cpp
   core/Adr.h core/Adr.cpp
@@ -190,7 +192,7 @@ add_library(montage_engine STATIC
   media/Translator.h media/Translator.cpp
   media/InterfaceDrafts.h media/InterfaceDrafts.cpp
   render/Processing.h render/Processing.cpp render/TransferTables.h
-  render/Ofx.h render/Ofx.cpp render/OfxGl.h render/OfxGl.cpp render/OfxRemote.h render/OfxRemote.cpp
+  render/Ofx.h render/Ofx.cpp render/OfxCl.h render/OfxCl.cpp render/OfxGl.h render/OfxGl.cpp render/OfxRemote.h render/OfxRemote.cpp
   render/FaceRefine.h render/FaceRefine.cpp
   render/Jpeg2000.h render/Jpeg2000.cpp
   render/PackageFiles.h render/PackageFiles.cpp
@@ -245,7 +247,7 @@ add_library(montage_engine STATIC
   control/MidiMap.h control/MidiMap.cpp
   control/MackieControl.h control/MackieControl.cpp
   control/Hui.h control/Hui.cpp
-  control/Osc.h control/Osc.cpp
+  control/Osc.h control/Osc.cpp control/AdmOsc.h control/AdmOsc.cpp
   control/Hid.h control/Hid.cpp
   control/SpeedEditor.h control/SpeedEditor.cpp
   control/Tangent.h control/Tangent.cpp
@@ -269,6 +271,9 @@ add_library(montage_engine STATIC
   render/VfxShots.h render/VfxShots.cpp
   render/Spherical.h render/Spherical.cpp
   render/SelfTest.h render/SelfTest.cpp
+  render/PerfBudget.h render/PerfBudget.cpp
+  render/FrameSpread.h render/FrameSpread.cpp
+  render/VideoDepthGpu.h render/VideoDepthGpu.cpp
   render/Stereo.h render/Stereo.cpp
   render/SpatialVideo.h render/SpatialVideo.cpp
   render/ClipPlacement.h render/ClipPlacement.cpp
@@ -331,6 +336,9 @@ add_library(montage_engine STATIC
   render/Deconvolve.h render/Deconvolve.cpp
   render/Exporter.h render/Exporter.cpp render/ExportScaler.h render/ExportScaler.cpp
   render/RenderFarm.h render/RenderFarm.cpp
+  render/FarmStore.h render/FarmStore.cpp render/FarmWire.h
+  render/FarmServer.h render/FarmServer.cpp
+  render/FarmService.h render/FarmService.cpp
   render/BackgroundJobs.h render/BackgroundJobs.cpp
   render/EncodeFolders.h render/EncodeFolders.cpp
   render/SegmentedExport.h render/SegmentedExport.cpp
@@ -347,7 +355,8 @@ add_library(montage_engine STATIC
   render/CompositeRender.h render/CompositeRender.cpp
   render/VideoPacking.h render/VideoPacking.cpp
   render/ReferenceOutput.h render/ReferenceOutput.cpp render/NdiOutput.cpp render/DeckLinkOutput.cpp
-  render/St2110.h render/St2110.cpp render/St2110Jxs.cpp render/St2110Receive.h render/St2110Receive.cpp render/Nmos.h render/Nmos.cpp
+  render/St2110.h render/St2110.cpp render/St2110Bypass.h render/St2110Bypass.cpp render/St2110Jxs.cpp render/St2110Receive.h render/St2110Receive.cpp render/Nmos.h render/Nmos.cpp
+  render/Mxl.h render/Mxl.cpp
   render/RemoteReview.h render/RemoteReview.cpp render/WebRtcReview.h render/WebRtcReview.cpp render/WebRtcReviewPage.cpp
   render/ReviewCongestion.h render/ReviewCongestion.cpp render/ReviewGate.h render/TurnRelay.h render/TurnRelay.cpp
   render/HeadlessBrowser.h
@@ -575,6 +584,10 @@ if(MONTAGE_WITH_VMAF)
   # (libvmaf as CMakeLists.txt builds it, with its models compiled in; only Compare Encode calls it)
   target_link_libraries(montage_engine PRIVATE montage_vmaf)
   set_property(SOURCE render/EncodeCompare.cpp APPEND PROPERTY COMPILE_DEFINITIONS MONTAGE_WITH_VMAF)
+  if(MONTAGE_VMAF_HDR_CARRIED)
+    # (the HDR models fetched and checked: carried compiled in)
+    set_property(SOURCE render/EncodeCompare.cpp APPEND PROPERTY COMPILE_DEFINITIONS MONTAGE_VMAF_HDR_CARRIED)
+  endif()
 endif()
 if(MONTAGE_WITH_MYSOFA)
   # (Not as an imported target: MSYS2's libmysofa.pc names "/ucrt64/include", a path CMake cannot see.)
@@ -780,6 +793,37 @@ if(MONTAGE_WITH_OMT)
   target_compile_definitions(montage_engine PUBLIC MONTAGE_WITH_OMT)
   if(WIN32)
     target_link_libraries(montage_engine PRIVATE ws2_32 iphlpapi)
+  endif()
+endif()
+if(MONTAGE_WITH_MXL)
+  # The Media eXchange Layer (render/Mxl.h): its shared library as scripts/build-mxl.sh builds it (MXL_ROOT, else
+  # /opt/mxl). Linux and macOS only.
+  if(NOT MXL_ROOT)
+    if(DEFINED ENV{MXL_ROOT})
+      set(MXL_ROOT $ENV{MXL_ROOT})
+    else()
+      set(MXL_ROOT /opt/mxl)
+    endif()
+  endif()
+  # (looked for again when the place changes, or when what was found there has gone)
+  if(NOT "${MXL_ROOT}" STREQUAL "${MONTAGE_MXL_LOOKED_IN}" OR (MONTAGE_MXL_LIBRARY AND NOT EXISTS "${MONTAGE_MXL_LIBRARY}"))
+    unset(MONTAGE_MXL_INCLUDE_DIR CACHE)
+    unset(MONTAGE_MXL_LIBRARY CACHE)
+  endif()
+  set(MONTAGE_MXL_LOOKED_IN "${MXL_ROOT}" CACHE INTERNAL "Where MXL was last looked for")
+  find_path(MONTAGE_MXL_INCLUDE_DIR mxl/flow.h PATHS ${MXL_ROOT}/include NO_DEFAULT_PATH)
+  find_library(MONTAGE_MXL_LIBRARY mxl PATHS ${MXL_ROOT}/lib NO_DEFAULT_PATH)
+  if(MONTAGE_MXL_INCLUDE_DIR AND MONTAGE_MXL_LIBRARY AND NOT WIN32)
+    # (on render/Mxl.cpp alone, the only file that calls it: turning MXL on or off rebuilds nothing else)
+    set_source_files_properties(render/Mxl.cpp PROPERTIES INCLUDE_DIRECTORIES ${MONTAGE_MXL_INCLUDE_DIR}
+                                COMPILE_DEFINITIONS MONTAGE_WITH_MXL)
+    target_link_libraries(montage_engine PRIVATE ${MONTAGE_MXL_LIBRARY})
+    message(STATUS "MXL (${MONTAGE_MXL_LIBRARY}): the program out as MXL flows")
+  else()
+    # (looked for again at the next configure, as MXL_ROOT may then be given)
+    unset(MONTAGE_MXL_INCLUDE_DIR CACHE)
+    unset(MONTAGE_MXL_LIBRARY CACHE)
+    message(STATUS "MXL not found: no MXL flows (scripts/build-mxl.sh, then MXL_ROOT)")
   endif()
 endif()
 if(MONTAGE_WITH_BMX)

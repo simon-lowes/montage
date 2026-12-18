@@ -31,6 +31,11 @@
 #include <mutex>
 #include <QThread>
 #include <thread>
+#ifndef _WIN32
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
 #include <sstream>
 #include <QElapsedTimer>
 #include <QTcpServer>
@@ -102,6 +107,7 @@
 #include "AutoDuckDialog.h"
 #include "Settings.h"
 #include "media/MediaPool.h"
+#include "media/WordAlign.h"
 #include "media/Exr.h"
 #include "media/Jxl.h"
 #include "media/ImageSequence.h"
@@ -247,6 +253,7 @@
 #include "SpeedEditorControl.h"
 #include "TangentControl.h"
 #include "control/Osc.h"
+#include "render/Adm.h"
 #include "control/SpeedEditor.h"
 #include "control/Tangent.h"
 #include "control/TangentMaps.h"
@@ -328,6 +335,7 @@
 #include "core/Preferences.h"
 #include <QShortcut>
 #include <QToolBar>
+#include "ProjectHistoryDialog.h"
 #include "ProposalBar.h"
 #include "StoryRow.h"
 #include "core/SimpleStory.h"
@@ -348,6 +356,7 @@
 #include "media/ModelFiles.h"
 #include <QCryptographicHash>
 #include "render/RenderFarm.h"
+#include "render/FarmServer.h"
 #include "AnalysisTasks.h"
 #include "DialogJobs.h"
 #include "DialogTasks.h"
@@ -389,6 +398,7 @@
 #include "render/Ocio.h"
 #include "render/SurfaceTrack.h"
 #include "SimpleExportButton.h"
+#include "ReviewBrowsers.h"
 
 extern "C" {
 #include <libavcodec/avcodec.h>
@@ -3488,6 +3498,62 @@ private slots:
         osc->stop();
         osc->setFeedbackPort(0);
         QVERIFY(!osc->isRunning());
+    }
+
+    // ADM-OSC (control/AdmOsc.h): an object-based audio tool's position messages move the matching objects' panners
+    // (object n, the n-th track made an audio object), as a drag would: one undo step, and written by a Touch pass.
+    void admOscMovesObjects() {
+        loadDemo();
+        QVERIFY(state()->edit("7.1.4", [](Project&, Sequence& s) {
+            s.audioLayout = "7.1.4";
+            s.audioTracks.at(0).output = 0, s.audioTracks.at(1).output = 0;
+            s.audioTracks.at(1).surround.object = true;  // (A1 stays in the bed: object 1 is A2)
+            return true;
+        }));
+        auto* mixer = win_->findChild<MixerPanel*>();
+        QTRY_VERIFY(mixer->trackSurround(1) && mixer->trackSurround(1)->isVisibleTo(mixer));
+        OscControl* osc = win_->oscControl();
+        QString err;
+        QVERIFY2(osc->start(0, false, &err), qPrintable(err));
+        auto a = [&](int i) -> const Track& { return state()->sequence()->audioTracks.at(size_t(i)); };
+        const SurroundPan bed = a(0).surround;
+        // Over the network socket: hard left (azimuth 90, round to the left), half way up.
+        QUdpSocket sender;
+        QVERIFY(sender.bind(QHostAddress::LocalHost, 0));
+        const std::string bytes = osc::encode({"/adm/obj/1/aed", {osc::float32(90), osc::float32(15), osc::float32(1)}});
+        const int steps = int(state()->history().undoCount());
+        sender.writeDatagram(bytes.data(), qint64(bytes.size()), QHostAddress::LocalHost, osc->port());
+        QTRY_VERIFY(std::abs(a(1).surround.x + 1) < 1e-6);
+        QVERIFY(std::abs(a(1).surround.y) < 1e-6 && std::abs(a(1).surround.z - 0.5) < 1e-6 && a(1).surround.object);
+        QCOMPARE(int(state()->history().undoCount()), steps + 1);
+        QVERIFY(a(0).surround == bed);  // (the bed track is no object)
+        // Cartesian, as an ADM file's object at that point is placed; the panner shows it.
+        QVERIFY2(osc->handle({"/adm/obj/1/xyz", {osc::float32(0.5f), osc::float32(-1), osc::float32(1)}}, QHostAddress::LocalHost, &err), qPrintable(err));
+        const AdmPoint at = admPanPoint(a(1).surround);
+        QVERIFY2(std::abs(at.x - 0.5) < 1e-4 && std::abs(at.y + 1) < 1e-4 && std::abs(at.z - 1) < 1e-4, qPrintable(QString("%1 %2 %3").arg(at.x).arg(at.y).arg(at.z)));
+        QVERIFY(mixer->trackSurround(1)->pan() == a(1).surround);
+        // Gain and mute on the object's strip; an object that is not there, refused.
+        QVERIFY(osc->handle({"/adm/obj/1/gain", {osc::float32(0.5f)}}));
+        QCOMPARE(a(1).volumeDb, -6.0);
+        QVERIFY(osc->handle({"/adm/obj/1/mute", {osc::int32(1)}}) && a(1).muted);
+        QVERIFY(osc->handle({"/adm/obj/1/mute", {osc::int32(0)}}) && !a(1).muted);
+        QVERIFY(!osc->handle({"/adm/obj/2/x", {osc::float32(0)}}, QHostAddress::LocalHost, &err) && err.contains("object 2"));
+        QVERIFY(osc->handle({"/adm/obj/1/name", {osc::string("Voice")}}));  // (not used: nothing to do)
+        // A Touch pass writes the moves while they come (each held a moment, as a hand holds the panner).
+        QTRY_VERIFY_WITH_TIMEOUT(!mixer->trackSurround(1)->isDragging(), 3000);
+        mixer->trackAutomationMode(1)->setCurrentIndex(int(AutomationMode::Touch));
+        const double before = a(1).surround.x;
+        mixer->playbackStarted(0);
+        for (FrameTime f = 0; f <= 40; ++f) {
+            if (f == 10) QVERIFY(osc->handle({"/adm/obj/1/aed", {osc::float32(-90), osc::float32(0), osc::float32(1)}}));
+            mixer->playbackPosition(f);
+        }
+        mixer->playbackStopped(40);
+        QVERIFY(surroundAnimated(a(1)));
+        QVERIFY2(std::abs(a(1).surroundXAuto.at(20) - 1) < 1e-6, qPrintable(QString::number(a(1).surroundXAuto.at(20))));
+        QVERIFY(std::abs(a(1).surroundXAuto.at(5) - before) < 1e-6);
+        mixer->trackAutomationMode(1)->setCurrentIndex(int(AutomationMode::Read));
+        osc->stop();
     }
 
     void speedEditor() {
@@ -10187,6 +10253,126 @@ private slots:
         state()->newProject();
     }
 
+    void projectHistoryComparesAndRestoresVersions() {
+        auto* rm = win_->findChild<RecoveryManager*>();
+        QVERIFY(rm);
+        loadDemo();
+        // A project of its own, so the versions listed are this test's: saving keeps a version.
+        const QString path = dir_.filePath("history.montage");
+        QFile::remove(path);
+        QVERIFY(state()->save(path));
+        QCOMPARE(rm->versions().size(), qsizetype(1));
+        QCOMPARE(rm->versions().first().kind, QString("saved"));
+        QCOMPARE(rm->versions().first().projectPath, path);
+        const QString firstFile = rm->versions().first().file;
+        Project first;
+        QVERIFY(loadProject(firstFile.toStdString(), first));
+        // Saved again with nothing changed: no second copy.
+        QVERIFY(state()->save(path));
+        QCOMPARE(rm->versions().size(), qsizetype(1));
+
+        // The second version: Red trimmed by 10 frames, the title taken out, a marker added; saved.
+        const Id red = clipNamed(*state()->sequence(), "Red")->id;
+        QVERIFY(state()->edit("Changes", [red](Project&, Sequence& s) {
+            edit::clipById(s, red)->duration = 50;
+            Track& v2 = s.videoTracks.at(1);
+            v2.clips.clear();
+            s.markers.push_back(Marker{30, 0, "Music in"});
+            return true;
+        }));
+        QVERIFY(state()->save(path));
+        QCOMPARE(rm->versions().size(), qsizetype(2));
+        // A version kept under a name, after one more change (Blue renamed).
+        QVERIFY(state()->edit("Rename", [](Project&, Sequence& s) {
+            for (Clip& c : s.videoTracks[0].clips)
+                if (c.name == "Blue") c.name = "Sky";
+            return true;
+        }));
+        // An auto-save from before the history kept an index: listed by the time in its name.
+        QVERIFY(QFile::copy(firstFile, rm->snapshotDir("history") + "/history 2020-01-02 10-00-00.montage"));
+
+        ProjectHistoryDialog dlg(state(), rm, win_.get());
+        QVERIFY(!dlg.keepVersion("Sky cut").isEmpty());
+        QCOMPARE(dlg.versionCount(), 5);  // now, the named version, the two saves, the old auto-save
+        QCOMPARE(dlg.versionCell(0, ProjectHistoryDialog::Kind), QString("Current"));
+        QCOMPARE(dlg.versionCell(1, ProjectHistoryDialog::Kind), QString("Named"));
+        QCOMPARE(dlg.versionCell(1, ProjectHistoryDialog::Name), QString("Sky cut"));
+        QCOMPARE(dlg.versionCell(2, ProjectHistoryDialog::Kind), QString("Saved"));
+        QCOMPARE(dlg.versionCell(3, ProjectHistoryDialog::Kind), QString("Saved"));
+        QCOMPARE(dlg.versionFile(3), firstFile);
+        QCOMPARE(dlg.versionCell(4, ProjectHistoryDialog::Kind), QString("Auto-save"));
+        QVERIFY(dlg.versionFile(4).endsWith("2020-01-02 10-00-00.montage"));
+        QCOMPARE(dlg.versionCell(3, ProjectHistoryDialog::Clips), QString("3"));
+        QCOMPARE(dlg.versionCell(2, ProjectHistoryDialog::Clips), QString("2"));
+
+        // The two saves compared clip by clip (given in either order, the older first): the differences listed.
+        QVERIFY(dlg.compare(2, 3));
+        QStringList lines;
+        for (int r = 0; r < dlg.differenceCount(); ++r) {
+            QStringList cells;
+            for (int col = 0; col < ProjectHistoryDialog::DifferenceColumns; ++col) cells << dlg.differenceCell(r, col);
+            lines << cells.join(" | ");
+        }
+        QCOMPARE(dlg.differenceCount(), 3);
+        QVERIFY2(lines.filter("Marker added | Sequence 1 | Music in |  | 00:00:01:00").size() == 1, qPrintable(lines.join("\n")));
+        QVERIFY2(lines.filter(QRegularExpression("^Trimmed \\| Sequence 1 \\| Red \\| V1 \\| 00:00:00:00 \\| length -10$")).size() == 1, qPrintable(lines.join("\n")));
+        QVERIFY2(lines.filter(QRegularExpression("^Removed \\| Sequence 1 \\| .* \\| V2 \\| 00:00:00:15")).size() == 1, qPrintable(lines.join("\n")));
+        QVERIFY2(dlg.summary().contains("1 added") && dlg.summary().contains("1 trimmed") && dlg.summary().contains("1 removed"), qPrintable(dlg.summary()));
+        // The named version against the project now: the same.
+        QVERIFY(dlg.compare(1, 0));
+        QCOMPARE(dlg.differenceCount(), 0);
+        QVERIFY(dlg.summary().startsWith("No differences"));
+        // The first save against now: the rename too; double-clicking a change goes to it.
+        QVERIFY(dlg.compare(0, 3));
+        QCOMPARE(dlg.differenceCount(), 4);
+        int renamed = -1;
+        for (int r = 0; r < dlg.differenceCount(); ++r)
+            if (dlg.differenceCell(r, ProjectHistoryDialog::Item) == "Sky") renamed = r;
+        QVERIFY(renamed >= 0);
+        QCOMPARE(dlg.differenceCell(renamed, ProjectHistoryDialog::What), QString("Changed"));
+        dlg.goTo(renamed);
+        QCOMPARE(state()->selectedClips(), std::vector<Id>{clipNamed(*state()->sequence(), "Sky")->id});
+        QCOMPARE(state()->playhead(), FrameTime(60));
+
+        // Restoring the first save: that version back as the open project in one new undo step, the project as it was
+        // kept in the history first (and in the undo history).
+        const Project now = state()->project();
+        QVERIFY(dlg.restore(3));
+        QVERIFY(compareProjectVersions(first, state()->project()).empty());
+        QVERIFY(state()->undoText().startsWith("Restore Version of "));
+        QCOMPARE(dlg.versionCount(), 6);
+        QCOMPARE(dlg.versionCell(1, ProjectHistoryDialog::Kind), QString("Before restoring"));
+        Project kept;
+        QVERIFY(loadProject(dlg.versionFile(1).toStdString(), kept));
+        QVERIFY(compareProjectVersions(kept, now).empty());
+        QVERIFY(state()->isModified());
+        state()->undo();
+        QVERIFY(clipNamed(*state()->sequence(), "Sky"));
+        QVERIFY(compareProjectVersions(now, state()->project()).empty());
+        state()->redo();
+        QVERIFY(!clipNamed(*state()->sequence(), "Sky") && clipNamed(*state()->sequence(), "Blue"));
+
+        // The auto-saves every few minutes are versions too.
+        rm->setSnapshotInterval(0);
+        QVERIFY(state()->edit("Rename", [](Project&, Sequence& s) {
+            s.name = "Autosaved";
+            return true;
+        }));
+        rm->saveNow();
+        rm->setSnapshotInterval(5 * 60 * 1000);
+        dlg.reload();
+        QCOMPARE(dlg.versionCell(1, ProjectHistoryDialog::Kind), QString("Auto-save"));
+        // A version of another project file with the same name is not this one's.
+        const QString otherDir = dir_.filePath("elsewhere");
+        QVERIFY(QDir().mkpath(otherDir));
+        QVERIFY(state()->save(otherDir + "/history.montage"));
+        const auto others = rm->versions();
+        QCOMPARE(others.size(), qsizetype(2));  // its save, and the old auto-save that names no project
+        QCOMPARE(others.first().projectPath, otherDir + "/history.montage");
+        QCOMPARE(others.last().kind, QString("auto"));
+        state()->newProject();
+    }
+
     void speechModelDownload() {
         // A local "mirror" with a model, a file that is not a model, and nothing else.
         QTemporaryDir mirror, models;
@@ -11383,6 +11569,91 @@ private slots:
         dlg->close();
     }
 
+    void tetheredCaptureDetectsOffTheWindowsThread() {
+        // Looking for cameras takes gphoto2 a while on a busy bus (here 800 ms; nightly 17 Dec: up to 30 s with the
+        // window frozen): the window goes on meanwhile, with Detect unavailable and the dialog saying it is looking,
+        // and the camera is found as before.
+        QTemporaryDir dir;
+        qputenv("MONTAGE_TEST_GPHOTO2_STATE", dir.filePath(QStringLiteral("taken.txt")).toLocal8Bit());
+        qputenv("MONTAGE_TEST_GPHOTO2_DETECT_DELAY", "800");
+        qunsetenv("MONTAGE_TEST_GPHOTO2_UNPLUG");
+        win_->findChild<QAction*>("tetheredCapture")->trigger();
+        auto* dlg = win_->findChild<TetherDialog*>("tetherDialog");
+        QVERIFY(dlg && dlg->isVisible());
+        dlg->setProgram(QStringLiteral(MONTAGE_TEST_GPHOTO2));
+        auto* detectButton = dlg->findChild<QPushButton*>(QStringLiteral("tetherDetect"));
+        QVERIFY(detectButton);
+        QTRY_VERIFY(!dlg->running() && detectButton->isEnabled());  // (an earlier session's end delivered)
+        int ticks = 0, unavailable = 0;
+        QStringList said;
+        QTimer tick;
+        tick.setInterval(50);
+        connect(&tick, &QTimer::timeout, this, [&] {
+            ++ticks;
+            unavailable += detectButton->isEnabled() ? 0 : 1;
+            said << dlg->statusText();
+        });
+        tick.start();
+        QVERIFY2(dlg->detect(), qPrintable(dlg->statusText()));
+        tick.stop();
+        QVERIFY2(ticks >= 5 && unavailable >= 5, qPrintable(QString("%1 ticks, %2 with Detect unavailable").arg(ticks).arg(unavailable)));
+        QVERIFY2(said.first().contains(QStringLiteral("Looking for cameras")), qPrintable(said.join(" | ")));
+        QVERIFY(detectButton->isEnabled());
+        QCOMPARE(dlg->findChild<QComboBox*>("tetherCamera")->currentText(), QStringLiteral("Test Camera Mark II (usb:001,007)"));
+        for (const char* v : {"MONTAGE_TEST_GPHOTO2_STATE", "MONTAGE_TEST_GPHOTO2_DETECT_DELAY"}) qunsetenv(v);
+        dlg->close();
+    }
+
+    void tetheredCaptureWaitsForTheRename() {
+        // gphoto2 says the name it saves a shot under before the shot is there (it renames the file it wrote after;
+        // nightly 18 Dec: the shot was moved, and read, before then): two shots taken with the camera's own button
+        // while tethered, each renamed 400 ms after it is named, both land in the bin from the shots' folder, each
+        // with its own picture and Exif, and nothing is left beside them.
+        QTemporaryDir dir;
+        const QString card = dir.filePath(QStringLiteral("card")), shots = dir.filePath(QStringLiteral("shots"));
+        QVERIFY(QDir().mkpath(card));
+        const QColor colours[] = {Qt::red, Qt::blue};
+        for (int i = 0; i < 2; ++i) {
+            QImage img(32, 24, QImage::Format_RGB32);
+            img.fill(colours[i]);
+            QVERIFY(img.save(card + QStringLiteral("/IMG_%1.JPG").arg(i + 1, 4, 10, QLatin1Char('0')), "JPEG", 95));
+        }
+        qputenv("MONTAGE_TEST_GPHOTO2_CARD", card.toLocal8Bit());
+        qputenv("MONTAGE_TEST_GPHOTO2_STATE", dir.filePath(QStringLiteral("taken.txt")).toLocal8Bit());
+        qputenv("MONTAGE_TEST_GPHOTO2_PRESSES", "2");
+        qputenv("MONTAGE_TEST_GPHOTO2_LATE_RENAME", "400");
+        for (const char* v : {"MONTAGE_TEST_GPHOTO2_UNPLUG", "MONTAGE_TEST_GPHOTO2_PREVIEW", "MONTAGE_TEST_GPHOTO2_RAM", "MONTAGE_TEST_GPHOTO2_LOG"}) qunsetenv(v);
+        win_->findChild<QAction*>("tetheredCapture")->trigger();
+        auto* dlg = win_->findChild<TetherDialog*>("tetherDialog");
+        QVERIFY(dlg && dlg->isVisible());
+        dlg->setProgram(QStringLiteral(MONTAGE_TEST_GPHOTO2));
+        dlg->setFolder(shots);
+        dlg->setBin(QStringLiteral("Renamed"));
+        const size_t before = state()->project().media.size(), importedBefore = dlg->imported().size();
+        QVERIFY2(dlg->start(), qPrintable(dlg->statusText()));
+        QTRY_COMPARE_WITH_TIMEOUT(dlg->shots(), 2, 15000);
+        dlg->stop();
+        QTRY_VERIFY(!dlg->running());
+        QCOMPARE(state()->project().media.size(), before + 2);
+        for (int i = 0; i < 2; ++i) {
+            const MediaItem* m = state()->project().findMedia(dlg->imported()[importedBefore + size_t(i)]);
+            QVERIFY(m);
+            const QString file = QString::fromStdString(m->path);
+            QCOMPARE(QFileInfo(file).absolutePath(), QFileInfo(shots).absoluteFilePath());
+            const QImage got(file);
+            QVERIFY2(!got.isNull(), qPrintable(file));
+            const QRgb px = got.pixel(16, 12), want = colours[i].rgb();
+            QVERIFY2(std::abs(qRed(px) - qRed(want)) < 40 && std::abs(qBlue(px) - qBlue(want)) < 40, qPrintable(file));
+            QVERIFY(m->kind == MediaKind::Image && m->width == 32);
+        }
+        QCOMPARE(QDir(shots).entryList(QDir::Files | QDir::Dirs | QDir::Hidden | QDir::NoDotAndDotDot).size(), 2);
+        for (int i = 0; i < 2; ++i) state()->undo();
+        QCOMPARE(state()->project().media.size(), before);
+        for (const char* v : {"MONTAGE_TEST_GPHOTO2_CARD", "MONTAGE_TEST_GPHOTO2_STATE", "MONTAGE_TEST_GPHOTO2_PRESSES", "MONTAGE_TEST_GPHOTO2_LATE_RENAME"})
+            qunsetenv(v);
+        dlg->close();
+    }
+
     void tetheredCaptureProgramNotFromAgentLink() {
         // The agent link cannot name the program tethered capture runs: asked with one, it refuses, runs nothing, and
         // the program the person chose (kept for their next session) stays as it was. Started over the link with the
@@ -11425,6 +11696,24 @@ private slots:
         QVERIFY(QFileInfo(dir.filePath(QStringLiteral("linked"))).isDir());
         QCOMPARE(appSettings().value(QStringLiteral("tether/folder")).toString(), dir.filePath(QStringLiteral("mine")));
         QCOMPARE(appSettings().value(QStringLiteral("tether/program")).toString(), QStringLiteral("gphoto2"));
+        // Nor does it land in the dialog (nightly 18 Dec: the person's next Start there used it, and kept it): their
+        // own folder is the one a Start there uses and keeps.
+        dlg->setFolder(dir.filePath(QStringLiteral("mine")));
+        {
+            QJsonObject structured;
+            bool isError = false;
+            const QString said = dlg->runTool({{"action", "start"}, {"folder", dir.filePath(QStringLiteral("linked2"))}}, structured, isError);
+            QVERIFY2(!isError, qPrintable(said));
+            dlg->stop();
+            QTRY_VERIFY(!dlg->running());
+        }
+        QVERIFY(QFileInfo(dir.filePath(QStringLiteral("linked2"))).isDir());
+        QCOMPARE(dlg->findChild<QLineEdit*>(QStringLiteral("tetherFolder"))->text(), dir.filePath(QStringLiteral("mine")));
+        QVERIFY2(dlg->start(), qPrintable(dlg->statusText()));
+        dlg->stop();
+        QTRY_VERIFY(!dlg->running());
+        QVERIFY(QFileInfo(dir.filePath(QStringLiteral("mine"))).isDir());
+        QCOMPARE(appSettings().value(QStringLiteral("tether/folder")).toString(), dir.filePath(QStringLiteral("mine")));
         for (const char* v : {"MONTAGE_TEST_GPHOTO2_LOG", "MONTAGE_TEST_GPHOTO2_CARD", "MONTAGE_TEST_GPHOTO2_STATE"}) qunsetenv(v);
         if (savedProgram.isValid()) st.setValue(QStringLiteral("tether/program"), savedProgram);
         else st.remove(QStringLiteral("tether/program"));
@@ -14691,6 +14980,9 @@ private slots:
         QVERIFY(!r.value("structuredContent").toObject().value("ok").toBool());
         QVERIFY(call("montage_export_dcp", {{"project", dir_.filePath("dcp.montage")}, {"folder", dir_.filePath("mcp")}, {"container", "imax"}})
                     .value("isError").toBool());
+        // 4K stereoscopic outside DCI is asked for only with 3D at 4K.
+        r = call("montage_export_dcp", {{"project", dir_.filePath("dcp.montage")}, {"folder", dir_.filePath("mcp")}, {"stereo_4k_outside_dci", true}});
+        QVERIFY2(r.value("isError").toBool() && QJsonDocument(r).toJson().contains("goes with stereo and resolution 4k"), QJsonDocument(r).toJson().constData());
         // The dialog offers 4K, 3D (only for a stereoscopic sequence), the caption tracks and encryption.
         QVERIFY(state()->edit("Subtitles", [&](Project& p, Sequence& s) {
             CaptionTrack t;
@@ -15306,6 +15598,11 @@ private slots:
         // A target frame past what a frame number holds is refused before anything is written (it was turned into one).
         r = call("montage_export_imf", {{"project", dir_.filePath("imf.montage")}, {"folder", dir_.filePath("mcp-imf-huge")}, {"target_frames", QJsonArray{1e300}}});
         QVERIFY2(r.value("isError").toBool() && QJsonDocument(r).toJson().contains("target_frames are whole frame numbers"), QJsonDocument(r).toJson().constData());
+        QVERIFY(!QFileInfo::exists(dir_.filePath("mcp-imf-huge")));
+        // So is a segment number past what a whole number holds (it was turned into one, undefined above 2^31).
+        r = call("montage_export_imf", {{"project", dir_.filePath("imf.montage")}, {"folder", dir_.filePath("mcp-imf-huge")},
+                                        {"supplement_of", dir_.filePath("mcp-imf")}, {"replace_segment", 4294967298.0}});
+        QVERIFY2(r.value("isError").toBool() && QJsonDocument(r).toJson().contains("a segment's number"), QJsonDocument(r).toJson().constData());
         QVERIFY(!QFileInfo::exists(dir_.filePath("mcp-imf-huge")));
         // An archival master over MCP: ACES pictures, the output transform named, a target frame and its ACES Metadata File.
         if (exrAvailable()) {
@@ -17686,6 +17983,29 @@ private slots:
                 const auto lines = server.handle(QJsonDocument(req).toJson(QJsonDocument::Compact).toStdString());
                 return QJsonDocument::fromJson(QByteArray::fromStdString(lines.back())).object().value("result").toObject();
             };
+            // (the look tells how far it has come as it goes, nightly 17 Dec: the call said nothing until done)
+            {
+                const QString again = dir_.path() + "/inside-cut-mcp-progress.montage";
+                QVERIFY(saveProject(fresh, again.toStdString()));
+                const QJsonObject req{{"jsonrpc", "2.0"}, {"id", 2}, {"method", "tools/call"},
+                                      {"params", QJsonObject{{"name", "montage_edit_captions"}, {"arguments", QJsonObject{{"project", again}, {"action", "check"}}},
+                                                             {"_meta", QJsonObject{{"progressToken", "shots-1"},
+                                                                                   {"io.modelcontextprotocol/protocolVersion", "2026-07-28"},
+                                                                                   {"io.modelcontextprotocol/clientCapabilities", QJsonObject{}}}}}}};
+                const auto lines = server.handle(QJsonDocument(req).toJson(QJsonDocument::Compact).toStdString());
+                int told = 0;
+                for (const std::string& line : lines) {
+                    const QJsonObject o = QJsonDocument::fromJson(QByteArray::fromStdString(line)).object();
+                    if (o.value("method").toString() != QLatin1String("notifications/progress")) continue;
+                    const QJsonObject params = o.value("params").toObject();
+                    QCOMPARE(params.value("progressToken").toString(), QStringLiteral("shots-1"));
+                    if (params.value("message").toString().startsWith(QStringLiteral("Looking for shot changes in"))) ++told;
+                }
+                QVERIFY2(told >= 2, qPrintable(QString::number(told)));
+                const QJsonObject checked = QJsonDocument::fromJson(QByteArray::fromStdString(lines.back())).object().value("result").toObject();
+                QVERIFY(!checked.value("isError").toBool());
+                QCOMPARE(checked.value("structuredContent").toObject().value("shot_changes").toInt(), 1);
+            }
             const QJsonObject listed = call({{"project", path}, {"action", "shot_changes"}}).value("structuredContent").toObject();
             QCOMPARE(listed.value("shot_changes").toArray().size(), 1);
             QCOMPARE(listed.value("shot_changes").toArray()[0].toObject().value("frame").toInt(), 50);
@@ -17843,6 +18163,59 @@ private slots:
         state()->undo();
         QCOMPARE(state()->sequence()->captionTracks.size(), size_t(1));
         state()->newProject();
+    }
+
+    void transcriptAlignsNewWordsOffTheWindowsThread() {
+        // The words said again in a new voice are placed in their sound off the window's thread (nightly 17 Dec: the
+        // sound was decoded and the words placed on it, with no progress or Cancel): here the sound arrives through
+        // a pipe half a second late, and the window goes on meanwhile; the words are then placed as they are directly.
+#ifdef _WIN32
+        QSKIP("A named pipe stands in for slow sound here, which Windows does not make with mkfifo");
+#else
+        auto* panel = win_->findChild<TranscriptPanel*>();
+        QVERIFY(panel);
+        const std::string wav = MONTAGE_TEST_DATA_DIR "/jfk.wav";
+        const QString said = QStringLiteral("And so my fellow Americans");
+        Transcript direct;
+        QVERIFY(alignTextToFile(wav, said.toStdString(), "en", direct));
+        QVERIFY(!direct.segments.empty() && direct.segments.front().words.size() == 5);
+        const QString pipe = dir_.path() + "/slow-sound.wav";
+        QVERIFY(::mkfifo(QFile::encodeName(pipe).constData(), 0600) == 0);
+        QFile in(QStringLiteral(MONTAGE_TEST_DATA_DIR "/jfk.wav"));
+        QVERIFY(in.open(QIODevice::ReadOnly));
+        const QByteArray bytes = in.readAll();
+        std::thread late([&] {
+            std::this_thread::sleep_for(std::chrono::milliseconds(500));
+            // (opened without waiting, again until it is read, for at most 20 seconds: a test that fails does not hang)
+            const QByteArray name = QFile::encodeName(pipe);
+            int fd = -1;
+            for (int i = 0; i < 400 && fd < 0; ++i)
+                if ((fd = ::open(name.constData(), O_WRONLY | O_NONBLOCK)) < 0) std::this_thread::sleep_for(std::chrono::milliseconds(50));
+            if (fd < 0) return;
+            ::fcntl(fd, F_SETFL, 0);
+            for (qsizetype at = 0; at < bytes.size();) {
+                const ssize_t n = ::write(fd, bytes.constData() + at, size_t(bytes.size() - at));
+                if (n <= 0) break;
+                at += n;
+            }
+            ::close(fd);
+        });
+        int ticks = 0;
+        QTimer tick;
+        tick.setInterval(50);
+        connect(&tick, &QTimer::timeout, this, [&] { ++ticks; });
+        tick.start();
+        const Transcript placed = panel->alignSaid(pipe.toStdString(), said, "en");
+        tick.stop();
+        late.join();
+        QFile::remove(pipe);
+        QVERIFY2(ticks >= 5, qPrintable(QString("%1 ticks").arg(ticks)));
+        QVERIFY(!placed.segments.empty() && placed.segments.front().words.size() == 5);
+        for (size_t i = 0; i < 5; ++i) {
+            QCOMPARE(placed.segments.front().words[i].text, direct.segments.front().words[i].text);
+            QVERIFY(std::fabs(placed.segments.front().words[i].start - direct.segments.front().words[i].start) < 1e-6);
+        }
+#endif
     }
 
     void regenerateWordsAndDubInTheSpeakersVoice() {
@@ -18592,6 +18965,41 @@ const auto seq = [this] { return state()->sequence(); };
         keymap::load(w);
         for (size_t i = 0; i < 5; ++i)
             QCOMPARE(keymap::find(w, QString::fromLatin1(renamed[i].second))->shortcut().toString(QKeySequence::PortableText), QString::fromLatin1(keys[i]));
+        // The old key moved to the new id: cleared, it stays cleared at the next start; given to another command, the
+        // renamed one does not get it back.
+        for (const auto& r : renamed) QVERIFY(!settings.contains(QStringLiteral("keymap/") + QString::fromLatin1(r.first)));
+        QAction* fcp7 = keymap::find(w, QString::fromLatin1(renamed[0].second));
+        QVERIFY(keymap::assign(w, QString::fromLatin1(renamed[0].second), QKeySequence(), false));
+        QVERIFY(fcp7->shortcut().isEmpty());
+        QAction* other = keymap::find(w, QStringLiteral("Sequence/Add Marker"));
+        QVERIFY(other && other != fcp7);
+        QVERIFY(keymap::assign(w, QStringLiteral("Sequence/Add Marker"), QKeySequence::fromString(QString::fromLatin1(keys[1]), QKeySequence::PortableText), true));
+        QVERIFY(keymap::find(w, QString::fromLatin1(renamed[1].second))->shortcut().isEmpty());
+        keymap::load(w);  // (the next start)
+        QVERIFY(fcp7->shortcut().isEmpty());
+        QVERIFY(keymap::find(w, QString::fromLatin1(renamed[1].second))->shortcut().isEmpty());
+        QCOMPARE(other->shortcuts().count(QKeySequence::fromString(QString::fromLatin1(keys[1]), QKeySequence::PortableText)), 1);
+        // Control surfaces mapped to an old name still reach the command: OSC by its old address or id (found, and
+        // here refused while it is off, so no dialog opens), Tangent by the id the old name hashed to.
+        auto fnv = [](const QString& name) {
+            uint32_t h = 2166136261u;
+            for (unsigned char c : name.toStdString()) h = (h ^ c) * 16777619u;
+            return 0x05000000u | (h & 0x00FFFFFF);
+        };
+        for (const auto& [was, is] : renamed) {
+            QAction* a = keymap::find(w, QString::fromLatin1(is));
+            const bool enabled = a->isEnabled();
+            a->setEnabled(false);
+            for (const QString& address : {QStringLiteral("/montage/command/") + OscControl::slug(QString::fromLatin1(was)),
+                                           QStringLiteral("/montage/command/") + QString::fromLatin1(was)}) {
+                QString err;
+                QVERIFY2(!win_->oscControl()->handle({address.toStdString(), {}}, QHostAddress::LocalHost, &err), qPrintable(address));
+                QVERIFY2(err.contains(QStringLiteral("not available now")) && err.contains(QString::fromLatin1(is)), qPrintable(address + ": " + err));
+            }
+            a->setEnabled(enabled);
+            QCOMPARE(win_->tangent()->actionCommand(fnv(QString::fromLatin1(was))), QString::fromLatin1(is));
+        }
+        QVERIFY(win_->tangent()->actionCommand(fnv(QStringLiteral("File/No Such Command"))).isEmpty());
         for (const auto& r : renamed) settings.remove(QStringLiteral("keymap/") + QString::fromLatin1(r.first));
         keymap::resetAll(w);
     }
@@ -22796,6 +23204,200 @@ const auto seq = [this] { return state()->sequence(); };
         state()->newProject();
     }
 
+    void assistantPlanFirstApprovesEachStepAndReverts() {
+        // A stand-in for the model's service (as in assistantPanelEditsWithTools): each request answered with the next
+        // scripted reply, keeping what was asked.
+        struct FakeModel {
+            QTcpServer server;
+            QList<QByteArray> replies;
+            QList<QByteArray> bodies;
+        } fake;
+        QVERIFY(fake.server.listen(QHostAddress::LocalHost));
+        QObject::connect(&fake.server, &QTcpServer::newConnection, &fake.server, [&fake] {
+            QTcpSocket* s = fake.server.nextPendingConnection();
+            auto* buf = new QByteArray;
+            QObject::connect(s, &QTcpSocket::disconnected, s, [s, buf] {
+                delete buf;
+                s->deleteLater();
+            });
+            QObject::connect(s, &QTcpSocket::readyRead, s, [&fake, s, buf] {
+                *buf += s->readAll();
+                const int end = int(buf->indexOf("\r\n\r\n"));
+                if (end < 0) return;
+                const QByteArray head = buf->left(end).toLower();
+                const int at = int(head.indexOf("content-length:"));
+                const int length = at < 0 ? 0 : head.mid(at + 15, head.indexOf('\n', at) - at - 15).trimmed().toInt();
+                if (buf->size() - end - 4 < length) return;
+                fake.bodies << buf->mid(end + 4, length);
+                buf->clear();
+                if (fake.replies.isEmpty()) return;
+                const QByteArray body = fake.replies.takeFirst();
+                s->write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: " + QByteArray::number(body.size()) +
+                         "\r\nConnection: close\r\n\r\n" + body);
+                s->disconnectFromHost();
+            });
+        });
+        auto turn = [](const QJsonArray& content) {
+            return QJsonDocument(QJsonObject{{"content", content}, {"stop_reason", "tool_use"}}).toJson(QJsonDocument::Compact);
+        };
+        auto words = [](const char* text) {
+            return QJsonDocument(QJsonObject{{"content", QJsonArray{QJsonObject{{"type", "text"}, {"text", text}}}}, {"stop_reason", "end_turn"}})
+                .toJson(QJsonDocument::Compact);
+        };
+        auto title = [](const char* id, const char* text, double at) {
+            return QJsonObject{{"type", "tool_use"}, {"id", id}, {"name", "montage_add_title"}, {"input", QJsonObject{{"text", text}, {"at", at}}}};
+        };
+        auto propose = [](const char* id, const QJsonArray& steps) {
+            return QJsonObject{{"type", "tool_use"}, {"id", id}, {"name", "montage_propose_plan"},
+                               {"input", QJsonObject{{"summary", "Titles"}, {"steps", steps}}}};
+        };
+        auto request = [&fake](int i) { return QJsonDocument::fromJson(fake.bodies.value(i)).object(); };
+        auto offersPlanTool = [](const QJsonObject& body) {
+            for (const QJsonValue& t : body.value("tools").toArray())
+                if (t.toObject().value("name") == "montage_propose_plan") return true;
+            return false;
+        };
+        auto lastAsk = [](const QJsonObject& body) { return body.value("messages").toArray().last().toObject().value("content").toString(); };
+        auto titles = [this] {
+            int n = 0;
+            for (const Track& t : state()->sequence()->videoTracks)
+                for (const Clip& clip : t.clips) n += clip.isGenerator();
+            return n;
+        };
+
+        state()->newProject();
+        AssistantPanel* panel = win_->assistant();
+        AssistantSession* session = panel->session();
+        AssistantConfig c;
+        c.endpoint = QStringLiteral("http://127.0.0.1:%1").arg(fake.server.serverPort());
+        c.apiKey = "test-key";
+        session->setConfig(c);
+        session->clear();
+        auto* planFirst = panel->findChild<QCheckBox*>("assistantPlanMode");
+        auto* box = panel->findChild<QGroupBox*>("assistantPlan");
+        auto* list = panel->findChild<QListWidget*>("assistantPlanSteps");
+        auto* run = panel->findChild<QPushButton*>("assistantRunPlan");
+        auto* revert = panel->findChild<QPushButton*>("assistantRevertPlan");
+        QVERIFY(planFirst && box && list && run && revert);
+        planFirst->setChecked(true);
+        QVERIFY(session->planMode());
+        QVERIFY(box->isHidden());
+
+        // Asked for three titles with Plan First on: the model's attempt to add one at once is refused, and it proposes
+        // a plan of three steps instead. Nothing in the project changes.
+        const QJsonArray steps{QJsonObject{{"title", "Title One"}, {"details", "a title saying One at 1 s"}},
+                               QJsonObject{{"title", "Title Two"}, {"details", "a title saying Two at 3 s"}},
+                               QJsonObject{{"title", "Title Three"}, {"details", "a title saying Three at 5 s and another at 7 s"}}};
+        fake.replies << turn({title("tu1", "One", 1)}) << turn({propose("tu2", steps)}) << words("Here is the plan.");
+        bool finished = false;
+        auto connection = connect(session, &AssistantSession::finished, this, [&] { finished = true; });
+        const Project before = state()->project();
+        panel->ask("Add three titles");
+        QTRY_VERIFY_WITH_TIMEOUT(finished, 30000);
+        QCOMPARE(fake.bodies.size(), 3);
+        QVERIFY(request(0).value("system").toString().contains("Plan first is on"));
+        QVERIFY(offersPlanTool(request(0)));
+        const QJsonObject refused = request(1).value("messages").toArray().last().toObject().value("content").toArray().at(0).toObject();
+        QVERIFY(refused.value("type") == "tool_result" && refused.value("is_error").toBool());
+        QVERIFY2(refused.value("content").toArray().at(0).toObject().value("text").toString().contains("plan first"), qPrintable(QJsonDocument(refused).toJson()));
+        QVERIFY(state()->project() == before);
+        QVERIFY(!state()->canUndo());
+        // The plan is shown, each step to tick; nothing is approved yet, so nothing can be carried out.
+        QVERIFY(session->hasPlan());
+        QCOMPARE(session->plan().steps.size(), qsizetype(3));
+        QVERIFY(!box->isHidden());
+        QCOMPARE(list->count(), 3);
+        for (int i = 0; i < 3; ++i) QVERIFY((list->item(i)->flags() & Qt::ItemIsUserCheckable) && list->item(i)->checkState() == Qt::Unchecked);
+        QVERIFY(list->item(2)->text().contains("Title Three") && list->item(2)->text().contains("another at 7 s"));
+        QVERIFY(!run->isEnabled() && !revert->isEnabled());
+        QVERIFY(panel->transcriptText().contains("proposes a plan of 3 step"));
+
+        // Steps 1 and 3 approved, step 2 skipped, then carried out: step 1 adds one title; step 3 adds one, then (in a
+        // later turn of the model) another.
+        list->item(0)->setCheckState(Qt::Checked);
+        list->item(2)->setCheckState(Qt::Checked);
+        QVERIFY(session->plan().steps[0].approved && !session->plan().steps[1].approved && session->plan().steps[2].approved);
+        QVERIFY(run->isEnabled());
+        fake.replies << turn({title("s1", "One", 1)}) << words("Added One.") << turn({title("s3a", "Three", 5)}) << turn({title("s3b", "Three again", 7)})
+                     << words("Added Three twice.");
+        run->click();
+        QTRY_VERIFY_WITH_TIMEOUT(!session->runningPlan() && !session->busy() && session->plan().steps[2].status == AssistantPlanStep::Done, 30000);
+        QCOMPARE(fake.bodies.size(), 8);
+        // Each step was asked for on its own, without the plan's tool, the skipped step named as skipped.
+        QVERIFY2(lastAsk(request(3)).contains("Carry out step 1 now") && lastAsk(request(3)).contains("skipped step 2"), qPrintable(lastAsk(request(3))));
+        QVERIFY(lastAsk(request(5)).contains("Carry out step 3 now"));
+        QVERIFY(!offersPlanTool(request(3)) && !offersPlanTool(request(5)));
+        QCOMPARE(session->plan().steps[0].status, AssistantPlanStep::Done);
+        QCOMPARE(session->plan().steps[1].status, AssistantPlanStep::Proposed);
+        QCOMPARE(session->plan().steps[0].outcome, QString("Added One."));
+        QCOMPARE(titles(), 3);
+        QVERIFY(list->item(0)->text().contains("done") && !(list->item(0)->flags() & Qt::ItemIsUserCheckable));
+        QVERIFY(!run->isEnabled() && revert->isEnabled());
+        // Only the approved steps were carried out, each as its own undo step (step 3's two titles are one).
+        const Project carried = state()->project();
+        QCOMPARE(state()->undoText(), QString("Assistant plan step 3: Title Three"));
+        state()->undo();
+        QCOMPARE(titles(), 1);
+        QCOMPARE(state()->undoText(), QString("Assistant plan step 1: Title One"));
+        state()->undo();
+        QCOMPARE(titles(), 0);
+        QVERIFY(!state()->canUndo());
+        state()->redo();
+        state()->redo();
+        QVERIFY(state()->project() == carried);
+
+        // Revert Plan: the project exactly as it was before the plan, in one undo step that can itself be undone.
+        revert->click();
+        QVERIFY(state()->project() == before);
+        QCOMPARE(state()->undoText(), QString("Revert Assistant Plan"));
+        QCOMPARE(session->plan().steps[2].status, AssistantPlanStep::Reverted);
+        QVERIFY(!revert->isEnabled());
+        state()->undo();
+        QVERIFY(state()->project() == carried);
+        state()->redo();
+        QVERIFY(state()->project() == before);
+
+        // A second plan carried out, then a change of the editor's own: reverting takes out the plan's change only.
+        finished = false;
+        fake.replies << turn({propose("tu3", QJsonArray{QJsonObject{{"title", "Title Four"}}})}) << words("Plan ready.");
+        panel->ask("Add a fourth title");
+        QTRY_VERIFY_WITH_TIMEOUT(finished, 30000);
+        QCOMPARE(list->count(), 1);
+        session->approveStep(0, true);
+        fake.replies << turn({title("s4", "Four", 9)}) << words("Added Four.");
+        QVERIFY(panel->runPlan());
+        QTRY_VERIFY_WITH_TIMEOUT(!session->busy() && session->plan().steps[0].status == AssistantPlanStep::Done, 30000);
+        QCOMPARE(titles(), 1);
+        QVERIFY(state()->edit("Rename Sequence", [](Project&, Sequence& s) {
+            s.name = "Cut by hand";
+            return true;
+        }));
+        QVERIFY(panel->revertPlan());
+        QCOMPARE(titles(), 0);
+        QCOMPARE(state()->sequence()->name, std::string("Cut by hand"));
+        Project expected = before;
+        expected.active()->name = "Cut by hand";
+        expected.nextId = state()->project().nextId;  // (the ids the plan used are not given out again)
+        if (!(state()->project() == expected)) {
+            const QByteArray got = QByteArray::fromStdString(projectToJson(state()->project())), want = QByteArray::fromStdString(projectToJson(expected));
+            qsizetype at = 0;
+            while (at < got.size() && at < want.size() && got[at] == want[at]) ++at;
+            qWarning().noquote() << "differs at" << at << "\ngot: " << got.mid(std::max<qsizetype>(0, at - 300), 600) << "\nwant:" << want.mid(std::max<qsizetype>(0, at - 300), 600);
+        }
+        QVERIFY(state()->project() == expected);
+        // Nothing of a plan carried out: Revert Plan says so and changes nothing.
+        QVERIFY(!panel->revertPlan());
+        QVERIFY(panel->transcriptText().contains("Nothing of the plan has been carried out"));
+
+        disconnect(connection);
+        planFirst->setChecked(false);
+        session->discardPlan();
+        QVERIFY(box->isHidden());
+        session->setConfig(AssistantConfig{});
+        session->clear();
+        state()->newProject();
+    }
+
     void openFxPluginsInTheBrowserAndInspector() {
         ofx::Registry& reg = ofx::Registry::instance();
         reg.setCachePath(dir_.filePath("ofx-cache.json").toStdString());
@@ -23455,12 +24057,18 @@ const auto seq = [this] { return state()->sequence(); };
             auto* encrypt = dlg->findChild<QCheckBox*>("dcpEncrypt");
             auto* iab = dlg->findChild<QCheckBox*>("dcpImmersive");
             auto* fps = dlg->findChild<QComboBox*>("dcpRate");
-            if (!standard || !resolution || !stereo || !encrypt || !iab || !fps) return dlg->reject();
+            auto* stereo4k = dlg->findChild<QCheckBox*>("dcpStereo4k");
+            if (!standard || !resolution || !stereo || !encrypt || !iab || !fps || !stereo4k) return dlg->reject();
+            // (4K 3D is outside DCI: offered only at 4K with 3D ticked, and never ticked by itself)
+            const bool notAt2k = !stereo4k->isEnabled();
             resolution->setCurrentIndex(resolution->findData("4k"));
-            const bool fourKStereo = stereo->isEnabled() && stereo->isChecked();
+            const bool fourKStereo = stereo->isEnabled() && stereo->isChecked() && notAt2k && stereo4k->isEnabled() && !stereo4k->isChecked();
+            stereo->setChecked(false);
+            const bool notFlat = !stereo4k->isEnabled();
+            stereo->setChecked(true);
             standard->setCurrentIndex(standard->findData("interop"));
             auto* model = qobject_cast<QStandardItemModel*>(fps->model());
-            offered = fourKStereo && standard->count() == 2 && !encrypt->isEnabled() && !iab->isEnabled() && model &&
+            offered = fourKStereo && notFlat && standard->count() == 2 && !encrypt->isEnabled() && !iab->isEnabled() && model &&
                       !model->item(fps->findData(30))->isEnabled() && model->item(fps->findData(25))->isEnabled();
             standard->setCurrentIndex(standard->findData("smpte"));
             offered = offered && model->item(fps->findData(30))->isEnabled() && encrypt->isEnabled() == dcp::securityAvailable();
@@ -26138,6 +26746,138 @@ const auto seq = [this] { return state()->sequence(); };
         QCOMPARE(trims->shown(), QString());
         QCOMPARE(program->trimTarget(), std::string());
         QVERIFY(state()->sequence()->trimTargets.empty());
+    }
+
+    // Nightly 13 Dec #2: a nested sequence's clip whose shot inside has a trim. Before, the Trims panel showed the
+    // defaults while the picture showed the inner trim, and the first nudge gave the nested clip a trim of its own,
+    // which replaced every trim inside it; Copy and Reset saw nothing. Now the panel shows and edits the trim where it
+    // was made (the shot inside the nested sequence), Reset resets it there, and Copy copies it.
+    void trimPanelNestedTrims() {
+        const QString path = dir_.path() + "/trims-nested.montage";
+        Project p = makeDefaultProject();
+        const TrimTarget sdr = *std::find_if(trimTargetPresets().begin(), trimTargetPresets().end(), [](const TrimTarget& t) { return t.id == "sdr"; });
+        Sequence inner = makeSequence(p, "Inner", 320, 180, p.active()->fps);
+        inner.colorSpace = "rec2100pq";
+        Clip a = makeGeneratorClip(p, "color", 30);
+        a.name = "Wide";
+        Clip b = makeGeneratorClip(p, "color", 30);
+        b.start = 30;
+        b.name = "Close";
+        QVERIFY(edit::overwrite(p, inner, V1, a).ok);
+        QVERIFY(edit::overwrite(p, inner, V1, b).ok);
+        QVERIFY(edit::addTrimTarget(inner, sdr).ok);
+        QVERIFY(edit::setTrim(inner, b.id, "sdr", {{"gain", 0.5}}, 0).ok);
+        MediaItem m;
+        m.id = p.newId();
+        m.kind = MediaKind::Sequence;
+        m.sequenceId = inner.id;
+        m.hasVideo = true;
+        m.width = 320;
+        m.height = 180;
+        m.name = "Inner";
+        const Id innerId = inner.id;
+        p.sequences.push_back(inner);
+        p.media.push_back(m);
+        Sequence& s = *p.active();
+        s.width = 320, s.height = 180;
+        s.colorSpace = "rec2100pq";
+        QVERIFY(edit::addTrimTarget(s, sdr).ok);
+        Clip nested = makeClip(p, m, TrackKind::Video, s);
+        nested.start = 0;
+        nested.sourceIn = 0;
+        nested.duration = 60;
+        nested.name = "Nested";
+        QVERIFY(edit::overwrite(p, s, V1, nested).ok);
+        Clip other = makeGeneratorClip(p, "color", 30);
+        other.start = 60;
+        other.name = "Other";
+        QVERIFY(edit::overwrite(p, s, V1, other).ok);
+        QVERIFY(saveProject(p, path.toStdString()));
+        QVERIFY(win_->openProject(path));
+        auto* trims = win_->findChild<TrimPanel*>();
+        QVERIFY(trims);
+        trims->showTarget("sdr");
+        const Id nestedId = clipNamed(*state()->sequence(), "Nested")->id, otherId = clipNamed(*state()->sequence(), "Other")->id;
+        auto innerClose = [&]() -> const Clip& { return *edit::clipById(*state()->project().findSequence(innerId), b.id); };
+
+        // At the close shot inside: the inner trim shown, and said where it is.
+        state()->setPlayhead(40);
+        QCOMPARE(trims->shot(), nestedId);
+        QVERIFY(trims->trimmed().inside && trims->trimmed().clip == b.id && trims->trimmed().sequence == innerId);
+        auto* gain = win_->findChild<QDoubleSpinBox*>("trim_gain");
+        QCOMPARE(gain->value(), 0.5);
+        auto* label = win_->findChild<QLabel*>("trimShot");
+        QVERIFY(label);
+        QVERIFY2(label->text().contains("Inner") && label->text().contains("Close"), qPrintable(label->text()));
+        // A nudge changes the inner trim; the nested clip still has none of its own; one undo step.
+        gain->setValue(0.4);
+        QCOMPARE(innerClose().trims.at("sdr").p("gain", 0), 0.4);
+        QVERIFY(edit::clipById(*state()->sequence(), nestedId)->trims.empty());
+        QVERIFY(edit::clipById(*state()->project().findSequence(innerId), a.id)->trims.empty());
+        state()->undo();
+        QCOMPARE(innerClose().trims.at("sdr").p("gain", 0), 0.5);
+        QCOMPARE(gain->value(), 0.5);
+        // Copy puts that trim on the selected clips here.
+        state()->setSelection({otherId}, false);
+        QVERIFY(trims->copyToSelection());
+        QCOMPARE(edit::clipById(*state()->sequence(), otherId)->trims.at("sdr").p("gain", 0), 0.5);
+        // Reset resets it inside, where it was made.
+        QVERIFY(trims->resetShot());
+        QVERIFY(innerClose().trims.empty());
+        QVERIFY(edit::clipById(*state()->sequence(), nestedId)->trims.empty());
+        QCOMPARE(gain->value(), 1.0);
+        // At the wide shot (no trim inside), a nudge gives the nested clip a trim of its own, as before.
+        state()->setPlayhead(10);
+        QVERIFY(!trims->trimmed().inside);
+        gain->setValue(0.8);
+        QCOMPARE(edit::clipById(*state()->sequence(), nestedId)->trims.at("sdr").p("gain", 0), 0.8);
+        state()->newProject();
+    }
+
+    // Nightly 13 Dec #7: Side by Side during playback. Before, the master and target beside the Program monitor were
+    // made only while paused, on the window's thread, so during playback they stayed at the frame playback began on. Now
+    // they are made in the background as playback goes, the newest frame wanted taken once one is done.
+    void trimSideBySideFollowsPlayback() {
+        const QString path = dir_.path() + "/trims-playing.montage";
+        Project demo = demoProject();
+        demo.active()->colorSpace = "rec2100pq";
+        // (Blue made long, so playback is still going when a slow machine has made its first frame beside it)
+        edit::clipById(*demo.active(), clipNamed(*demo.active(), "Blue")->id)->duration = 1800;
+        QVERIFY(saveProject(demo, path.toStdString()));
+        QVERIFY(win_->openProject(path));
+        auto* trims = win_->findChild<TrimPanel*>();
+        QVERIFY(trims && trims->addTarget("sdr"));
+        MonitorPanel* programPanel = nullptr;
+        for (auto* mp : win_->findChildren<MonitorPanel*>())
+            if (mp->mode() == MonitorPanel::Mode::Program) programPanel = mp;
+        QVERIFY(programPanel);
+        PlaybackController* program = programPanel->controller();
+        state()->setPlayhead(40);
+        win_->setMasterSideBySide(true);
+        win_->setMasterBeside(true);
+        QVERIFY(programPanel->viewer()->twoUp());
+        // (the colour of a half's picture low on its left, clear of the title)
+        auto shade = [&](bool right) {
+            const QImage& img = programPanel->viewer()->twoUpImage(right);
+            return img.isNull() ? QColor() : img.pixelColor(img.width() / 10, img.height() * 9 / 10);
+        };
+        QTRY_VERIFY_WITH_TIMEOUT(shade(false).red() > 100 && shade(false).blue() < 60, 5000);  // Red
+        program->play();
+        QVERIFY(program->isPlaying());
+        // Into Blue while still playing: both halves follow.
+        QTRY_VERIFY_WITH_TIMEOUT(state()->playhead() >= 66 || !program->isPlaying(), 10000);
+        QVERIFY(program->isPlaying());
+        // (seen while still playing: once playback stops at the end, the halves were redrawn before as well)
+        bool blueWhilePlaying = false;
+        QTRY_VERIFY_WITH_TIMEOUT(!program->isPlaying() ||
+                                     (blueWhilePlaying = shade(false).blue() > 100 && shade(false).red() < 60 && shade(true).blue() > 100),
+                                 10000);
+        QVERIFY2(blueWhilePlaying, qPrintable(QString("playback ended at %1 before the halves showed Blue").arg(state()->playhead())));
+        program->pause();
+        win_->setMasterBeside(false);
+        win_->setMasterSideBySide(false);
+        QVERIFY(!programPanel->viewer()->twoUp());
+        state()->newProject();
     }
 
     void linedScriptPanel() {
@@ -31857,6 +32597,182 @@ print("added " + ui["name"])
         panel->setFarmFolder(was);
     }
 
+    void renderFarmServerInTheQueue() {
+        state()->newProject();
+        auto* panel = win_->findChild<RenderQueuePanel*>();
+        QVERIFY(panel);
+        const QString was = panel->farmFolder();
+        QVERIFY(panel->findChild<QPushButton*>("farmServer"));
+        // A farm server's job database instead of a folder: its address shown without its key.
+        FarmServerOptions so;
+        so.database = dir_.filePath("farm-server/farm.db").toStdString();
+        so.port = 0;
+        so.watch = false;
+        FarmServerThread server;
+        std::string err;
+        QVERIFY2(server.start(so, &err), err.c_str());
+        const QString farm = QString::fromStdString(server.url());
+        // (The panel's farm put back however the test ends.)
+        struct Restore {
+            RenderQueuePanel* panel;
+            QString was;
+            ~Restore() { panel->setFarmFolder(was); }
+        } restore{panel, was};
+        panel->setFarmFolder(farm);
+        auto* label = panel->findChild<QLabel*>("farmFolder");
+        QCOMPARE(label->text(), QString("Farm server: montage-farm://127.0.0.1:%1").arg(server.port()));
+        QVERIFY(!label->text().contains(QString::fromStdString(server.key())));
+        Project p = makeDefaultProject();
+        p.active()->width = 320;
+        p.active()->height = 180;
+        edit::overwrite(p, *p.active(), {TrackKind::Video, 0}, makeGeneratorClip(p, "color", 25));
+        ExportSettings st;
+        st.path = dir_.filePath("farm-out/served.mp4").toStdString();
+        st.audioCodec = "none";
+        RenderQueue* queue = win_->renderQueue();
+        QVERIFY(panel->sendToFarm(queue->add("Served job", "H.264", p, p.active()->id, st)));
+        auto* list = panel->findChild<QTreeWidget*>("farmJobs");
+        QTRY_COMPARE_WITH_TIMEOUT(list->topLevelItemCount(), 1, 10000);  // (read on a worker)
+        QCOMPARE(list->topLevelItem(0)->text(0), QString("Served job"));
+        QCOMPARE(list->topLevelItem(0)->text(3), QString("Waiting for a node"));
+        // A node answering that may not take it (ProRes only): the queue says why the job waits, and the node's limits.
+        std::atomic<bool> stop{false};
+        FarmNodeOptions o;
+        o.farm = farm.toStdString();
+        o.name = "ProRes only";
+        o.pollMs = 200;
+        o.limits.codecs = {"prores"};
+        o.stopped = [&] { return stop.load(); };
+        struct Node {
+            std::atomic<bool>& stop;
+            std::thread t;
+            ~Node() {
+                stop = true;
+                if (t.joinable()) t.join();
+            }
+        } node{stop, std::thread([&] { runFarmNode(o); })};
+        QTRY_VERIFY_WITH_TIMEOUT(!farmNodes(o.farm).empty(), 10000);
+        panel->setFarmFolder(farm);  // (read again)
+        QTRY_VERIFY_WITH_TIMEOUT(list->topLevelItem(0)->text(3).startsWith("Waiting: no node answering may take it"), 10000);
+        QVERIFY2(list->topLevelItem(0)->text(3).contains("libx264"), qPrintable(list->topLevelItem(0)->text(3)));
+        auto* nodes = panel->findChild<QLabel*>("farmNodes");
+        QCOMPARE(nodes->text(), QString("1 node(s)"));
+        QVERIFY2(nodes->toolTip().contains("ProRes only: idle (prores; up to"), qPrintable(nodes->toolTip()));
+        stop = true;
+        node.t.join();
+        // One that may: the job rendered, followed in the panel.
+        o.name = "Any";
+        o.limits = {};
+        o.once = true;
+        o.stopped = nullptr;
+        int rendered = 0;
+        std::thread any([&] { runFarmNode(o, &rendered); });
+        any.join();
+        QCOMPARE(rendered, 1);
+        panel->setFarmFolder(farm);
+        QTRY_VERIFY_WITH_TIMEOUT(list->topLevelItem(0)->text(3).startsWith("Done"), 10000);
+        QVERIFY(QFileInfo::exists(QString::fromStdString(st.path)));
+        list->setCurrentItem(list->topLevelItem(0));
+        list->topLevelItem(0)->setSelected(true);
+        auto* remove = panel->findChild<QPushButton*>("farmRemove");
+        QTRY_VERIFY_WITH_TIMEOUT(remove->isEnabled(), 10000);  // (once the job selected is read again)
+        remove->click();
+        QTRY_COMPARE_WITH_TIMEOUT(list->topLevelItemCount(), 0, 10000);
+    }
+
+    void renderNodeAsAService() {
+        // ---- The service a node is installed as: the same command and options, started again whenever it stops, a farm
+        // server's key kept out of its command (Linux, macOS).
+        const QString farm = dir_.filePath("service-farm");
+        const QString served = "montage-farm://sEcReTkEy@farm.example:7451";
+        QProcess print;
+        print.start(QStringLiteral(MONTAGE_CLI), {"node", served, "--name", "Night 1", "--codecs", "h264,prores", "--memory", "8", "--gpu", "no",
+                                                  "--print-service"});
+        QVERIFY(print.waitForFinished(60000));
+        QCOMPARE(print.exitCode(), 0);
+        const QString unit = QString::fromUtf8(print.readAllStandardOutput());
+        QVERIFY2(unit.contains("montage-node-night-1") && unit.contains("--codecs") && unit.contains("h264,prores") && unit.contains("--gpu"),
+                 qPrintable(unit));
+#if defined(Q_OS_WIN)
+        QVERIFY2(unit.contains("--service"), qPrintable(unit));
+#elif defined(Q_OS_MACOS)
+        QVERIFY2(unit.contains("<key>KeepAlive</key><true/>") && unit.contains("<string>node</string>") && unit.contains("MONTAGE_FARM_KEY"),
+                 qPrintable(unit));
+#else
+        QVERIFY2(unit.contains("Restart=always") && unit.contains("KillSignal=SIGINT") && unit.contains("ExecStart=\"") &&
+                     unit.contains("\"montage-farm://farm.example:7451\"") && unit.contains("EnvironmentFile=") && !unit.contains("sEcReTkEy"),
+                 qPrintable(unit));
+#endif
+
+        // ---- A node with limits leaves the jobs beyond them, saying why.
+        Project p = makeDefaultProject();
+        p.active()->width = 320;
+        p.active()->height = 180;
+        edit::overwrite(p, *p.active(), {TrackKind::Video, 0}, makeGeneratorClip(p, "color", 25));
+        ExportSettings st;
+        st.path = dir_.filePath("service-out/small.mp4").toStdString();
+        st.audioCodec = "none";
+        std::string small, err;
+        QVERIFY2(submitFarmJob(farm.toStdString(), "Small", p, p.active()->id, st, 0, &small, &err), err.c_str());
+        QProcess limited;
+        limited.start(QStringLiteral(MONTAGE_CLI), {"node", farm, "--name", "ProRes", "--once", "--codecs", "prores"});
+        QVERIFY(limited.waitForFinished(120000));
+        QCOMPARE(limited.exitCode(), 0);
+        const QString said = QString::fromUtf8(limited.readAllStandardOutput());
+        QVERIFY2(said.contains("Left " + QString::fromStdString(small) + " for another node: it is coded with libx264"), qPrintable(said));
+        QCOMPARE(farmJobs(farm.toStdString()).front().state, FarmState::Waiting);
+        QVERIFY(removeFarmJob(farm.toStdString(), small));
+        // ---- Whom the farm tells, from the command line: web addresses only.
+        QProcess notify;
+        notify.start(QStringLiteral(MONTAGE_CLI), {"farm", farm, "notify", "--add", "https://hooks.example.org/farm", "--stall-minutes", "5"});
+        QVERIFY(notify.waitForFinished(60000));
+        QCOMPARE(notify.exitCode(), 0);
+        QCOMPARE(farmNotifySettings(farm.toStdString()).urls, std::vector<std::string>{"https://hooks.example.org/farm"});
+        QCOMPARE(farmNotifySettings(farm.toStdString()).stallSeconds, 300);
+        notify.start(QStringLiteral(MONTAGE_CLI), {"farm", farm, "notify", "--add", "ftp://hooks.example.org/farm"});
+        QVERIFY(notify.waitForFinished(60000));
+        QCOMPARE(notify.exitCode(), 1);
+        notify.start(QStringLiteral(MONTAGE_CLI), {"farm", farm, "notify", "--clear"});
+        QVERIFY(notify.waitForFinished(60000));
+        QVERIFY(farmNotifySettings(farm.toStdString()).urls.empty());
+
+        // ---- A node killed mid-job (a crash, the power cut) and started again by its service, with the same name: it gives
+        // back the job its last run left rendering at once (not after the minute another node waits) and renders it.
+        Sequence& seq = *p.active();
+        seq.width = 1920;
+        seq.height = 1080;
+        edit::overwrite(p, seq, {TrackKind::Video, 0}, makeGeneratorClip(p, "color", 25 * 600));
+        st.path = dir_.filePath("service-out/long.mov").toStdString();
+        st.videoCodec = "prores_ks";
+        st.profile = "4444";
+        std::string id;
+        QVERIFY2(submitFarmJob(farm.toStdString(), "Long", p, seq.id, st, 0, &id, &err), err.c_str());
+        auto job = [&] { return farmJobs(farm.toStdString()).front(); };
+        const QStringList args{"node", farm, "--name", "Restarted", "--poll", "0.2"};
+        QProcess first;
+        first.start(QStringLiteral(MONTAGE_CLI), args);
+        QTRY_VERIFY_WITH_TIMEOUT(job().state == FarmState::Rendering && job().progress > 0, 60000);
+        const std::string killedClaim = job().claim;
+        QVERIFY2(QString::fromStdString(killedClaim).startsWith("Restarted-"), killedClaim.c_str());
+        first.kill();
+        QVERIFY(first.waitForFinished(30000));
+        QCOMPARE(job().claim, killedClaim);  // (left rendering)
+        QProcess again;
+        again.start(QStringLiteral(MONTAGE_CLI), args);
+        QElapsedTimer back;
+        back.start();
+        QTRY_VERIFY_WITH_TIMEOUT(job().state == FarmState::Rendering && job().claim != killedClaim && job().progress > 0, 60000);
+        QVERIFY2(back.elapsed() < 45000, qPrintable(QString::number(back.elapsed())));  // (well within the minute)
+        QCOMPARE(job().node, std::string("Restarted"));
+        QVERIFY(cancelFarmJob(farm.toStdString(), id, &err));
+        QTRY_VERIFY_WITH_TIMEOUT(job().state == FarmState::Cancelled, 30000);
+        again.kill();
+        QVERIFY(again.waitForFinished(30000));
+        const QString log = QString::fromUtf8(again.readAllStandardOutput());
+        QVERIFY2(log.contains("Gave back " + QString::fromStdString(id)), qPrintable(log));
+        QVERIFY(removeFarmJob(farm.toStdString(), id));
+    }
+
     void separateStemsFromTheMenu() {
         state()->newProject();
         QVERIFY(win_->findChild<QAction*>("separateStems"));
@@ -36401,6 +37317,41 @@ print("added " + ui["name"])
             10000);
         QVERIFY(notes[0].text == "Looks good" && notes[0].author == "Me" && notes[0].frame == 9);
         if (r.width() > 0) QVERIFY(std::abs(pointers[0].x - 0.5) < 0.05 && std::abs(pointers[0].y - 0.5) < 0.05);
+        // (Phase 25 #6) A note typed in the panel stays on the frame shown when it was begun while the colourist moves
+        // the playhead on; the next is begun where the playhead is then.
+        win_->findChild<QAction*>("remoteGrade")->trigger();
+        auto* panel = win_->findChild<QDialog*>("remoteGradeDialog");
+        QVERIFY(panel);
+        panel->findChild<QTabWidget*>("remoteGradeTabs")->setCurrentIndex(1);
+        auto* noteField = panel->findChild<QLineEdit*>("remoteGradeNote");
+        auto* noteAt = panel->findChild<QLabel*>("remoteGradeNoteAt");
+        QVERIFY(noteField && noteAt);
+        QTRY_VERIFY_WITH_TIMEOUT(noteField->isEnabled(), 5000);
+        QVERIFY(noteAt->text().isEmpty());
+        QTest::keyClicks(noteField, QStringLiteral("Warmer here"));
+        const QString at9 = tr("at %1").arg(controller->timecode(9));
+        QCOMPARE(noteAt->text(), at9);
+        view.playhead = 30;
+        host.setView(view);
+        QTRY_VERIFY_WITH_TIMEOUT(program->position() == 30, 10000);
+        QCOMPARE(noteField->text(), QStringLiteral("Warmer here"));
+        QCOMPARE(noteAt->text(), at9);
+        panel->findChild<QPushButton*>("remoteGradeSend")->click();
+        QVERIFY(noteField->text().isEmpty() && noteAt->text().isEmpty());
+        QTest::keyClicks(noteField, QStringLiteral("And here"));
+        QCOMPARE(noteAt->text(), tr("at %1").arg(controller->timecode(30)));
+        QTest::keyClick(noteField, Qt::Key_Return);
+        notes.clear();
+        QTRY_VERIFY_WITH_TIMEOUT(
+            [&] {
+                for (auto& n : host.takeNotes()) notes.push_back(n);
+                return notes.size() == 2;
+            }(),
+            10000);
+        QVERIFY(notes[0].text == "Warmer here" && notes[0].frame == 9 && notes[0].author == "Me");
+        QCOMPARE(QString::fromStdString(notes[0].timecode), controller->timecode(9));
+        QVERIFY(notes[1].text == "And here" && notes[1].frame == 30);
+        panel->close();
         // The shot whose media is missing here shows the colourist's stream instead.
         QVERIFY(!controller->showingStream());
         view.playhead = 45;
@@ -36786,6 +37737,113 @@ print("added " + ui["name"])
         RemoteReviewController::saveSettings(back, RemoteReviewController::loadOptions());
     }
 
+    // Phase 25 #6: the panel lists a browser review's reviewers, each following the live picture or holding a frame
+    // (which), and brings one back with a click; an agent sees them in the status and brings them back too.
+    void browserReviewersInThePanel() {
+        loadDemo();
+        std::string why;
+        if (!output::BrowserReviewBackend().available(&why)) QSKIP(why.c_str());
+        if (reviewtest::ChromeTab::exe().empty()) QSKIP("Needs Chrome, Chromium or Edge (or MONTAGE_CHROMIUM)");
+        const output::StreamSettings before = RemoteReviewController::loadSettings();
+        const int port = reviewtest::freeReviewPort();
+        win_->findChild<QAction*>("remoteReview")->trigger();
+        auto* dlg = win_->findChild<QDialog*>("remoteReviewDialog");
+        QVERIFY(dlg);
+        auto* viewers = dlg->findChild<QComboBox*>("reviewStreamViewers");
+        viewers->setCurrentIndex(viewers->findData(true));
+        dlg->findChild<QLineEdit*>("reviewStreamAddress")->setText(QStringLiteral("https://127.0.0.1:%1").arg(port));
+        auto* codec = dlg->findChild<QComboBox*>("reviewStreamCodec");
+        codec->setCurrentIndex(codec->findData(QStringLiteral("h264")));
+        dlg->findChild<QCheckBox*>("reviewStreamHardware")->setChecked(false);
+        dlg->findChild<QLineEdit*>("reviewStreamTurn")->clear();
+        auto* rungs = dlg->findChild<QComboBox*>("reviewStreamRungs");
+        rungs->setCurrentIndex(rungs->findData(1));
+        dlg->findChild<QCheckBox*>("reviewStreamHdr")->setChecked(false);
+        const QString pass = dlg->findChild<QLineEdit*>("reviewStreamPassphrase")->text();
+        dlg->findChild<QPushButton*>("reviewStreamStart")->click();
+        auto* controller = win_->findChild<RemoteReviewController*>();
+        QVERIFY2(controller->running() && controller->browser(), qPrintable(controller->status()));
+        auto* reviewers = dlg->findChild<QTreeWidget*>("reviewStreamReviewers");
+        auto* everyone = dlg->findChild<QPushButton*>("reviewStreamBringBack");
+        QVERIFY(reviewers && everyone);
+        QVERIFY(!reviewers->isVisibleTo(dlg) && !everyone->isVisibleTo(dlg));  // (no one watching yet)
+        const auto call = [&](const QJsonObject& args) {
+            QJsonObject answer;
+            const QJsonObject msg{{"jsonrpc", "2.0"}, {"id", 3}, {"method", "tools/call"},
+                                  {"params", QJsonObject{{"name", "montage_remote_review"}, {"arguments", args}}}};
+            win_->liveLink()->handle(QJsonDocument(msg).toJson(QJsonDocument::Compact),
+                                     [&](QByteArray a) { answer = QJsonDocument::fromJson(a).object().value("result").toObject(); });
+            return answer;
+        };
+
+        // A reviewer joins in a browser: listed by name, following, with the size and codec sent; nothing to bring back.
+        reviewtest::ChromeTab tab;
+        QVERIFY2(tab.start(&why), why.c_str());
+        QVERIFY2(tab.open(QStringLiteral("https://127.0.0.1:%1/").arg(port), &why), why.c_str());
+        QCOMPARE(tab.js("__montage.join('Ana', '" + pass + "').then(() => 'joined', e => e.message)").toString(), QStringLiteral("joined"));
+        QVERIFY2(tab.until("__montage.stage === 'connected' && __montage.frame >= 0", 30), qPrintable(tab.js("__montage.stage + ': ' + __montage.error").toString()));
+        QTRY_VERIFY_WITH_TIMEOUT(reviewers->topLevelItemCount() == 1 && reviewers->topLevelItem(0)->text(0) == QStringLiteral("Ana") &&
+                                     reviewers->topLevelItem(0)->text(1) == tr("Following"),
+                                 10000);
+        QVERIFY(reviewers->isVisibleTo(dlg) && everyone->isVisibleTo(dlg) && !everyone->isEnabled());
+        QVERIFY2(reviewers->topLevelItem(0)->text(2).contains(QStringLiteral("H.264")), qPrintable(reviewers->topLevelItem(0)->text(2)));
+        const QString id = reviewers->topLevelItem(0)->data(0, Qt::UserRole).toString();
+        const QString oneName = QStringLiteral("reviewStreamBringBack:%1").arg(id);
+        QVERIFY(!dlg->findChild<QPushButton*>(oneName));  // (a button only for those not following)
+        QJsonObject st = call({{"action", "status"}}).value("structuredContent").toObject();
+        QCOMPARE(st.value("reviewers").toArray().size(), 1);
+        QJsonObject listed = st.value("reviewers").toArray().first().toObject();
+        QCOMPARE(listed.value("id").toString(), id);
+        QCOMPARE(listed.value("name").toString(), QStringLiteral("Ana"));
+        QVERIFY(listed.value("following").toBool() && listed.value("page").toBool() && !listed.contains("held_frame"));
+
+        // They hold the frame shown (a step back over the picture): the panel shows them holding it, with a button to
+        // bring them back, and so does an agent's status.
+        QVERIFY(tab.js("document.getElementById('stage').dispatchEvent(new WheelEvent('wheel', { deltaY: -100, bubbles: true, cancelable: true })), !!__montage.held").toBool());
+        const int held = tab.js("__montage.heldFrame").toInt();
+        const QString heldTc = tab.js("__montage.held.tc").toString();
+        QVERIFY(!heldTc.isEmpty());
+        QTRY_VERIFY_WITH_TIMEOUT(reviewers->topLevelItem(0)->text(1).startsWith(tr("Holding %1").arg(heldTc)), 10000);
+        auto* one = dlg->findChild<QPushButton*>(oneName);
+        QVERIFY(one && one->isVisibleTo(dlg) && everyone->isEnabled());
+        QCOMPARE(reviewers->itemWidget(reviewers->topLevelItem(0), 3), one);
+        QVERIFY2(controller->status().contains(tr(", %n not following the live picture", "", 1)), qPrintable(controller->status()));
+        st = call({{"action", "status"}}).value("structuredContent").toObject();
+        listed = st.value("reviewers").toArray().first().toObject();
+        QVERIFY(!listed.value("following").toBool());
+        QCOMPARE(listed.value("not_following").toString(), QStringLiteral("held"));
+        QCOMPARE(listed.value("held_frame").toInt(), held);
+        QCOMPARE(listed.value("held_timecode").toString(), heldTc);
+        // One click brings them back to the live picture.
+        one->click();
+        QVERIFY(tab.until("__montage.following && !__montage.held && __montage.broughtBack === 1", 10));
+        QTRY_VERIFY_WITH_TIMEOUT(reviewers->topLevelItem(0)->text(1) == tr("Following"), 10000);
+        QVERIFY(!dlg->findChild<QPushButton*>(oneName) && !everyone->isEnabled());
+
+        // An agent brings them back too: one that is not watching is refused; every reviewer not following, by none.
+        QVERIFY(tab.js("document.getElementById('stage').dispatchEvent(new WheelEvent('wheel', { deltaY: -100, bubbles: true, cancelable: true })), !!__montage.held").toBool());
+        QTRY_VERIFY_WITH_TIMEOUT(!controller->backend()->stats().watchers.empty() && !controller->backend()->stats().watchers.front().following, 10000);
+        QJsonObject r = call({{"action", "bring_back"}, {"viewer", "nobody"}});
+        QVERIFY(r.value("isError").toBool());
+        r = call({{"action", "bring_back"}});
+        QVERIFY2(!r.value("isError").toBool(), QJsonDocument(r).toJson().constData());
+        QCOMPARE(r.value("structuredContent").toObject().value("brought_back").toInt(), 1);
+        QVERIFY(tab.until("__montage.following && __montage.broughtBack === 2", 10));
+        // The button for everyone does the same.
+        QVERIFY(tab.js("document.getElementById('stage').dispatchEvent(new WheelEvent('wheel', { deltaY: -100, bubbles: true, cancelable: true })), !!__montage.held").toBool());
+        QTRY_VERIFY_WITH_TIMEOUT(everyone->isEnabled(), 10000);
+        everyone->click();
+        QVERIFY(tab.until("__montage.following && __montage.broughtBack === 3", 10));
+
+        call({{"action", "stop"}});
+        QVERIFY(!controller->running());
+        r = call({{"action", "bring_back"}});
+        QVERIFY(r.value("isError").toBool());  // (no review running)
+        QTRY_VERIFY_WITH_TIMEOUT(!reviewers->isVisibleTo(dlg), 5000);
+        dlg->close();
+        RemoteReviewController::saveSettings(before, RemoteReviewController::loadOptions());
+    }
+
     void referenceOutputFollowsProgram() {
         loadDemo();
         // The test device stands in for a DeckLink card or NDI.
@@ -36867,6 +37925,7 @@ print("added " + ui["name"])
         QVERIFY(videoAt->isVisibleTo(dlg) && dlg->findChild<QCheckBox*>("outputCaptions")->isEnabled());
         QVERIFY(dlg->findChild<QCheckBox*>("outputNmos")->isVisibleTo(dlg));
         QVERIFY(dlg->findChild<QCheckBox*>("outputSt2110Redundant")->isVisibleTo(dlg));
+        QVERIFY(dlg->findChild<QCheckBox*>("outputSt2110Narrow")->isVisibleTo(dlg) && dlg->findChild<QCheckBox*>("outputSt2110KernelBypass")->isVisibleTo(dlg));
         backend->setCurrentIndex(backend->findData(QStringLiteral("DeckLink")));
         QVERIFY(!videoAt->isVisibleTo(dlg) && !dlg->findChild<QCheckBox*>("outputNmos")->isVisibleTo(dlg));
         dlg->close();
@@ -36938,6 +37997,21 @@ print("added " + ui["name"])
         r = call({{"action", "status"}});
         QVERIFY(r.value("structuredContent").toObject().value("sdp").toObject().value("audio").toString().contains("L24/48000/"));
         QVERIFY(!ReferenceOutputController::loadSt2110().aes3);
+        // ST 2110-21's narrow sender, its SDP saying so, and kernel bypass asked for: where the system
+        // does not allow it (or on the loopback), the output still starts through the system's sockets. Kept in the
+        // settings, then wide again.
+        r = call({{"action", "start"}, {"st2110", QJsonObject{{"narrow", true}, {"kernel_bypass", true}}}});
+        QVERIFY2(!r.value("isError").toBool(), QJsonDocument(r).toJson().constData());
+        r = call({{"action", "status"}});
+        QVERIFY2(r.value("structuredContent").toObject().value("sdp").toObject().value("video").toString().contains("TP=2110TPN"),
+                 QJsonDocument(r).toJson().constData());
+        QVERIFY(controller->running() && controller->nmosNode());
+        QVERIFY(ReferenceOutputController::loadSt2110().narrow && ReferenceOutputController::loadSt2110().kernelBypass);
+        r = call({{"action", "start"}, {"st2110", QJsonObject{{"narrow", false}, {"kernel_bypass", false}}}});
+        QVERIFY2(!r.value("isError").toBool(), QJsonDocument(r).toJson().constData());
+        r = call({{"action", "status"}});
+        QVERIFY(r.value("structuredContent").toObject().value("sdp").toObject().value("video").toString().contains("TP=2110TPW"));
+        QVERIFY(!ReferenceOutputController::loadSt2110().narrow && !ReferenceOutputController::loadSt2110().kernelBypass);
         r = call({{"action", "start"}, {"st2110", QJsonObject{{"video", "not an address"}}}});
         QVERIFY(r.value("isError").toBool());
         call({{"action", "stop"}});

@@ -94,18 +94,20 @@ void htj2kPictureCoding(uint8_t out[16]) {
     std::memcpy(out, ul, 16);
 }
 
-bool j2kReversible(const uint8_t* d, size_t n) {
-    // (the main header's markers up to the first tile: COD's SPcod transform byte, 1 for the 5-3 wavelet)
-    if (n < 4 || d[0] != 0xff || d[1] != 0x4f) return false;
+int j2kWavelet(const uint8_t* d, size_t n) {
+    // (the main header's markers up to the first tile: COD's SPcod transform byte, 1 for the 5-3 wavelet, 0 for the 9-7)
+    if (!d || n < 4 || d[0] != 0xff || d[1] != 0x4f) return -1;
     for (size_t i = 2; i + 4 <= n;) {
-        if (d[i] != 0xff || d[i + 1] == 0x90 || d[i + 1] == 0x93) return false;
+        if (d[i] != 0xff || d[i + 1] == 0x90 || d[i + 1] == 0x93) return -1;
         const size_t len = size_t(d[i + 2]) << 8 | d[i + 3];
-        if (len < 2 || i + 2 + len > n) return false;
-        if (d[i + 1] == 0x52) return len >= 12 && d[i + 4 + 9] == 1;
+        if (len < 2 || i + 2 + len > n) return -1;
+        if (d[i + 1] == 0x52) return len >= 12 && d[i + 4 + 9] <= 1 ? int(d[i + 4 + 9]) : -1;
         i += 2 + len;
     }
-    return false;
+    return -1;
 }
+
+bool j2kReversible(const uint8_t* d, size_t n) { return j2kWavelet(d, n) == 1; }
 
 #ifdef MONTAGE_WITH_OPENEXR
 namespace {
@@ -158,7 +160,7 @@ void htj2kOnce(const uint16_t* rgb, int width, int height, int bits, bool revers
 #endif
 
 bool encodeHtj2k(const uint16_t* rgb, int width, int height, int bits, std::vector<uint8_t>& out, std::string* error, size_t maxBytes,
-                 float* qstep) {
+                 float* qstep, int* passes) {
 #ifdef MONTAGE_WITH_OPENEXR
     if (!rgb || width <= 0 || height <= 0 || bits < 8 || bits > 16) {
         if (error) *error = "Nothing to encode";
@@ -166,9 +168,14 @@ bool encodeHtj2k(const uint16_t* rgb, int width, int height, int bits, std::vect
     }
     static std::once_flag quiet;
     std::call_once(quiet, [] { ojph::set_message_level(ojph::OJPH_MSG_LEVEL::OJPH_MSG_ERROR); });
+    if (passes) *passes = 0;
+    auto once = [&](bool reversible, float q, std::vector<uint8_t>& cs) {
+        htj2kOnce(rgb, width, height, bits, reversible, q, cs);
+        if (passes) ++*passes;
+    };
     try {
         if (!maxBytes) {
-            htj2kOnce(rgb, width, height, bits, true, 0, out);
+            once(true, 0, out);
             return true;
         }
         // Rate control: the step searched for on the size it gives (roughly a power of the step), by the secant through
@@ -181,7 +188,7 @@ bool encodeHtj2k(const uint16_t* rgb, int width, int height, int bits, std::vect
         double overSize = 0, underSize = 0;
         std::vector<uint8_t> cs, best;
         for (int tries = 0; tries < 24; ++tries) {
-            htj2kOnce(rgb, width, height, bits, false, q, cs);
+            once(false, q, cs);
             const double size = double(cs.size());
             if (size <= cap) {
                 if (best.empty() || cs.size() > best.size()) {
@@ -202,13 +209,15 @@ bool encodeHtj2k(const uint16_t* rgb, int width, int height, int bits, std::vect
                 // (no bracket yet: as if the size went as the step's inverse, at most 16 times either way)
                 next = float(double(q) * std::clamp(size / target, 1.0 / 16, 16.0));
             }
+            const float tried = q;
             q = std::clamp(next, kFinest, kCoarsest);
             if (over > 0 && under > 0 && under / over < 1.0001f) break;  // (the bracket closed on a step)
+            if (q == tried) break;  // (held at a limit: the same step again would give the same size)
         }
         if (best.empty()) {
             // (too detailed even for the coarsest step tried: coarser until it fits)
-            for (q = std::max(q, over); best.empty() && q < 64.0f; q *= 2) {
-                htj2kOnce(rgb, width, height, bits, false, q, cs);
+            for (q = std::max(q, over) == over ? over * 2 : std::max(q, over); best.empty() && q < 64.0f; q *= 2) {
+                once(false, q, cs);
                 if (cs.size() <= maxBytes) best.swap(cs);
             }
             if (best.empty()) throw std::runtime_error("the picture does not fit in the bit rate");
@@ -221,7 +230,7 @@ bool encodeHtj2k(const uint16_t* rgb, int width, int height, int bits, std::vect
         return false;
     }
 #else
-    (void)rgb, (void)width, (void)height, (void)bits, (void)out, (void)maxBytes, (void)qstep;
+    (void)rgb, (void)width, (void)height, (void)bits, (void)out, (void)maxBytes, (void)qstep, (void)passes;
     if (error) *error = "This build has no HTJ2K encoder (OpenJPH comes with OpenEXR)";
     return false;
 #endif

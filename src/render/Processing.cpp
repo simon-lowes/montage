@@ -1925,7 +1925,9 @@ bool gyroLensSource(const GyroPlan& plan, const GyroCorrection& c, double qx, do
     sx = f * u, sy = f * v;
     for (int it = 0; plan.readout > 0 && it < 2; ++it) {
         // Found on a row read earlier or later: where the camera pointed then.
-        const int row = std::clamp(int(std::floor(sy * W + H / 2)), 0, int(H) - 1);
+        // (clamped before it is made a whole number: a lens's coefficients from the file can put it far off)
+        const double at = std::floor(sy * W + H / 2);
+        const int row = std::isfinite(at) ? int(std::clamp(at, 0.0, double(H) - 1)) : 0;
         const std::array<double, 9>& m = turnAt(row);
         const double mx = m[0] * cx + m[1] * cy + m[2] * cz, my = m[3] * cx + m[4] * cy + m[5] * cz, mz = m[6] * cx + m[7] * cy + m[8] * cz;
         if (!gyroProject(lens, mx, my, mz, u, v)) return false;
@@ -1993,7 +1995,8 @@ bool gyroStabilize(const Effect& e, FrameTime t, Image& img, double sourceSecond
                 if (lens) ok = gyroLensSource(*plan, c, qx, qy, W, H, [&](int row) -> const std::array<double, 9>& { return turns[size_t(row)]; }, sx, sy);
                 for (int it = 0; ok && !lens && readout > 0 && it < 2; ++it) {
                     // Found on a row read earlier or later: where the camera pointed then.
-                    const int row = std::clamp(int(std::floor(sy * W + H / 2)), 0, img.height - 1);
+                    const double at = std::floor(sy * W + H / 2);
+                    const int row = std::isfinite(at) ? int(std::clamp(at, 0.0, double(img.height - 1))) : 0;
                     const auto& m = turns[size_t(row)];
                     const double mx = m[0] * cx + m[1] * cy + m[2] * cz, my = m[3] * cx + m[4] * cy + m[5] * cz, mz = m[6] * cx + m[7] * cy + m[8] * cz;
                     ok = mz > 1e-6;

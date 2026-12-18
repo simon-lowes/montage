@@ -650,6 +650,7 @@ QJsonObject trackToJson(const Track& t) {
     }
     if (!t.lanesShown) o["lanesShown"] = false;
     if (t.group) o["group"] = double(t.group);
+    if (t.outOfGroup) o["outOfGroup"] = true;
     if (!t.color.empty()) o["color"] = qs(t.color);
     if (t.colorClips) o["colorClips"] = true;
     if (!t.groupSwitches.empty()) {
@@ -774,6 +775,7 @@ Track trackFromJson(const QJsonObject& o, TrackKind kind) {
     }
     t.lanesShown = o.value("lanesShown").toBool(true);
     t.group = Id(i64(o.value("group")));
+    t.outOfGroup = !t.group && o.value("outOfGroup").toBool(false);
     t.color = normalizeTrackColor(ss(o.value("color")));
     t.colorClips = o.value("colorClips").toBool(false);
     {

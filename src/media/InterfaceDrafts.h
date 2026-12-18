@@ -3,7 +3,13 @@
 //
 // Each text with no translation yet gets one, still marked unfinished so Qt Linguist lists it for review; finished
 // translations are left as they are. A draft is kept only when it keeps every placeholder (%1, %L2, %n), and the
-// keyboard mnemonic (&File) is put back on its first letter. Rich text and plural forms are left to the translator.
+// keyboard mnemonic (&File) is put back on its first letter. Rich text is translated a run of words at a time, its tags
+// kept as they are; a plural ("%n clip(s)") gets the plural's draft in each of the language's forms, for the translator
+// to put right.
+//
+// Then Qt Linguist's own checks of each translated text (accelerators, surrounding whitespace, ending punctuation,
+// place markers), what of a draft can be put right mechanically, and a review sheet: a spreadsheet (CSV) a speaker of
+// the language corrects, approves or comments on, applied back to the .ts file.
 #pragma once
 
 #include <functional>
@@ -17,7 +23,7 @@ struct InterfaceDraftStats {
     int finished = 0;   // translated and checked
     int drafted = 0;    // drafts added now
     int existing = 0;   // drafts there before
-    int skipped = 0;    // left untranslated (rich text, plural forms, a draft that lost a placeholder)
+    int skipped = 0;    // left untranslated (a draft that lost a placeholder or came out garbled)
 };
 
 // Fills the untranslated texts of a .ts file's XML with drafts from `translate` (texts in, translations out, in order;
@@ -27,6 +33,47 @@ bool draftInterfaceTranslation(const std::string& ts, const std::function<bool(c
 
 // How far a .ts file is translated.
 InterfaceDraftStats interfaceTranslationStatus(const std::string& ts);
+
+// One translated text that fails one of Qt Linguist's checks (its Validation menu): no accelerator where the source has
+// one or one the source has not, other whitespace before or after the text, other punctuation at its end (a language's
+// own full stop, question mark and colon count as the source's: "。", "؟", "："), or other place markers (%1, %L2).
+struct InterfaceIssue {
+    std::string context, source, translation;
+    int form = -1;          // a plural's form, from 0; -1 for a text without plural forms
+    bool finished = false;  // (a draft otherwise)
+    std::string problem;    // in Qt Linguist's words
+};
+std::vector<InterfaceIssue> checkInterfaceTranslation(const std::string& ts);
+
+// Puts right what can be put right in the drafts (never a finished translation): the source's whitespace around the
+// text, its ending punctuation in the language's own form, the accelerator on the first letter or a superfluous one
+// taken off. A draft without the source's place markers is taken out, so the text stays in English until translated.
+struct InterfaceRepairStats {
+    int repaired = 0;  // drafts put right
+    int cleared = 0;   // drafts taken out
+};
+bool repairInterfaceDrafts(const std::string& ts, std::string& out, InterfaceRepairStats* stats = nullptr, std::string* error = nullptr);
+
+// A review sheet for a speaker of the language (CSV, UTF-8; one row a text, or a plural's form): Context, Source,
+// Form, Translation, Status (draft, untranslated or finished), Correction, Approved, Note. The texts still unfinished,
+// or `all` of them.
+std::string interfaceReviewSheet(const std::string& ts, bool all = false);
+
+// Applies a filled-in review sheet to the .ts file: a text whose every form is approved ("yes", "x", "ok") or corrected
+// is marked finished with that translation; one approved "no" loses its draft; a note becomes the text's translator
+// comment, which Qt Linguist shows. A correction is kept only when it passes Qt Linguist's checks (the source's
+// whitespace and an accelerator are put back first); one that fails, or a row whose text is no longer in the file, is
+// listed in `rejected` and changes nothing.
+struct InterfaceReviewStats {
+    int rows = 0;       // rows read
+    int finished = 0;   // texts marked finished
+    int corrected = 0;  // texts given a reviewer's translation
+    int cleared = 0;    // drafts taken out
+    int notes = 0;      // translator comments written
+    std::vector<std::string> rejected;
+};
+bool applyInterfaceReview(const std::string& ts, const std::string& sheet, std::string& out, InterfaceReviewStats* stats = nullptr,
+                          std::string* error = nullptr);
 
 // Whether a model's draft of `source` is garbled, so it is not kept: an "<unk>" for a word it had no piece for,
 // backslashes or plus signs the source has not (written for words it could not place), or, in a language not written in

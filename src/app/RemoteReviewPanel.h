@@ -28,6 +28,7 @@ class QLineEdit;
 class QPushButton;
 class QSpinBox;
 class QTimer;
+class QTreeWidget;
 
 namespace montage {
 
@@ -60,6 +61,9 @@ public:
     bool browser() const { return output::isBrowserAddress(settings_.address); }
     // Where reviewers in a browser point now (0..1 of the picture).
     std::vector<output::ReviewPointer> pointers() const;
+    // Brings a reviewer in a browser who holds a frame (or whose page is hidden) back to the live picture (their id
+    // in the backend's stats; "" every one). How many were told.
+    int bringBack(const QString& viewer = {});
     // Those pointers over the Program monitor's picture (`picture` its rectangle in the monitor).
     void paintOverlay(QPainter& p, const QRectF& picture) const;
     std::shared_ptr<output::Scheduler> scheduler() const { return scheduler_; }
@@ -111,6 +115,7 @@ public:
 private:
     void refresh();
     void viewersChanged();
+    void showReviewers();
     RemoteReviewController* controller_;
     QComboBox* viewers_;
     QLineEdit* address_;
@@ -144,6 +149,8 @@ private:
     QString srtAddress_, browserAddress_;
     QLabel* howTo_;
     QLabel* status_;
+    QTreeWidget* reviewers_;   // a browser review's viewers, following or not, each with a button to bring them back
+    QPushButton* bringBack_;   // every viewer not following brought back at once
     QPushButton* start_;
     QTimer* timer_;
 };

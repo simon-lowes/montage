@@ -5,9 +5,11 @@
 #include <QComboBox>
 #include <QCoreApplication>
 #include <QDir>
+#include <QEventLoop>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFormLayout>
+#include <QFutureWatcher>
 #include <QHBoxLayout>
 #include <QJsonArray>
 #include <QLabel>
@@ -17,6 +19,8 @@
 #include <QSettings>
 #include <QStandardPaths>
 #include <QVBoxLayout>
+#include <QtConcurrent>
+#include <utility>
 
 #include "EditorState.h"
 #include "Settings.h"
@@ -108,8 +112,25 @@ QString TetherDialog::statusText() const { return status_->text(); }
 QImage TetherDialog::liveFrame() const { return session_ ? session_->liveFrame() : QImage(); }
 
 bool TetherDialog::detect() {
-    std::string err;
-    const auto cameras = detectTetherCameras(program_->text().toStdString(), &err);
+    if (detecting_) return false;
+    detecting_ = true;
+    detect_->setEnabled(false);
+    status_->setText(tr("Looking for cameras…"));
+    QPointer<TetherDialog> self(this);
+    const std::string program = program_->text().toStdString();
+    QFutureWatcher<std::pair<std::vector<TetherCamera>, std::string>> watcher;
+    QEventLoop wait;
+    connect(&watcher, &QFutureWatcherBase::finished, &wait, &QEventLoop::quit);
+    watcher.setFuture(QtConcurrent::run([program] {
+        std::string err;
+        std::vector<TetherCamera> found = detectTetherCameras(program, &err);
+        return std::make_pair(std::move(found), std::move(err));
+    }));
+    if (!watcher.isFinished()) wait.exec();
+    if (!self) return false;  // (closed for good meanwhile)
+    detecting_ = false;
+    const auto [cameras, err] = watcher.result();
+    refresh();
     const QString chosen = camera_->currentData().toString();
     camera_->clear();
     camera_->addItem(tr("The first camera found"), QString());
@@ -129,7 +150,7 @@ bool TetherDialog::start() {
     TetherSettings s;
     s.program = program_->text().trimmed().toStdString();
     s.port = camera_->currentData().toString().toStdString();
-    s.folder = QDir::cleanPath(folder_->text().trimmed()).toStdString();
+    s.folder = QDir::cleanPath((overLink_ && !linkFolder_.isEmpty() ? linkFolder_ : folder_->text()).trimmed()).toStdString();
     s.liveView = live_->isChecked();
     if (s.program.empty()) s.program = "gphoto2";
     binName_ = bin_->text().trimmed();
@@ -229,6 +250,7 @@ void TetherDialog::refresh() {
     for (QWidget* w : {static_cast<QWidget*>(program_), static_cast<QWidget*>(folder_), static_cast<QWidget*>(bin_),
                        static_cast<QWidget*>(camera_), static_cast<QWidget*>(detect_)})
         w->setEnabled(!on);
+    detect_->setEnabled(!on && !detecting_);
     count_->setText(tr("%n shot(s)", nullptr, shots_));
 }
 
@@ -260,7 +282,8 @@ QString TetherDialog::runTool(const QJsonObject& args, QJsonObject& structured, 
         return statusText();
     }
     if (action == QLatin1String("start")) {
-        if (args.contains("folder")) setFolder(args.value("folder").toString());
+        // (its folder for this session only: the person's own stays in the dialog, and is what a Start there uses)
+        linkFolder_ = args.contains("folder") ? args.value("folder").toString() : QString();
         if (args.contains("bin")) setBin(args.value("bin").toString());
         if (args.contains("live_view")) live_->setChecked(args.value("live_view").toBool());
         if (args.contains("port")) {
@@ -275,6 +298,7 @@ QString TetherDialog::runTool(const QJsonObject& args, QJsonObject& structured, 
         overLink_ = true;
         isError = !start();
         overLink_ = false;
+        linkFolder_.clear();
         return statusText();
     }
     if (action == QLatin1String("capture")) {

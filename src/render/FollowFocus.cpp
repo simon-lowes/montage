@@ -5,6 +5,7 @@
 #include <cmath>
 #include <vector>
 
+#include "core/Interpretation.h"
 #include "core/ObjectMask.h"
 #include "media/FaceTracks.h"
 #include "media/Tracking.h"
@@ -96,25 +97,57 @@ bool clipMediaRange(const Project& p, const Sequence& seq, const Clip& c, std::s
     return true;
 }
 
+namespace {
+
+// What is analysed for the clip's depth: the file (the whole sphere, for a view reframed from 360°: each view is its
+// part of it), and the right eye's picture too for stereo footage (analysed on its own, as the eyes differ), over the
+// media seconds the clip shows.
+bool clipDepthFiles(const Project& p, const Sequence& seq, const Clip& c, std::vector<std::string>& paths, double& from, double& to) {
+    const MediaItem* m = c.isGenerator() ? nullptr : p.findMedia(c.mediaId);
+    if (!m || m->kind != MediaKind::Video || !m->hasVideo || c.duration <= 0 || !c.layer.empty()) return false;
+    const double frameSeconds = m->fps.valid() ? 1.0 / m->fps.toDouble() : 1.0 / 30;
+    from = 1e300, to = -1e300;
+    for (FrameTime i = 0; i < c.duration; ++i) {
+        const double t = std::clamp(c.sourceFrameAt(c.start + i) / seq.fpsValue(), 0.0, std::max(0.0, m->duration - frameSeconds * 0.5));
+        from = std::min(from, t), to = std::max(to, t);
+    }
+    paths = {m->path};
+    if (!m->stereo.empty()) paths.push_back(eyePath(m->path, 1));
+    return true;
+}
+
+}  // namespace
+
 bool analyzeClipDepth(const Project& p, const Sequence& seq, const Clip& c, int size, const std::function<bool(double)>& progress,
                       std::string* error) {
-    std::string path;
+    std::vector<std::string> paths;
     double from, to;
-    if (!clipMediaRange(p, seq, c, path, from, to)) {
+    if (!clipDepthFiles(p, seq, c, paths, from, to)) {
         if (error) *error = "Steady depth is for video clips";
         return false;
     }
-    return analyzeVideoDepth(path, from, to, size, progress, error);
+    for (size_t i = 0; i < paths.size(); ++i) {
+        const double share = 1.0 / double(paths.size()), at = double(i) * share;
+        const std::function<bool(double)> part = progress ? std::function<bool(double)>([&](double f) { return progress(at + f * share); })
+                                                          : std::function<bool(double)>();
+        if (!analyzeVideoDepth(paths[i], from, to, size, part, error)) return false;
+    }
+    return true;
 }
 
 bool clipDepthAnalysed(const Project& p, const Sequence& seq, const Clip& c) {
-    std::string path;
-    double from, to, a, b, step;
-    if (!clipMediaRange(p, seq, c, path, from, to) || !analysedDepthRange(path, a, b, &step)) return false;
+    std::vector<std::string> paths;
+    double from, to;
+    if (!clipDepthFiles(p, seq, c, paths, from, to)) return false;
     const MediaItem* m = p.findMedia(c.mediaId);
     const double frameSeconds = m && m->fps.valid() ? 1.0 / m->fps.toDouble() : 1.0 / 30;
-    // (analysed every few frames above 30 a second: the last analysed frame can be up to a step before the clip's last)
-    return a <= from + frameSeconds * 0.5 && b >= to - std::max(step, frameSeconds) + 1e-6;
+    for (const std::string& path : paths) {
+        double a, b, step;
+        if (!analysedDepthRange(path, a, b, &step)) return false;
+        // (analysed every few frames above 30 a second: the last analysed frame can be up to a step before the clip's last)
+        if (!(a <= from + frameSeconds * 0.5 && b >= to - std::max(step, frameSeconds) + 1e-6)) return false;
+    }
+    return true;
 }
 
 bool followFocus(const Project& p, const Sequence& seq, const Clip& c, const Effect& e, const FollowFocusSettings& s, Param& focus,
@@ -150,7 +183,7 @@ bool followFocus(const Project& p, const Sequence& seq, const Clip& c, const Eff
     };
     if (!clipDepthAnalysed(p, seq, c)) {
         if (!videoDepthAvailable() || !videoDepthModel().installed()) return fail("Follow Focus needs the video depth model");
-        if (!analyzeVideoDepth(m->path, first, last, s.size, stage(0, 0.6), error)) return false;
+        if (!analyzeClipDepth(p, seq, c, s.size, stage(0, 0.6), error)) return false;
     }
     const double at = mediaTime(s.at);
     std::vector<double> target(times.size(), -1);

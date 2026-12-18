@@ -714,6 +714,8 @@ AudioBufferPtr processField(const AudioBufferPtr& source, const std::vector<Effe
     return out;
 }
 
+std::atomic<size_t> gAzimuthBudgetForTesting{0}, gAzimuthReadForTesting{0};
+
 // Azimuth on every channel of a file of more than two (a four- or eight-track tape): the file's own tracks lined up
 // (audio/TapeRepair.h correctAzimuth), then mixed as the clip plays them. The clip's mix (`mix`: the file's stereo
 // mix, or the channels it picks) is found to be the tracks weighted (least squares over them, which holds to rounding
@@ -725,17 +727,27 @@ AudioBufferPtr alignedTracks(const std::string& key, const AudioBufferPtr& mix, 
     std::vector<std::vector<float>> tracks;
     int total = 0;
     // (every track of the file is held while it is lined up: past a budget, 2^29 samples (2 GB) in all, or where
-    // memory runs out, the effect is left to work on the mix, as it does on a stereo file, rather than end Montage)
-    constexpr size_t kBudget = size_t(1) << 29;
+    // memory runs out, the effect is left to work on the mix, as it does on a stereo file, rather than end Montage;
+    // the file is read no further then)
+    const size_t kBudget = gAzimuthBudgetForTesting.load() ? gAzimuthBudgetForTesting.load() : size_t(1) << 29;
     size_t held = 0;
     bool tooBig = false;
     bool read = false;
+    std::atomic<bool> stop{false};  // (too big, or the work cancelled)
+    gAzimuthReadForTesting = 0;
     try {
         read = decodeSourceChannels(
             file, mix->sampleRate, 1e12,
             [&](int channel, int count, const float* samples, size_t frames) {
-                if (tooBig || (held += frames * size_t(std::max(0, count))) > kBudget) {
+                gAzimuthReadForTesting += frames * size_t(std::max(0, count));
+                if (stop) return;
+                if (cancel && cancel->load()) {
+                    stop = true;
+                    return;
+                }
+                if ((held += frames * size_t(std::max(0, count))) > kBudget) {
                     tooBig = true;
+                    stop = true;
                     return;
                 }
                 if (channel + count > int(tracks.size())) tracks.resize(size_t(channel + count));
@@ -744,10 +756,11 @@ AudioBufferPtr alignedTracks(const std::string& key, const AudioBufferPtr& mix, 
                     for (size_t i = 0; i < frames; ++i) t.push_back(samples[i * size_t(count) + size_t(c)]);
                 }
             },
-            &total, nullptr, cancel);
+            &total, nullptr, &stop);
     } catch (const std::bad_alloc&) {
         tooBig = true;
     }
+    if (cancel && cancel->load()) return nullptr;
     if (tooBig) {
         std::fprintf(stderr, "Azimuth on every channel: %s is too large to hold its tracks; worked on the mix instead\n", file.c_str());
         return nullptr;
@@ -852,6 +865,9 @@ void retryCleanupsMissingModels() {
     std::lock_guard lock(gCacheMutex);
     std::erase_if(gCache, [](const auto& kv) { return kv.second->done && kv.second->modelMissing; });
 }
+
+void setAzimuthTrackBudgetForTesting(size_t samples) { gAzimuthBudgetForTesting = samples; }
+size_t azimuthSamplesReadForTesting() { return gAzimuthReadForTesting.load(); }
 
 AudioBufferPtr cleanedAudio(const std::string& path, const AudioBufferPtr& source, const std::vector<const Effect*>& effects,
                             bool blocking, bool keep) {

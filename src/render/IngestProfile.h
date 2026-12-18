@@ -78,6 +78,9 @@ struct IngestCheck {
 };
 
 IngestCheck checkIngest(const std::string& path, const IngestProfile& profile);
+// What is wrong with `after` played straight on from `before` (empty: nothing): its first picture waiting longer than
+// `before` leaves it, so the buffer runs dry at the join.
+std::string ingestJoinProblem(const IngestCheck& before, const IngestCheck& after);
 
 // The video of `files` one after another as a single elementary stream (MPEG-2 video, H.264 or HEVC in Annex B), as
 // a playout server joining them would decode it: for checks of the joins. MPEG-2 pictures are joined as they are (each

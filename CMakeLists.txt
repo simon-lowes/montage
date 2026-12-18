@@ -48,6 +48,8 @@ option(MONTAGE_WITH_OPENSSL "Encrypted DCPs, signed compositions and KDMs, when 
 option(MONTAGE_WITH_OPENEXR "Multi-layer OpenEXR, Cryptomatte and HTJ2K (OpenEXR with Imath and OpenJPH, BSD, fetched at configure time)" ON)
 option(MONTAGE_WITH_SPATIAL_VIDEO "Spatial video out: MV-HEVC through x265's multiview encoder (x265 4.2, GPL-2.0-or-later, downloaded and built with Montage)" ON)
 option(MONTAGE_WITH_OMT "Open Media Transport in and out (libvmx, its VMX codec, MIT, fetched at configure time)" ON)
+option(MONTAGE_WITH_MXL "The program out as MXL flows (the Media eXchange Layer, Apache-2.0), when scripts/build-mxl.sh has built it (MXL_ROOT or /opt/mxl)" ON)
+set(MXL_ROOT "" CACHE PATH "Where MXL is installed (scripts/build-mxl.sh <prefix>), for MONTAGE_WITH_MXL")
 option(MONTAGE_WITH_WEBRTC "Live review in any web browser over WebRTC (libdatachannel, MPL-2.0, with libjuice, usrsctp, libSRTP, Plog and nlohmann/json, fetched at configure time), when OpenSSL 3 is installed" ON)
 option(MONTAGE_WITH_BMX "Broadcast MXF by the book: AS-11, RDD 9 and ST 436 ancillary data (the EBU's bmx with libMXF, BSD, fetched at configure time)" ON)
 option(MONTAGE_WITH_AV2 "AV2 in and out: dav2d (VideoLAN, BSD-2-Clause) reads it and AVM (the AV2 reference encoder, BSD-3-Clause-Clear with the AOM patent licence) writes it, when both are installed (AV2_ROOT, as scripts/build-av2.sh builds them, or pkg-config); off: both licences are flagged and packages leave AV2 out" OFF)
@@ -666,29 +668,37 @@ if(MONTAGE_WITH_VMAF)
     hdr_vmaf_v1.1.8_3d0h_2160 6e1bb29ade13e1cad05e1d13fed2ad76fc8e3d3621bd5e02ab23e5c98c0afffd
     hdr_vmaf_v1.1.8_5d0h f2ca19c167c31c7e6b9d567770ee151a727757e601bcb954c2228c33768d6af8
     hdr_vmaf_v1.1.8_1d5h_2160 53d36d3173012efa6eb65ada92aa3967d3caceee68d088275b2a51a320948510)
+  # Each checked by its hash whether fetched now or there from before; without a network, taken from libvmaf's own
+  # sources when they have them (a local libvmaf new enough). Where one cannot be had, the build goes on without
+  # carrying them, and HDR scores take the models from the VMAF models folder, as before they were carried.
+  include(${CMAKE_SOURCE_DIR}/cmake/FetchVerified.cmake)
   list(LENGTH MONTAGE_VMAF_HDR_MODELS MONTAGE_VMAF_HDR_COUNT)
   math(EXPR MONTAGE_VMAF_HDR_LAST "${MONTAGE_VMAF_HDR_COUNT} - 1")
+  set(MONTAGE_VMAF_HDR_CARRIED ON)
+  set(MONTAGE_VMAF_HDR_SOURCES "")
   foreach(i RANGE 0 ${MONTAGE_VMAF_HDR_LAST} 2)
     math(EXPR j "${i} + 1")
     list(GET MONTAGE_VMAF_HDR_MODELS ${i} name)
     list(GET MONTAGE_VMAF_HDR_MODELS ${j} hash)
     set(json ${MONTAGE_VMAF_GEN}/hdr/${name}.json)
-    if(NOT EXISTS ${json})
-      file(DOWNLOAD https://raw.githubusercontent.com/Netflix/vmaf/${MONTAGE_VMAF_HDR_COMMIT}/model/hdr_vmaf_v1.1.8/${name}.json
-           ${json} EXPECTED_HASH SHA256=${hash} STATUS status)
-      list(GET status 0 code)
-      if(NOT code EQUAL 0)
-        file(REMOVE ${json})
-        message(FATAL_ERROR "Cannot fetch the VMAF model ${name}: ${status}")
-      endif()
+    montage_fetch_verified(https://raw.githubusercontent.com/Netflix/vmaf/${MONTAGE_VMAF_HDR_COMMIT}/model/hdr_vmaf_v1.1.8/${name}.json
+                           ${json} ${hash} ${vmaf_SOURCE_DIR}/model/hdr_vmaf_v1.1.8/${name}.json got why)
+    if(NOT got)
+      message(WARNING "The VMAF model ${name} could not be fetched (${why}): the HDR models are not carried, and HDR "
+                      "VMAF scores need them in the VMAF models folder")
+      set(MONTAGE_VMAF_HDR_CARRIED OFF)
+      break()
     endif()
     set(out ${MONTAGE_VMAF_GEN}/${name}.json.c)
     add_custom_command(OUTPUT ${out}
       COMMAND ${CMAKE_COMMAND} -DIN=${json} -DOUT=${out} -P ${CMAKE_SOURCE_DIR}/third_party/libvmaf/embed-model.cmake
       DEPENDS ${json} ${CMAKE_SOURCE_DIR}/third_party/libvmaf/embed-model.cmake
       COMMENT "Embedding VMAF model ${name}" VERBATIM)
-    list(APPEND MONTAGE_VMAF_MODEL_SOURCES ${out})
+    list(APPEND MONTAGE_VMAF_HDR_SOURCES ${out})
   endforeach()
+  if(MONTAGE_VMAF_HDR_CARRIED)
+    list(APPEND MONTAGE_VMAF_MODEL_SOURCES ${MONTAGE_VMAF_HDR_SOURCES})
+  endif()
   file(READ ${vmaf_SOURCE_DIR}/libvmaf/include/libvmaf/version.h.in MONTAGE_VMAF_VERSION_H)
   string(REPLACE "@VMAF_API_VERSION_MAJOR@" 3 MONTAGE_VMAF_VERSION_H "${MONTAGE_VMAF_VERSION_H}")
   string(REPLACE "@VMAF_API_VERSION_MINOR@" 2 MONTAGE_VMAF_VERSION_H "${MONTAGE_VMAF_VERSION_H}")

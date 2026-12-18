@@ -10,6 +10,8 @@
 //   /montage/tool/<name> [json]         any agent tool on the open project (e.g. add_title '{"text":"Hi"}'), one undo step
 //   /montage/track/<n>/volume <dB>  /mute [0|1]  /solo [0|1]  /pan <-1..1>   (audio track n, from 1)
 //   /montage/master/volume <dB>
+//   /adm/obj/<n>/azim, /elev, /dist, /aed, /x, /y, /z, /xy, /xyz, /gain, /mute   (ADM-OSC, control/AdmOsc.h: audio
+//                                       object n, the n-th audio track made an object, moved as its panner would be)
 //
 // Feedback goes to the address messages came from, at the feedback port: /montage/state/playing, /timecode, /loop
 // (all again whenever the sender or port changes), tools' answers as /montage/reply/<tool> to whoever asked, and
@@ -82,6 +84,7 @@ private:
     void sendFeedback();  // what changed since last time (playing, timecode, loop)
     bool command(const QString& name, QString* error);
     bool runTool(const QString& name, const osc::Message& m, QString* error);
+    bool adm(const osc::Message& m, QString* error);  // ADM-OSC (control/AdmOsc.h): an object's position, gain or mute
 
     EditorState* state_;
     MixerPanel* mixer_;

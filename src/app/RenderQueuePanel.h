@@ -88,6 +88,7 @@ private:
     QTimer* farmTimer_;
     FarmHeartbeats beats_;  // (rendering jobs and nodes that stopped answering)
     QFutureWatcher<FarmView> reading_;
+    bool readAgain_ = false;  // a farm server read again once the read going ends
 };
 
 }  // namespace montage
