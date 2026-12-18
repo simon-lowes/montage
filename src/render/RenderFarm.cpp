@@ -301,6 +301,7 @@ void visitDcp(S& s, V& v) {
     v("inOut", s.inOut);
     v("threads", s.threads);
     v("stereo", s.stereo);
+    v("stereo4kOutsideDci", s.stereo4kOutsideDci);
     v("subtitles", s.subtitles);
     v("closedCaptions", s.closedCaptions);
     v("burnIn", s.burnIn);

@@ -14871,6 +14871,9 @@ private slots:
         QVERIFY(!r.value("structuredContent").toObject().value("ok").toBool());
         QVERIFY(call("montage_export_dcp", {{"project", dir_.filePath("dcp.montage")}, {"folder", dir_.filePath("mcp")}, {"container", "imax"}})
                     .value("isError").toBool());
+        // 4K stereoscopic outside DCI is asked for only with 3D at 4K.
+        r = call("montage_export_dcp", {{"project", dir_.filePath("dcp.montage")}, {"folder", dir_.filePath("mcp")}, {"stereo_4k_outside_dci", true}});
+        QVERIFY2(r.value("isError").toBool() && QJsonDocument(r).toJson().contains("goes with stereo and resolution 4k"), QJsonDocument(r).toJson().constData());
         // The dialog offers 4K, 3D (only for a stereoscopic sequence), the caption tracks and encryption.
         QVERIFY(state()->edit("Subtitles", [&](Project& p, Sequence& s) {
             CaptionTrack t;
@@ -23829,12 +23832,18 @@ const auto seq = [this] { return state()->sequence(); };
             auto* encrypt = dlg->findChild<QCheckBox*>("dcpEncrypt");
             auto* iab = dlg->findChild<QCheckBox*>("dcpImmersive");
             auto* fps = dlg->findChild<QComboBox*>("dcpRate");
-            if (!standard || !resolution || !stereo || !encrypt || !iab || !fps) return dlg->reject();
+            auto* stereo4k = dlg->findChild<QCheckBox*>("dcpStereo4k");
+            if (!standard || !resolution || !stereo || !encrypt || !iab || !fps || !stereo4k) return dlg->reject();
+            // (4K 3D is outside DCI: offered only at 4K with 3D ticked, and never ticked by itself)
+            const bool notAt2k = !stereo4k->isEnabled();
             resolution->setCurrentIndex(resolution->findData("4k"));
-            const bool fourKStereo = stereo->isEnabled() && stereo->isChecked();
+            const bool fourKStereo = stereo->isEnabled() && stereo->isChecked() && notAt2k && stereo4k->isEnabled() && !stereo4k->isChecked();
+            stereo->setChecked(false);
+            const bool notFlat = !stereo4k->isEnabled();
+            stereo->setChecked(true);
             standard->setCurrentIndex(standard->findData("interop"));
             auto* model = qobject_cast<QStandardItemModel*>(fps->model());
-            offered = fourKStereo && standard->count() == 2 && !encrypt->isEnabled() && !iab->isEnabled() && model &&
+            offered = fourKStereo && notFlat && standard->count() == 2 && !encrypt->isEnabled() && !iab->isEnabled() && model &&
                       !model->item(fps->findData(30))->isEnabled() && model->item(fps->findData(25))->isEnabled();
             standard->setCurrentIndex(standard->findData("smpte"));
             offered = offered && model->item(fps->findData(30))->isEnabled() && encrypt->isEnabled() == dcp::securityAvailable();

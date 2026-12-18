@@ -9621,12 +9621,24 @@ void MainWindow::exportDcpDialog() {
     resolution->addItem(tr("2K"), "2k");
     resolution->addItem(tr("4K (twice the size each way; Flat 3996 x 2160)"), "4k");
     form->addRow(tr("Resolution:"), resolution);
-    auto* stereo = new QCheckBox(tr("Stereoscopic 3D (both eyes, at 2K or 4K)"), &dlg);
+    auto* stereo = new QCheckBox(tr("Stereoscopic 3D (both eyes)"), &dlg);
     stereo->setObjectName(QStringLiteral("dcpStereo"));
     stereo->setEnabled(s->stereo3d);
     stereo->setChecked(s->stereo3d);
     if (!s->stereo3d) stereo->setToolTip(tr("The sequence is not stereoscopic (Sequence Settings)"));
     form->addRow(QString(), stereo);
+    // (DCI defines 3D at 2K: 4K 3D only when asked for plainly, never by default)
+    auto* stereo4k = new QCheckBox(tr("4K stereoscopic, outside DCI (many cinema servers refuse it)"), &dlg);
+    stereo4k->setObjectName(QStringLiteral("dcpStereo4k"));
+    stereo4k->setToolTip(tr("DCI defines stereoscopic DCPs at 2K. Ticked, a 4K 3D package is made anyway, each eye held to half the DCI rate."));
+    form->addRow(QString(), stereo4k);
+    auto updateStereo4k = [=] {
+        stereo4k->setEnabled(stereo->isEnabled() && stereo->isChecked() && resolution->currentData().toString() == QLatin1String("4k"));
+        if (!stereo4k->isEnabled()) stereo4k->setChecked(false);
+    };
+    connect(stereo, &QCheckBox::toggled, &dlg, updateStereo4k);
+    connect(resolution, &QComboBox::currentIndexChanged, &dlg, updateStereo4k);
+    updateStereo4k();
     // SMPTE, or the older Interop packaging some servers and festivals still ask for (24, 25 or 48 fps, unencrypted).
     auto* standard = new QComboBox(&dlg);
     standard->setObjectName(QStringLiteral("dcpStandard"));
@@ -9735,6 +9747,7 @@ void MainWindow::exportDcpDialog() {
     st.inOut = range->isChecked() && marked;
     st.resolution = resolution->currentData().toString().toStdString();
     st.stereo = stereo->isEnabled() && stereo->isChecked();
+    st.stereo4kOutsideDci = st.stereo && stereo4k->isEnabled() && stereo4k->isChecked();
     st.subtitles = Id(subtitles->currentData().toULongLong());
     st.closedCaptions = st.subtitles && subtitleKind->currentData().toString() == QLatin1String("closed");
     st.burnIn = st.subtitles && subtitleKind->currentData().toString() == QLatin1String("burn");

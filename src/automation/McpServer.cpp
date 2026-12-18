@@ -14227,7 +14227,7 @@ void McpServer::Impl::addTools() {
     add("montage_export_dcp", "Export a DCP",
         "Make a Digital Cinema Package of the active sequence for cinemas and festivals: SMPTE (Bv2.1), 2K or 4K JPEG 2000 "
         "pictures in DCI X'Y'Z' in the Flat, Scope or full container (the frame fitted on black), both eyes of a "
-        "stereoscopic sequence with `stereo` (2K or 4K), 24-bit 48 kHz sound in "
+        "stereoscopic sequence with `stereo` (2K, as DCI defines 3D; 4K only with `stereo_4k_outside_dci`), 24-bit 48 kHz sound in "
         "5.1 (7.1 DS from a 7.1 sequence; a stereo mix on left and right), a composition playlist, packing list with "
         "hashes and asset map, in a folder under `folder` named by the Digital Cinema Naming Convention. 23.976 plays at "
         "24. `subtitles` names a caption track to send as SMPTE subtitles (or closed captions, or burned in). `encrypt` "
@@ -14244,7 +14244,8 @@ void McpServer::Impl::addTools() {
             "issuer":{"type":"string"},"studio":{"type":"string"},"facility":{"type":"string"},
             "in_out":{"type":"boolean","default":false,"description":"Only In to Out"},
             "resolution":{"type":"string","enum":["2k","4k"],"default":"2k"},
-            "stereo":{"type":"boolean","default":false,"description":"Stereoscopic 3D: both eyes (the sequence must be stereoscopic; 2K or 4K)"},
+            "stereo":{"type":"boolean","default":false,"description":"Stereoscopic 3D: both eyes (the sequence must be stereoscopic; 2K)"},
+            "stereo_4k_outside_dci":{"type":"boolean","default":false,"description":"With stereo and resolution 4k: make 4K stereoscopic, outside DCI (which defines 3D at 2K; cinema servers commonly refuse it), each eye held to half the DCI rate"},
             "standard":{"type":"string","enum":["smpte","interop"],"default":"smpte","description":"SMPTE, or the older Interop packaging"},
             "subtitles":{"type":"string","description":"A caption track, by name or language, to go with it"},
             "subtitles_as":{"type":"string","enum":["subtitles","closed_captions","burn_in"],"default":"subtitles"},
@@ -14261,6 +14262,9 @@ void McpServer::Impl::addTools() {
             DcpSettings st;
             st.resolution = str(a, "resolution", "2k").toStdString();
             st.stereo = a.value("stereo").toBool();
+            st.stereo4kOutsideDci = a.value("stereo_4k_outside_dci").toBool();
+            if (st.stereo4kOutsideDci && !(st.stereo && st.resolution == "4k"))
+                throw ArgError{"stereo_4k_outside_dci goes with stereo and resolution 4k"};
             st.encrypt = a.value("encrypt").toBool();
             st.immersive = a.value("iab").toBool();
             st.standard = str(a, "standard", "smpte").toStdString();

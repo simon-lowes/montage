@@ -51,7 +51,10 @@ struct DcpSettings {
     int fps = 0;                      // 24, 25, 30 or 48; 0: the sequence's, to the nearest
     bool inOut = false;               // only In to Out
     int threads = 0;                  // JPEG 2000 encoders at once (0: one per processor core)
-    bool stereo = false;              // stereoscopic 3D: both eyes of a stereoscopic sequence (2K or 4K)
+    bool stereo = false;              // stereoscopic 3D: both eyes of a stereoscopic sequence (at 2K, as DCI defines it)
+    // 4K stereoscopic, outside DCI: DCI defines 3D at 2K only and cinema servers commonly refuse 4K 3D, so `stereo` at
+    // 4K is refused unless this is asked for too. Each eye is then held to half the DCI 250 Mbit/s (OpenJPEG only).
+    bool stereo4kOutsideDci = false;
     std::string standard = "smpte";   // "smpte", or "interop" (the older packaging: see above)
     Id subtitles = 0;                 // a caption track's id: its captions go with the picture (0: none)
     bool closedCaptions = false;      // as closed captions (for viewers' own devices) instead of subtitles on screen

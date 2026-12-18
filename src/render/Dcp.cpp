@@ -157,11 +157,18 @@ struct J2kEncoder {
         av_frame_free(&frame);
         avcodec_free_context(&ctx);
     }
+    // The bytes a codestream may take: a frame's share of 250 Mbit/s (the 48 fps share above 24), half of it for each eye.
+    size_t budget() const { return size_t((fps_ <= 24 ? 1302083 : 651041) / (stereo_ ? 2 : 1)); }
     bool open(int w, int h, int fps, bool stereo, std::string* error) {
         w_ = w, h_ = h, fps_ = fps, stereo_ = stereo;
         if (openJpegAvailable()) {
             direct = openjpeg = true;
             return true;
+        }
+        // (FFmpeg's encoder holds a 4K codestream only to the whole frame's share: both eyes would be twice the limit)
+        if (stereo && fourK()) {
+            if (error) *error = "4K stereoscopic pictures need OpenJPEG: FFmpeg's JPEG 2000 encoder cannot hold each eye to half the DCI rate";
+            return false;
         }
         const AVCodec* codec = avcodec_find_encoder_by_name("libopenjpeg");
         openjpeg = codec != nullptr;
@@ -220,8 +227,16 @@ struct J2kEncoder {
     bool encode(const std::vector<uint16_t>& xyz, int64_t index, std::vector<uint8_t>& out, std::string* error) {
         // The DCI 2K or 4K profile, each frame within 250 Mbit/s (the 48 fps limits for every rate above 24), a 3D
         // frame's two eyes within it together.
-        if (direct)
-            return encodeJpeg2000(xyz.data(), w_, h_, 12, fourK() ? 0x0004 : 0x0003, (fps_ <= 24 ? 1302083 : 651041) / (stereo_ ? 2 : 1), out, error);
+        if (direct) {
+            if (!encodeJpeg2000(xyz.data(), w_, h_, 12, fourK() ? 0x0004 : 0x0003, budget(), out, error)) return false;
+            // (4K 3D, outside DCI: each eye checked against its half of the DCI rate, not taken on trust)
+            if (stereo_ && fourK() && out.size() > budget()) {
+                if (error) *error = "An eye of frame " + std::to_string(index / 2) + " is " + std::to_string(out.size()) + " bytes, over its " +
+                                    std::to_string(budget()) + " (half the DCI 250 Mbit/s)";
+                return false;
+            }
+            return true;
+        }
         if (av_frame_make_writable(frame) < 0) return false;
         for (int y = 0; y < ctx->height; ++y) {
             auto* d = reinterpret_cast<uint8_t*>(frame->data[0] + ptrdiff_t(y) * frame->linesize[0]);
@@ -482,6 +497,9 @@ bool exportDcp(const Project& p, const Sequence& s, const DcpSettings& requested
     if (fourK && fps > 30) return fail("4K DCPs play at 24, 25 or 30 frames a second");
     const bool stereo = settings.stereo;
     if (stereo && !s.stereo3d) return fail("The sequence is not stereoscopic (Sequence Settings: Stereoscopic 3D)");
+    if (stereo && fourK && !settings.stereo4kOutsideDci)
+        return fail("3D DCPs are 2K: DCI defines stereoscopic pictures at 2K, and cinema servers commonly refuse 4K 3D. To make one "
+                    "anyway, ask for 4K stereoscopic, outside DCI");
     // Interop: the older packaging, at the rates its servers play, neither encrypted nor signed here.
     if (settings.standard.empty()) settings.standard = "smpte";
     if (settings.standard != "smpte" && settings.standard != "interop") return fail("The standard is smpte or interop");

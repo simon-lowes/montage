@@ -16393,6 +16393,11 @@ colorspaces:
         st.threads = 4;
         DcpResult r;
         std::string err;
+        // DCI defines 3D at 2K: 4K 3D is refused unless asked for as outside DCI, and nothing is written.
+        QVERIFY(!exportDcp(p, s, st, dir.path().toStdString(), &r, {}, &err));
+        QVERIFY2(err.find("3D DCPs are 2K") != std::string::npos && err.find("outside DCI") != std::string::npos, err.c_str());
+        QVERIFY(QDir(dir.path()).entryList(QDir::Dirs | QDir::NoDotAndDotDot).isEmpty());
+        st.stereo4kOutsideDci = true;
         QVERIFY2(exportDcp(p, s, st, dir.path().toStdString(), &r, {}, &err), err.c_str());
         QVERIFY(r.stereo && r.width == 3996 && r.height == 2160 && r.cinemaProfile && r.frames == 24);
         QVERIFY2(QString::fromStdString(r.name).startsWith("Deep_FTR-3D_F_EN-XX_XX_51_4K_"), r.name.c_str());
@@ -16407,6 +16412,13 @@ colorspaces:
         dcp::TrackFileReader track;
         QVERIFY2(track.open(picture.toStdString(), &err), err.c_str());
         QVERIFY(track.stereo() && track.editUnits() == 24);
+        // Each eye within half of the DCI 250 Mbit/s share of a 24 fps frame.
+        for (int64_t k = 0; k < 24; ++k)
+            for (int eye = 0; eye < 2; ++eye) {
+                std::vector<uint8_t> cs;
+                QVERIFY2(track.read(k, eye, cs, nullptr, &err), err.c_str());
+                QVERIFY2(!cs.empty() && cs.size() <= 1302083 / 2, qPrintable(QString("frame %1 eye %2: %3 bytes").arg(k).arg(eye).arg(cs.size())));
+            }
         // Each eye of frames at the start, middle and end against the sequence rendered for each eye there and a frame
         // on: closest to its own eye and frame, and within the codec's error of it.
         const int fw = 3840, ox = (3996 - fw) / 2;  // (16:9 in Flat 4K: 3840 x 2160, pillarboxed)
