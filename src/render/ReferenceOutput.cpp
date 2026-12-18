@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <limits>
 
 #include "core/Cea708.h"
 #include "core/History.h"
@@ -510,7 +511,12 @@ void Scheduler::sendLoop() {
     const bool sameRate = std::fabs(modeFps - seqFps) < 1e-6;
     FrameTime running = -1;  // (playing at normal speed at the sequence's rate: the frame due last tick, and its way)
     int runningDir = 0;
+    FrameTime sought = -1;  // (the frame a seek went to, the tick it did)
     uint64_t positionsSeen = 0;
+    bool given = false;  // (the playhead given before, while running: its frame and when)
+    FrameTime givenFrame = 0;
+    std::chrono::steady_clock::time_point givenAt{}, behindFrom{};
+    FrameTime leastBehind = std::numeric_limits<FrameTime>::max();  // (the least behind the playhead since behindFrom)
     while (running_) {
         FrameTime pos = 0, target = 0, second = -1;
         double speed = 0;
@@ -525,31 +531,69 @@ void Scheduler::sendLoop() {
             const int dir = speed > 0 ? 1 : speed < 0 ? -1 : 0;
             target = pos + FrameTime(config_.videoOffset) * dir;
             patch = patch_ != nullptr;
-            // Playing at normal speed at the sequence's own rate: the frame after the last one due, where it is
-            // packed. The playhead is given now and then (a playback tick; a thread that wakes late where timers are
-            // coarse), and ticks that come late go out together, so the frame at the playhead each tick would send
-            // one frame two or three times and skip the next ones. Each time the playhead is given afresh, frames four
-            // or more behind it (more than ticks that came late and are made up together) are caught up by skipping
-            // one, and a jump of more than six frames forward or three back (a seek) goes to it at once; and the
-            // frames never run past where the playhead has played on to since it was given (nor back before the last
-            // one due).
+            // Playing at normal speed at the sequence's own rate: the frame after the last one due. The playhead is
+            // given now and then (a playback tick; a thread that wakes late where timers are coarse), and ticks that
+            // come late go out together, so the frame at the playhead each tick would send one frame two or three
+            // times and skip the next ones. Where the playhead is now is taken as where it was given and played on
+            // since; the frames never run past it (nor back before the last one due). Behind it, they are caught up
+            // one frame a second, and only while the least they were behind it in that second was two frames or
+            // more: ticks that come late are made up as the device sends the ones after them at once, and a frame
+            // passed over for one of those would be lost. A seek (the playhead given more than three frames from
+            // where the one given before had played on to) goes to the frame given (or, not rendered then, to it the
+            // next tick once it is: the picture sought is seen), and a second or more behind to where the playhead is
+            // now.
+            const auto now = std::chrono::steady_clock::now();
             const bool fresh = positionsGiven_ != positionsSeen;
             positionsSeen = positionsGiven_;
             if (!patch && !fieldRendered_ && sameRate && (speed == 1 || speed == -1)) {
-                if (running >= 0 && runningDir == dir) {
+                const auto framesIn = [&](std::chrono::steady_clock::duration d) {
+                    return FrameTime(std::floor(std::max(0.0, std::chrono::duration<double>(d).count()) * seqFps + 1e-6));
+                };
+                const bool going = running >= 0 && runningDir == dir;
+                bool seek = !going;
+                if (fresh) {
+                    if (going && given) seek = std::llabs(target - (givenFrame + dir * framesIn(positionGivenAt_ - givenAt))) > 3;
+                    given = true, givenFrame = target, givenAt = positionGivenAt_;
+                }
+                // (where the playhead is now; going to it, its frame where rendered, else the one given)
+                const FrameTime reach = target + dir * framesIn(now - positionGivenAt_);
+                const FrameTime playhead = packed_.count(reach) ? reach : target;
+                if (!seek) {
                     FrameTime next = running + dir;
-                    const FrameTime past = (target - next) * dir;  // (how far the playhead is past it)
-                    if (past > 6 || (fresh && past < -3)) next = target;
-                    else if (fresh && past >= 4) next += dir;
-                    const double since = std::chrono::duration<double>(std::chrono::steady_clock::now() - positionGivenAt_).count();
-                    const FrameTime reach = target + dir * FrameTime(std::floor(std::max(0.0, since) * seqFps + 1e-6));
-                    if ((next - reach) * dir > 0) next = (reach - running) * dir > 0 ? reach : running;
-                    if (packed_.count(next)) target = next;
+                    const FrameTime behind = (reach - next) * dir;
+                    const bool far = behind > FrameTime(std::ceil(seqFps));
+                    if (far) {
+                        next = playhead;
+                        ++stats_.jumped;
+                    } else {
+                        leastBehind = std::min(leastBehind, behind);
+                        if (now - behindFrom >= std::chrono::seconds(1)) {
+                            if (leastBehind >= 2) next += dir;
+                            leastBehind = std::numeric_limits<FrameTime>::max();
+                            behindFrom = now;
+                        }
+                        if ((next - reach) * dir > 0) next = (reach - running) * dir > 0 ? reach : running;
+                    }
+                    // (not rendered yet: the playhead's frame where that is rendered and ahead; else the last one
+                    // again)
+                    if (!packed_.count(next) && packed_.count(playhead) && (playhead - running) * dir > 0) next = playhead;
+                    // (the frame sought last tick, not rendered then: that one, now it is, and on from it)
+                    if (!far && sought == running && lastFrame != running && packed_.count(running)) next = running;
+                    if (const FrameTime over = (next - running) * dir - 1; over > 0 && !far) stats_.passed += over;
+                    target = next;
+                    sought = -1;
+                } else {
+                    if (going) ++stats_.jumped;
+                    sought = target;
+                    leastBehind = std::numeric_limits<FrameTime>::max();
+                    behindFrom = now;
                 }
                 running = target;
                 runningDir = dir;
             } else {
                 running = -1;
+                given = false;
+                sought = -1;
             }
             auto it = packed_.find(target);
             // Field-rendered while playing: frames 2k and 2k + 1 (the other way round backwards), each a field.

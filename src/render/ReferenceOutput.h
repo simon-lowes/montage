@@ -177,9 +177,9 @@ std::string ndiColorInfo(const Signal& s);
 // Feeds a backend from playback: the frames rendered (any thread) are fitted, converted and packed on a thread of its
 // own, and sent on another at the device's pace, the frame at the playhead (plus the video offset) each time; a frame
 // not rendered yet repeats the last one sent. Playing at normal speed at the sequence's own rate, each tick sends the
-// frame after the last one, kept within a frame of the playhead as it is given and never past where it has played on
-// to since: a playhead given now and then, or ticks that come late and then together (timers coarse on a busy
-// machine), still show each frame once in turn.
+// frame after the last one, never past where the playhead has played on to since it was given and caught up one frame
+// a second only while it has stayed behind it for that second: a playhead given now and then, or ticks that come late
+// and then together (timers coarse on a busy machine), still show each frame once in turn.
 // Embedded audio plays at normal speed only, from `setAudioSource`.
 // Field-rendered: an interlaced mode fed a sequence at its field rate (50p into 1080i50, 59.94p into 486i59.94) sends,
 // while playing, each output frame's fields from two of the sequence's frames in turn (the first field the even frame,
@@ -225,6 +225,8 @@ public:
     struct Stats {
         int64_t sent = 0;      // frames sent
         int64_t late = 0;      // frames repeated while playing because the next was not rendered in time
+        int64_t passed = 0;    // frames passed over while playing, to catch up with the playhead (not a seek's)
+        int64_t jumped = 0;    // times it went to the playhead at once while playing (a seek, or a second behind)
         FrameTime last = -1;   // the sequence frame last sent
         int receivers = -1;
         std::string error;     // why it stopped

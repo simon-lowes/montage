@@ -1120,13 +1120,15 @@ private slots:
         const ReviewStats rst = review->stats();
         const Scheduler::Stats sst = sched.stats();
         QVERIFY2(int64_t(distinct.size()) * 25 >= span * 24,
-                 qPrintable(QString("%1 of %2 frames; recorded %3 (%4 repeated, %5 dropped); server sent %6 (%7 skipped); scheduler sent %8 (%9 late)")
-                                .arg(distinct.size()).arg(span).arg(cst.frames).arg(cst.repeated).arg(cst.dropped)
-                                .arg(rst.encoded).arg(rst.skipped).arg(sst.sent).arg(sst.late)));
+                 qPrintable(QString("%1 of %2 frames (%3 pictures not read); recorded %4 (%5 repeated, %6 dropped); server sent %7 (%8 skipped); ")
+                                .arg(distinct.size()).arg(span).arg(notRead).arg(cst.frames).arg(cst.repeated).arg(cst.dropped).arg(rst.encoded).arg(rst.skipped) +
+                            QString("scheduler sent %1 (%2 late, %3 passed over, %4 jumps)").arg(sst.sent).arg(sst.late).arg(sst.passed).arg(sst.jumped)));
         std::sort(lags.begin(), lags.end());
         const int64_t median = lags[lags.size() / 2], most = lags[lags.size() * 95 / 100];
-        qInfo("WHEP: %zu pictures, %zu frames of %lld; behind the playhead by %lld frames (median), %lld (95%%), %lld (worst)", got.size(), distinct.size(),
-              (long long)span, (long long)median, (long long)most, (long long)lags.back());
+        qInfo("WHEP: %zu pictures (%d not read), %zu frames of %lld; behind the playhead by %lld frames (median), %lld (95%%), %lld (worst); "
+              "in all, recorded %lld repeated, %lld dropped; the scheduler %lld late, %lld passed over, %lld jumps",
+              got.size(), notRead, distinct.size(), (long long)span, (long long)median, (long long)most, (long long)lags.back(), (long long)cst.repeated,
+              (long long)cst.dropped, (long long)sst.late, (long long)sst.passed, (long long)sst.jumped);
         QVERIFY2(median < 12, std::to_string(median).c_str());  // (half a second at 25 fps)
         QVERIFY2(most < 25, std::to_string(most).c_str());      // (a second)
         // Stopping ended the session at the server.
