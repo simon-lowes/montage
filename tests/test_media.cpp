@@ -45205,6 +45205,63 @@ private slots:
         QCOMPARE(drawn, size_t(1));
     }
 
+    void pdfObjectStreamsAndRepeatedImagesBounded() {
+        // Nightly 18 Dec #4 (17 Dec #6's rest). An object stream whose offsets alternate between ones in the stream and
+        // ones far past it (0, 1e9, 1, 1e9, 2, ...) before a 2 MB array: the far ones are no object's end either, so each
+        // object is read from its own few bytes and the file reads in seconds (it used to read the whole array again
+        // for every object, out of memory). Objects packed in a stream the usual way still read (the layered test file).
+        // One 1 MB picture drawn 6,000 times is made into its URI once and written out no more than 256 MB in all
+        // (8 GB of SVG before), each draw kept until then.
+        auto pdfOf = [](const std::vector<std::pair<int, std::string>>& objects) {
+            std::string pdf = "%PDF-1.7\n";
+            for (const auto& [n, text] : objects) pdf += std::to_string(n) + " 0 obj\n" + text + "\nendobj\n";
+            return pdf + "trailer\n<< /Root 1 0 R >>\n%%EOF\n";
+        };
+        auto streamOf = [](const std::string& dict, const std::string& data) {
+            return "<< " + dict + " /Length " + std::to_string(data.size()) + " >>\nstream\n" + data + "\nendstream";
+        };
+        auto pageWith = [&](const std::string& content, const std::string& resources) {
+            return std::vector<std::pair<int, std::string>>{
+                {1, "<< /Type /Catalog /Pages 2 0 R >>"},
+                {2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>"},
+                {3, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] /Contents 4 0 R /Resources << " + resources + " >> >>"},
+                {4, streamOf("", content)}};
+        };
+        std::string svg, err;
+        QElapsedTimer t;
+
+        std::string head, array = "[";
+        for (int i = 0; i < 100000; ++i) head += std::to_string(1000 + i) + " " + (i % 2 ? std::string("1000000000") : std::to_string(i / 2)) + " ";
+        while (array.size() < (size_t(2) << 20)) array += "0 0 0 0 0 0 0 0 ";
+        array += "]";
+        auto packed = pageWith("0 0 1 rg 10 10 50 50 re f\n", "");
+        packed.push_back({6, streamOf("/Type /ObjStm /N 100000 /First " + std::to_string(head.size()), head + array)});
+        writeBytes(path("alternating.pdf"), pdfOf(packed));
+        t.start();
+        QVERIFY2(pdfToSvg(path("alternating.pdf"), svg, &err), err.c_str());
+        QVERIFY2(t.elapsed() < 60000, qPrintable(QString::number(t.elapsed())));
+        QVERIFY(svg.find("#0000ff") != std::string::npos);
+        writeBytes(path("layered.pdf"), layeredPdf());
+        QVERIFY2(pdfToSvg(path("layered.pdf"), svg, &err), err.c_str());
+        QVERIFY(svg.find("inkscape:label=\"Back\"") != std::string::npos && svg.find("inkscape:label=\"Top\"") != std::string::npos);
+
+        std::string draws;
+        for (int i = 0; i < 6000; ++i) draws += "q 10 0 0 10 " + std::to_string(i % 190) + " 0 cm /I Do Q\n";
+        auto images = pageWith(draws, "/XObject << /I 5 0 R >>");
+        images.push_back({5, streamOf("/Type /XObject /Subtype /Image /Width 64 /Height 64 /ColorSpace /DeviceRGB /BitsPerComponent 8 "
+                                      "/Filter /DCTDecode",
+                                      std::string(size_t(1) << 20, '\x5a'))});
+        writeBytes(path("repeated.pdf"), pdfOf(images));
+        t.start();
+        QVERIFY2(pdfToSvg(path("repeated.pdf"), svg, &err), err.c_str());
+        QVERIFY2(t.elapsed() < 60000, qPrintable(QString::number(t.elapsed())));
+        const size_t uri = ((size_t(1) << 20) + 2) / 3 * 4 + std::string("data:image/jpeg;base64,").size();
+        size_t drawn = 0;
+        for (size_t at = svg.find("<image"); at != std::string::npos; at = svg.find("<image", at + 1)) ++drawn;
+        QCOMPARE(drawn, (size_t(256) << 20) / uri);
+        QVERIFY(svg.size() < (size_t(260) << 20));
+    }
+
     void layeredVectorImport() {
         if (!vectorSupport()) QSKIP("Built without ThorVG");
         QVERIFY(QFontDatabase::addApplicationFont(QStringLiteral(MONTAGE_TEST_DATA_DIR "/fonts/Oswald-wght.ttf")) >= 0);
