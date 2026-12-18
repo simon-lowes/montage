@@ -44078,6 +44078,16 @@ private slots:
                     "BasicTimecodeStart":{"Frames":10},"BasicTimecodeRoundedBase":30,"BasicTimecodeDropFrame":true}}])", back));
             QVERIFY(back.size() == 1 && back[0].rate == (Rational{30000, 1001}) && back[0].timecode == 10 && back[0].dropFrame);
             QVERIFY(!parseTimeLabelsJson("{\"no\":", back, &err));
+            // A count, length or timecode no frame count holds is refused (a count and length that would overflow when
+            // added, a number past what a double keeps whole, a string of the largest count).
+            for (const char* huge : {R"([{"TLCMediaCount":{"TLCCount":9223372036854775000,"ItemDuration":9223372036854775000}}])",
+                                     R"([{"TLCMediaCount":{"TLCCount":"9223372036854775807","ItemDuration":2}}])",
+                                     R"([{"TLCMediaCount":{"TLCCount":1e300}}])",
+                                     R"([{"TLCMediaCount":{"TLCCount":0},"TLCBasicTimecode":{"ItemRate":"25/1","BasicTimecodeStart":{"Frames":"-9223372036854775808"}}}])"}) {
+                err.clear();
+                QVERIFY2(!parseTimeLabelsJson(huge, back, &err) && err.find("2^48") != std::string::npos, huge);
+                QVERIFY(back.empty());
+            }
         }
         // Delivered at another rate, each delivered frame labelled as the programme frame it shows.
         {
