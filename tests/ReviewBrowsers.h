@@ -90,13 +90,14 @@ inline std::string allocateAt(output::RelayBridge& bridge) {
 }
 
 // A script for the review page that reads the frame code burnt into each picture shown (from a canvas) and keeps it
-// beside the frame the page's tag names: __montage.checks, [{ code, tag }].
+// beside the frame the page's tag names: __montage.checks, [{ code, tag }]. (Each picture copied off the video the way
+// the review page copies its own, where it says: __montage.draw.)
 inline QString frameCheckScript() {
     return QStringLiteral(
         "(() => { const s = window.__montage; s.checks = []; const c = document.createElement('canvas'); let g = null;"
         "s.onFrame.push((now, meta, v, t) => { const w = v.videoWidth, h = v.videoHeight; if (!w || !h) return;"
         "if (c.width !== w || c.height !== h || !g) { c.width = w; c.height = h; g = c.getContext('2d', { willReadFrequently: true }); }"
-        "g.drawImage(v, 0, 0); const b = Math.max(4, Math.floor(h / 30) & ~1), rw = Math.min(w, 26 * b);"
+        "if (s.draw) s.draw(g, v, w, h); else g.drawImage(v, 0, 0); const b = Math.max(4, Math.floor(h / 30) & ~1), rw = Math.min(w, 26 * b);"
         "const px = g.getImageData(0, 0, rw, 2 * b).data; let code = 0;"
         "for (let bit = 0; bit < 24; ++bit) { const cx = (bit + 1) * b, cy = b; let sum = 0;"
         "for (let dy = -1; dy <= 1; ++dy) for (let dx = -1; dx <= 1; ++dx) { const i = ((cy + dy) * rw + cx + dx) * 4;"
@@ -813,7 +814,7 @@ inline void checkFollowing(const ReviewPage& page, ReviewRig& rig) {
     QCOMPARE(QString::fromStdString(first().heldTimecode), tc(heldFrame));
     QCOMPARE(page.js("__montage.following").toBool(), false);
     // (a way of copying pictures off the video that gives them, in whichever browser)
-    QVERIFY2(page.js("__montage.capture.proven && !__montage.capture.failed").toBool(), qPrintable(page.js("JSON.stringify(__montage.capture)").toString()));
+    QVERIFY2(page.js("__montage.capture.proven").toBool(), qPrintable(page.js("JSON.stringify(__montage.capture)").toString()));
     // The picture shown is that frame (its burnt-in frame code, within the two frames a picture's tag may be from it
     // while playing), and stays on it while the live picture plays on underneath.
     const int code = page.js(heldFrameCodeScript()).toInt();

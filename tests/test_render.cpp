@@ -29627,12 +29627,25 @@ colorspaces:
         checkFollowing(ReviewPage{[&](const QString& e) { return tab.js(e); }}, rig);
     }
 
-    // Phase 25 #13: a browser that copies nothing onto a plain canvas from its WebRTC video (as the Mac's browser did on the
-    // runners: the frame held showed nothing). Chrome is made to: the page finds its copies blank, copies onto
-    // canvases kept for reading instead, and holding a frame shows that frame (reviewtest::checkFollowing).
+    // Phase 25 #13: a browser that copies nothing from its WebRTC video onto a plain canvas (as the Mac's browser did
+    // on the runners: the frame held showed nothing), and one that also copies only black onto a canvas kept for
+    // reading (as it did next), and one with no VideoFrames besides. Chrome is made to: the page finds what its ways
+    // of copying give, copies the way that gives pictures (onto canvases kept for reading; through VideoFrames; through
+    // WebGL) and holding a frame shows that frame (reviewtest::checkFollowing).
+    void browserReviewWhereCopiesComeBlank_data() {
+        QTest::addColumn<bool>("blackWhenRead");
+        QTest::addColumn<bool>("noVideoFrames");
+        QTest::addColumn<QString>("how");
+        QTest::newRow("nothing drawn") << false << false << QStringLiteral("readable");
+        QTest::newRow("black where read") << true << false << QStringLiteral("frame");
+        QTest::newRow("black where read, no VideoFrames") << true << true << QStringLiteral("gl");
+    }
     void browserReviewWhereCopiesComeBlank() {
         using namespace montage::output;
         using namespace montage::reviewtest;
+        QFETCH(bool, blackWhenRead);
+        QFETCH(bool, noVideoFrames);
+        QFETCH(QString, how);
         if (ChromeTab::exe().empty()) QSKIP("Needs Chrome, Chromium or Edge (or MONTAGE_CHROMIUM)");
         std::string why;
         if (!BrowserReviewBackend().available(&why)) QSKIP(why.c_str());
@@ -29643,16 +29656,30 @@ colorspaces:
         ChromeTab tab;
         QVERIFY2(tab.start(&why), why.c_str());
         QVERIFY2(tab.open(rig.page(), &why), why.c_str());
-        QVERIFY(tab.js("(() => { const draw = CanvasRenderingContext2D.prototype.drawImage;"
-                       " CanvasRenderingContext2D.prototype.drawImage = function (from, ...rest) {"
-                       "   if (from instanceof HTMLVideoElement && !this.getContextAttributes().willReadFrequently) return;"
-                       "   return draw.call(this, from, ...rest); };"
-                       " return true; })()")
+        QVERIFY(tab.js(QStringLiteral(
+                           "(() => { const draw = CanvasRenderingContext2D.prototype.drawImage, black = %1; if (%2) window.VideoFrame = undefined;"
+                           " CanvasRenderingContext2D.prototype.drawImage = function (from, ...rest) {"
+                           "   if (from instanceof HTMLVideoElement) {"
+                           "     if (!this.getContextAttributes().willReadFrequently) return;"
+                           "     if (black) { const [x, y, w, h] = rest; this.save(); this.fillStyle = '#000';"
+                           "       this.fillRect(x, y, w === undefined ? from.videoWidth : w, h === undefined ? from.videoHeight : h); this.restore(); return; } }"
+                           "   return draw.call(this, from, ...rest); };"
+                           " return true; })()")
+                           .arg(blackWhenRead ? "true" : "false", noVideoFrames ? "true" : "false"))
                     .toBool());
+        QVERIFY(tab.js(frameCheckScript()).toBool());
         checkFollowing(ReviewPage{[&](const QString& e) { return tab.js(e); }}, rig);
         if (QTest::currentTestFailed()) return;
-        QCOMPARE(tab.js("JSON.stringify(__montage.capture)").toString(),
-                 QStringLiteral(R"({"how":"readable","proven":true,"blank":0,"tried":["canvas"]})"));
+        QCOMPARE(tab.js("__montage.capture.how").toString(), how);
+        // The frames checked are copied the page's way too: each picture's frame code its tag's frame, parked on 500.
+        rig.playhead = 500;
+        QVERIFY(waitFor([&] { return tab.js("__montage.checks.length > 0 && __montage.checks[__montage.checks.length - 1].tag === 500").toBool(); }, 10));
+        QThread::msleep(500);
+        const QJsonArray parked = tab.js("__montage.checks.slice(-5)").toArray();
+        for (const QJsonValue& c : parked) {
+            QVERIFY2(std::abs(c.toObject().value("code").toInt() - 500) <= 1, QJsonDocument(parked).toJson().constData());
+            QCOMPARE(c.toObject().value("tag").toInt(), 500);
+        }
     }
 
     // Phase 25 #13: the review on a phone, as Chrome emulates one (390 by 844 at three device pixels to each, touch):

@@ -369,6 +369,7 @@ const char* browserReviewScript() {
     if (state.held || state.away || $('review').hidden || !v.videoWidth) return;
     const f = t ? t.f : (rtp !== null ? -1 : null);
     if (f === null) return;
+    choose(v);
     const h = state.history, last = h[h.length - 1];
     let e = last && f >= 0 && last.tag && last.tag.f === f && last.tag.seq === t.seq ? last : null;
     if (!e) {
@@ -380,51 +381,114 @@ const char* browserReviewScript() {
     const s = Math.min(1, 640 / v.videoWidth);
     grab(e.c, v, Math.max(2, Math.round(v.videoWidth * s)), Math.max(2, Math.round(v.videoHeight * s)));
   }
-  // How a picture is copied off the video: onto a plain canvas, else onto one kept in memory for reading, else through
-  // an image bitmap; the first that copies pictures is kept to. (A browser has copied nothing onto a plain canvas from a
-  // WebRTC video: its frames kept were blank.) A copy is proven by a pixel drawn at its middle; three blank ones move on
-  // to the next way, the frames kept so far let go.
-  const copies = ['canvas', 'readable', 'bitmap'];
-  state.capture = { how: copies[0], proven: false, blank: 0, tried: [] };
-  function picture() {
+  // How a picture is copied off the video: drawn from it onto a plain canvas, or onto one kept for reading, or through
+  // a VideoFrame made of it, or through WebGL (a texture of it drawn). Browsers differ: one has copied nothing from a WebRTC video onto a plain canvas and only
+  // black onto one kept for reading. Each way is tried on the pictures shown (onto a small canvas of its own) until
+  // one copies a picture with something in it, neither nothing nor one colour all over, and that one is kept to. Until
+  // then the first that draws at all is used (a picture may be one colour: black before the programme begins), its
+  // frames let go once a way is found.
+  const copies = ['canvas', 'readable', 'frame', 'gl'];
+  state.capture = { how: copies[0], proven: false, looks: {} };
+  function picture(how = state.capture.how) {
     const c = document.createElement('canvas');
-    c.how = state.capture.how;
-    c.g = c.getContext('2d', c.how === 'canvas' ? undefined : { willReadFrequently: true });
+    c.how = how;
+    c.g = c.getContext('2d', how === 'readable' ? { willReadFrequently: true } : undefined);
     return c;
   }
-  function nextCopy() {
+  // Draws the video's picture onto the context `g` at w x h the way `how`; false when nothing could be drawn.
+  function drawVideo(g, v, w, h, how = state.capture.how) {
+    try {
+      if (how === 'frame') {
+        if (typeof VideoFrame !== 'function') return false;
+        const f = new VideoFrame(v);
+        try { g.drawImage(f, 0, 0, w, h); } finally { f.close(); }
+      } else if (how === 'gl') {
+        const c = textured(v, w, h);
+        if (!c) return false;
+        g.drawImage(c, 0, 0, w, h);
+      } else {
+        g.drawImage(v, 0, 0, w, h);
+      }
+      return true;
+    } catch (e) { return false; }  // (no picture yet)
+  }
+  state.draw = drawVideo;
+  // The video's picture drawn through WebGL at w x h, on a WebGL canvas of its own (null where there is no WebGL).
+  let gl;
+  function textured(v, w, h) {
+    if (gl === undefined) {
+      gl = null;
+      const c = document.createElement('canvas'), x = c.getContext('webgl', { preserveDrawingBuffer: true });
+      if (!x) return null;
+      const shader = (type, text) => { const s = x.createShader(type); x.shaderSource(s, text); x.compileShader(s); return s; };
+      const p = x.createProgram();
+      x.attachShader(p, shader(x.VERTEX_SHADER,
+        'attribute vec2 p; varying vec2 u; void main() { u = vec2(0.5 + 0.5 * p.x, 0.5 - 0.5 * p.y); gl_Position = vec4(p, 0.0, 1.0); }'));
+      x.attachShader(p, shader(x.FRAGMENT_SHADER,
+        'precision highp float; varying vec2 u; uniform sampler2D t; void main() { gl_FragColor = texture2D(t, u); }'));
+      x.linkProgram(p);
+      if (!x.getProgramParameter(p, x.LINK_STATUS)) return null;
+      x.useProgram(p);
+      x.bindBuffer(x.ARRAY_BUFFER, x.createBuffer());
+      x.bufferData(x.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), x.STATIC_DRAW);
+      const a = x.getAttribLocation(p, 'p');
+      x.enableVertexAttribArray(a);
+      x.vertexAttribPointer(a, 2, x.FLOAT, false, 0, 0);
+      x.bindTexture(x.TEXTURE_2D, x.createTexture());
+      x.texParameteri(x.TEXTURE_2D, x.TEXTURE_MIN_FILTER, x.LINEAR);
+      x.texParameteri(x.TEXTURE_2D, x.TEXTURE_MAG_FILTER, x.LINEAR);
+      x.texParameteri(x.TEXTURE_2D, x.TEXTURE_WRAP_S, x.CLAMP_TO_EDGE);
+      x.texParameteri(x.TEXTURE_2D, x.TEXTURE_WRAP_T, x.CLAMP_TO_EDGE);
+      gl = { c, x };
+    }
+    if (!gl) return null;
+    const { c, x } = gl;
+    if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+    x.viewport(0, 0, w, h);
+    x.texImage2D(x.TEXTURE_2D, 0, x.RGBA, x.RGBA, x.UNSIGNED_BYTE, v);
+    x.drawArrays(x.TRIANGLE_STRIP, 0, 4);
+    return c;
+  }
+  // Whether a copy has anything drawn, and how far apart its lightest and darkest are (over 5 x 5 points across it).
+  function look(c) {
+    let px;
+    try { px = c.g.getImageData(0, 0, c.width, c.height).data; } catch (e) { return null; }
+    let drawn = false, lo = 1, hi = 0;
+    for (let j = 1; j <= 5; ++j) for (let i = 1; i <= 5; ++i) {
+      const k = (Math.floor(j * c.height / 6) * c.width + Math.floor(i * c.width / 6)) * 4;
+      if (px[k + 3] > 0) drawn = true;
+      const l = (0.2126 * px[k] + 0.7152 * px[k + 1] + 0.0722 * px[k + 2]) / 255;
+      lo = Math.min(lo, l); hi = Math.max(hi, l);
+    }
+    return { drawn, spread: drawn ? Math.round(1000 * (hi - lo)) / 1000 : 0 };
+  }
+  const probes = {};
+  function choose(v) {
     const k = state.capture;
-    const i = copies.indexOf(k.how);
-    k.tried.push(k.how);
-    if (i + 1 >= copies.length) { k.proven = true; k.failed = true; return; }  // (none copies: kept as they are)
-    k.how = copies[i + 1]; k.blank = 0;
+    if (k.proven) return;
+    const w = 48, h = Math.max(2, Math.round(48 * v.videoHeight / v.videoWidth));
+    let first = null;
+    for (const how of copies) {
+      const c = probes[how] || (probes[how] = picture(how));
+      if (c.width !== w || c.height !== h) { c.width = w; c.height = h; } else c.g.clearRect(0, 0, w, h);
+      const l = drawVideo(c.g, v, w, h, how) ? look(c) : null;
+      k.looks[how] = l;
+      if (!l || !l.drawn) continue;
+      if (l.spread > 0.02) { use(how); k.proven = true; return; }
+      if (first === null) first = how;
+    }
+    if (first !== null) use(first);
+  }
+  function use(how) {
+    if (state.capture.how === how) return;
+    state.capture.how = how;
     state.history.length = 0; spare.length = 0;
   }
-  // Copies the video's picture onto `c` at w x h (`then` once it is there: at once, or when a bitmap comes).
-  function grab(c, v, w, h, then) {
+  // Copies the video's picture onto `c` at w x h (the way chosen).
+  function grab(c, v, w, h) {
     if (c.how !== state.capture.how) return;  // (a canvas of a way given up)
     if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
-    const proof = () => {
-      const k = state.capture;
-      if (k.proven || c.how !== k.how) return;
-      let drawn = false;
-      try { drawn = c.g.getImageData(w >> 1, h >> 1, 1, 1).data[3] > 0; } catch (e) { /* not readable */ }
-      if (drawn) k.proven = true;
-      else if (++k.blank >= 3) nextCopy();
-    };
-    if (c.how === 'bitmap') {
-      if (!window.createImageBitmap) { nextCopy(); return; }
-      createImageBitmap(v).then((b) => {
-        c.g.drawImage(b, 0, 0, w, h);
-        if (b.close) b.close();
-        proof();
-        if (then) then();
-      }, proof);
-      return;
-    }
-    try { c.g.drawImage(v, 0, 0, w, h); } catch (e) { /* not drawable yet */ }
-    proof();
-    if (then) then();
+    drawVideo(c.g, v, w, h, c.how);
   }
   // (a kept frame's tag, which may have come after it)
   const tagOf = (e) => e.tag || (e.rtp !== null ? state.tags.get(e.rtp) : undefined);
@@ -438,8 +502,7 @@ const char* browserReviewScript() {
       const now = state.frame >= 0 ? { f: state.frame, tc: state.tc, seq: state.shownSequence || state.sequence } : null;
       if (!now) return false;
       const c = picture();
-      // (shown again once it is there, should it come later)
-      if (v.videoWidth) grab(c, v, v.videoWidth, v.videoHeight, () => { const h = state.held; if (h && h.list[h.i] && h.list[h.i].c === c) shownHeld(); });
+      if (v.videoWidth) grab(c, v, v.videoWidth, v.videoHeight);
       // (each frame once: a picture kept before its tag came may name the frame of the one after it)
       const list = [];
       for (const e of state.history) {
