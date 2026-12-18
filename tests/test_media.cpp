@@ -49282,6 +49282,24 @@ private slots:
         for (int i = 0; i <= 10; ++i) QCOMPARE(number(shortChain.prim("/Y"), ("s" + std::to_string(i)).c_str()), double(i));
         QCOMPARE(number(shortChain.prim("/Y"), "near"), 0.0);
 
+        // A chain of specializes longer than the limit (nightly 18 Dec): the prim it reaches at the limit is taken into
+        // the one before it as it is, with a note, but is settled itself when the stage comes to it, its children too
+        // (a child there still takes its own class's opinion).
+        text = "#usda 1.0\nclass \"Q\"\n{\n    float q = 7\n}\n";
+        for (int i = 0; i < 40; ++i) {
+            text += "def \"P" + std::to_string(i) + "\" (\n    specializes = </P" + std::to_string(i + 1) + ">\n)\n{\n    float p" +
+                    std::to_string(i) + " = " + std::to_string(i) + "\n";
+            if (i == 32) text += "    def \"kid\" (\n        specializes = </Q>\n    )\n    {\n    }\n";
+            text += "}\n";
+        }
+        text += "def \"P40\"\n{\n    float p40 = 40\n}\n";
+        usd::Stage pastLimit;
+        QVERIFY2(usd::openStage(write("past-limit.usda", text), pastLimit, &err), err.c_str());
+        QVERIFY(noted(pastLimit, "deep"));
+        QCOMPARE(number(pastLimit.prim("/P32/kid"), "q"), 7.0);
+        QCOMPARE(number(pastLimit.prim("/P32"), "p40"), 40.0);  // (its own chain, from there, settled in full)
+        QCOMPARE(number(pastLimit.prim("/P0"), "p5"), 5.0);
+
         // Specializes that grow the parent of the prim being settled: A takes /B/C, which takes /D, which takes /B,
         // which takes a class of 64 children.
         text = "#usda 1.0\nclass \"K\"\n{\n";
