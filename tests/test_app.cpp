@@ -17983,6 +17983,29 @@ private slots:
                 const auto lines = server.handle(QJsonDocument(req).toJson(QJsonDocument::Compact).toStdString());
                 return QJsonDocument::fromJson(QByteArray::fromStdString(lines.back())).object().value("result").toObject();
             };
+            // (the look tells how far it has come as it goes, nightly 17 Dec: the call said nothing until done)
+            {
+                const QString again = dir_.path() + "/inside-cut-mcp-progress.montage";
+                QVERIFY(saveProject(fresh, again.toStdString()));
+                const QJsonObject req{{"jsonrpc", "2.0"}, {"id", 2}, {"method", "tools/call"},
+                                      {"params", QJsonObject{{"name", "montage_edit_captions"}, {"arguments", QJsonObject{{"project", again}, {"action", "check"}}},
+                                                             {"_meta", QJsonObject{{"progressToken", "shots-1"},
+                                                                                   {"io.modelcontextprotocol/protocolVersion", "2026-07-28"},
+                                                                                   {"io.modelcontextprotocol/clientCapabilities", QJsonObject{}}}}}}};
+                const auto lines = server.handle(QJsonDocument(req).toJson(QJsonDocument::Compact).toStdString());
+                int told = 0;
+                for (const std::string& line : lines) {
+                    const QJsonObject o = QJsonDocument::fromJson(QByteArray::fromStdString(line)).object();
+                    if (o.value("method").toString() != QLatin1String("notifications/progress")) continue;
+                    const QJsonObject params = o.value("params").toObject();
+                    QCOMPARE(params.value("progressToken").toString(), QStringLiteral("shots-1"));
+                    if (params.value("message").toString().startsWith(QStringLiteral("Looking for shot changes in"))) ++told;
+                }
+                QVERIFY2(told >= 2, qPrintable(QString::number(told)));
+                const QJsonObject checked = QJsonDocument::fromJson(QByteArray::fromStdString(lines.back())).object().value("result").toObject();
+                QVERIFY(!checked.value("isError").toBool());
+                QCOMPARE(checked.value("structuredContent").toObject().value("shot_changes").toInt(), 1);
+            }
             const QJsonObject listed = call({{"project", path}, {"action", "shot_changes"}}).value("structuredContent").toObject();
             QCOMPARE(listed.value("shot_changes").toArray().size(), 1);
             QCOMPARE(listed.value("shot_changes").toArray()[0].toObject().value("frame").toInt(), 50);

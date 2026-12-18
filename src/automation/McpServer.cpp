@@ -11316,7 +11316,7 @@ void McpServer::Impl::addTools() {
             "max_cps":{"type":"number"},"max_line_chars":{"type":"integer"},"max_lines":{"type":"integer"},
             "min_seconds":{"type":"number"},"max_seconds":{"type":"number"},"min_gap_frames":{"type":"integer"}},
             "required":["project","action"]})json",
-        false, [](const QJsonObject& a) {
+        false, [this](const QJsonObject& a) {
             Loaded l = open(a);
             Sequence& s = l.seq();
             const int index = a.value("track").toInt(0);
@@ -11339,15 +11339,27 @@ void McpServer::Impl::addTools() {
             for (const QJsonValue& v : a.value("shot_changes").toArray())
                 if (markShotChange(s, timeArg(v, s, "shot_changes"))) marked = true;
             // The shot changes inside the clips: footage not yet looked at is looked at now, and what is found kept with
-            // the project (core/StoredAnalysis.h), so it is looked at once.
-            if (lim.shotZoneSeconds > 0)
-                for (const Id id : footageWantingShotChanges(l.project, s)) {
-                    const MediaItem* m = l.project.findMedia(id);
+            // the project (core/StoredAnalysis.h), so it is looked at once. Each file is read whole: how far it has
+            // come goes out as the call's progress, and cancelling the call stops it (what was found before is kept).
+            if (lim.shotZoneSeconds > 0) {
+                const std::vector<Id> wanting = footageWantingShotChanges(l.project, s);
+                const std::atomic<bool>* cancel = cancelFlag();
+                for (size_t k = 0; k < wanting.size(); ++k) {
+                    const MediaItem* m = l.project.findMedia(wanting[k]);
+                    const QString what = QStringLiteral("Looking for shot changes in %1").arg(QString::fromStdString(m->name));
+                    progress(double(k) / double(wanting.size()), what);
                     std::string error;
-                    const std::vector<double> found = detectSceneCuts(analysisSource(*m), 0.5, {}, nullptr, &error);
+                    const std::vector<double> found = detectSceneCuts(
+                        analysisSource(*m), 0.5, [&](double f) { progress((double(k) + std::clamp(f, 0.0, 1.0)) / double(wanting.size()), what); }, cancel,
+                        &error);
+                    if (cancel && cancel->load()) {
+                        if (marked) save(l);
+                        return fail(QStringLiteral("Cancelled while looking for shot changes in %1").arg(QString::fromStdString(m->name)));
+                    }
                     if (!error.empty()) error = "Its shot changes could not be found: " + error;
-                    if (storeShotChanges(l.project, id, m->path, found, error)) marked = true;
+                    if (storeShotChanges(l.project, wanting[k], m->path, found, error)) marked = true;
                 }
+            }
             const std::vector<FrameTime> cuts = lim.shotZoneSeconds > 0 ? captionShotChanges(s, &l.project) : std::vector<FrameTime>();
             std::vector<size_t> chosen;
             for (const QJsonValue& v : a.value("captions").toArray()) {
