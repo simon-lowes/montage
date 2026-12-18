@@ -668,29 +668,37 @@ if(MONTAGE_WITH_VMAF)
     hdr_vmaf_v1.1.8_3d0h_2160 6e1bb29ade13e1cad05e1d13fed2ad76fc8e3d3621bd5e02ab23e5c98c0afffd
     hdr_vmaf_v1.1.8_5d0h f2ca19c167c31c7e6b9d567770ee151a727757e601bcb954c2228c33768d6af8
     hdr_vmaf_v1.1.8_1d5h_2160 53d36d3173012efa6eb65ada92aa3967d3caceee68d088275b2a51a320948510)
+  # Each checked by its hash whether fetched now or there from before; without a network, taken from libvmaf's own
+  # sources when they have them (a local libvmaf new enough). Where one cannot be had, the build goes on without
+  # carrying them, and HDR scores take the models from the VMAF models folder, as before they were carried.
+  include(${CMAKE_SOURCE_DIR}/cmake/FetchVerified.cmake)
   list(LENGTH MONTAGE_VMAF_HDR_MODELS MONTAGE_VMAF_HDR_COUNT)
   math(EXPR MONTAGE_VMAF_HDR_LAST "${MONTAGE_VMAF_HDR_COUNT} - 1")
+  set(MONTAGE_VMAF_HDR_CARRIED ON)
+  set(MONTAGE_VMAF_HDR_SOURCES "")
   foreach(i RANGE 0 ${MONTAGE_VMAF_HDR_LAST} 2)
     math(EXPR j "${i} + 1")
     list(GET MONTAGE_VMAF_HDR_MODELS ${i} name)
     list(GET MONTAGE_VMAF_HDR_MODELS ${j} hash)
     set(json ${MONTAGE_VMAF_GEN}/hdr/${name}.json)
-    if(NOT EXISTS ${json})
-      file(DOWNLOAD https://raw.githubusercontent.com/Netflix/vmaf/${MONTAGE_VMAF_HDR_COMMIT}/model/hdr_vmaf_v1.1.8/${name}.json
-           ${json} EXPECTED_HASH SHA256=${hash} STATUS status)
-      list(GET status 0 code)
-      if(NOT code EQUAL 0)
-        file(REMOVE ${json})
-        message(FATAL_ERROR "Cannot fetch the VMAF model ${name}: ${status}")
-      endif()
+    montage_fetch_verified(https://raw.githubusercontent.com/Netflix/vmaf/${MONTAGE_VMAF_HDR_COMMIT}/model/hdr_vmaf_v1.1.8/${name}.json
+                           ${json} ${hash} ${vmaf_SOURCE_DIR}/model/hdr_vmaf_v1.1.8/${name}.json got why)
+    if(NOT got)
+      message(WARNING "The VMAF model ${name} could not be fetched (${why}): the HDR models are not carried, and HDR "
+                      "VMAF scores need them in the VMAF models folder")
+      set(MONTAGE_VMAF_HDR_CARRIED OFF)
+      break()
     endif()
     set(out ${MONTAGE_VMAF_GEN}/${name}.json.c)
     add_custom_command(OUTPUT ${out}
       COMMAND ${CMAKE_COMMAND} -DIN=${json} -DOUT=${out} -P ${CMAKE_SOURCE_DIR}/third_party/libvmaf/embed-model.cmake
       DEPENDS ${json} ${CMAKE_SOURCE_DIR}/third_party/libvmaf/embed-model.cmake
       COMMENT "Embedding VMAF model ${name}" VERBATIM)
-    list(APPEND MONTAGE_VMAF_MODEL_SOURCES ${out})
+    list(APPEND MONTAGE_VMAF_HDR_SOURCES ${out})
   endforeach()
+  if(MONTAGE_VMAF_HDR_CARRIED)
+    list(APPEND MONTAGE_VMAF_MODEL_SOURCES ${MONTAGE_VMAF_HDR_SOURCES})
+  endif()
   file(READ ${vmaf_SOURCE_DIR}/libvmaf/include/libvmaf/version.h.in MONTAGE_VMAF_VERSION_H)
   string(REPLACE "@VMAF_API_VERSION_MAJOR@" 3 MONTAGE_VMAF_VERSION_H "${MONTAGE_VMAF_VERSION_H}")
   string(REPLACE "@VMAF_API_VERSION_MINOR@" 2 MONTAGE_VMAF_VERSION_H "${MONTAGE_VMAF_VERSION_H}")

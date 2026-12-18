@@ -1891,6 +1891,32 @@ private slots:
         QCOMPARE(QString::fromStdString(c.vmafModel), QStringLiteral("vmaf_v1.0.16_3d0h"));
     }
 
+    // A model with a display size refuses every picture pair wider than 4:1, not only the first (the size the first
+    // pair sets is set only when it is taken).
+    void vmafWidePairsRefused() {
+        if (!vmafAvailable()) QSKIP("Montage is built without libvmaf (MONTAGE_WITH_VMAF)");
+        if (!vmafModelBuiltIn("hdr_vmaf_v1.1.8_3d0h")) QSKIP("This build carries no HDR VMAF model (it could not be fetched)");
+        auto grey = [](int w, int h) {
+            QualityPicture p;
+            p.width = w, p.height = h, p.bits = 10, p.transfer = "pq", p.primaries = "bt2020", p.kr = 0.2627, p.kb = 0.0593;
+            p.plane[0].assign(size_t(w) * h, uint16_t(500));
+            p.plane[1].assign(size_t(p.planeWidth(1)) * p.planeHeight(1), uint16_t(512));
+            p.plane[2] = p.plane[1];
+            return p;
+        };
+        std::string why;
+        VmafMeter wide;
+        QVERIFY2(wide.open("hdr_vmaf_v1.1.8_3d0h", 0, &why), why.c_str());
+        const QualityPicture w = grey(1000, 200);
+        for (int pair = 0; pair < 3; ++pair) QVERIFY2(!wide.add(w, w), qPrintable(QStringLiteral("pair %1 taken").arg(pair)));
+        VmafMeter usual;
+        QVERIFY2(usual.open("hdr_vmaf_v1.1.8_3d0h", 0, &why), why.c_str());
+        const QualityPicture u = grey(320, 180);
+        for (int pair = 0; pair < 2; ++pair) QVERIFY(usual.add(u, u));
+        std::vector<double> scores;
+        QVERIFY(usual.finish(scores) && scores.size() == 2);
+    }
+
     // Phase 24 #10: an HDR-aware quality score. libvmaf's HDR v1 model (hdr_vmaf_v1.1.8, in libvmaf's repository and
     // no release yet) is carried by Montage, and both pictures of each pair are made into what it was trained on (its
     // conversion target: PQ, BT.2020, ICtCp, limited range, 4:2:0, 16 bits, the shorter side at 1080) by the published

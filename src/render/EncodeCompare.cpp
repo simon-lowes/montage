@@ -40,11 +40,14 @@ extern "C" {
 #include <libvmaf/libvmaf.h>
 // (libvmaf's own reader of a model's JSON from memory, as it reads its built-in models)
 int vmaf_read_json_model_from_buffer(VmafModel** model, VmafModelConfig* cfg, const char* data, const int data_len);
-// The HDR v1 models Montage carries (CMakeLists.txt embeds them as libvmaf's build embeds its own).
+#ifdef MONTAGE_VMAF_HDR_CARRIED
+// The HDR v1 models Montage carries (CMakeLists.txt embeds them as libvmaf's build embeds its own, when it could fetch
+// them and their hashes are right).
 extern const char src_hdr_vmaf_v1_1_8_3d0h_json[], src_hdr_vmaf_v1_1_8_3d0h_2160_json[], src_hdr_vmaf_v1_1_8_5d0h_json[],
     src_hdr_vmaf_v1_1_8_1d5h_2160_json[];
 extern const int src_hdr_vmaf_v1_1_8_3d0h_json_len, src_hdr_vmaf_v1_1_8_3d0h_2160_json_len, src_hdr_vmaf_v1_1_8_5d0h_json_len,
     src_hdr_vmaf_v1_1_8_1d5h_2160_json_len;
+#endif
 }
 #endif
 
@@ -428,11 +431,13 @@ struct CarriedModel {
     const int* size;
 };
 #ifdef MONTAGE_WITH_VMAF
-const CarriedModel kCarriedModels[] = {
+const std::vector<CarriedModel> kCarriedModels = {
+#ifdef MONTAGE_VMAF_HDR_CARRIED
     {"hdr_vmaf_v1.1.8_3d0h", src_hdr_vmaf_v1_1_8_3d0h_json, &src_hdr_vmaf_v1_1_8_3d0h_json_len},
     {"hdr_vmaf_v1.1.8_3d0h_2160", src_hdr_vmaf_v1_1_8_3d0h_2160_json, &src_hdr_vmaf_v1_1_8_3d0h_2160_json_len},
     {"hdr_vmaf_v1.1.8_5d0h", src_hdr_vmaf_v1_1_8_5d0h_json, &src_hdr_vmaf_v1_1_8_5d0h_json_len},
     {"hdr_vmaf_v1.1.8_1d5h_2160", src_hdr_vmaf_v1_1_8_1d5h_2160_json, &src_hdr_vmaf_v1_1_8_1d5h_2160_json_len},
+#endif
 };
 const CarriedModel* carriedModel(const std::string& version) {
     for (const CarriedModel& m : kCarriedModels)
@@ -610,8 +615,13 @@ bool VmafMeter::add(const QualityPicture& reference, const QualityPicture& encod
     if (!d->vmaf || !reference.sameLayout(encode)) return false;
     VmafPicture r{}, e{};
     if (d->target.enabled) {
-        // (both scaled to the size the reference scales to, which the first pair sets)
-        if (!d->targetW && !vmafDisplaySize(reference.width, reference.height, d->target.display, d->targetW, d->targetH)) return false;
+        // (both scaled to the size the reference scales to, which the first pair sets: a pair refused, as one wider
+        // than 4:1 is, sets nothing, so every such pair is refused, not only the first)
+        if (!d->targetW) {
+            int w = 0, h = 0;
+            if (!vmafDisplaySize(reference.width, reference.height, d->target.display, w, h)) return false;
+            d->targetW = w, d->targetH = h;
+        }
         if (!vmafMeasures(reference)) return false;
         const QualityPicture rc = vmafConvertPicture(reference, d->target, d->targetW, d->targetH);
         const QualityPicture ec = vmafConvertPicture(encode, d->target, d->targetW, d->targetH);
