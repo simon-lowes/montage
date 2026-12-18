@@ -107,8 +107,11 @@ bool lzmaDecode(const uint8_t* props, const uint8_t* data, size_t size, std::vec
     const uint32_t lc = d % 9;
     d /= 9;
     const uint32_t lp = d % 5, pb = d / 5;
-    out.assign(outSize, 0);
+    // The output made as it is decoded, not all at once from the size the container claims (a crafted frame would
+    // otherwise take a gigabyte and more before its first byte is read): first as much as the data could plausibly give.
+    out.clear();
     if (outSize == 0) return true;
+    out.resize(std::min(outSize, std::max<size_t>(size_t(1) << 20, size * 64)));
 
     std::vector<uint16_t> literals(size_t(0x300) << (lc + lp), kHalf);
     uint16_t isMatch[12][16], isRep0Long[12][16];
@@ -129,6 +132,11 @@ bool lzmaDecode(const uint8_t* props, const uint8_t* data, size_t size, std::vec
     uint32_t state = 0, rep0 = 0, rep1 = 0, rep2 = 0, rep3 = 0;
     size_t pos = 0;
     uint8_t* o = out.data();
+    const auto room = [&](size_t need) {
+        if (need <= out.size()) return;
+        out.resize(std::min(outSize, std::max(need, out.size() * 2)));
+        o = out.data();
+    };
     while (pos < outSize) {
         if (rc.overrun) return fail("the data ends early");
         const uint32_t posState = uint32_t(pos) & pbMask;
@@ -150,6 +158,7 @@ bool lzmaDecode(const uint8_t* props, const uint8_t* data, size_t size, std::vec
                 }
             }
             while (symbol < 0x100) symbol = (symbol << 1) | uint32_t(rc.bit(probs[symbol]));
+            room(pos + 1);
             o[pos++] = uint8_t(symbol - 0x100);
             state = state < 4 ? 0 : state < 10 ? state - 3 : state - 6;
             continue;
@@ -161,6 +170,8 @@ bool lzmaDecode(const uint8_t* props, const uint8_t* data, size_t size, std::vec
             if (!rc.bit(isRepG0[state])) {
                 if (!rc.bit(isRep0Long[state][posState])) {
                     state = state < 7 ? 9 : 11;
+                    if (rep0 >= pos) return fail("a reference before the start");
+                    room(pos + 1);
                     o[pos] = o[pos - rep0 - 1];
                     ++pos;
                     continue;
@@ -207,6 +218,7 @@ bool lzmaDecode(const uint8_t* props, const uint8_t* data, size_t size, std::vec
         len += 2;
         if (rep0 >= pos) return fail("a reference before the start");
         const size_t n = std::min<size_t>(len, outSize - pos);
+        room(pos + n);
         for (size_t i = 0; i < n; ++i, ++pos) o[pos] = o[pos - rep0 - 1];
     }
     if (rc.overrun) return fail("the data ends early");

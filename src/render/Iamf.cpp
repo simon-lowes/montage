@@ -630,11 +630,14 @@ bool readMp4(QFile& f, Mp4File& out, bool keepTraks, std::string& error) {
                 // Each sample's place: the chunks' offsets, each chunk's count from the sample-to-chunk runs.
                 const size_t count = sizes.size();
                 cur.offsets.reserve(count);
-                size_t k = 0;
+                // (the runs in order of their first chunks, as the format has them, followed along the chunks once: not
+                // every run looked through for every chunk, a trillion steps from a crafted file)
+                for (size_t j = 1; j < stsc.size(); ++j)
+                    if (stsc[j][0] <= stsc[j - 1][0]) return fail("A damaged MP4 (stsc out of order)");
+                size_t k = 0, run = 0;
                 for (size_t c = 0; c < chunks.size() && k < count; ++c) {
-                    uint32_t per = 0;
-                    for (const auto& e : stsc)
-                        if (e[0] <= c + 1) per = e[1];
+                    while (run < stsc.size() && stsc[run][0] <= c + 1) ++run;
+                    const uint32_t per = run ? stsc[run - 1][1] : 0;
                     uint64_t at2 = chunks[c];
                     for (uint32_t i = 0; i < per && k < count; ++i, ++k) {
                         cur.offsets.push_back(at2);

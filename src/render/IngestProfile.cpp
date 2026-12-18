@@ -260,21 +260,28 @@ IngestCheck checkIngest(const std::string& path, const IngestProfile& prof) {
     } else if (par->extradata_size > 0) {
         readSets(par->extradata, size_t(par->extradata_size));
     }
+    if (codec != kMpeg2 && codec != kH264 && codec != kHevc) {
+        avformat_close_input(&fmt);
+        c.error = path + " is not MPEG-2 video, H.264 or HEVC";
+        return c;
+    }
+    // Each picture read as its packet comes (a parameter set before the pictures that use it, as the stream has them),
+    // and only what is learnt of it kept: not every packet's bytes, gigabytes for an hour of UHD.
     std::vector<Packet> packets;
+    std::vector<Coded> coded;
     AVPacket* pkt = av_packet_alloc();
     while (av_read_frame(fmt, pkt) >= 0) {
         if (pkt->stream_index == v) {
-            packets.push_back({std::vector<uint8_t>(pkt->data, pkt->data + pkt->size), pkt->pts});
             if (codec == kHevc && lengthSize == 0) readSets(pkt->data, size_t(pkt->size));
+            const std::vector<uint8_t> data(pkt->data, pkt->data + pkt->size);
+            coded.push_back(codec == kMpeg2 ? mpeg2Picture(data) : avcPicture(codec, data, lengthSize, extraBits));
+            c.bits += int64_t(pkt->size) * 8;
+            packets.push_back({{}, pkt->pts});
         }
         av_packet_unref(pkt);
     }
     av_packet_free(&pkt);
     avformat_close_input(&fmt);
-    if (codec != kMpeg2 && codec != kH264 && codec != kHevc) {
-        c.error = path + " is not MPEG-2 video, H.264 or HEVC";
-        return c;
-    }
     if (packets.empty()) {
         c.error = path + " has no coded pictures";
         return c;
@@ -282,11 +289,6 @@ IngestCheck checkIngest(const std::string& path, const IngestProfile& prof) {
     c.read = true;
 
     // The pictures, in decoding order, and their places in display order (by their times).
-    std::vector<Coded> coded;
-    for (const Packet& p : packets) {
-        coded.push_back(codec == kMpeg2 ? mpeg2Picture(p.data) : avcPicture(codec, p.data, lengthSize, extraBits));
-        c.bits += int64_t(p.data.size()) * 8;
-    }
     // (MPEG-2: by each GOP's temporal references, as the stream orders them; the others by their times)
     std::vector<int64_t> key(packets.size());
     int64_t gopBase = 0, gopSize = 0;

@@ -44334,6 +44334,43 @@ private slots:
         }
     }
 
+    // MGA S-ADM gzipped a thousand to one, every frame up to its own 64 MB: no longer read without end.
+    void craftedSadmBounded() {
+        QTemporaryDir dir;
+        auto path = [&](const char* name) { return (dir.path() + "/" + name).toStdString(); };
+        std::string err;
+        // S-ADM gzipped from 8 MB of XML (a comment of spaces) to a few kilobytes a frame: read while it comes to 32 times
+        // what the file holds and 256 MB over, then refused. Eight frames (64 MB) are read as before.
+        {
+            // (one object on the first channel, still, each frame's S-ADM followed by the comment)
+            AdmScene sc;
+            sc.title = "Packed", sc.rate = 48000, sc.channels = 2, sc.samples = 2000 * 40;
+            sc.objects.push_back({"Object 1", 0, {AdmBlock{0, sc.samples, AdmPoint{}, false}}});
+            const std::string padding = "<!--" + std::string(size_t(8) << 20, ' ') + "-->";
+            const std::vector<int32_t> pcm(size_t(2000) * 2, 0);
+            for (const int frames : {8, 40}) {
+                const std::string packed = path(frames == 8 ? "few.mxf" : "many.mxf");
+                dcp::ImfMgaSadmWriter w;
+                w.compressSadm(true);
+                QVERIFY2(w.open(packed, dcp::newUuid(), {24, 1}, 2, "en", "Packed", "1", "APR_1001", &err), err.c_str());
+                for (int k = 0; k < frames; ++k)
+                    QVERIFY2(w.write(pcm.data(), 2000, sadmFrame(sc, k + 1, int64_t(k) * 2000, 2000, "flow") + padding, &err), err.c_str());
+                QVERIFY2(w.close(&err), err.c_str());
+                QVERIFY(QFileInfo(QString::fromStdString(packed)).size() < 2 << 20);
+                AdmScene scene;
+                err.clear();
+                const bool read = immersiveTrackScene(packed, scene, &err);
+                if (frames == 8) {
+                    QVERIFY2(read, err.c_str());
+                    QCOMPARE(scene.objects.size(), size_t(1));
+                } else {
+                    QVERIFY(!read);
+                    QVERIFY2(err.find("unpacks to more than 32 times its size") != std::string::npos, err.c_str());
+                }
+            }
+        }
+    }
+
     // The origin against connections that never finish a request: each let go after 10 s, and a full house makes room
     // for a player; a missing file that is not one the packager writes is answered at once.
     void liveOriginSlowRequests() {

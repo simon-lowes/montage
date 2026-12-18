@@ -210,6 +210,7 @@
 #include "control/NinePin.h"
 #include "control/SerialPort.h"
 #include "media/LtcTimecode.h"
+#include "media/Lzma.h"
 #include "media/MotionData.h"
 #include "render/VoiceMatch.h"
 #include "media/Segmenter.h"
@@ -59350,6 +59351,136 @@ private slots:
                 const auto g = spinAt(n / 400.0);
                 QVERIFY(std::fabs(raw.samples[size_t(n)].t - n / 400.0) < 1e-9);
                 for (size_t c = 0; c < 3; ++c) QVERIFY(std::fabs(raw.samples[size_t(n)].gyro[c] - g[c]) < 0.002);
+            }
+        }
+    }
+
+    // Crafted files that once cost hours or gigabytes: an MP4 whose sample-to-chunk runs were looked through for every
+    // chunk (IAMF), LZMA frames given all the size they claim before a byte is decoded, an Insta360 trailer with more
+    // gyro readings than its clip can have, and a .lottie package naming one large picture from many assets.
+    void craftedFileCostsBounded() {
+        std::string err;
+        {
+            auto box = [](const char* type, const QByteArray& body) {
+                QByteArray b;
+                const uint32_t n = uint32_t(body.size() + 8);
+                for (int i = 3; i >= 0; --i) b.append(char(n >> (8 * i)));
+                return b + QByteArray(type, 4) + body;
+            };
+            auto be32 = [](QByteArray& b, uint32_t v) {
+                for (int i = 3; i >= 0; --i) b.append(char(v >> (8 * i)));
+            };
+            // 700,000 runs of no samples a chunk, a million chunks, one sample: a trillion steps the old way.
+            auto file = [&](bool ordered) {
+                QByteArray stsc(4, '\0'), stco(4, '\0'), stsz(4, '\0');  // (each its version and flags first)
+                const uint32_t runs = 700000, chunks = 1000000;
+                be32(stsc, runs);
+                for (uint32_t i = 0; i < runs; ++i) be32(stsc, ordered ? i + 1 : runs - i), be32(stsc, 0), be32(stsc, 1);
+                be32(stco, chunks);
+                for (uint32_t i = 0; i < chunks; ++i) be32(stco, 0);
+                be32(stsz, 0), be32(stsz, 1), be32(stsz, 1);
+                const QByteArray stbl = box("stbl", box("stsc", stsc) + box("stco", stco) + box("stsz", stsz));
+                return box("ftyp", QByteArray("iso6\0\0\0\0", 8)) + box("moov", box("trak", box("mdia", box("minf", stbl))));
+            };
+            for (const bool ordered : {true, false}) {
+                QFile f(QString::fromStdString(path("crafted-runs.mp4")));
+                QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+                f.write(file(ordered));
+                f.close();
+                QElapsedTimer t;
+                t.start();
+                IamfInfo info;
+                QVERIFY(!readIamfInfo(path("crafted-runs.mp4"), info, &err));
+                QVERIFY2(t.elapsed() < 20000, qPrintable(QString::number(t.elapsed())));
+                QVERIFY2(err.find(ordered ? "sample tables disagree" : "stsc out of order") != std::string::npos, err.c_str());
+            }
+        }
+        // LZMA: three megabytes from 1,186 bytes (written by an independent encoder), the output grown as it is
+        // decoded; a frame claiming 200 MB from a few bytes is refused having taken little.
+        {
+            QFile fixture(QStringLiteral(MONTAGE_TEST_DATA_DIR "/mlv/lzma-long.bin"));
+            QVERIFY(fixture.open(QIODevice::ReadOnly));
+            const QByteArray all = fixture.readAll();
+            QVERIFY(all.size() > 9);
+            const auto* b = reinterpret_cast<const uint8_t*>(all.constData());
+            const size_t n = size_t(b[0]) | size_t(b[1]) << 8 | size_t(b[2]) << 16 | size_t(b[3]) << 24;
+            QCOMPARE(n, size_t(3) << 20);
+            std::vector<uint8_t> out;
+            QVERIFY2(lzmaDecode(b + 4, b + 9, size_t(all.size()) - 9, out, n, &err), err.c_str());
+            QCOMPARE(out.size(), n);
+            for (size_t i = 0; i < n; ++i)
+                if (out[i] != uint8_t(((i / 4) * 7 + (i / 4096) * 13) % 251)) QFAIL(qPrintable(QStringLiteral("byte %1 differs").arg(i)));
+            std::vector<uint8_t> claimed;
+            const uint8_t junk[16] = {0, 0x3f, 0x11, 0x92, 0x7e, 0x01, 0xc4, 0x55, 0x10, 0xaa, 0x07, 0x3c, 0xe1, 0x5d, 0x88, 0x02};
+            QVERIFY(!lzmaDecode(b + 4, junk, sizeof junk, claimed, size_t(200) << 20, &err));
+            QVERIFY2(claimed.capacity() < (size_t(8) << 20), qPrintable(QString::number(claimed.capacity())));
+        }
+        // Insta360: a one-second clip whose trailer holds 700,000 raw readings (more than ten thousand a second of it and
+        // a minute over) is refused; 400 of them are read.
+        {
+            std::vector<QImage> frames(25, QImage(64, 36, QImage::Format_RGB32));
+            for (QImage& f : frames) f.fill(Qt::gray);
+            const std::string video = path("crafted-insta-clip.mp4");
+            writeFrames(video, frames, 25);
+            for (const int readings : {400, 700000}) {
+                std::vector<uint8_t> meta, gyro;
+                pbUint(meta, 24, 5000000);
+                pbUint(meta, 62, 1);
+                gyro.reserve(size_t(readings) * 20);
+                for (int k = 0; k < readings; ++k) {
+                    putLE(gyro, uint64_t(5000000 + 2500 * int64_t(k % 400)), 8);
+                    for (int c = 0; c < 6; ++c) putLE(gyro, uint16_t(32768 + (k % 7) * 10), 2);
+                }
+                const std::string file = path(readings == 400 ? "crafted-insta-few.mp4" : "crafted-insta-many.mp4");
+                QFile::remove(QString::fromStdString(file));
+                QVERIFY(QFile::copy(QString::fromStdString(video), QString::fromStdString(file)));
+                QFile f(QString::fromStdString(file));
+                QVERIFY(f.open(QIODevice::Append));
+                const std::vector<uint8_t> t = insta360Trailer(meta, gyro);
+                f.write(reinterpret_cast<const char*>(t.data()), qint64(t.size()));
+                f.close();
+                MotionData d;
+                const bool read = readMotionData(file, d, &err);
+                if (readings == 400) {
+                    QVERIFY2(read, err.c_str());
+                    QCOMPARE(d.source, std::string("Insta360"));
+                } else {
+                    QVERIFY(!read || d.source != "Insta360");
+                    QVERIFY(d.samples.size() < 1000);
+                }
+            }
+        }
+        // A .lottie package naming one 3 MB picture from 200 assets: each picture put in once encoded, and the whole
+        // refused past 512 MB; two assets naming it are read as before.
+        {
+            std::string pic(size_t(3) << 20, '\0');
+            uint32_t x = 1;
+            for (char& c : pic) c = char((x = x * 1664525u + 1013904223u) >> 24);
+            pic.replace(0, 8, "\x89PNG\r\n\x1a\n");
+            for (const int count : {2, 200}) {
+                QJsonArray assets;
+                for (int i = 0; i < count; ++i)
+                    assets.append(QJsonObject{{"id", QStringLiteral("image_%1").arg(i)}, {"w", 16}, {"h", 16}, {"u", "images/"}, {"p", "pic.png"}, {"e", 0}});
+                QJsonObject anim = QJsonDocument::fromJson(QByteArray::fromStdString(boxLottie("[1,0,0,1]"))).object();
+                anim["assets"] = assets;
+                const std::string zip = zipArchive({{"manifest.json", R"({"version":"1.0","animations":[{"id":"anim"}]})"},
+                                                    {"animations/anim.json", QJsonDocument(anim).toJson(QJsonDocument::Compact).toStdString()},
+                                                    {"images/pic.png", pic}},
+                                                   true);
+                std::string json;
+                err.clear();
+                const bool ok = unpackDotLottie(zip, json, &err);
+                if (count == 2) {
+                    QVERIFY2(ok, err.c_str());
+                    const QJsonArray back = QJsonDocument::fromJson(QByteArray::fromStdString(json)).object().value("assets").toArray();
+                    QCOMPARE(back.size(), 2);
+                    const QString url = back[0].toObject().value("p").toString();
+                    QVERIFY(url.startsWith("data:image/png;base64,") && url == back[1].toObject().value("p").toString());
+                    QCOMPARE(QByteArray::fromBase64(url.mid(22).toLatin1()).toStdString(), pic);
+                } else {
+                    QVERIFY(!ok);
+                    QVERIFY2(err.find("more than 512 MB") != std::string::npos, err.c_str());
+                }
             }
         }
     }

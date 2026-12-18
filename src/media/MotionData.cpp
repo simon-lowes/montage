@@ -403,6 +403,9 @@ bool candidate(const AVStream* st) {
     return st->codecpar->codec_type == AVMEDIA_TYPE_DATA || trackByTag(st->codecpar->codec_tag) != MotionTrack::None;
 }
 
+// The most gyro readings a second an Insta360 trailer may hold (far above any camera's).
+constexpr double kMaxInsta360Rate = 10000;
+
 // An Insta360 trailer at the end of the file: its bytes (with the footer), or none.
 std::vector<uint8_t> insta360Trailer(const std::string& videoPath) {
     std::ifstream f(std::filesystem::u8path(videoPath), std::ios::binary | std::ios::ate);
@@ -739,7 +742,7 @@ bool parseBrawImu(const uint8_t* data, size_t size, double t, MotionData& out) {
     return true;
 }
 
-bool parseInsta360(const uint8_t* data, size_t size, MotionData& out, std::string* error) {
+bool parseInsta360(const uint8_t* data, size_t size, MotionData& out, std::string* error, double clipSeconds) {
     // The footer: 32 bytes, the trailer's size (with the footer) and version (little-endian), then the magic.
     static const char kMagic[] = "8db42d694ccc418790edff439fe026bf";
     constexpr size_t kFooter = 32 + 4 + 4 + 32;
@@ -808,7 +811,12 @@ bool parseInsta360(const uint8_t* data, size_t size, MotionData& out, std::strin
     }
     const size_t item = raw ? 8 + 12 : 8 + 48;
     const uint8_t* p = g->second.first;
-    const size_t before = out.samples.size();
+    const size_t before = out.samples.size(), count = g->second.second / item;
+    if (clipSeconds > 0 && double(count) > (clipSeconds + 60) * kMaxInsta360Rate) {
+        if (error) *error = "The Insta360 trailer holds more gyro readings than the clip's length can have";
+        return false;
+    }
+    out.samples.reserve(before + count);
     for (size_t at = 0; at + item <= g->second.second; at += item) {
         const double stamp = double(AV_RL64(p + at));
         ImuSample s;
@@ -939,8 +947,14 @@ bool readMotionData(const std::string& videoPath, MotionData& out, std::string* 
     // Each kind found, read apart; the one with the most readings is taken.
     std::map<MotionTrack, MotionData> found;
     bool anyTrack = false;
+    double clipSeconds = 0;
     AVFormatContext* fmt = nullptr;
     if (avformat_open_input(&fmt, videoPath.c_str(), nullptr, nullptr) >= 0) {
+        // (the clip's length as its header gives it: the file's, else its longest stream's)
+        if (fmt->duration > 0 && fmt->duration != AV_NOPTS_VALUE) clipSeconds = double(fmt->duration) / AV_TIME_BASE;
+        for (unsigned i = 0; i < fmt->nb_streams; ++i)
+            if (const AVStream* st = fmt->streams[i]; st->duration > 0 && st->duration != AV_NOPTS_VALUE && st->time_base.den > 0)
+                clipSeconds = std::max(clipSeconds, double(st->duration) * av_q2d(st->time_base));
         int width = 0;
         double frame = 1 / 30.0;
         for (unsigned i = 0; i < fmt->nb_streams; ++i) {
@@ -987,7 +1001,7 @@ bool readMotionData(const std::string& videoPath, MotionData& out, std::string* 
     {
         const std::vector<uint8_t> trailer = insta360Trailer(videoPath);
         MotionData d;
-        if (!trailer.empty() && parseInsta360(trailer.data(), trailer.size(), d)) {
+        if (!trailer.empty() && parseInsta360(trailer.data(), trailer.size(), d, nullptr, clipSeconds)) {
             d.source = "Insta360";
             found[MotionTrack::None] = std::move(d);
         }
@@ -995,8 +1009,11 @@ bool readMotionData(const std::string& videoPath, MotionData& out, std::string* 
     auto readings = [](const MotionData& d) {
         return std::count_if(d.samples.begin(), d.samples.end(), [](const ImuSample& s) { return !s.accelOnly; }) + long(d.attitude.size());
     };
+    // The one taken is moved, not copied: a trailer's readings can run to gigabytes.
+    MotionData* best = nullptr;
     for (auto& [kind, d] : found)
-        if (out.source.empty() || readings(d) > readings(out)) out = d;
+        if (!best || readings(d) > readings(*best)) best = &d;
+    if (best) out = std::move(*best);
     const bool hadTrack = !found.empty();
     if (readings(out) == 0) {
         const std::filesystem::path s = sidecar(videoPath);

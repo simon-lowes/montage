@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <cmath>
 #include <functional>
+#include <map>
 #include <set>
 
 #include "core/Zip.h"
@@ -172,15 +173,33 @@ bool unpackDotLottie(const std::string& bytes, std::string& json, std::string* e
             if (!n.isEmpty() && zip.find(n.toStdString()) && zip.read(n.toStdString(), out)) return true;
         return false;
     };
+    // Each picture read and encoded once, however many assets name it; and at most kMaxEmbedded of them put in all
+    // told, counted before any is (a crafted package naming one large picture from thousands of assets would otherwise
+    // make an animation of gigabytes).
+    constexpr qsizetype kMaxEmbedded = qsizetype(512) << 20;
+    qsizetype embedded = 0;
+    std::map<std::pair<QString, QString>, QString> encoded;
+    std::vector<std::pair<qsizetype, const QString*>> put;
     QJsonArray assets = root.value("assets").toArray();
     for (qsizetype i = 0; i < assets.size(); ++i) {
-        QJsonObject a = assets[i].toObject();
+        const QJsonObject a = assets[i].toObject();
         const QString p = a.value("p").toString();
         if (p.isEmpty() || a.contains("layers") || a.value("e").toInt() == 1 || p.startsWith("data:")) continue;
-        std::string data;
-        if (!packaged(a.value("u").toString(), p, {"i/", "images/"}, data)) continue;
+        const auto key = std::make_pair(a.value("u").toString(), p);
+        auto it = encoded.find(key);
+        if (it == encoded.end()) {
+            std::string data;
+            if (!packaged(key.first, p, {"i/", "images/"}, data)) continue;
+            it = encoded.emplace(key, "data:" + imageMime(p) + ";base64," + QString::fromLatin1(QByteArray::fromStdString(data).toBase64())).first;
+        }
+        if ((embedded += it->second.size()) > kMaxEmbedded)
+            return fail("The packaged Lottie's pictures and fonts come to more than 512 MB put into its animation");
+        put.push_back({i, &it->second});
+    }
+    for (const auto& [i, url] : put) {
+        QJsonObject a = assets[i].toObject();
         a["u"] = "";
-        a["p"] = "data:" + imageMime(p) + ";base64," + QString::fromLatin1(QByteArray::fromStdString(data).toBase64());
+        a["p"] = *url;
         a["e"] = 1;
         assets[i] = a;
         changed = true;
@@ -203,7 +222,10 @@ bool unpackDotLottie(const std::string& bytes, std::string& json, std::string* e
             }
         }
         if (found.isEmpty()) continue;
-        f["fPath"] = "data:font/" + found + ";base64," + QString::fromLatin1(QByteArray::fromStdString(data).toBase64());
+        const QString url = "data:font/" + found + ";base64," + QString::fromLatin1(QByteArray::fromStdString(data).toBase64());
+        if ((embedded += url.size()) > kMaxEmbedded)
+            return fail("The packaged Lottie's pictures and fonts come to more than 512 MB put into its animation");
+        f["fPath"] = url;
         f["origin"] = 3;
         list[i] = f;
         fontsChanged = true;

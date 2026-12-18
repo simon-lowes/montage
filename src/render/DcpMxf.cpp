@@ -3828,7 +3828,7 @@ bool ImfTrackReader::admXml(std::string& out, std::string* error) const {
     return true;
 }
 
-bool ImfTrackReader::mgaFrame(int64_t index, std::vector<int32_t>* pcm, std::string* sadm, std::string* error) const {
+bool ImfTrackReader::mgaFrame(int64_t index, std::vector<int32_t>* pcm, std::string* sadm, std::string* error, size_t* stored) const {
     std::vector<uint8_t> f;
     if (kind_ != Kind::Mga || !frame(index, f, error)) return false;
     auto fail = [&] {
@@ -3838,6 +3838,7 @@ bool ImfTrackReader::mgaFrame(int64_t index, std::vector<int32_t>* pcm, std::str
     // (a frame without a section leaves it empty, not holding the frame before's)
     if (sadm) sadm->clear();
     if (pcm) pcm->clear();
+    if (stored) *stored = 0;
     if (f.empty()) return fail();
     bool gotSadm = false;
     size_t at = 1;
@@ -3887,6 +3888,7 @@ bool ImfTrackReader::mgaFrame(int64_t index, std::vector<int32_t>* pcm, std::str
                     return false;
                 }
                 gotSadm = true;
+                if (stored) *stored = vlen;
             }
         }
         at += len;

@@ -788,8 +788,8 @@ public:
     bool admXml(std::string& out, std::string* error = nullptr) const;
     const std::vector<AdmChannelMapping>& admChannels() const { return chna_; }
     // MGA (ST 2127-1): frame `index`'s samples (channels() interleaved, 24-bit) and its first S-ADM payload's XML (ST
-    // 2127-10; "" when it has none).
-    bool mgaFrame(int64_t index, std::vector<int32_t>* pcm, std::string* sadm, std::string* error = nullptr) const;
+    // 2127-10; "" when it has none). `stored`: the payload's bytes as the file holds them (compressed or not).
+    bool mgaFrame(int64_t index, std::vector<int32_t>* pcm, std::string* sadm, std::string* error = nullptr, size_t* stored = nullptr) const;
     int sampleRate() const { return sampleRate_; }  // sound, IAB and MGA: the audio's
     // Timed text: the resources the descriptor lists (an Image document's PNGs), each found in its generic stream or not.
     struct Resource {
