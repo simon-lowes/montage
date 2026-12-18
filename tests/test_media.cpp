@@ -24890,6 +24890,21 @@ if __name__ == '__main__':
             QVERIFY(!exportSequence(p, s, st, nullptr, nullptr, &err));
             QVERIFY2(err.find("VVenC") != std::string::npos && err.find("--enable-libvvenc") != std::string::npos, err.c_str());
         }
+        {
+            // Another codec's speed (x264's "veryfast", kept from an earlier export) is named as VVenC's speeds are,
+            // with or without VVenC in this FFmpeg, not left to a generic encoder failure.
+            Project p = makeDefaultProject();
+            Sequence& s = *p.active();
+            s.width = 64, s.height = 64;
+            QVERIFY(edit::overwrite(p, s, {TrackKind::Video, 0}, makeGeneratorClip(p, "bars", 2)).ok);
+            ExportSettings st;
+            st.path = path("vvenc-veryfast.mp4");
+            st.videoCodec = "libvvenc";
+            st.audioCodec = "none";
+            st.preset = "veryfast";
+            QVERIFY(!exportSequence(p, s, st, nullptr, nullptr, &err));
+            QVERIFY2(err.find("faster, fast, medium, slow or slower, not \"veryfast\"") != std::string::npos, err.c_str());
+        }
         if (!vvcDecoderAvailable()) {
             // A raw VVC stream's start (parameter sets and an IDR picture's NAL unit headers), as FFmpeg's raw VVC
             // demuxer finds one: reading it says which FFmpeg reads VVC.

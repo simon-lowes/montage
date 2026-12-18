@@ -1262,6 +1262,12 @@ bool exportImpl(const Project& p, const Sequence& seq, const ExportSettings& s, 
         // (Valgrind shows it at 320 x 180, not at 184 or 1080), so the same export came out different each time.
         if (c == "cfhd" && H % 8 != 0)
             return fail("CineForm needs a height divisible by 8 (1080, 720, 2160...): set the export size to one");
+        if (c == "libvvenc") {
+            // (another codec's speed name, a project's x264 "veryfast" kept on a codec change, is told as such)
+            static const char* const speeds[] = {"faster", "fast", "medium", "slow", "slower"};
+            if (!s.preset.empty() && std::none_of(std::begin(speeds), std::end(speeds), [&](const char* n) { return s.preset == n; }))
+                return fail("VVenC's speed is faster, fast, medium, slow or slower, not \"" + s.preset + "\"");
+        }
         const AVCodec* codec = avcodec_find_encoder_by_name(c.c_str());
         if (!codec) return fail(c == "libvvenc" ? vvcEncoderReason() : "Video encoder not available: " + c);
         o.vst = avformat_new_stream(o.oc, nullptr);
