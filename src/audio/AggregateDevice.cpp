@@ -517,6 +517,7 @@ private:
     // silent at once and the preparer makes the cushions again for the new rate; `told` (not 0) is then passed on.
     void askPrepare(int told) {
         if (told) toldRate_.store(told);
+        prepared_.store(false);  // (what was made for the rate before is not steered by at the new one)
         prepareAsked_.store(true);
         preparer_.post();
     }
@@ -561,6 +562,13 @@ private:
             l.table = sincTable(0.94 * std::min(1.0, rho));
             l.outFifo.init(l.outCh, kMaxFrames + 4 * kTaps);
             l.inFifo.init(l.inCh, int(kMaxFrames * std::max(1.0, rho) * 1.01) + 4 * kTaps);
+            // (and its steering begun afresh, as when it opened: frames still to pass over or pad, from before, would
+            // otherwise be taken at the new rate, and the path closed block after block for a second or more)
+            l.inStarted = false, l.outStarted.store(false);
+            l.padIn = l.dropOut = 0;
+            l.iIn = l.iOut = 0;
+            l.slipIn = l.slipOut = false;
+            l.offIn = l.offOut = false;
         }
         pathOut_ = ml.output + delayOut_, pathIn_ = ml.input + delayIn_;
         outDelay_.init(mainOut_, delayOut_);

@@ -4265,6 +4265,11 @@ private slots:
         e.removeInput(in);
         unhookIn.dismiss();
         QCOMPARE(e.status().rateChanges, 1);
+        // (each path taken up afresh at the new rate: not closed again block after block, for a second or more, by what
+        // was left to pass over from before, 375 times a second; a busy computer's late callbacks close a few)
+        const audiodev::EngineStatus st = e.status();
+        QCOMPARE(int(st.more.size()), 1);
+        QVERIFY2(st.more[0].resyncs < 100, qPrintable(QString::number(st.more[0].resyncs)));
         const auto centre = [](const std::vector<float>& x, int64_t from, int64_t to) {
             double sum = 0, at = 0;
             for (int64_t i = std::max<int64_t>(0, from); i < std::min<int64_t>(to, int64_t(x.size())); ++i) {
