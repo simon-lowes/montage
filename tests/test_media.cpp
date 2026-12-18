@@ -17226,6 +17226,31 @@ private slots:
                 const bool ok = repairRecording(QString::fromStdString(cut), QString::fromStdString(noScale), fixed3, &report, &err);
                 QVERIFY2(!ok && !err.isEmpty(), qPrintable(QStringLiteral("%1 [%2] %3 frames, %4 samples").arg(ok).arg(err).arg(report.videoFrames).arg(report.audioSamples)));
             }
+            // One whose timecode track says no time scale (nightly 18 Dec: refused as the picture's was): that track is
+            // left out, and the pictures still rebuilt from it, as from a reference without one.
+            {
+                QFile f(QString::fromStdString(ref));
+                QVERIFY(f.open(QIODevice::ReadOnly));
+                QByteArray bytes = f.readAll();
+                int zeroed = 0;
+                for (qsizetype at = bytes.indexOf("mdhd"); at >= 0; at = bytes.indexOf("mdhd", at + 4)) {
+                    const qsizetype hdlr = bytes.indexOf("hdlr", at);
+                    if (hdlr < 0 || bytes.mid(hdlr + 12, 4) != "tmcd") continue;
+                    const qsizetype scale = at + 4 + (uint8_t(bytes[at + 4]) == 1 ? 20 : 12);
+                    for (int k = 0; k < 4; ++k) bytes[scale + k] = 0;
+                    ++zeroed;
+                }
+                QCOMPARE(zeroed, 1);
+                const std::string noScale = path("tc_notcscale_ref.mov");
+                QFile o(QString::fromStdString(noScale));
+                QVERIFY(o.open(QIODevice::WriteOnly) && o.write(bytes) == bytes.size());
+                o.close();
+                const QString fixed4 = QString::fromStdString(path("tc_notcscale_fixed.mov"));
+                QVERIFY2(repairRecording(QString::fromStdString(cut), QString::fromStdString(noScale), fixed4, &report, &err), qPrintable(err));
+                QVERIFY(checkRecording(fixed4).opens);
+                QCOMPARE(int(pictureHashes(fixed4.toStdString()).size()), report.videoFrames);
+                QVERIFY2(report.videoFrames >= 60, qPrintable(QString::number(report.videoFrames)));
+            }
         }
 
         // IMF sound: the whole recording one clip-wrapped KLV. Stopped before it was closed (its length still zero) and

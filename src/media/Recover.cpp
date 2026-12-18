@@ -786,7 +786,10 @@ bool readReference(const u8* d, int64_t n, Reference& ref, QString* error) {
         t.trak = QByteArray(reinterpret_cast<const char*>(d + tb.start), int(tb.end - tb.start));
         t.stsd = QByteArray(reinterpret_cast<const char*>(d + stsd->start), int(stsd->end - stsd->start));
         t.timescale = be32(d + mdhd->body + (d[mdhd->body] == 1 ? 20 : 12));
-        if (!t.timescale) {  // (a track whose times have no unit: nothing in it can be placed)
+        if (!t.timescale) {
+            // A track whose times have no unit: nothing in it can be placed. Without its pictures there is nothing to go
+            // by; another track (sound, timecode) is left out, as one Montage cannot rebuild is.
+            if (!t.video) continue;
             *error = QObject::tr("The reference clip's index gives a track no time scale; choose a clip that plays");
             return false;
         }
