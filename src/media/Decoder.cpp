@@ -3505,7 +3505,8 @@ AudioBufferPtr decodeAmbisonic(const std::string& path, int sampleRate, std::str
     const bool fuma = normalisation == "fuma", n3d = normalisation == "n3d";
     const int nch = ambisonicChannels(std::clamp(std::min(maxOrder, ambisonicOrderForChannels(n)), 1, fuma ? 3 : kMaxAmbisonicOrder));
     std::vector<int> map;
-    if (fuma || readSpatialAudioBox(uninterpretedPath(path), &map) <= 0 || int(map.size()) != n) map.clear();
+    // (a box with head-locked stereo maps only the field's channels: the pair after them is not part of it)
+    if (fuma || readSpatialAudioBox(uninterpretedPath(path), &map) <= 0 || int(map.size()) > n || int(map.size()) < nch) map.clear();
     // Each ACN component's channel and gain: Furse-Malham's channels (W X Y Z R S T U V K L M N O P Q, each harmonic
     // scaled to a peak of one, W 3 dB below that) put in ACN order and scaled to SN3D (W by √2, each other harmonic by
     // its SN3D peak); N3D's scaled by 1 / √(2l + 1) for order l.

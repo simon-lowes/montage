@@ -248,9 +248,10 @@ bool addToEntries(QFile& f, const Box& moov, std::vector<uint8_t>& buf, const st
 
 }  // namespace
 
-int readSpatialAudioBox(const std::string& path, std::vector<int>* channelMap, bool* present, bool* n3d) {
+int readSpatialAudioBox(const std::string& path, std::vector<int>* channelMap, bool* present, bool* n3d, std::vector<int>* headLocked) {
     if (channelMap) channelMap->clear();
     if (present) *present = false;
+    if (headLocked) headLocked->clear();
     QFile f(QString::fromStdString(path));
     if (!f.open(QIODevice::ReadOnly)) return 0;
     Box moov;
@@ -260,12 +261,16 @@ int readSpatialAudioBox(const std::string& path, std::vector<int>* channelMap, b
         const size_t at = findSa3d(buf, e.path.back());
         if (!at) continue;
         if (present) *present = true;
-        // Version, type (0: periphonic), order, channel ordering (0: ACN), normalisation (0: SN3D), channels, the map.
+        // Version, head-locked stereo (the top bit) and type (0: periphonic), order, channel ordering (0: ACN),
+        // normalisation (0: SN3D), channels, the map. With head-locked stereo the track holds two channels more than
+        // the field, named last in the map: a stereo pair played as it is, whichever way the listener turns.
         const uint8_t* b = buf.data() + at + 8;
         const uint32_t size = be32(buf.data() + at);
         const uint32_t order = be32(b + 2), channels = be32(b + 8);
-        if (b[0] != 0 || b[1] != 0 || b[6] != 0 || b[7] > 1 || order < 1 || order > 14) return 0;
-        if (channels != (order + 1) * (order + 1) || size < 8 + 12 + 4 * uint64_t(channels)) return 0;
+        const bool locked = (b[1] & 0x80) != 0;
+        if (b[0] != 0 || (b[1] & 0x7f) != 0 || b[6] != 0 || b[7] > 1 || order < 1 || order > 14) return 0;
+        const uint32_t field = (order + 1) * (order + 1);
+        if (channels != field + (locked ? 2 : 0) || size < 8 + 12 + 4 * uint64_t(channels)) return 0;
         std::vector<int> map(channels);
         std::vector<bool> seen(channels, false);
         for (uint32_t c = 0; c < channels; ++c) {
@@ -274,6 +279,8 @@ int readSpatialAudioBox(const std::string& path, std::vector<int>* channelMap, b
             seen[v] = true;
             map[c] = int(v);
         }
+        if (headLocked) headLocked->assign(map.begin() + field, map.end());
+        map.resize(field);
         if (channelMap) *channelMap = std::move(map);
         if (n3d) *n3d = b[7] == 1;
         return int(order);
@@ -281,7 +288,7 @@ int readSpatialAudioBox(const std::string& path, std::vector<int>* channelMap, b
     return 0;
 }
 
-bool writeSpatialAudioBox(const std::string& path, int order, std::string* error) {
+bool writeSpatialAudioBox(const std::string& path, int order, std::string* error, bool headLockedStereo) {
     auto fail = [&](const std::string& why) {
         if (error) *error = why;
         return false;
@@ -297,7 +304,7 @@ bool writeSpatialAudioBox(const std::string& path, int order, std::string* error
     if (all.empty()) return fail("The file has no audio track");
     // Every track carrying the order's channels (a mix, extra streams of one), without a box yet; mono tracks of the
     // channels one by one are not a field.
-    const uint32_t channels = uint32_t((order + 1) * (order + 1));
+    const uint32_t channels = uint32_t((order + 1) * (order + 1)) + (headLockedStereo ? 2 : 0);
     std::vector<TrackEntry> todo;
     for (const TrackEntry& e : all)
         if (entryChannels(buf, e.path.back()) == channels && !findSa3d(buf, e.path.back())) todo.push_back(e);
@@ -306,6 +313,7 @@ bool writeSpatialAudioBox(const std::string& path, int order, std::string* error
     std::vector<uint8_t> sa3d(8 + 12 + 4 * size_t(channels), 0);
     put32(sa3d.data(), uint32_t(sa3d.size()));
     put32(sa3d.data() + 4, fourcc("SA3D"));
+    if (headLockedStereo) sa3d[9] = 0x80;
     put32(sa3d.data() + 10, uint32_t(order));
     put32(sa3d.data() + 16, channels);
     for (uint32_t c = 0; c < channels; ++c) put32(sa3d.data() + 20 + 4 * c, c);
