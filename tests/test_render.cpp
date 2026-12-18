@@ -43689,6 +43689,35 @@ private slots:
             return hashes;
         };
         QTemporaryDir dir;
+        // A copy of an MPEG-TS file with its times moved to `seconds` before MPEG-TS's 2^33 ticks wrap.
+        auto nearWrap = [](const std::string& in, const std::string& out, double seconds) {
+            AVFormatContext* src = nullptr;
+            if (avformat_open_input(&src, in.c_str(), nullptr, nullptr) < 0) return false;
+            avformat_find_stream_info(src, nullptr);
+            AVFormatContext* dst = nullptr;
+            avformat_alloc_output_context2(&dst, nullptr, "mpegts", out.c_str());
+            bool ok = dst != nullptr;
+            for (unsigned i = 0; ok && i < src->nb_streams; ++i) {
+                AVStream* o = avformat_new_stream(dst, nullptr);
+                ok = o && avcodec_parameters_copy(o->codecpar, src->streams[i]->codecpar) >= 0;
+                if (ok) o->time_base = src->streams[i]->time_base, o->codecpar->codec_tag = 0;
+            }
+            if (ok) dst->output_ts_offset = int64_t((8589934592.0 / 90000.0 - seconds) * 1e6);
+            ok = ok && avio_open(&dst->pb, out.c_str(), AVIO_FLAG_WRITE) >= 0 && avformat_write_header(dst, nullptr) >= 0;
+            AVPacket* pkt = av_packet_alloc();
+            while (ok && av_read_frame(src, pkt) >= 0) {
+                av_packet_rescale_ts(pkt, src->streams[pkt->stream_index]->time_base, dst->streams[pkt->stream_index]->time_base);
+                ok = av_interleaved_write_frame(dst, pkt) >= 0;
+                av_packet_unref(pkt);
+            }
+            av_packet_free(&pkt);
+            if (ok) ok = av_write_trailer(dst) >= 0;
+            if (dst && dst->pb) avio_closep(&dst->pb);
+            avformat_free_context(dst);
+            avformat_close_input(&src);
+            return ok;
+        };
+        std::map<std::string, std::string> firstFileOf;  // (each byte-stream codec's first delivered file)
         for (const IngestProfile& prof : ingestProfiles()) {
             const QByteArray id = QByteArray::fromStdString(prof.id);
             Project p = makeDefaultProject();
@@ -43732,9 +43761,20 @@ private slots:
                 QCOMPARE(c.anchorSpacing, prof.bFrames + 1);
                 QCOMPARE(c.gopLengths.front(), prof.gopFor(s.fps));
             }
-            // The second file's first picture waits as long as the first file leaves it (within a frame).
+            // The second file's first picture waits as long as the first file leaves it (within a frame), and the delivery's
+            // own check of the join finds nothing.
             QVERIFY2(std::abs(d.checks[1].startDelay - d.checks[0].joinDelay) < 0.04,
                      qPrintable(QStringLiteral("%1: %2 against %3").arg(id.constData()).arg(d.checks[1].startDelay).arg(d.checks[0].joinDelay)));
+            QVERIFY2(ingestJoinProblem(d.checks[0], d.checks[1]).empty(), ingestJoinProblem(d.checks[0], d.checks[1]).c_str());
+            {
+                // One that would start fuller than the file before leaves (the encoder's least fullness above it) is
+                // a problem of the join, though each file passes alone.
+                IngestCheck before = d.checks[0], after = d.checks[1];
+                before.joinDelay = 0.01;
+                after.startDelay = 0.05;
+                QVERIFY(ingestJoinProblem(before, after).find("runs dry at the join") != std::string::npos);
+            }
+            if (prof.container == "ts") firstFileOf[prof.codec] = d.files[0];
             // Joined: the buffer model kept across the join, and no broken picture.
             const std::string joined = dir.filePath(QString::fromLatin1(id) + (prof.codec == "mpeg2video" ? "/joined.m2v" : prof.codec == "libx264" ? "/joined.h264" : "/joined.hevc")).toStdString();
             QVERIFY2(joinIngestFiles(d.files, joined, &err), err.c_str());
@@ -43748,6 +43788,16 @@ private slots:
             QCOMPARE(int(j.size()), 60);
             QCOMPARE(errorsA + errorsB + errorsJoined, 0);
             for (int i = 0; i < 60; ++i) QVERIFY2(j[size_t(i)] == (i < 30 ? a[size_t(i)] : b[size_t(i - 30)]), qPrintable(QStringLiteral("%1 picture %2").arg(id.constData()).arg(i)));
+            if (prof.container == "ts") {
+                // The first file's times crossing MPEG-TS's wrap half way through: joined, the same stream as before.
+                const std::string wrapped = dir.filePath(QString::fromLatin1(id) + "/wrapped.ts").toStdString();
+                QVERIFY(nearWrap(d.files[0], wrapped, 0.6));
+                const std::string again = joined + ".wrapped";
+                QVERIFY2(joinIngestFiles({wrapped, d.files[1]}, again, &err), err.c_str());
+                QFile x(QString::fromStdString(joined)), y(QString::fromStdString(again));
+                QVERIFY(x.open(QIODevice::ReadOnly) && y.open(QIODevice::ReadOnly));
+                QVERIFY2(x.readAll() == y.readAll(), id.constData());
+            }
             if (prof.codec != "mpeg2video") continue;
             // Open GOPs (MPEG-2's GOPs after the first referring back across their start) are refused.
             ExportSettings open = ingestExportSettings(prof, base, s.fps);
@@ -43759,6 +43809,11 @@ private slots:
             QVERIFY(oc.read && !oc.everyGopClosed && oc.firstClosed);
             QVERIFY(std::find(oc.problems.begin(), oc.problems.end(), "A GOP is open") != oc.problems.end());
         }
+        // Files of different streams (H.264 then HEVC) are not joined as one: the first file's model would judge both.
+        QCOMPARE(int(firstFileOf.size()), 2);
+        std::string err;
+        QVERIFY(!joinIngestFiles({firstFileOf["libx264"], firstFileOf["libx265"]}, dir.filePath("mixed.h264").toStdString(), &err));
+        QVERIFY2(err.find("files joined must be one stream") != std::string::npos, err.c_str());
     }
 
     // Phase 24 #10: live rungs set per shot. A feed of four two-second shots, easy (broad shapes moving slowly) and

@@ -400,6 +400,10 @@ bool joinIngestFiles(const std::vector<std::string>& files, const std::string& o
     bool splicerTried = false;
     int64_t shownBefore = 0;
     int depth = 0;
+    // (the first file's picture: every other one must be the same stream, or the join is judged by a model not its own)
+    AVCodecID firstCodec = AV_CODEC_ID_NONE;
+    int firstWidth = 0, firstHeight = 0;
+    AVRational firstRate{0, 1};
     for (const std::string& f : files) {
         AVFormatContext* fmt = nullptr;
         if (avformat_open_input(&fmt, f.c_str(), nullptr, nullptr) < 0) {
@@ -418,8 +422,26 @@ bool joinIngestFiles(const std::vector<std::string>& files, const std::string& o
         const AVStream* st = fmt->streams[v];
         AVRational rate = st->avg_frame_rate.num > 0 ? st->avg_frame_rate : st->r_frame_rate;
         if (rate.num <= 0 || rate.den <= 0) rate = AVRational{25, 1};
+        if (firstCodec == AV_CODEC_ID_NONE) {
+            firstCodec = par->codec_id, firstWidth = par->width, firstHeight = par->height, firstRate = rate;
+        } else if (par->codec_id != firstCodec || par->width != firstWidth || par->height != firstHeight ||
+                   std::fabs(av_q2d(rate) / av_q2d(firstRate) - 1) > 0.002) {  // (a rate as the file states it, to within its rounding)
+            auto what = [](AVCodecID id, int w, int h, AVRational r) {
+                const AVCodecDescriptor* d = avcodec_descriptor_get(id);
+                return std::string(d ? d->long_name : "unknown video") + " " + std::to_string(w) + " x " + std::to_string(h) + " at " +
+                       std::to_string(av_q2d(r)).substr(0, 6) + " fps";
+            };
+            const std::string why = f + " is " + what(par->codec_id, par->width, par->height, rate) + ", the first file " +
+                                    what(firstCodec, firstWidth, firstHeight, firstRate) + ": files joined must be one stream";
+            avformat_close_input(&fmt);
+            if (error) *error = why;
+            return false;
+        }
         const bool avc = par->codec_id == AV_CODEC_ID_H264 || par->codec_id == AV_CODEC_ID_HEVC;
         const int64_t start = st->start_time != AV_NOPTS_VALUE ? st->start_time : 0;
+        // (MPEG-TS times wrap at 2^33, 26 hours at 90 kHz: each picture's time is taken from the file's start modulo
+        // that, so a file that crosses the wrap keeps its order and the files after it their places)
+        const int wrapBits = st->pts_wrap_bits > 0 && st->pts_wrap_bits < 63 ? st->pts_wrap_bits : 0;
         AVPacket* pkt = av_packet_alloc();
         int64_t last = shownBefore;
         while (av_read_frame(fmt, pkt) >= 0) {
@@ -446,7 +468,14 @@ bool joinIngestFiles(const std::vector<std::string>& files, const std::string& o
                 splicer.start(par->codec_id, sets, 0, av_q2d(rate), std::max(depth, par->video_delay));
             }
             const int64_t pts = pkt->pts != AV_NOPTS_VALUE ? pkt->pts : pkt->dts;
-            const int64_t display = shownBefore + av_rescale_q(pts - start, st->time_base, av_inv_q(rate));
+            int64_t since = pts - start;
+            if (wrapBits) {
+                // (within the last eighth of the range: a picture shown before the start, as a B-picture can be)
+                const int64_t range = int64_t(1) << wrapBits;
+                since &= range - 1;
+                if (since >= range - range / 8) since -= range;
+            }
+            const int64_t display = shownBefore + av_rescale_q(since, st->time_base, av_inv_q(rate));
             last = std::max(last, display + 1);
             if (!splicer.active()) {
                 all.write(reinterpret_cast<const char*>(pkt->data), pkt->size);
@@ -468,6 +497,16 @@ bool joinIngestFiles(const std::vector<std::string>& files, const std::string& o
         all.write(reinterpret_cast<const char*>(tail.data()), qint64(tail.size()));
     }
     return true;
+}
+
+std::string ingestJoinProblem(const IngestCheck& before, const IngestCheck& after) {
+    if (!before.read || !after.read || !before.hrd.checked || !after.hrd.checked) return {};
+    const double frame = after.rate.num > 0 ? double(after.rate.den) / double(after.rate.num) : 0.04;
+    // (a file that waits longer for its first picture than the one before leaves takes bits the join has not delivered)
+    if (after.startDelay > before.joinDelay + frame / 4)
+        return "Its first picture waits " + formatDelay(after.startDelay) + ", longer than the file before leaves (" + formatDelay(before.joinDelay) +
+               "): played on from it, the buffer runs dry at the join";
+    return {};
 }
 
 bool IngestDelivery::passes() const {
@@ -516,6 +555,9 @@ bool deliverIngest(const Project& p, const Sequence& seq, const IngestProfile& p
             return false;
         }
         IngestCheck c = checkIngest(s.path, profile);
+        // (the join itself: this file's start against where the one before left the buffer)
+        if (k > 0)
+            if (const std::string join = ingestJoinProblem(out.checks.back(), c); !join.empty()) c.problems.push_back(join);
         joinDelay = c.joinDelay;
         out.files.push_back(s.path);
         out.starts.push_back(cuts[k]);
