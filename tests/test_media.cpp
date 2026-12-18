@@ -57284,6 +57284,97 @@ private slots:
         QCOMPARE(speakerTensors, 345);  // (every tensor of the checkpoint)
     }
 
+    // Nightly 13 Dec #12: every language's checkpoint is read through the English graph, on the understanding that each
+    // holds the same weights at the same offsets; only its checksum was checked. Now each external weight the graph
+    // reads must lie inside one stored entry of the checkpoint's ZIP, or the checkpoint is refused before it is loaded.
+    void banditCheckpointLayoutChecked() {
+        auto varint = [](std::string& out, uint64_t v) {
+            while (v >= 0x80) out += char(0x80 | (v & 0x7f)), v >>= 7;
+            out += char(v);
+        };
+        auto field = [&](int number, const std::string& value) {
+            std::string out;
+            varint(out, uint64_t(number) << 3 | 2);
+            varint(out, value.size());
+            return out + value;
+        };
+        // A model whose graph reads each (offset, length) from the checkpoint.
+        auto model = [&](const std::vector<std::pair<uint64_t, uint64_t>>& weights) {
+            std::string graph;
+            for (const auto& [offset, length] : weights) {
+                auto entry = [&](const std::string& k, const std::string& v) { return field(13, field(1, k) + field(2, v)); };
+                const std::string tensor = field(8, "w") + entry("location", "checkpoint.ckpt") + entry("offset", std::to_string(offset)) +
+                                           entry("length", std::to_string(length));
+                graph += field(5, tensor);
+            }
+            return field(7, graph);
+        };
+        // A ZIP of entries (name, bytes, stored or not) as PyTorch writes one; where each entry's bytes begin.
+        auto zip = [](const QString& file, const std::vector<std::tuple<std::string, std::string, bool>>& entries) {
+            auto le = [](std::string& out, uint64_t v, int n) {
+                for (int i = 0; i < n; ++i) out += char((v >> (8 * i)) & 0xff);
+            };
+            std::string body, dir;
+            std::vector<uint64_t> starts;
+            for (const auto& [name, bytes, stored] : entries) {
+                const uint64_t local = body.size();
+                le(body, 0x04034b50, 4), le(body, 20, 2), le(body, 0, 2), le(body, stored ? 0 : 8, 2), le(body, 0, 4), le(body, 0, 4);
+                le(body, bytes.size(), 4), le(body, stored ? bytes.size() : bytes.size() * 2, 4), le(body, name.size(), 2), le(body, 0, 2);
+                body += name;
+                starts.push_back(body.size());
+                body += bytes;
+                le(dir, 0x02014b50, 4), le(dir, 20, 2), le(dir, 20, 2), le(dir, 0, 2), le(dir, stored ? 0 : 8, 2), le(dir, 0, 4), le(dir, 0, 4);
+                le(dir, bytes.size(), 4), le(dir, stored ? bytes.size() : bytes.size() * 2, 4), le(dir, name.size(), 2), le(dir, 0, 2), le(dir, 0, 2);
+                le(dir, 0, 2), le(dir, 0, 2), le(dir, 0, 4), le(dir, local, 4);
+                dir += name;
+            }
+            std::string end;
+            le(end, 0x06054b50, 4), le(end, 0, 2), le(end, 0, 2), le(end, entries.size(), 2), le(end, entries.size(), 2), le(end, dir.size(), 4);
+            le(end, body.size(), 4), le(end, 0, 2);
+            QFile f(file);
+            if (!f.open(QIODevice::WriteOnly)) return std::vector<uint64_t>{};
+            f.write(QByteArray::fromStdString(body + dir + end));
+            return starts;
+        };
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString ckpt = dir.filePath("checkpoint.ckpt");
+        const std::vector<uint64_t> at = zip(ckpt, {{"archive/data.pkl", std::string(40, 'p'), true},
+                                                    {"archive/data/0", std::string(256, 'a'), true},
+                                                    {"archive/data/1", std::string(128, 'b'), true},
+                                                    {"archive/data/2", std::string(64, 'c'), false}});
+        QCOMPARE(at.size(), size_t(4));
+        std::string why;
+        // Each weight within an entry's bytes (one filling the whole of one): it fits.
+        QVERIFY2(checkpointFitsGraph(model({{at[1], 256}, {at[2] + 64, 64}}), ckpt.toStdString(), &why), why.c_str());
+        // One running past its entry's end, one in a compressed entry, one between entries: refused, saying how many.
+        QVERIFY(!checkpointFitsGraph(model({{at[1], 257}, {at[2], 16}}), ckpt.toStdString(), &why));
+        QVERIFY2(why.find("1 of 2") != std::string::npos && why.find("checkpoint.ckpt") != std::string::npos, why.c_str());
+        QVERIFY(!checkpointFitsGraph(model({{at[3], 16}}), ckpt.toStdString(), &why));
+        QVERIFY(!checkpointFitsGraph(model({{at[2] - 10, 16}}), ckpt.toStdString(), &why));
+        // Not a ZIP, a ZIP cut short, or a graph that cannot be read: refused too.
+        const QString text = dir.filePath("text.ckpt");
+        {
+            QFile f(text);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(QByteArray(4096, 'x'));
+        }
+        QVERIFY(!checkpointFitsGraph(model({{0, 16}}), text.toStdString(), &why) && why.find("ZIP") != std::string::npos);
+        {
+            QFile f(ckpt);
+            QVERIFY(f.open(QIODevice::ReadWrite));
+            QVERIFY(f.resize(f.size() - 30));
+        }
+        QVERIFY(!checkpointFitsGraph(model({{at[1], 16}}), ckpt.toStdString(), &why));
+        QVERIFY(!checkpointFitsGraph(std::string("\xff\xff\xff", 3), ckpt.toStdString(), &why));
+        // The graph Montage brings, with a checkpoint laid out otherwise: refused.
+        const std::vector<uint64_t> small = zip(ckpt, {{"archive/data/0", std::string(1024, 'a'), true}});
+        QCOMPARE(small.size(), size_t(1));
+        const std::string english(reinterpret_cast<const char*>(kBanditEngGraph), kBanditEngGraphSize);
+        QVERIFY(!checkpointFitsGraph(english, ckpt.toStdString(), &why));
+        QVERIFY2(why.find("would be read from the wrong place") != std::string::npos, why.c_str());
+    }
+
     void speakerSeparationChunks() {
         // The chunks on their own, the two voices known in place of the network, given the other way round in every
         // other chunk: each comes out as itself, to the sample, at lengths about the chunks' edges (10 s every 8 s),

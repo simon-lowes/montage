@@ -1,6 +1,7 @@
 #include "BanditSeparation.h"
 
 #include <QFile>
+#include <QFileInfo>
 #include <QString>
 #include <algorithm>
 #include <cmath>
@@ -8,6 +9,7 @@
 #include <complex>
 #include <condition_variable>
 #include <functional>
+#include <map>
 #include <mutex>
 #include <thread>
 
@@ -192,6 +194,134 @@ std::string onnxWithExternalData(const std::string& model, const std::string& lo
     return out;
 }
 
+namespace {
+
+// A ZIP's stored (uncompressed) entries' data, as [start, end) byte ranges in the file; false if the file is not a
+// ZIP that can be read so. Only the directories and the local headers are read.
+bool storedEntries(QFile& f, std::vector<std::pair<uint64_t, uint64_t>>& out, std::string& why) {
+    out.clear();
+    const qint64 size = f.size();
+    auto le = [](const uchar* p, int n) {
+        uint64_t v = 0;
+        for (int i = n - 1; i >= 0; --i) v = (v << 8) | p[i];
+        return v;
+    };
+    auto readAt = [&](uint64_t at, qint64 n, QByteArray& b) {
+        if (at > uint64_t(size) || n < 0 || qint64(uint64_t(size) - at) < n || !f.seek(qint64(at))) return false;
+        b = f.read(n);
+        return b.size() == n;
+    };
+    // The end of central directory record, within the last 64 KiB and 22 bytes (its comment at most 65535).
+    const qint64 tail = std::min<qint64>(size, 65535 + 22);
+    QByteArray end;
+    if (tail < 22 || !readAt(uint64_t(size - tail), tail, end)) return why = "not a ZIP file", false;
+    qint64 at = -1;
+    for (qint64 i = end.size() - 22; i >= 0 && at < 0; --i)
+        if (le(reinterpret_cast<const uchar*>(end.constData() + i), 4) == 0x06054b50) at = i;
+    if (at < 0) return why = "no ZIP directory", false;
+    const uchar* e = reinterpret_cast<const uchar*>(end.constData() + at);
+    uint64_t count = le(e + 10, 2), dirSize = le(e + 12, 4), dirAt = le(e + 16, 4);
+    if (count == 0xFFFF || dirSize == 0xFFFFFFFF || dirAt == 0xFFFFFFFF) {
+        // (ZIP64: its locator just before, naming its own end record)
+        QByteArray loc, rec;
+        const uint64_t endAt = uint64_t(size - tail + at);
+        if (endAt < 20 || !readAt(endAt - 20, 20, loc) || le(reinterpret_cast<const uchar*>(loc.constData()), 4) != 0x07064b50)
+            return why = "no ZIP64 directory", false;
+        if (!readAt(le(reinterpret_cast<const uchar*>(loc.constData()) + 8, 8), 56, rec) ||
+            le(reinterpret_cast<const uchar*>(rec.constData()), 4) != 0x06064b50)
+            return why = "no ZIP64 directory", false;
+        const uchar* r = reinterpret_cast<const uchar*>(rec.constData());
+        count = le(r + 32, 8), dirSize = le(r + 40, 8), dirAt = le(r + 48, 8);
+    }
+    if (dirSize > (uint64_t(1) << 28) || count > dirSize / 46) return why = "a ZIP directory out of bounds", false;
+    QByteArray dir;
+    if (!readAt(dirAt, qint64(dirSize), dir)) return why = "a ZIP directory out of bounds", false;
+    const uchar* d = reinterpret_cast<const uchar*>(dir.constData());
+    const size_t dirLen = size_t(dir.size());
+    size_t i = 0;
+    for (uint64_t k = 0; k < count; ++k) {
+        if (i + 46 > dirLen || le(d + i, 4) != 0x02014b50) return why = "a damaged ZIP directory", false;
+        const uint64_t method = le(d + i + 10, 2), nameLen = le(d + i + 28, 2), extraLen = le(d + i + 30, 2), commentLen = le(d + i + 32, 2);
+        uint64_t stored = le(d + i + 20, 4), plain = le(d + i + 24, 4), local = le(d + i + 42, 4);
+        if (i + 46 + nameLen + extraLen + commentLen > dirLen) return why = "a damaged ZIP directory", false;
+        // (ZIP64 sizes and place: in its extra field, those whose 32-bit field is all ones, in this order)
+        for (size_t x = i + 46 + nameLen, xEnd = x + extraLen; x + 4 <= xEnd;) {
+            const uint64_t id = le(d + x, 2), len = le(d + x + 2, 2);
+            if (x + 4 + len > xEnd) break;
+            if (id == 1) {
+                size_t v = x + 4;
+                for (uint64_t* field : {&plain, &stored, &local})
+                    if (*field == 0xFFFFFFFF && v + 8 <= x + 4 + len) *field = le(d + v, 8), v += 8;
+            }
+            x += 4 + len;
+        }
+        i += 46 + nameLen + extraLen + commentLen;
+        if (method != 0 || stored != plain) continue;
+        QByteArray head;
+        if (!readAt(local, 30, head) || le(reinterpret_cast<const uchar*>(head.constData()), 4) != 0x04034b50) return why = "a damaged ZIP entry", false;
+        const uchar* h = reinterpret_cast<const uchar*>(head.constData());
+        const uint64_t start = local + 30 + le(h + 26, 2) + le(h + 28, 2);
+        if (start > uint64_t(size) || stored > uint64_t(size) - start) return why = "a ZIP entry out of bounds", false;
+        out.push_back({start, start + stored});
+    }
+    std::sort(out.begin(), out.end());
+    return true;
+}
+
+}  // namespace
+
+bool checkpointFitsGraph(const std::string& model, const std::string& checkpoint, std::string* error) {
+    auto fail = [&](const std::string& why) {
+        if (error) *error = why;
+        return false;
+    };
+    // Every external tensor's offset and length (ModelProto.graph > GraphProto.initializer > TensorProto.external_data).
+    std::vector<std::pair<uint64_t, uint64_t>> tensors;
+    auto entry = [&](std::string& e, std::map<std::string, std::string>& kv) {
+        std::string key, value, scratch;
+        if (!rewriteFields(e, scratch, 1, [&](std::string& k) { key = k; return true; })) return false;
+        if (!rewriteFields(e, scratch, 2, [&](std::string& v) { value = v; return true; })) return false;
+        kv[key] = value;
+        return true;
+    };
+    auto tensor = [&](std::string& t) {
+        std::map<std::string, std::string> kv;
+        std::string scratch;
+        if (!rewriteFields(t, scratch, 13, [&](std::string& e) { return entry(e, kv); })) return false;
+        if (kv.empty()) return true;
+        bool okOffset = false, okLength = false;
+        const uint64_t offset = QString::fromStdString(kv["offset"]).toULongLong(&okOffset);
+        const uint64_t length = QString::fromStdString(kv["length"]).toULongLong(&okLength);
+        if (!okOffset || !okLength) return false;
+        tensors.push_back({offset, length});
+        return true;
+    };
+    auto graph = [&](std::string& g) {
+        std::string scratch;
+        return rewriteFields(g, scratch, 5, tensor);
+    };
+    std::string scratch;
+    if (!rewriteFields(model, scratch, 7, graph) || tensors.empty()) return fail("The separation model's graph cannot be read");
+    QFile f(QString::fromStdString(checkpoint));
+    if (!f.open(QIODevice::ReadOnly)) return fail("Cannot read " + checkpoint);
+    std::vector<std::pair<uint64_t, uint64_t>> entries;
+    std::string why;
+    if (!storedEntries(f, entries, why)) return fail("The separation model's checkpoint is not as expected: " + why);
+    // Each tensor's bytes inside one stored entry's: a checkpoint laid out otherwise would be read from the wrong places.
+    size_t misplaced = 0;
+    for (const auto& [offset, length] : tensors) {
+        auto it = std::upper_bound(entries.begin(), entries.end(), std::make_pair(offset, ~uint64_t(0)));
+        const bool inside = it != entries.begin() && std::prev(it)->first <= offset && offset <= std::prev(it)->second &&
+                            length <= std::prev(it)->second - offset;
+        if (!inside) ++misplaced;
+    }
+    if (misplaced)
+        return fail("The separation model's checkpoint " + QFileInfo(QString::fromStdString(checkpoint)).fileName().toStdString() +
+                    " is laid out differently from the network Montage brings for it (" + std::to_string(misplaced) + " of " +
+                    std::to_string(tensors.size()) + " weights would be read from the wrong place), so it is not used");
+    return true;
+}
+
 #ifndef MONTAGE_WITH_ONNXRUNTIME
 
 struct BanditSplitter::Impl {};
@@ -238,6 +368,8 @@ bool writeGraph(const std::string& language, std::string& graphPath, std::string
         want = QByteArray::fromStdString(renamed);
         name = QString::fromStdString(pack.id) + QStringLiteral(".onnx");
     }
+    // (the checkpoint's tensors where the graph reads them: the English graph serves every language's)
+    if (!checkpointFitsGraph(want.toStdString(), (dir + '/' + QString::fromStdString(pack.files[0].name)).toStdString(), error)) return false;
     graphPath = (dir + '/' + name).toStdString();
     QFile graph(QString::fromStdString(graphPath));
     if (graph.open(QIODevice::ReadOnly) && graph.readAll() == want) return true;

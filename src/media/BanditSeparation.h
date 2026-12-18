@@ -6,7 +6,8 @@
 // frames every 512 samples at 48 kHz) split into 64 bands on a musical scale (about two semitones apart), modelled by
 // bidirectional GRUs across time and across the bands in turn, and given a complex mask per stem. The graph (src/media/bandit-v2-eng.onnx, from scripts/gen-bandit-graph.py) reads its weights in place from the
 // authors' checkpoint, downloaded on first use; every language's checkpoint holds the same tensors at the same offsets, so
-// the one graph serves them all, its external data renamed for each (onnxWithExternalData). Used through StemSplitter
+// the one graph serves them all, its external data renamed for each (onnxWithExternalData), and a checkpoint whose ZIP
+// does not hold every weight where the graph reads it is refused (checkpointFitsGraph). Used through StemSplitter
 // (StemSeparation.h) as its 3-stem separations.
 #pragma once
 
@@ -32,6 +33,11 @@ const ModelPack& dmeModel(const std::string& language = "eng");
 // An ONNX model's bytes with every external tensor's location (the file its weights are read from) set to `location`,
 // the rest unchanged; empty if `model` cannot be read as an ONNX model. `changed` counts the tensors renamed.
 std::string onnxWithExternalData(const std::string& model, const std::string& location, int* changed = nullptr);
+// Whether each of the graph's external tensors (its offset and length) lies inside one stored entry's bytes in the
+// checkpoint, a ZIP as PyTorch writes it. The one graph serves every language's checkpoint on the understanding that
+// they are laid out alike; one that is not would give weights read from the wrong places, so it is refused before
+// loading, with `error` saying so. Only the ZIP's directory and entry headers are read.
+bool checkpointFitsGraph(const std::string& model, const std::string& checkpoint, std::string* error = nullptr);
 
 class BanditSplitter {
 public:
