@@ -28044,6 +28044,59 @@ print(path)
         QVERIFY(QString::fromStdString(kept->path).contains("/collected/Media/"));
     }
 
+    void consolidateKeepsGradeMattes() {
+        // Nightly 13 Dec #4: a picture only a grade's matte node reads (on a clip, and on a colour group's graph) is
+        // used: collected with the project and copied whole, the mattes reading it there. Before, it was left out and
+        // the mattes read nothing.
+        QTemporaryDir dir;
+        auto still = [&](const QString& name, QRgb c) {
+            QImage img(32, 18, QImage::Format_RGB32);
+            img.fill(c);
+            const QString f = dir.path() + '/' + name;
+            img.save(f);
+            return f.toStdString();
+        };
+        Project p = makeDefaultProject();
+        MediaItem key = probeOrFail(p, still("key.png", qRgb(255, 255, 255))), grouped = probeOrFail(p, still("grouped.png", qRgb(90, 90, 90)));
+        p.media.push_back(key), p.media.push_back(grouped);
+        Sequence& s = *p.active();
+        s.width = 32, s.height = 18;
+        Clip c = makeGeneratorClip(p, "color", 20);
+        QVERIFY(edit::overwrite(p, s, {TrackKind::Video, 0}, c).ok);
+        c = makeGeneratorClip(p, "color", 20);
+        c.start = 20;
+        QVERIFY(edit::overwrite(p, s, {TrackKind::Video, 0}, c).ok);
+        const Id clip = s.videoTracks[0].clips[0].id, second = s.videoTracks[0].clips[1].id;
+        QVERIFY(edit::convertToNodes(s, clip).ok);
+        int matte = 0;
+        QVERIFY(edit::addMatteNode(p, s, clip, 1, key.id, "luma", 0, &matte).ok);
+        Id group = 0;
+        QVERIFY(edit::makeColorGroup(p, s, {second}, "Group", &group).ok);
+        findColorGroup(s, group)->pre = {makeEffect(p, "invert")};
+        QVERIFY(edit::convertToNodes(s, group).ok);
+        int groupMatte = 0;
+        QVERIFY(edit::addMatteNode(p, s, group, 1, grouped.id, "luma", 0, &groupMatte).ok);
+        const std::vector<Id> used = usedMedia(p, {s.id});
+        QVERIFY(std::find(used.begin(), used.end(), key.id) != used.end());
+        QVERIFY(std::find(used.begin(), used.end(), grouped.id) != used.end());
+        ConsolidateOptions o;
+        o.folder = (dir.path() + "/collected").toStdString();
+        o.sequences = {s.id};
+        o.trim = true;
+        ConsolidateResult res;
+        std::string err;
+        QVERIFY2(consolidateProject(p, o, &res, {}, nullptr, &err), err.c_str());
+        Project back;
+        QVERIFY(loadProject(res.projectPath, back));
+        for (const Id id : {key.id, grouped.id}) {
+            const MediaItem* kept = back.findMedia(id);
+            QVERIFY(kept && QFile::exists(QString::fromStdString(kept->path)));
+            QVERIFY(QString::fromStdString(kept->path).contains("/collected/Media/"));
+        }
+        const Clip* backClip = edit::clipById(*back.active(), clip);
+        QVERIFY(backClip && findGradeNode(backClip->grade, matte) && findGradeNode(backClip->grade, matte)->media == key.id);
+    }
+
     void projectManager() {
         // A: four seconds of a changing ramp (ProRes, 96 x 54 at 25 fps); B: a sound nothing uses; C: a still.
         Project gen = makeDefaultProject();

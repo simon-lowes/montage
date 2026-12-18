@@ -32,6 +32,9 @@ struct GalleryStill {
     std::vector<int> anchors;
     GradeGraph graph;
     std::vector<SharedNode> sharedNodes;
+    // The files of the bin items its matte nodes read, by the ids they had where it was grabbed (matteMediaFiles):
+    // applied in another project, each matte reads that project's item with the file.
+    std::map<Id, std::string> matteMedia;
 };
 
 // Shared albums: one folder of the user's ("Shared Albums" in their Montage folder), whose albums every project's

@@ -3693,7 +3693,7 @@ void McpServer::Impl::addTools() {
             } else if (action == "save_compound") {
                 const int key = nodeArg();
                 const auto [g, fx] = graphOf();
-                const std::string json = g ? compoundToJson(s, *g, *fx, key, str(a, "name").toStdString()) : std::string();
+                const std::string json = g ? compoundToJson(s, *g, *fx, key, str(a, "name").toStdString(), &l.project) : std::string();
                 if (json.empty()) throw ArgError{"No compound node with that key (see action list)"};
                 QFile f(need(a, "path"));
                 if (!f.open(QIODevice::WriteOnly) || f.write(QByteArray::fromStdString(json)) != qint64(json.size()))

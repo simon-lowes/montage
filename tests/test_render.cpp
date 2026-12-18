@@ -8405,6 +8405,166 @@ colorspaces:
         }
     }
 
+    // Nightly 13 Dec #3, #4, #13: a still whose shared node is inside a compound node, and whose matte node reads a
+    // bin item, applied in another project (shared albums make that common), and a still whose graph does not hold
+    // together. Before, the shared node inside the compound kept the still's id, so it showed whatever shared node had
+    // that id here; the matte read whatever item had its id here; and the broken graph was applied as it was, its
+    // nodes' effects left out by the renderer. Now the shared node is copied in under a new id, the matte reads this
+    // project's item with the same file (switched off where there is none), and the broken graph is read as the stack
+    // it amounts to. A compound node saved to a file brings its matte's file the same way.
+    void galleryStillsInAnotherProject() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const std::string folder = dir.path().toStdString() + "/Gallery/film";
+        QImage key(64, 36, QImage::Format_RGB32);
+        for (int y = 0; y < 36; ++y)
+            for (int x = 0; x < 64; ++x) key.setPixel(x, y, x < 32 ? qRgb(255, 255, 255) : qRgb(0, 0, 0));
+        const QString png = dir.filePath("matte.png"), other = dir.filePath("other.png");
+        QVERIFY(key.save(png));
+        QImage grey(64, 36, QImage::Format_RGB32);
+        grey.fill(qRgb(128, 128, 128));
+        QVERIFY(grey.save(other));
+
+        Project p = makeDefaultProject();
+        Sequence& s = *p.active();
+        s.width = 64, s.height = 36;
+        MediaItem m;
+        QVERIFY(probeMedia(png.toStdString(), m));
+        m.id = p.newId();
+        p.media.push_back(m);
+        QVERIFY(edit::overwrite(p, s, {TrackKind::Video, 0}, colorClip(p, 1, 0, 0, 0, 30)).ok);
+        const Id id = s.videoTracks[0].clips[0].id;
+        QVERIFY(edit::convertToNodes(s, id).ok);
+        int look = 0;
+        QVERIFY(edit::addGradeNode(p, s, id, edit::NodeHow::Serial, 1, &look).ok);
+        Effect inv = makeEffect(p, "invert");
+        inv.node = look;
+        edit::clipById(s, id)->effects.push_back(inv);
+        Id sharedId = 0;
+        QVERIFY(edit::shareGradeNode(p, s, id, look, "Look", &sharedId).ok);
+        int comp = 0;
+        QVERIFY(edit::makeCompound(s, id, {look}, &comp).ok);
+        int matte = 0;
+        QVERIFY(edit::addMatteNode(p, s, id, 1, m.id, "luma", 0, &matte).ok);
+        GalleryStill grabbed;
+        std::string err;
+        QVERIFY2(grabStill(p, s, 5, folder, kDefaultAlbum, grabbed, &err), err.c_str());
+        QCOMPARE(grabbed.sharedNodes.size(), size_t(1));
+        QCOMPARE(grabbed.matteMedia.size(), size_t(1));
+        QCOMPARE(grabbed.matteMedia.at(m.id), m.path);
+        GalleryStill still;
+        QVERIFY(findStill(folder, kDefaultAlbum, grabbed.id, still));
+        QVERIFY(still.graph == grabbed.graph && still.matteMedia == grabbed.matteMedia);
+
+        // Another project: a shared node of the same id doing something else, an item of the matte's id that is another
+        // file, and the matte's file under another id.
+        Project q = makeDefaultProject();
+        Sequence& t = *q.active();
+        t.width = 64, t.height = 36;
+        QVERIFY(edit::overwrite(q, t, {TrackKind::Video, 0}, colorClip(q, 0, 0, 1, 0, 30)).ok);
+        const Id target = t.videoTracks[0].clips[0].id;
+        t.sharedNodes.push_back(SharedNode{sharedId, "Skin", {makeEffect(q, "gaussian_blur")}});
+        MediaItem wrong, right;
+        QVERIFY(probeMedia(other.toStdString(), wrong));
+        QVERIFY(probeMedia(png.toStdString(), right));
+        wrong.id = m.id;
+        right.id = m.id + 500;
+        q.media.push_back(wrong);
+        q.media.push_back(right);
+        QVERIFY(edit::applyStillGrade(q, t, still, {target}).ok);
+        const Clip& applied = *edit::clipById(t, target);
+        const GradeNode* inner = nullptr;
+        const GradeNode* theirMatte = nullptr;
+        forEachGradeNode(applied.grade, [&](const GradeNode& n) {
+            if (n.shared) inner = &n;
+            if (n.kind == "matte") theirMatte = &n;
+        });
+        QVERIFY(inner && std::none_of(applied.grade.nodes.begin(), applied.grade.nodes.end(), [](const GradeNode& n) { return n.shared != 0; }));
+        QVERIFY(inner->shared != sharedId);
+        QVERIFY(findSharedNode(t, inner->shared) && findSharedNode(t, inner->shared)->name == "Look");
+        QCOMPARE(findSharedNode(t, sharedId)->name, std::string("Skin"));
+        QVERIFY(theirMatte && theirMatte->media == right.id && theirMatte->enabled);
+        QVERIFY(validGrade(applied.grade));
+        // Where no item has the file, the matte is left with none, switched off.
+        Project r = makeDefaultProject();
+        Sequence& u = *r.active();
+        QVERIFY(edit::overwrite(r, u, {TrackKind::Video, 0}, colorClip(r, 0, 0, 1, 0, 30)).ok);
+        wrong.id = m.id;
+        r.media.push_back(wrong);
+        QVERIFY(edit::applyStillGrade(r, u, still, {u.videoTracks[0].clips[0].id}).ok);
+        theirMatte = nullptr;
+        forEachGradeNode(u.videoTracks[0].clips[0].grade, [&](const GradeNode& n) {
+            if (n.kind == "matte") theirMatte = &n;
+        });
+        QVERIFY(theirMatte && theirMatte->media == 0 && !theirMatte->enabled);
+        // Applied where it was grabbed, the matte reads the same item.
+        QVERIFY(edit::overwrite(p, s, {TrackKind::Video, 0}, colorClip(p, 0, 1, 0, 30, 30)).ok);
+        const Id green = s.videoTracks[0].clips[1].id;
+        QVERIFY(edit::applyStillGrade(p, s, still, {green}).ok);
+        QVERIFY(edit::clipById(s, green)->grade == edit::clipById(s, id)->grade);
+
+        // A compound node saved with its matte inside, put in the other project: its matte reads the item with the file.
+        {
+            int both = 0;
+            QVERIFY(edit::makeCompound(s, green, {1, matte}, &both).ok);
+            const std::string json = compoundToJson(s, edit::clipById(s, green)->grade, edit::clipById(s, green)->effects, both, "Keyed", &p);
+            SavedCompound saved;
+            QVERIFY2(compoundFromJson(json, saved, &err), err.c_str());
+            QCOMPARE(saved.matteMedia.at(m.id), m.path);
+            QVERIFY(edit::overwrite(q, t, {TrackKind::Video, 0}, colorClip(q, 0, 1, 1, 30, 30)).ok);
+            const Id cyan = t.videoTracks[0].clips[1].id;
+            QVERIFY(edit::convertToNodes(t, cyan).ok);
+            int put = 0;
+            QVERIFY(edit::insertCompound(q, t, cyan, saved, 1, &put).ok);
+            const GradeNode* keyed = nullptr;
+            forEachGradeNode(edit::clipById(t, cyan)->grade, [&](const GradeNode& n) {
+                if (n.kind == "matte") keyed = &n;
+            });
+            QVERIFY(keyed && keyed->media == right.id && keyed->enabled);
+        }
+
+        // A still whose graph loops (its JSON changed by hand): read as the stack it amounts to (the invert, outside any
+        // graph), and applied so.
+        {
+            Clip plain = colorClip(p, 1, 0, 0, 60, 30);
+            QVERIFY(edit::overwrite(p, s, {TrackKind::Video, 0}, plain).ok);
+            const Id looped = s.videoTracks[0].clips.back().id;
+            QVERIFY(edit::convertToNodes(s, looped).ok);
+            int second = 0;
+            QVERIFY(edit::addGradeNode(p, s, looped, edit::NodeHow::Serial, 1, &second).ok);
+            Effect flip = makeEffect(p, "invert");
+            flip.node = second;
+            edit::clipById(s, looped)->effects.push_back(flip);
+            GalleryStill bad;
+            QVERIFY2(grabStill(p, s, 65, folder, kDefaultAlbum, bad, &err), err.c_str());
+            const QString json = QString::fromStdString(folder) + "/" + kDefaultAlbum + "/" + QString::fromStdString(bad.id) + ".json";
+            QFile f(json);
+            QVERIFY(f.open(QIODevice::ReadOnly));
+            QJsonObject o = QJsonDocument::fromJson(f.readAll()).object();
+            f.close();
+            QJsonObject grade = o["grade"].toObject();
+            QJsonObject graph = grade["grade"].toObject();
+            QJsonArray links = graph["links"].toArray();
+            links.append(QJsonObject{{"from", second}, {"to", 1}, {"input", 0}});
+            graph["links"] = links;
+            grade["grade"] = graph;
+            o["grade"] = grade;
+            QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            f.write(QJsonDocument(o).toJson());
+            f.close();
+            GalleryStill read;
+            QVERIFY(findStill(folder, kDefaultAlbum, bad.id, read));
+            QVERIFY(read.graph.empty());
+            QVERIFY(std::any_of(read.effects.begin(), read.effects.end(), [](const Effect& e) { return e.type == "invert"; }));
+            QVERIFY(std::none_of(read.effects.begin(), read.effects.end(), [](const Effect& e) { return e.node != 0 || e.type == "grade_node"; }));
+            QVERIFY(edit::applyStillGrade(q, t, read, {target}).ok);
+            QVERIFY(edit::clipById(t, target)->grade.empty());
+            RenderOptions ro;
+            const Image img = renderProgramFrame(q, t, 5, ro);
+            QVERIFY2(img.at(32, 18)[0] > 0.9f && img.at(32, 18)[2] < 0.1f, qPrintable(QString::number(img.at(32, 18)[2])));  // blue inverted: yellow
+        }
+    }
+
     // HDR stills kept as half-float EXR beside the PNG and read back within 1e-3 of the PQ frame; shared albums seen
     // from every project's gallery and stills copied into them; split screens with each still whole in its cell.
     void galleryHdrStillsSharedAlbumsAndSplitScreen() {

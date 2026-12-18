@@ -29,6 +29,7 @@
 #include "core/ClipAnimation.h"
 #include "media/ContentCredentials.h"
 #include "core/Effects.h"
+#include "core/GradeGraph.h"
 #include "core/ProjectMerge.h"
 #include "core/StoredAnalysis.h"
 #include "audio/DialogueAlign.h"
@@ -377,6 +378,33 @@ std::set<Id> fieldMedia(const Project& p, const Sequence& s) {
 
 }  // namespace
 
+namespace {
+
+// The bin items the sequence's grades read as matte nodes: its clips' (their grade versions' and their tracks' other
+// versions' too) and its colour groups' pre- and post-clip grades'.
+std::set<Id> gradeMatteMedia(const Sequence& s) {
+    std::set<Id> out;
+    auto mattes = [&](const GradeGraph& g) {
+        forEachGradeNode(g, [&](const GradeNode& n) {
+            if (n.kind == "matte" && n.media) out.insert(n.media);
+        });
+    };
+    auto clips = [&](const std::vector<Clip>& cs) {
+        for (const Clip& c : cs) {
+            mattes(c.grade);
+            for (const GradeVersion& v : c.gradeVersions) mattes(v.grade);
+        }
+    };
+    for (const Track& t : s.videoTracks) {
+        clips(t.clips);
+        for (const TrackVersion& v : t.versions) clips(v.clips);
+    }
+    for (const ColorGroup& g : s.colorGroups) mattes(g.preGrade), mattes(g.postGrade);
+    return out;
+}
+
+}  // namespace
+
 std::vector<Id> usedMedia(const Project& p, const std::vector<Id>& sequences) {
     std::set<Id> used;
     for (Id sid : keptSequences(p, sequences)) {
@@ -408,6 +436,8 @@ std::vector<Id> usedMedia(const Project& p, const std::vector<Id>& sequences) {
                 if (p.findMedia(l.mediaId)) used.insert(l.mediaId);
         }
         for (Id m : fieldMedia(p, *s)) used.insert(m);
+        for (Id m : gradeMatteMedia(*s))
+            if (p.findMedia(m)) used.insert(m);
     }
     return {used.begin(), used.end()};
 }
@@ -991,6 +1021,8 @@ bool consolidateProject(const Project& p, const ConsolidateOptions& o, Consolida
             }
         // So is a graphic's picture: it plays over the span of the template's clip, not one of its own.
         for (const Sequence& s : q.sequences) aTake |= fieldMedia(q, s).count(m.id) > 0;
+        // So is a grade's matte: it is read at its own offset into the media, not over a clip's span.
+        for (const Sequence& s : q.sequences) aTake |= gradeMatteMedia(s).count(m.id) > 0;
         // The handles, in seconds.
         const double mfps = m.fps.valid() ? m.fps.toDouble() : firstKept.fpsValue();
         const bool wholeFile = o.handleUnit == "whole";

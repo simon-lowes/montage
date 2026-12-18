@@ -916,7 +916,7 @@ bool GradeNodePanel::saveSelectedCompound(const QString& name, const QString& pa
     const Sequence* s = state_->sequence();
     const GradeGraph* g = graph();
     if (!s || !g) return false;
-    const std::string json = compoundToJson(*s, *g, *effects(), selectedNode(), name.toStdString());
+    const std::string json = compoundToJson(*s, *g, *effects(), selectedNode(), name.toStdString(), &state_->project());
     if (json.empty()) {
         state_->message(tr("Pick a compound node to save"));
         return false;
