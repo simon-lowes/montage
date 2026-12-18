@@ -1207,6 +1207,21 @@ private slots:
             const QString text = doc.documentElement().text();
             QVERIFY2(text.contains(QStringLiteral("Ring")) && text.contains(QStringLiteral("bell")) && text.contains(QStringLiteral("now")), xml.c_str());
         }
+        // Text that is not UTF-8, or holds characters XML does not allow even as UTF-8 (nightly 18 Dec: U+FFFE, U+FFFF,
+        // a surrogate, a stray or overlong byte, a sequence cut short), exports as UTF-8 with only characters XML
+        // allows: those left out, the stray bytes as U+FFFD, and the rest kept as it was (é, ♪, an emoji).
+        const std::vector<Caption> odd = {{25, 75, "Caf\xC3\xA9 \xEF\xBF\xBE\xEF\xBF\xBF\xED\xA0\x80 \xFF\xC0\xAF \xE2\x99\xAA \xF0\x9F\x8E\xAC end\xE2\x99"}};
+        for (const std::string& xml : {captionsToTtml(odd, fps, "en", {}), captionsToImsc13(odd, fps), captionsToEbuTtD(odd, fps), captionsToDcst(odd, {}, info)}) {
+            QStringDecoder utf8(QStringDecoder::Utf8);
+            const QString decoded = utf8(QByteArray::fromStdString(xml));
+            QVERIFY2(!utf8.hasError(), xml.c_str());
+            QVERIFY(!decoded.contains(QChar(0xFFFE)) && !decoded.contains(QChar(0xFFFF)));
+            QDomDocument doc;
+            QVERIFY2(bool(doc.setContent(QByteArray::fromStdString(xml))), xml.c_str());
+            const QString text = doc.documentElement().text();
+            QVERIFY2(text.contains(QString::fromUtf8("Caf\xC3\xA9")) && text.contains(QString::fromUtf8("\xE2\x99\xAA \xF0\x9F\x8E\xAC end")), xml.c_str());
+            QVERIFY2(text.contains(QChar(0xFFFD)), xml.c_str());
+        }
     }
 
     void captionFormats() {
