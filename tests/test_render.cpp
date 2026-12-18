@@ -33228,7 +33228,7 @@ colorspaces:
     // all ahead of the relay's answer, and once the last of them is tried, a new one ahead of those. Before, the
     // relay's nonce, then the only one left untried, made way for the new one, which was tried in its place as the
     // last of the 64, and the address ran out; now a nonce named in answer to an earlier sending never makes way, so
-    // the relay's is tried once the 63 have been, and the address is kept with no login refused.
+    // the relay's is tried among the 63, and the address is kept with no login refused.
     void reviewRelayInjectedChallengesNamedEverySending() {
         using namespace montage::output;
         using montage::reviewtest::FakeRelay;
@@ -33260,6 +33260,52 @@ colorspaces:
         QVERIFY2(bridge.lastError().empty(), bridge.lastError().c_str());
         QVERIFY2(relay.refreshes >= refreshesBefore + 4, qPrintable(relay.told()));
         QVERIFY(relay.staleNonces >= staleBefore + 63);  // (each kept nonce tried, and called stale by the relay)
+        QCOMPARE(QString::fromStdString(bridge.state()), QStringLiteral("Carrying over UDP"));
+        relay.madeUpChallenge = 0;
+        QCOMPARE(relay.loginsRefused.load(), 0);
+    }
+
+    // Nightly 13 Dec #6: one on the way names 64 nonces of its own in answer to every sending, as the relay names its own,
+    // all ahead of the relay's answer (which comes from further away, after those made up for the sendings beside):
+    // one more than there are tries. Before, a nonce with no place kept no tally, so the relay's, judged by one sending
+    // while each of the 64 had the weight of every sending, never got a place: all 64 tries went to them, every
+    // Refresh was lost, and the address ran out. Now a nonce turned away keeps its tally
+    // and comes back level with them, and nonces that weigh the same are tried in any order, at random: an asking
+    // seldom ends without the relay's, a Refresh lost is asked again at once, and the address is kept.
+    void reviewRelayMoreNamedEverySendingThanTried() {
+        using namespace montage::output;
+        using montage::reviewtest::FakeRelay;
+        RelayBridge::setTimeScaleForTests(10);
+        auto realTime = qScopeGuard([] { RelayBridge::setTimeScaleForTests(1); });
+        FakeRelay::Config config;
+        config.udp = true;
+        config.user = "reviewer";
+        config.password = "relay-password-13";
+        config.lifetime = 60;  // (six seconds here: a Refresh after three, asked again for as long as the address lasts)
+        const TurnLogin login{"reviewer", "relay-password-13"};
+        FakeRelay relay(config);
+        std::string why;
+        QVERIFY2(relay.start(&why), why.c_str());
+        RelayBridge bridge("127.0.0.1", uint16_t(relay.port()), login);
+        QCOMPARE(montage::reviewtest::allocateAt(bridge), std::string());
+        relay.madeUpRealm = false;
+        relay.madeUpNonce = true;
+        relay.madeUpEach = 64;
+        relay.madeUpKept = 64;
+        relay.madeUpChallenge = 438;
+        relay.ownStaleLateMs = 25;  // (250 ms on the bridge's clock: its answers come after those made up for later sendings)
+        const int refreshesBefore = relay.refreshes, staleBefore = relay.staleNonces, madeBefore = relay.challengesMadeUp;
+        relay.nonceAge = 1;
+        QElapsedTimer run;
+        run.start();
+        // (past the address's six seconds: kept only if a Refresh got through)
+        while (run.elapsed() < 8000 && !bridge.ended()) QThread::msleep(20);
+        QVERIFY2(!bridge.ended(), bridge.lastError().c_str());
+        QVERIFY2(relay.refreshes > refreshesBefore, qPrintable(relay.told()));
+        // (an asking that ended without the relay's nonce leaves its refusal until the bridge takes the next answer)
+        QTRY_VERIFY2_WITH_TIMEOUT(bridge.lastError().empty(), bridge.lastError().c_str(), 2000);
+        QVERIFY(relay.staleNonces > staleBefore);
+        QVERIFY(relay.challengesMadeUp >= madeBefore + 64 * 2);  // (the 64 named in answer to more than one sending)
         QCOMPARE(QString::fromStdString(bridge.state()), QStringLiteral("Carrying over UDP"));
         relay.madeUpChallenge = 0;
         QCOMPARE(relay.loginsRefused.load(), 0);
