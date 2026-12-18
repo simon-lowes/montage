@@ -1793,9 +1793,15 @@ private:
 std::shared_ptr<const Compiled> compile(const std::string& source) {
     static std::mutex m;
     static std::map<std::string, std::shared_ptr<const Compiled>> kept;
-    std::lock_guard lock(m);
-    if (auto it = kept.find(source); it != kept.end()) return it->second;
+    {
+        std::lock_guard lock(m);
+        if (auto it = kept.find(source); it != kept.end()) return it->second;
+    }
+    // (read and checked with the lock let go: a long program read for one node does not hold up every other node's
+    // render, each asking for its own program here)
     auto made = std::make_shared<const Compiled>(Checker(source).run());
+    std::lock_guard lock(m);
+    if (auto it = kept.find(source); it != kept.end()) return it->second;  // (read meanwhile by another)
     if (kept.size() > 64) kept.clear();
     return kept[source] = made;
 }
@@ -1824,7 +1830,7 @@ std::vector<float> valueBlock(const Compiled& c, const std::vector<std::vector<d
 }
 
 bool run(const Compiled& c, const std::vector<Picture>& inputs, const std::vector<float>& values, int width, int height, int y0, int y1,
-         float* out, const std::atomic<bool>* cancel) {
+         float* out, const std::atomic<bool>* cancel, std::atomic<int64_t>* turns) {
     if (!c.ok || !c.program || !c.program->main || width <= 0 || height <= 0 || values.size() < 64) return false;
     const Program& p = *c.program;
     std::vector<Value> globals(size_t(p.globals));
@@ -1866,6 +1872,9 @@ bool run(const Compiled& c, const std::vector<Picture>& inputs, const std::vecto
             for (const Exec& init : p.init) init(ctx);
             p.main(ctx);
             if (cancel && cancel->load(std::memory_order_relaxed)) return false;
+            if (turns && turns->fetch_add(kPixelTurns - ctx.budget, std::memory_order_relaxed) + (kPixelTurns - ctx.budget) >
+                             frameTurnLimit(width, height))
+                return false;
             const Value& col = globals[size_t(p.fragColor)];
             float* q = out + (size_t(y) * size_t(width) + size_t(x)) * 4;
             for (int k = 0; k < 4; ++k) q[k] = sane(col.f[k]);

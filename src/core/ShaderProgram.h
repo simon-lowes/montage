@@ -37,6 +37,7 @@ constexpr int kMaxShaderInputs = 8;
 constexpr int kMaxShaderParams = 15;  // (with the frame's facts, the 16 vec4s the GPU's block holds)
 constexpr int kLoopTurns = 1024;      // one loop's
 constexpr int kPixelTurns = 65536;    // every loop's, for one pixel
+constexpr int kFrameTurnsPerPixel = kLoopTurns;  // every loop's for a whole picture on the CPU, on average a pixel
 
 enum class Base { Void, Bool, Int, Float, Sampler };
 struct Type {
@@ -87,8 +88,12 @@ std::vector<float> valueBlock(const Compiled& c, const std::vector<std::vector<d
                               double frame);
 // Runs the program on rows [y0, y1) of a width x height picture into `out` (RGBA, the whole picture's rows). False when
 // it is not a compiled program, or when `cancel` is set (looked at after each pixel and every 1024 turns of its loops:
-// a program whose loops take seconds a row stops within a pixel's work), the rows then only partly written.
+// a program whose loops take seconds a row stops within a pixel's work), the rows then only partly written. `turns`,
+// shared by all the picture's runs and starting at 0, counts their loops' turns: past frameTurnLimit (a picture whose
+// every pixel ran one whole loop, not the 64 a pixel may), each run stops after its pixel and returns false, so a
+// program that would take minutes a frame on the CPU is given up within seconds (the caller passes its input on).
 bool run(const Compiled& c, const std::vector<Picture>& inputs, const std::vector<float>& values, int width, int height, int y0, int y1,
-         float* out, const std::atomic<bool>* cancel = nullptr);
+         float* out, const std::atomic<bool>* cancel = nullptr, std::atomic<int64_t>* turns = nullptr);
+inline int64_t frameTurnLimit(int width, int height) { return int64_t(width) * int64_t(height) * kFrameTurnsPerPixel; }
 
 }  // namespace montage::shader

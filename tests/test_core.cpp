@@ -5452,6 +5452,68 @@ private slots:
         QVERIFY(c->ok && c->glsl.find("montagePow(") != std::string::npos);
     }
 
+    void shaderFrameBudgetAndCompileLock() {
+        // Loops past what a whole picture is given on the CPU (on average one whole loop a pixel, 1,024 turns) end the
+        // picture's runs after the pixel that passes it: every pixel at its 65,536 turns over 128 x 128 (a billion
+        // turns, a minute or more) is given up within moments, the shared count saying so; a picture whose pixels each
+        // run 512 turns is drawn whole, the same as without the count.
+        const auto heavy = shader::compile("void main() {\n"
+                                           "    float a = 0.0;\n"
+                                           "    for (int i = 0; i < 1024; i++) {\n"
+                                           "        for (int j = 0; j < 64; j++) a += sin(a + float(j)) * 0.001;\n"
+                                           "    }\n"
+                                           "    fragColor = vec4(a, 0.0, 0.0, 1.0);\n"
+                                           "}\n");
+        QVERIFY2(heavy->ok, heavy->error.c_str());
+        const int W = 128, H = 128;
+        std::vector<float> out(size_t(W) * H * 4, 0.0f);
+        std::atomic<int64_t> turns{0};
+        QElapsedTimer clock;
+        clock.start();
+        bool all = true;
+        for (int y = 0; y < H; y += 32) all = shader::run(*heavy, {}, shader::valueBlock(*heavy, {}, W, H, 0, 0), W, H, y, y + 32, out.data(), nullptr, &turns) && all;
+        QVERIFY(!all);
+        QVERIFY(turns.load() > shader::frameTurnLimit(W, H));
+        QVERIFY2(clock.elapsed() < 20000, qPrintable(QString::number(clock.elapsed())));
+        const auto light = shader::compile("void main() {\n"
+                                           "    float a = 0.0;\n"
+                                           "    for (int i = 0; i < 512; i++) a += 0.001;\n"
+                                           "    fragColor = vec4(a, uv, 1.0);\n"
+                                           "}\n");
+        QVERIFY2(light->ok, light->error.c_str());
+        std::vector<float> counted(out.size(), -1.0f), plain(out.size(), -2.0f);
+        std::atomic<int64_t> lightTurns{0};
+        const std::vector<float> values = shader::valueBlock(*light, {}, W, H, 0, 0);
+        QVERIFY(shader::run(*light, {}, values, W, H, 0, H, counted.data(), nullptr, &lightTurns));
+        QVERIFY(shader::run(*light, {}, values, W, H, 0, H, plain.data()));
+        QCOMPARE(lightTurns.load(), int64_t(W) * H * 512);
+        QVERIFY(counted == plain);
+
+        // A long program read for one node does not hold up another's: a short one asked for meanwhile comes back
+        // while the long one is still being read.
+        std::string longSource = "void main() {\n    float a = 0.0;\n";
+        for (int i = 0; i < 200000; ++i) longSource += "    a = a * 0.5 + " + std::to_string(i % 97) + ".0;\n";
+        longSource += "    fragColor = vec4(a, 0.0, 0.0, 1.0);\n}\n";
+        std::atomic<bool> longStarted{false}, longDone{false};
+        qint64 longMs = 0;
+        std::thread reader([&] {
+            QElapsedTimer t;
+            t.start();
+            longStarted = true;
+            shader::compile(longSource);
+            longMs = t.elapsed();
+            longDone = true;
+        });
+        while (!longStarted) std::this_thread::yield();
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        const auto quick = shader::compile("void main() { fragColor = vec4(0.25, 0.5, 0.75, 1.0); }\n");
+        const bool longStillReading = !longDone.load();
+        reader.join();
+        qInfo("the long program took %lld ms to read", longMs);
+        QVERIFY(quick->ok);
+        QVERIFY2(longStillReading, "the short program waited for the long one");
+    }
+
     void shaderLoopsCancelled() {
         // A program whose loops use every turn a pixel has (65,536) over a 256 x 256 picture (some four billion turns,
         // minutes on the CPU) stops soon after it is cancelled from another thread, part way through a row, and at once
