@@ -421,6 +421,13 @@ bool exportDawProject(const Project& p, const Sequence& s, const std::string& pa
 
 namespace {
 
+// The longest a session may run (and the furthest a time in it may be): 100 hours. A time or length beyond it, or not a
+// number, is refused, so a crafted session cannot make a clip of a billion frames or a time no frame count can hold.
+constexpr double kMaxSessionSeconds = 100 * 3600.0;
+constexpr int kMaxNesting = 64;  // folders, lanes and warps inside each other
+
+bool saneTime(double t) { return std::isfinite(t) && std::fabs(t) <= kMaxSessionSeconds; }
+
 struct Reader {
     DawSession& out;
     double bpm = 120;
@@ -445,7 +452,11 @@ struct Reader {
         return std::clamp(v, -1.0, 1.0);
     }
 
-    void track(const QDomElement& t) {
+    void track(const QDomElement& t, int depth = 0) {
+        if (depth > kMaxNesting) {
+            nestedTooDeep();
+            return;
+        }
         const QDomElement ch = t.firstChildElement("Channel");
         const bool isMaster = ch.attribute("role") == "master";
         const QString content = t.attribute("contentType");
@@ -468,7 +479,13 @@ struct Reader {
             if (!vol.isNull()) paramOf[vol.attribute("id")] = {index, 0}, paramUnit[vol.attribute("id")] = vol.attribute("unit");
             if (!pan.isNull()) paramOf[pan.attribute("id")] = {index, 1}, paramUnit[pan.attribute("id")] = pan.attribute("unit");
         }
-        for (QDomElement c = t.firstChildElement("Track"); !c.isNull(); c = c.nextSiblingElement("Track")) track(c);  // (folders)
+        for (QDomElement c = t.firstChildElement("Track"); !c.isNull(); c = c.nextSiblingElement("Track")) track(c, depth + 1);  // (folders)
+    }
+
+    bool warnedDeep = false;
+    void nestedTooDeep() {
+        if (!warnedDeep) out.warnings.push_back("The session nests folders or lanes more than 64 deep: what is deeper is left out");
+        warnedDeep = true;
     }
 
     // A lane of points: its times (in `unit`, less `origin`) as seconds, its values by `value`.
@@ -478,8 +495,9 @@ struct Reader {
             if (e.tagName() != "RealPoint" && e.tagName() != "Point") continue;
             bool ok = false;
             const double v = e.attribute("value").toDouble(&ok);
-            if (!ok) continue;
-            out.push_back({seconds(attr(e, "time"), unit) - origin, value(v), e.attribute("interpolation") == "hold"});
+            const double t = seconds(attr(e, "time"), unit) - origin;
+            if (!ok || !std::isfinite(v) || !saneTime(t)) continue;
+            out.push_back({t, value(v), e.attribute("interpolation") == "hold"});
         }
         std::stable_sort(out.begin(), out.end(), [](const DawPoint& a, const DawPoint& b) { return a.t < b.t; });
         return out;
@@ -496,7 +514,11 @@ struct Reader {
         std::vector<QDomElement> inner;                // clips inside it (Clips), in content time
         bool any = false;
     };
-    void content(const QDomElement& e, const QString& unit, Content& c) const {
+    void content(const QDomElement& e, const QString& unit, Content& c, int depth = 0) {
+        if (depth > kMaxNesting) {
+            nestedTooDeep();
+            return;
+        }
         const QString tag = e.tagName();
         const QString u = e.attribute("timeUnit", unit);
         if (tag == "Audio") {
@@ -508,12 +530,14 @@ struct Reader {
         } else if (tag == "Warps") {
             const QString cu = e.attribute("contentTimeUnit", "seconds");
             for (QDomElement k = e.firstChildElement(); !k.isNull(); k = k.nextSiblingElement()) {
-                if (k.tagName() == "Warp") c.warps.emplace_back(seconds(attr(k, "time"), u), seconds(attr(k, "contentTime"), cu));
-                else content(k, cu, c);
+                if (k.tagName() == "Warp") {
+                    const double at = seconds(attr(k, "time"), u), in = seconds(attr(k, "contentTime"), cu);
+                    if (saneTime(at) && saneTime(in)) c.warps.emplace_back(at, in);  // (not a number: no order to sort)
+                } else content(k, cu, c, depth + 1);
             }
             std::sort(c.warps.begin(), c.warps.end());
         } else if (tag == "Lanes") {
-            for (QDomElement k = e.firstChildElement(); !k.isNull(); k = k.nextSiblingElement()) content(k, u, c);
+            for (QDomElement k = e.firstChildElement(); !k.isNull(); k = k.nextSiblingElement()) content(k, u, c, depth + 1);
         } else if (tag == "Clips") {
             for (QDomElement k = e.firstChildElement("Clip"); !k.isNull(); k = k.nextSiblingElement("Clip")) c.inner.push_back(k);
         } else if (tag == "Points") {
@@ -546,6 +570,10 @@ struct Reader {
         Content c;
         for (QDomElement k = e.firstChildElement(); !k.isNull(); k = k.nextSiblingElement()) content(k, cu, c);
         if (duration < 0) duration = c.fileSeconds > 0 ? c.fileSeconds - playStart : 0;
+        if (!saneTime(time) || !saneTime(duration) || !saneTime(playStart) || !saneTime(c.fileSeconds)) {
+            out.warnings.push_back("\"" + e.attribute("name").toStdString() + "\" is left out: its time or length is not a number or over 100 hours");
+            return;
+        }
         const double from = std::max(time, lo), to = std::min(time + duration, hi);
         if (to <= from + 1e-9) return;
         if (!c.inner.empty()) {
@@ -567,15 +595,27 @@ struct Reader {
         const double content0 = playStart + (from - time);  // the content's time where it starts sounding
         d.source = warp(c.warps, content0);
         d.speed = c.warps.size() >= 2 ? (warp(c.warps, content0 + 1) - d.source) : 1;
-        // (fades belong to the clip's own ends: cut off by the clip around it, they are gone)
-        if (std::fabs(from - time) < 1e-9) d.fadeIn = std::max(0.0, seconds(attr(e, "fadeInTime"), fu));
-        if (std::fabs(to - (time + duration)) < 1e-9) d.fadeOut = std::max(0.0, seconds(attr(e, "fadeOutTime"), fu));
+        if (!saneTime(d.source) || !std::isfinite(d.speed) || std::fabs(d.speed) > 1e6) {
+            out.warnings.push_back("\"" + d.name + "\" is left out: its warps put it outside its file");
+            return;
+        }
+        // (fades belong to the clip's own ends: cut off by the clip around it, they are gone; no longer than the clip)
+        const auto fade = [&](const char* name) {
+            const double f = seconds(attr(e, name), fu);
+            return std::isfinite(f) ? std::clamp(f, 0.0, d.duration) : 0.0;
+        };
+        if (std::fabs(from - time) < 1e-9) d.fadeIn = fade("fadeInTime");
+        if (std::fabs(to - (time + duration)) < 1e-9) d.fadeOut = fade("fadeOutTime");
         for (DawPoint pt : c.gain) d.gain.push_back({pt.t - content0, pt.v, pt.hold});
         for (DawPoint pt : c.pan) d.pan.push_back({pt.t - content0, pt.v, pt.hold});
         out.clips.push_back(std::move(d));
     }
 
-    void lanes(const QDomElement& e, int track, const QString& unit) {
+    void lanes(const QDomElement& e, int track, const QString& unit, int depth = 0) {
+        if (depth > kMaxNesting) {
+            nestedTooDeep();
+            return;
+        }
         const QString u = e.attribute("timeUnit", unit);
         if (e.hasAttribute("track")) {
             auto it = trackOf.find(e.attribute("track"));
@@ -583,7 +623,7 @@ struct Reader {
         }
         for (QDomElement k = e.firstChildElement(); !k.isNull(); k = k.nextSiblingElement()) {
             if (k.tagName() == "Lanes") {
-                lanes(k, track, u);
+                lanes(k, track, u, depth + 1);
             } else if (k.tagName() == "Clips" && track >= 0) {
                 const QString cu = k.attribute("timeUnit", u);
                 for (QDomElement c = k.firstChildElement("Clip"); !c.isNull(); c = c.nextSiblingElement("Clip"))
@@ -622,15 +662,33 @@ bool readDawProjectXml(const std::string& xml, DawSession& out, std::string* err
     for (QDomElement t = structure.firstChildElement("Track"); !t.isNull(); t = t.nextSiblingElement("Track")) r.track(t);
     const QDomElement arrangement = root.firstChildElement("Arrangement");
     for (QDomElement l = arrangement.firstChildElement("Lanes"); !l.isNull(); l = l.nextSiblingElement("Lanes")) r.lanes(l, -1, "beats");
-    for (QDomElement m = arrangement.firstChildElement("Markers").firstChildElement("Marker"); !m.isNull(); m = m.nextSiblingElement("Marker"))
-        out.markers.push_back({r.seconds(Reader::attr(m, "time"), arrangement.firstChildElement("Lanes").attribute("timeUnit", "beats")),
-                               m.attribute("name").toStdString(), m.attribute("comment").toStdString()});
+    for (QDomElement m = arrangement.firstChildElement("Markers").firstChildElement("Marker"); !m.isNull(); m = m.nextSiblingElement("Marker")) {
+        const double at = r.seconds(Reader::attr(m, "time"), arrangement.firstChildElement("Lanes").attribute("timeUnit", "beats"));
+        if (saneTime(at)) out.markers.push_back({at, m.attribute("name").toStdString(), m.attribute("comment").toStdString()});
+    }
     if (tempo.isNull() && arrangement.firstChildElement("Lanes").attribute("timeUnit", "beats") == "beats")
         out.warnings.push_back("The session has no tempo: beats read at 120 a minute");
     if (!arrangement.firstChildElement("TempoAutomation").isNull())
         out.warnings.push_back("The session's tempo changes: beats are read at its first tempo");
     return true;
 }
+
+namespace {
+
+// An embedded file's name as a path inside the session's media folder, or empty when it would leave it: absolute
+// (either kind of slash, a drive or a share), or climbing out through "..".
+QString embeddedName(const QString& name) {
+    QString n = name;
+    n.replace('\\', '/');
+    if (n.isEmpty() || n.startsWith('/') || n.contains(':') || n.contains(QChar(0))) return {};
+    const QString clean = QDir::cleanPath(n);
+    if (clean.isEmpty() || clean == "." || clean == ".." || clean.startsWith("../") || clean.startsWith('/')) return {};
+    for (const QString& part : clean.split('/'))
+        if (part == ".." || part.isEmpty()) return {};
+    return clean;
+}
+
+}  // namespace
 
 bool readDawProject(const std::string& path, DawSession& out, std::string* error) {
     ZipReader zip;
@@ -651,8 +709,15 @@ bool readDawProject(const std::string& path, DawSession& out, std::string* error
         const QString file = qs(d.path);
         if (QFileInfo(file).isAbsolute() && QFileInfo::exists(file)) continue;
         if (const ZipReader::Entry* e = zip.find(d.path)) {
-            // Embedded: unpacked beside the session, once.
-            const QString to = QDir(unpacked).filePath(file);
+            // Embedded: unpacked beside the session, once, and only inside its media folder (a name that climbs out of
+            // it, or is a whole path of its own, is refused: the session cannot put a file anywhere else on disk).
+            const QString inside = embeddedName(file);
+            if (inside.isEmpty()) {
+                out.warnings.push_back("Not unpacked: \"" + d.path + "\" would land outside the session's media folder");
+                d.path = QFileInfo(base.filePath(QFileInfo(file).fileName())).absoluteFilePath().toStdString();  // (offline)
+                continue;
+            }
+            const QString to = QDir(unpacked).filePath(inside);
             if (!QFileInfo::exists(to)) {
                 std::string bytes;
                 QDir().mkpath(QFileInfo(to).absolutePath());

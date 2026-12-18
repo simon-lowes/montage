@@ -16841,6 +16841,90 @@ private slots:
         Q_UNUSED(before);
     }
 
+    // Nightly 18 Dec #1 and #6: a crafted DAW session. Its embedded files are unpacked only inside the session's media
+    // folder: a name that climbs out with "..", or is a whole path of its own, is refused with a warning and nothing is
+    // written outside (the file the climbing name points at is not there afterwards). A well-formed embedded file still
+    // unpacks beside the session. A clip at a time of 1e300 seconds, one a billion seconds long and one with an endless fade
+    // are left out (or the fade dropped) with warnings, so no clip holds a frame count past what 100 hours
+    // makes; lanes nested 300 deep read without running out of stack, their clip left out with a warning.
+    void dawSessionCraftedRefused() {
+        QTemporaryDir dir;
+        const QString outside = dir.filePath("outside");
+        QVERIFY(QDir().mkpath(dir.filePath("session")));
+        const QString absolute = dir.filePath("absolute.wav");
+        QString deep = "<Clips><Clip time=\"30\" duration=\"1\" name=\"deep\"><Audio duration=\"1\"><File path=\"audio/ok.wav\"/></Audio></Clip></Clips>";
+        for (int i = 0; i < 300; ++i) deep = "<Lanes>" + deep + "</Lanes>";
+        const QString xml = QString(R"(<?xml version="1.0" encoding="UTF-8"?>
+<Project version="1.0">
+  <Transport><Tempo value="120" unit="bpm"/></Transport>
+  <Structure><Track id="t1" name="One" contentType="audio"><Channel id="c1" audioChannels="2"/></Track></Structure>
+  <Arrangement>
+    <Lanes timeUnit="seconds">
+      <Lanes track="t1">
+        <Clips>
+          <Clip time="0" duration="1" name="good"><Audio duration="1"><File path="audio/ok.wav"/></Audio></Clip>
+          <Clip time="2" duration="1" name="climb"><Audio duration="1"><File path="../../outside/autostart.desktop"/></Audio></Clip>
+          <Clip time="4" duration="1" name="whole"><Audio duration="1"><File path="%1"/></Audio></Clip>
+          <Clip time="1e300" duration="1" name="far"><Audio duration="1"><File path="audio/ok.wav"/></Audio></Clip>
+          <Clip time="6" duration="1e9" name="long"><Audio duration="1"><File path="audio/ok.wav"/></Audio></Clip>
+          <Clip time="8" duration="1" name="inf fade" fadeInTime="inf"><Audio duration="1"><File path="audio/ok.wav"/></Audio></Clip>
+        </Clips>
+        %2
+      </Lanes>
+    </Lanes>
+    <Markers><Marker time="inf" name="nowhere"/><Marker time="1" name="here"/></Markers>
+  </Arrangement>
+</Project>)").arg(absolute, deep);
+        const std::string path = dir.filePath("session/crafted.dawproject").toStdString();
+        {
+            ZipWriter z;
+            z.add("project.xml", xml.toStdString());
+            z.add("audio/ok.wav", std::string(64, 'a'));
+            z.add("../../outside/autostart.desktop", "[Desktop Entry]\nExec=evil\n");
+            z.add(absolute.toStdString(), std::string(64, 'b'));
+            QFile f(QString::fromStdString(path));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            const std::string bytes = z.finish();
+            QCOMPARE(f.write(bytes.data(), qint64(bytes.size())), qint64(bytes.size()));
+        }
+        DawSession session;
+        std::string err;
+        QVERIFY2(readDawProject(path, session, &err), err.c_str());
+        // Nothing written outside the media folder.
+        QVERIFY(!QFileInfo::exists(outside + "/autostart.desktop"));
+        QVERIFY(!QFileInfo::exists(outside));
+        QVERIFY(!QFileInfo::exists(absolute));
+        QVERIFY(QFileInfo::exists(dir.filePath("session/crafted Media/audio/ok.wav")));
+        std::string report;
+        for (const std::string& w : session.warnings) report += w + "\n";
+        const auto said = [&](const char* a, const char* b) {
+            return std::any_of(session.warnings.begin(), session.warnings.end(),
+                               [&](const std::string& w) { return w.find(a) != std::string::npos && w.find(b) != std::string::npos; });
+        };
+        QVERIFY2(said("autostart.desktop", "outside the session's media folder"), report.c_str());
+        QVERIFY2(said("absolute.wav", "outside the session's media folder"), report.c_str());
+        QVERIFY2(said("far", "100 hours"), report.c_str());
+        QVERIFY2(said("long", "100 hours"), report.c_str());
+        QVERIFY2(said("64 deep", ""), report.c_str());
+        // good, climb, whole and inf fade read (climb and whole offline beside the session); far, long and deep do not.
+        std::vector<std::string> names;
+        for (const DawClip& c : session.clips) names.push_back(c.name);
+        QCOMPARE(names, (std::vector<std::string>{"good", "climb", "whole", "inf fade"}));
+        for (const DawClip& c : session.clips) {
+            QVERIFY(std::isfinite(c.time) && std::isfinite(c.duration) && std::isfinite(c.fadeIn) && std::isfinite(c.fadeOut));
+            QVERIFY(c.duration <= 3600.0 * 100);
+            QVERIFY2(QString::fromStdString(c.path).startsWith(dir.path()), c.path.c_str());
+        }
+        QCOMPARE(session.clips[3].fadeIn, 0.0);
+        QCOMPARE(session.markers.size(), size_t(1));
+        // Imported, the clips sit where they say, none of them huge.
+        Project p = makeDefaultProject();
+        ImportResult r = importDawProject(p, path, {25, 1});
+        QVERIFY2(r.ok, r.error.c_str());
+        for (const Track& t : p.findSequence(r.sequence)->audioTracks)
+            for (const Clip& c : t.clips) QVERIFY(c.start >= 0 && c.start + c.duration <= 10 * 25);
+    }
+
     void fcpxml115CarriedThrough() {
         // A 1.15 file with natural motion blur, a semantic mask and the flags attribute reads with motion blur on, and
         // writes back the mask and the flags equal in canonical XML; the report names the filter Montage did not use, by
