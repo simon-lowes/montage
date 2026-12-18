@@ -13517,6 +13517,21 @@ colorspaces:
         QVERIFY(readImfAcesFrame(gvideo, 0, shown, w, h, &err));
         const double shownBright = shown[(size_t(H / 4) * W + size_t(3 * W / 4)) * 4 + 1];
         QVERIFY2(std::fabs(shownBright - bright) > 0.5 * bright, qPrintable(QStringLiteral("%1 graded, %2 developed").arg(shownBright).arg(bright)));
+        // An ungraded master made before ungraded ones were rendered scene-referred (as this graded one of a sequence
+        // with no grade is: the display's picture back through the transform): its supplemental is made the same way,
+        // so the unchanged frames are kept rather than all coded again.
+        ImfSettings later = un;
+        later.title = "Camera original ungraded again";
+        later.supplementOf = rg.folder;
+        ImfResult rl;
+        QVERIFY2(exportImf(d, ds, later, dir.path().toStdString(), &rl, {}, &err), err.c_str());
+        QVERIFY(rl.supplemental);
+        QCOMPARE(rl.codedFrames, int64_t(0));
+        // (and one of a master rendered scene-referred stays so)
+        later.title = "Camera original ungraded supplement";
+        later.supplementOf = ru.folder;
+        QVERIFY2(exportImf(d, ds, later, dir.path().toStdString(), &rl, {}, &err), err.c_str());
+        QCOMPARE(rl.codedFrames, int64_t(0));
     }
 
     void exportsImfSegments() {
@@ -13774,6 +13789,42 @@ colorspaces:
         QCOMPARE(r3.segmentStarts, (std::vector<int64_t>{0, 10}));
         issues = verifyImf(r3.folder);
         QVERIFY2(issues.empty(), issues.empty() ? "" : issues.front().c_str());
+        // At 29.97, the first of two reels replaced: by one 5 frames shorter, the second reel's files play 5 frames
+        // earlier; by one 2 frames shorter (the second reel would start inside a sound sample, and the earlier package's
+        // padding of 2 frames is not this programme's 4), refused rather than cut 2 frames into the second reel.
+        auto reels = [&](FrameTime firstLen, float grey) {
+            Sequence q = ntsc;
+            q.id = p.newId();
+            for (auto& t : q.audioTracks) t.clips.clear();
+            q.captionTracks.clear();
+            q.videoTracks[0].clips = {colorClip(p, grey, grey, grey, 0, firstLen)};
+            for (int i = 0; i < 8; ++i) q.videoTracks[0].clips.push_back(colorClip(p, 0.1f, 0.1f, 0.2f + 0.09f * float(i), firstLen + i, 1));
+            q.videoTracks[0].clips.push_back(colorClip(p, 0.2f, 0.7f, 0.2f, firstLen + 8, 10));
+            p.sequences.push_back(q);
+            return p.sequences.back().id;
+        };
+        ImfSettings reelSt = bad;
+        reelSt.title = "Reels";
+        const auto reel10 = reels(10, 0.6f);
+        ImfResult rr;
+        QVERIFY2(exportImf(p, *p.findSequence(reel10), reelSt, dir.path().toStdString(), &rr, {}, &err), err.c_str());
+        QVERIFY(rr.frames == 30 && rr.segmentStarts == (std::vector<int64_t>{0, 10}));
+        ImfSettings replace = reelSt;
+        replace.segments.clear();
+        replace.supplementOf = rr.folder;
+        replace.replaceSegment = 1;
+        replace.title = "Reel 1 five shorter";
+        ImfResult five;
+        QVERIFY2(exportImf(p, *p.findSequence(reels(5, 0.4f)), replace, dir.path().toStdString(), &five, {}, &err), err.c_str());
+        QVERIFY(five.frames == 25 && five.codedFrames == 5);
+        QCOMPARE(five.segmentStarts, (std::vector<int64_t>{0, 5}));
+        issues = verifyImf(five.folder);
+        QVERIFY2(issues.empty(), issues.empty() ? "" : issues.front().c_str());
+        replace.title = "Reel 1 two shorter";
+        const size_t folders = QDir(dir.path()).entryList(QDir::Dirs | QDir::NoDotAndDotDot).size();
+        QVERIFY(!exportImf(p, *p.findSequence(reels(8, 0.4f)), replace, dir.path().toStdString(), nullptr, {}, &err));
+        QVERIFY2(err.find("8 frames, 10 before") != std::string::npos && err.find("multiple of five frames") != std::string::npos, err.c_str());
+        QCOMPARE(size_t(QDir(dir.path()).entryList(QDir::Dirs | QDir::NoDotAndDotDot).size()), folders);
     }
 
     void exportsImfImageSubtitles() {
