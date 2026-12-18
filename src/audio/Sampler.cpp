@@ -615,13 +615,15 @@ int64_t Engine::onBeat(int64_t at, double beats) const {
     if (beats <= 0 || !kit_) return at;
     if (kit_->clock == "tempo") {
         const double len = double(rate_) * 60.0 / kit_->bpm * beats;
+        // (a beat shorter than a sample, or a tempo that is no number: nothing to wait for)
+        if (!(len >= 1.0 && len < 1e15)) return at;
         const int64_t origin = tempoOrigin_.load(std::memory_order_relaxed);
         const double k = std::ceil((double(at - origin) - 0.5) / len);
         return std::max(at, origin + int64_t(std::llround(k * len)));
     }
     if (kit_->clock == "midi" && pulses_ >= 0) {
         // (a beat is 24 pulses: the next pulse whose number is a multiple of the slot's, placed by the period)
-        const int64_t unit = std::max<int64_t>(1, std::llround(24 * beats));
+        const int64_t unit = std::max<int64_t>(1, std::llround(std::min(24 * beats, 1e9)));
         if (pulses_ % unit == 0 && at <= pulseAt_) return pulseAt_;
         if (period_ <= 0) return at;  // (one pulse so far: where the next falls is not known)
         int64_t m = (pulses_ / unit + 1) * unit;
@@ -667,9 +669,15 @@ void Engine::handle(const Event& e, int64_t now) {
         startVoice(e, kit_);
         return;
     }
-    // A key let go before its note's beat: the note's end waits with it.
-    for (auto it = held_.rbegin(); it != held_.rend(); ++it)
-        if (it->on && it->key == e.key && (!e.id || it->id == e.id) && held_.size() < held_.capacity()) {
+    // A key let go before its note's beat: the note's end waits with it (an end that waited already is not put off
+    // again, and only a note pressed before it is waited for: pressed again before the beat, the second note is not
+    // this end's). With no room left to wait, the note waiting is dropped rather than left to sound for ever.
+    for (auto it = held_.rbegin(); it != held_.rend() && !e.held; ++it)
+        if (it->on && it->key == e.key && (!e.id || it->id == e.id) && it->order < e.order) {
+            if (held_.size() >= held_.capacity()) {
+                held_.erase(std::next(it).base());
+                return;
+            }
             Event w = e;
             w.at = it->at;
             w.held = true;

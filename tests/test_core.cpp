@@ -2298,6 +2298,75 @@ private slots:
         }
     }
 
+    void samplerHeldNotesBeforeTheBeat() {
+        using namespace sampler;
+        // Nightly 18 Dec #2 and its minors. A slot that waits for the beat (120 a minute: a beat each 24,000 samples),
+        // its key pressed, let go and pressed again before the beat, live (no ids): the render goes past the beat and
+        // returns (it used to put the first note's end off again and again for ever), the second note sounds after it
+        // and ends when its key is let go. A slot following a beat shorter than a sample plays as hit. With the list
+        // of notes waiting for their beat full, a key let go before its note's beat drops that note: once every other
+        // note is let go after the beat, no voice is left sounding.
+        const int rate = 48000;
+        auto b = std::make_shared<AudioBuffer>();
+        b->sampleRate = rate, b->channels = 2;
+        b->samples.assign(size_t(rate) * 4 * 2, 0.5f);  // (four seconds: longer than the test, so only a release ends it)
+        const AudioBufferPtr sound(b);
+        const Loader load = [&](const std::string&, int, std::string*) { return sound; };
+        SamplerSettings st;
+        st.clock = "tempo";
+        st.bpm = 120;
+        for (auto [key, beats] : {std::pair{61, 1.0}, std::pair{62, 1e-300}}) {
+            SamplerSlot sl;
+            sl.key = key;
+            sl.sounds = {{"s", 0, 0, 1, 127}};
+            sl.syncBeats = beats;
+            sl.oneShot = false;
+            st.pads.push_back(sl);
+        }
+        Engine e(rate);
+        e.setKit(loadKit(st, rate, nullptr, load));
+        std::vector<float> out(512 * 2);
+        auto block = [&](int64_t at) {
+            std::fill(out.begin(), out.end(), 0.0f);
+            e.render(at, 512, out.data());
+        };
+        e.noteOn(61, 127, 100);
+        e.noteOff(61, 200);
+        e.noteOn(61, 127, 300);
+        int64_t at = 0;
+        for (; at < 30000; at += 512) block(at);
+        QCOMPARE(e.activeVoices(), 1);
+        QVERIFY(out[0] != 0.0f);
+        e.noteOff(61, -1);
+        for (int i = 0; i < 8; ++i, at += 512) block(at);
+        QCOMPARE(e.activeVoices(), 0);
+
+        // A beat shorter than a sample: as hit.
+        e.reset();
+        e.noteOn(62, 127, 1000);
+        block(512);
+        QCOMPARE(out[0], 0.0f);
+        QVERIFY(out[size_t(1000 - 512) * 2] != 0.0f);
+        e.noteOff(62, -1);
+        block(1024), block(1536), block(2048);
+        QCOMPARE(e.activeVoices(), 0);
+
+        // The waiting list full (4,096 notes, given ids), the last one let go before the beat: dropped.
+        e.reset();
+        uint64_t id = 0;
+        at = 0;
+        for (int n : {3000, 1096}) {
+            for (int i = 0; i < n; ++i) e.noteOn(61, 127, 100, 0, ++id);
+            block(at), at += 512;
+        }
+        e.noteOff(61, -1, id);
+        for (; at < 30000; at += 512) block(at);
+        QVERIFY(e.activeVoices() > 0);
+        for (uint64_t i = 1; i < id; ++i) e.noteOff(61, -1, i);
+        for (int i = 0; i < 8; ++i, at += 512) block(at);
+        QCOMPARE(e.activeVoices(), 0);
+    }
+
     void samplerStreamsLongSounds() {
         using namespace sampler;
         // A ten-minute sound (thirty seconds under valgrind: MONTAGE_TEST_SHORT) streamed from a slow disk, its first second
