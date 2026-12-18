@@ -64726,6 +64726,22 @@ private slots:
             AudioBuffer onMix;
             QVERIFY(correctAzimuth(*mix, onMix, false, true));
             QVERIFY(asBefore && asBefore->samples == onMix.samples);
+            // A file whose tracks are past what may be held (here a budget of a quarter of them; nightly 18 Dec: the
+            // file was then read on to its end, held or not): the mix is lined up instead, and the file read no further
+            // than a little past the budget.
+            const std::string big = path("four-tracks-past-budget.wav");
+            const AudioBuffer bigTape = tape({0, 0, 1, 0}, {1, 1, 1, -1});
+            writeTape(big, bigTape);
+            const AudioBufferPtr bigMix = MediaPool::instance().audio(big, ar);
+            QVERIFY(bigMix && bigMix->channels == 2);
+            const size_t all = bigTape.samples.size();
+            setAzimuthTrackBudgetForTesting(all / 4);
+            const AudioBufferPtr held = cleanedAudio(big, bigMix, {&e}, true);
+            setAzimuthTrackBudgetForTesting(0);
+            AudioBuffer bigOnMix;
+            QVERIFY(correctAzimuth(*bigMix, bigOnMix, false, true));
+            QVERIFY(held && held->samples == bigOnMix.samples);
+            QVERIFY2(azimuthSamplesReadForTesting() < all / 2, qPrintable(QString("%1 of %2").arg(azimuthSamplesReadForTesting()).arg(all)));
         }
     }
 
