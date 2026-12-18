@@ -26517,10 +26517,6 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
         <translation type="unfinished">Заменить сегмент:</translation>
     </message>
     <message>
-        <source>Stereoscopic 3D (both eyes, at 2K or 4K)</source>
-        <translation type="unfinished">Стереоскопический 3D (оба глаза, 2 К или 4К)</translation>
-    </message>
-    <message>
         <source>SMPTE</source>
         <translation type="unfinished">СМПТ</translation>
     </message>
@@ -26555,6 +26551,18 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message>
         <source>Project History…</source>
         <translation type="unfinished">Проект &quot;История&quot;…</translation>
+    </message>
+    <message>
+        <source>Stereoscopic 3D (both eyes)</source>
+        <translation type="unfinished">Стереоскопический 3D (оба глаза)</translation>
+    </message>
+    <message>
+        <source>4K stereoscopic, outside DCI (many cinema servers refuse it)</source>
+        <translation type="unfinished">4K стереоскопия, вне DCI (многие киносерверы отказываются от этого)</translation>
+    </message>
+    <message>
+        <source>DCI defines stereoscopic DCPs at 2K. Ticked, a 4K 3D package is made anyway, each eye held to half the DCI rate.</source>
+        <translation type="unfinished">ДКН определяет стереоскопические ДХП при 2K. Взятая, 4K 3D пакет в любом случае, каждый глаз удерживается на половину скорости ДКН.</translation>
     </message>
 </context>
 <context>
@@ -37669,6 +37677,10 @@ Right-click: width, LFE, height and audio object.</source>
         <source>The program run for tethered capture is chosen in File › Tethered Capture, not over the agent link</source>
         <translation type="unfinished">Программа запуска для захвата с помощью тросов выбрана в файле β Захват, а не через ссылку агента</translation>
     </message>
+    <message>
+        <source>Looking for cameras…</source>
+        <translation type="unfinished">Ищу камеры…</translation>
+    </message>
 </context>
 <context>
     <name>montage::TimelineWidget</name>
@@ -39091,6 +39103,10 @@ so the jump in the picture morphs across instead of cutting</source>
         <source>Translating the transcript…</source>
         <translation type="unfinished">Перевод стенограммы…</translation>
     </message>
+    <message>
+        <source>Placing the new words in their sound…</source>
+        <translation type="unfinished">Поместить новые слова в их звук…</translation>
+    </message>
 </context>
 <context>
     <name>montage::TrimPanel</name>
@@ -39233,6 +39249,10 @@ so the jump in the picture morphs across instead of cutting</source>
     <message>
         <source>Master Beside as two whole pictures, the master on the left and the target on the right, rather than split by a divider</source>
         <translation type="unfinished">Мастер как два целых изображения, мастер слева и цель справа, а не разделяемый разделителем</translation>
+    </message>
+    <message>
+        <source>Shot: %1, trimmed inside %2 on %3</source>
+        <translation type="unfinished">Выстрел: %1, вырезанный внутри %2 на %3</translation>
     </message>
 </context>
 <context>

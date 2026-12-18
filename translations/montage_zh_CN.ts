@@ -26141,10 +26141,6 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
         <translation type="unfinished">替换段 :</translation>
     </message>
     <message>
-        <source>Stereoscopic 3D (both eyes, at 2K or 4K)</source>
-        <translation type="unfinished">3D(两眼,2K或4K)</translation>
-    </message>
-    <message>
         <source>SMPTE</source>
         <translation type="unfinished">精电</translation>
     </message>
@@ -26177,6 +26173,18 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message>
         <source>Project History…</source>
         <translation type="unfinished">工程历史…</translation>
+    </message>
+    <message>
+        <source>Stereoscopic 3D (both eyes)</source>
+        <translation type="unfinished">3D(双眼)</translation>
+    </message>
+    <message>
+        <source>4K stereoscopic, outside DCI (many cinema servers refuse it)</source>
+        <translation type="unfinished">4K立体镜片,DCI外(许多电影服务器拒绝)</translation>
+    </message>
+    <message>
+        <source>DCI defines stereoscopic DCPs at 2K. Ticked, a 4K 3D package is made anyway, each eye held to half the DCI rate.</source>
+        <translation type="unfinished">DCI 定义立体式 DCPs , 使用 2K 。 选中了, 3D 软件包已经制作了 4K , 每一只眼睛都按着 DCI 标准的一半 。</translation>
     </message>
 </context>
 <context>
@@ -37152,6 +37160,10 @@ Right-click: width, LFE, height and audio object.</source>
         <source>The program run for tethered capture is chosen in File › Tethered Capture, not over the agent link</source>
         <translation type="unfinished">用于系带抓取的程序在 {{} 系带抓取中选择, 而不是在代理链接上选择</translation>
     </message>
+    <message>
+        <source>Looking for cameras…</source>
+        <translation type="unfinished">寻找相机…</translation>
+    </message>
 </context>
 <context>
     <name>montage::TimelineWidget</name>
@@ -38544,6 +38556,10 @@ so the jump in the picture morphs across instead of cutting</source>
         <source>Translating the transcript…</source>
         <translation type="unfinished">翻译记录…</translation>
     </message>
+    <message>
+        <source>Placing the new words in their sound…</source>
+        <translation type="unfinished">将新词放在他们的声音中…</translation>
+    </message>
 </context>
 <context>
     <name>montage::TrimPanel</name>
@@ -38686,6 +38702,10 @@ so the jump in the picture morphs across instead of cutting</source>
     <message>
         <source>Master Beside as two whole pictures, the master on the left and the target on the right, rather than split by a divider</source>
         <translation type="unfinished">师傅除了两张图片 左边的主人和右边的目标 而不是被分开的</translation>
+    </message>
+    <message>
+        <source>Shot: %1, trimmed inside %2 on %3</source>
+        <translation type="unfinished">中弹 : %1剪了内 %2 开 %3</translation>
     </message>
 </context>
 <context>

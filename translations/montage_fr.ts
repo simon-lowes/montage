@@ -26310,10 +26310,6 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
         <translation type="unfinished">Remplacer le segment:</translation>
     </message>
     <message>
-        <source>Stereoscopic 3D (both eyes, at 2K or 4K)</source>
-        <translation type="unfinished">3D stéréoscopique (les deux yeux, à 2K ou 4K)</translation>
-    </message>
-    <message>
         <source>SMPTE</source>
         <translation type="unfinished">SMPTE</translation>
     </message>
@@ -26347,6 +26343,18 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message>
         <source>Project History…</source>
         <translation type="unfinished">Historique du projet…</translation>
+    </message>
+    <message>
+        <source>Stereoscopic 3D (both eyes)</source>
+        <translation type="unfinished">3D stéréoscopique (les deux yeux)</translation>
+    </message>
+    <message>
+        <source>4K stereoscopic, outside DCI (many cinema servers refuse it)</source>
+        <translation type="unfinished">4K stéréoscopique, en dehors de DCI (de nombreux serveurs de cinéma le refusent)</translation>
+    </message>
+    <message>
+        <source>DCI defines stereoscopic DCPs at 2K. Ticked, a 4K 3D package is made anyway, each eye held to half the DCI rate.</source>
+        <translation type="unfinished">DCI définit les DCP stéréoscopiques à 2K. Attaché, un paquet 3D 4K est fait de toute façon, chaque œil a tenu à la moitié du taux de DCI.</translation>
     </message>
 </context>
 <context>
@@ -37378,6 +37386,10 @@ Right-click: width, LFE, height and audio object.</source>
         <source>The program run for tethered capture is chosen in File › Tethered Capture, not over the agent link</source>
         <translation type="unfinished">Le programme exécuté pour la capture attachée est choisi dans File › Tethered Capture, pas sur le lien agent</translation>
     </message>
+    <message>
+        <source>Looking for cameras…</source>
+        <translation type="unfinished">À la recherche de caméras…</translation>
+    </message>
 </context>
 <context>
     <name>montage::TimelineWidget</name>
@@ -38784,6 +38796,10 @@ so the jump in the picture morphs across instead of cutting</source>
         <source>Translating the transcript…</source>
         <translation type="unfinished">La traduction de la transcription…</translation>
     </message>
+    <message>
+        <source>Placing the new words in their sound…</source>
+        <translation type="unfinished">Mettre les nouveaux mots dans leur son…</translation>
+    </message>
 </context>
 <context>
     <name>montage::TrimPanel</name>
@@ -38926,6 +38942,10 @@ so the jump in the picture morphs across instead of cutting</source>
     <message>
         <source>Master Beside as two whole pictures, the master on the left and the target on the right, rather than split by a divider</source>
         <translation type="unfinished">Master Outre deux images, le maître à gauche et la cible à droite, plutôt que de diviser par un diviseur</translation>
+    </message>
+    <message>
+        <source>Shot: %1, trimmed inside %2 on %3</source>
+        <translation type="unfinished">Tourner : %1, rogné à l&apos;intérieur %2 sur %3</translation>
     </message>
 </context>
 <context>

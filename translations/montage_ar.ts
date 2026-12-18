@@ -27114,10 +27114,6 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
         <translation type="unfinished">استبدل الجزء:</translation>
     </message>
     <message>
-        <source>Stereoscopic 3D (both eyes, at 2K or 4K)</source>
-        <translation type="unfinished">جهاز منظار ثلاثي الأبعاد (كلا العينين، 2K أو 4K)</translation>
-    </message>
-    <message>
         <source>SMPTE</source>
         <translation type="unfinished">&quot;سميت&quot;</translation>
     </message>
@@ -27155,6 +27151,18 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message>
         <source>Project History…</source>
         <translation type="unfinished">مشروع التاريخ…</translation>
+    </message>
+    <message>
+        <source>Stereoscopic 3D (both eyes)</source>
+        <translation type="unfinished">جهاز منظار ثلاثي الأبعاد (كلا العينين)</translation>
+    </message>
+    <message>
+        <source>4K stereoscopic, outside DCI (many cinema servers refuse it)</source>
+        <translation type="unfinished">4K منظار، خارج DCI (العديد من خوادم السينما ترفض ذلك)</translation>
+    </message>
+    <message>
+        <source>DCI defines stereoscopic DCPs at 2K. Ticked, a 4K 3D package is made anyway, each eye held to half the DCI rate.</source>
+        <translation type="unfinished">DCI يعرف أجهزة الـ دي سي بي في 2K. تيك، حزمة رباعية الأبعاد مصنوعة على أي حال، كل عين مثبتة بنصف معدل الـ DCI.</translation>
     </message>
 </context>
 <context>
@@ -38519,6 +38527,10 @@ Right-click: width, LFE, height and audio object.</source>
         <source>The program run for tethered capture is chosen in File › Tethered Capture, not over the agent link</source>
         <translation type="unfinished">البرنامج قيد التشغيل للقبض على الحبل هو مُنتقى في ملف ْ ْ ْ ْ ْ ْ ْ ْ ْ ْ ْ ْ ْ ْ ْ ْ ْ ْ ْ ْ ْ</translation>
     </message>
+    <message>
+        <source>Looking for cameras…</source>
+        <translation type="unfinished">أبحث عن كاميرات…</translation>
+    </message>
 </context>
 <context>
     <name>montage::TimelineWidget</name>
@@ -39989,6 +40001,10 @@ so the jump in the picture morphs across instead of cutting</source>
         <source>Translating the transcript…</source>
         <translation type="unfinished">ترجمة النص…</translation>
     </message>
+    <message>
+        <source>Placing the new words in their sound…</source>
+        <translation type="unfinished">وضع الكلمات الجديدة في صوتهم…</translation>
+    </message>
 </context>
 <context>
     <name>montage::TrimPanel</name>
@@ -40131,6 +40147,10 @@ so the jump in the picture morphs across instead of cutting</source>
     <message>
         <source>Master Beside as two whole pictures, the master on the left and the target on the right, rather than split by a divider</source>
         <translation type="unfinished">المعلم بجانب صورتين كاملتين، السيد على اليسار والهدف على اليمين، بدلاً من تقسيمه من قبل مقسم</translation>
+    </message>
+    <message>
+        <source>Shot: %1, trimmed inside %2 on %3</source>
+        <translation type="unfinished">الطلقة: %1، مُقَذَّف داخل %2 على %3</translation>
     </message>
 </context>
 <context>
