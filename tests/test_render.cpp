@@ -10175,6 +10175,83 @@ colorspaces:
         QVERIFY(std::fabs(plain.at(16, 9)[1] * 0.5f - before.at(16, 9)[1]) < 0.01f);
     }
 
+    // Nightly 13 Dec #1: a trim made on a short shot inside a long nested sequence. Before, trimsInside looked at nine
+    // frames spread across the nested clip, missed the shot at inner frames 420-469 of 900, and Analyse Trims gave the
+    // nested clip a trim of its own that then won over the inner one. Now every frame the clip is the shot at counts
+    // (a neutral trim left behind does not), at any speed and at any depth of nesting.
+    void trimsInsideSeesShortShots() {
+        Project p = makeDefaultProject();
+        const Rational fps = p.active()->fps;
+        const TrimTarget sdrPreset = *std::find_if(trimTargetPresets().begin(), trimTargetPresets().end(),
+                                                   [](const TrimTarget& t) { return t.id == "sdr"; });
+        Sequence inner = makeSequence(p, "Inner", 32, 18, fps, 1, 0);
+        inner.colorSpace = "rec2100pq";
+        Clip a = colorClip(p, 0.5f, 0.5f, 0.5f, 0, 420);
+        Clip b = colorClip(p, 0.6f, 0.4f, 0.2f, 420, 50);
+        Clip c = colorClip(p, 0.3f, 0.4f, 0.5f, 470, 430);
+        inner.videoTracks[0].clips = {a, b, c};
+        QVERIFY(edit::addTrimTarget(inner, sdrPreset).ok);
+        QVERIFY(edit::setTrim(inner, b.id, "sdr", {{"gain", 0.5}}, 0).ok);
+        MediaItem m;
+        m.id = p.newId();
+        m.kind = MediaKind::Sequence;
+        m.sequenceId = inner.id;
+        m.hasVideo = true;
+        m.width = 32;
+        m.height = 18;
+        const Id innerId = inner.id;
+        p.sequences.push_back(inner);
+        p.media.push_back(m);
+        Sequence& s = *p.active();
+        s.width = 32;
+        s.height = 18;
+        s.colorSpace = "rec2100pq";
+        QVERIFY(edit::addTrimTarget(s, sdrPreset).ok);
+        Clip outer = makeClip(p, m, TrackKind::Video, s);
+        outer.start = 0;
+        outer.sourceIn = 0;
+        outer.duration = 900;
+        edit::overwrite(p, s, {TrackKind::Video, 0}, outer);
+        const Id nestedId = trackAt(s, {TrackKind::Video, 0})->clips[0].id;
+        QVERIFY(trimFor(p, s, 440, "sdr").clip->id == b.id);  // (the shot the picture is trimmed by there)
+        QVERIFY(trimsInside(p, s, *edit::clipById(s, nestedId), "sdr"));
+        // Analyse Trims leaves it alone.
+        QVERIFY(!edit::fillAutoTrims(s, {AutoTrim{nestedId, "sdr", {{"gain", 0.7}}}}, &p).ok);
+        QVERIFY(!edit::clipById(s, nestedId)->trims.count("sdr"));
+        // At twice the speed the shot is parent frames 210-234; cut to begin past it, the clip shows none.
+        edit::clipById(s, nestedId)->speed = 2.0;
+        QVERIFY(trimsInside(p, s, *edit::clipById(s, nestedId), "sdr"));
+        edit::clipById(s, nestedId)->speed = 1.0;
+        edit::clipById(s, nestedId)->sourceIn = 470;
+        edit::clipById(s, nestedId)->duration = 430;
+        QVERIFY(!trimsInside(p, s, *edit::clipById(s, nestedId), "sdr"));
+        edit::clipById(s, nestedId)->sourceIn = 0;
+        edit::clipById(s, nestedId)->duration = 900;
+        // A neutral trim left on the shot is no trim made.
+        QVERIFY(edit::setTrim(*p.findSequence(innerId), b.id, "sdr", {{"gain", 1.0}}, 0).ok);
+        QVERIFY(!trimsInside(p, s, *edit::clipById(s, nestedId), "sdr"));
+        QVERIFY(edit::setTrim(*p.findSequence(innerId), b.id, "sdr", {{"gain", 0.5}}, 0).ok);
+        // Nested once more: the shot is still found, two sequences down.
+        Sequence middle = makeSequence(p, "Middle", 32, 18, fps, 1, 0);
+        middle.colorSpace = "rec2100pq";
+        QVERIFY(edit::addTrimTarget(middle, sdrPreset).ok);
+        middle.videoTracks[0].clips = {*edit::clipById(s, nestedId)};
+        MediaItem mm = m;
+        mm.id = p.newId();
+        mm.sequenceId = middle.id;
+        p.sequences.push_back(middle);
+        p.media.push_back(mm);
+        Sequence& top = *p.active();
+        Clip twice = makeClip(p, mm, TrackKind::Video, top);
+        twice.start = 1000;
+        twice.sourceIn = 0;
+        twice.duration = 900;
+        edit::overwrite(p, top, {TrackKind::Video, 0}, twice);
+        const Clip* twiceIn = edit::clipAt(top, {TrackKind::Video, 0}, 1000);
+        QVERIFY(twiceIn && twiceIn->mediaId == mm.id);
+        QVERIFY(trimsInside(p, top, *twiceIn, "sdr"));
+    }
+
     void scopeDragSolve() {
         const double k709[3] = {0.2126, 0.7152, 0.0722};
         auto graded = [](const Effect& e, double v, int ch) {
@@ -10334,83 +10411,6 @@ colorspaces:
             for (int y = 0; y < H; ++y)
                 for (int x = 0; x < W; ++x)
                     if (std::max({img.at(x, y)[0], img.at(x, y)[1], img.at(x, y)[2]}) >= 0.995f) ++clipped;
-    // Nightly 13 Dec #1: a trim made on a short shot inside a long nested sequence. Before, trimsInside looked at nine
-    // frames spread across the nested clip, missed the shot at inner frames 420-469 of 900, and Analyse Trims gave the
-    // nested clip a trim of its own that then won over the inner one. Now every frame the clip is the shot at counts
-    // (a neutral trim left behind does not), at any speed and at any depth of nesting.
-    void trimsInsideSeesShortShots() {
-        Project p = makeDefaultProject();
-        const Rational fps = p.active()->fps;
-        const TrimTarget sdrPreset = *std::find_if(trimTargetPresets().begin(), trimTargetPresets().end(),
-                                                   [](const TrimTarget& t) { return t.id == "sdr"; });
-        Sequence inner = makeSequence(p, "Inner", 32, 18, fps, 1, 0);
-        inner.colorSpace = "rec2100pq";
-        Clip a = colorClip(p, 0.5f, 0.5f, 0.5f, 0, 420);
-        Clip b = colorClip(p, 0.6f, 0.4f, 0.2f, 420, 50);
-        Clip c = colorClip(p, 0.3f, 0.4f, 0.5f, 470, 430);
-        inner.videoTracks[0].clips = {a, b, c};
-        QVERIFY(edit::addTrimTarget(inner, sdrPreset).ok);
-        QVERIFY(edit::setTrim(inner, b.id, "sdr", {{"gain", 0.5}}, 0).ok);
-        MediaItem m;
-        m.id = p.newId();
-        m.kind = MediaKind::Sequence;
-        m.sequenceId = inner.id;
-        m.hasVideo = true;
-        m.width = 32;
-        m.height = 18;
-        const Id innerId = inner.id;
-        p.sequences.push_back(inner);
-        p.media.push_back(m);
-        Sequence& s = *p.active();
-        s.width = 32;
-        s.height = 18;
-        s.colorSpace = "rec2100pq";
-        QVERIFY(edit::addTrimTarget(s, sdrPreset).ok);
-        Clip outer = makeClip(p, m, TrackKind::Video, s);
-        outer.start = 0;
-        outer.sourceIn = 0;
-        outer.duration = 900;
-        edit::overwrite(p, s, {TrackKind::Video, 0}, outer);
-        const Id nestedId = trackAt(s, {TrackKind::Video, 0})->clips[0].id;
-        QVERIFY(trimFor(p, s, 440, "sdr").clip->id == b.id);  // (the shot the picture is trimmed by there)
-        QVERIFY(trimsInside(p, s, *edit::clipById(s, nestedId), "sdr"));
-        // Analyse Trims leaves it alone.
-        QVERIFY(!edit::fillAutoTrims(s, {AutoTrim{nestedId, "sdr", {{"gain", 0.7}}}}, &p).ok);
-        QVERIFY(!edit::clipById(s, nestedId)->trims.count("sdr"));
-        // At twice the speed the shot is parent frames 210-234; cut to begin past it, the clip shows none.
-        edit::clipById(s, nestedId)->speed = 2.0;
-        QVERIFY(trimsInside(p, s, *edit::clipById(s, nestedId), "sdr"));
-        edit::clipById(s, nestedId)->speed = 1.0;
-        edit::clipById(s, nestedId)->sourceIn = 470;
-        edit::clipById(s, nestedId)->duration = 430;
-        QVERIFY(!trimsInside(p, s, *edit::clipById(s, nestedId), "sdr"));
-        edit::clipById(s, nestedId)->sourceIn = 0;
-        edit::clipById(s, nestedId)->duration = 900;
-        // A neutral trim left on the shot is no trim made.
-        QVERIFY(edit::setTrim(*p.findSequence(innerId), b.id, "sdr", {{"gain", 1.0}}, 0).ok);
-        QVERIFY(!trimsInside(p, s, *edit::clipById(s, nestedId), "sdr"));
-        QVERIFY(edit::setTrim(*p.findSequence(innerId), b.id, "sdr", {{"gain", 0.5}}, 0).ok);
-        // Nested once more: the shot is still found, two sequences down.
-        Sequence middle = makeSequence(p, "Middle", 32, 18, fps, 1, 0);
-        middle.colorSpace = "rec2100pq";
-        QVERIFY(edit::addTrimTarget(middle, sdrPreset).ok);
-        middle.videoTracks[0].clips = {*edit::clipById(s, nestedId)};
-        MediaItem mm = m;
-        mm.id = p.newId();
-        mm.sequenceId = middle.id;
-        p.sequences.push_back(middle);
-        p.media.push_back(mm);
-        Sequence& top = *p.active();
-        Clip twice = makeClip(p, mm, TrackKind::Video, top);
-        twice.start = 1000;
-        twice.sourceIn = 0;
-        twice.duration = 900;
-        edit::overwrite(p, top, {TrackKind::Video, 0}, twice);
-        const Clip* twiceIn = edit::clipAt(top, {TrackKind::Video, 0}, 1000);
-        QVERIFY(twiceIn && twiceIn->mediaId == mm.id);
-        QVERIFY(trimsInside(p, top, *twiceIn, "sdr"));
-    }
-
             return double(img.at(W - 1, H - 1)[1]);  // the grey patch
         };
         int clipped = 0;
