@@ -44186,6 +44186,142 @@ private slots:
         QVERIFY(!QFile::exists(QString::fromStdString(path("plain.tlx.json"))));
     }
 
+    // Nightly 18 Dec #3 and #13. An MXF whose first KLV has an 8-byte BER length that wraps the position back to the
+    // KLV's own start (it used to read the same key for ever, on the import of any .mxf) is refused at once, by the
+    // header-only label reader, the track file reader and the probe's label search. A level set whose length wraps is
+    // refused too. A DMCVT track file of 6,000 frames (past the 5,957 one index segment holds) is written with its index
+    // in two segments, covering every frame once, and FFmpeg reads all 6,000 elements; 4,095 time labels are written
+    // and read back, 4,096 (past what a header item holds) refused with a reason instead of a header cut short. A probed
+    // file whose labels' timecode runs at another rate (30000/1001, drop-frame) does not take that timecode or flag;
+    // labelled at its own rate, it does.
+    void dmcvtCraftedAndLong() {
+        QTemporaryDir dir;
+        auto path = [&](const char* name) { return (dir.path() + "/" + name).toStdString(); };
+        std::string err;
+        {
+            std::vector<uint8_t> b = {0x06, 0x0e, 0x2b, 0x34, 0x02, 0x05, 0x01, 0x01, 0x0d, 0x01, 0x02, 0x01, 0x01, 0x02, 0x04, 0x00};
+            b.push_back(0x88);
+            const uint64_t wrap = ~uint64_t(0) - 24;  // (17 + 8 bytes of key and length: p + length == 0)
+            for (int i = 7; i >= 0; --i) b.push_back(uint8_t(wrap >> (8 * i)));
+            b.resize(300, 0);
+            b[25 + 32 + 7] = 100;  // (HeaderByteCount)
+            QFile f(QString::fromStdString(path("wrap.mxf")));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(reinterpret_cast<const char*>(b.data()), qint64(b.size()));
+            f.close();
+            QElapsedTimer t;
+            t.start();
+            std::vector<TimeLabel> labels;
+            readMxfTimeLabels(path("wrap.mxf"), labels);
+            QVERIFY(labels.empty());
+            DmcvtTrackFile track;
+            QVERIFY(!readDmcvtMxf(path("wrap.mxf"), track));
+            QVERIFY(!readTimeLabels(path("wrap.mxf"), labels));
+            QVERIFY(t.elapsed() < 5000);
+            // A level set's own length wrapping.
+            std::vector<uint8_t> set = hdrSdrLevelsSet(HdrSdrLevels{});
+            set.resize(17);
+            set[16] = 0x88;
+            for (int i = 0; i < 8; ++i) set.push_back(0xff);
+            set.resize(64, 0);
+            HdrSdrLevels l;
+            QVERIFY(!parseHdrSdrLevelsSet(set.data(), set.size(), l));
+        }
+        // 6,000 frames: two index segments.
+        QVERIFY2(writeDmcvtMxf(path("long.dmcvt.mxf"), {25, 1}, 6000, {}, {}, &err), err.c_str());
+        {
+            DmcvtTrackFile track;
+            QVERIFY2(readDmcvtMxf(path("long.dmcvt.mxf"), track, &err), err.c_str());
+            QCOMPARE(track.frames.size(), size_t(6000));
+            QFile f(QString::fromStdString(path("long.dmcvt.mxf")));
+            QVERIFY(f.open(QIODevice::ReadOnly));
+            const QByteArray bytes = f.readAll();
+            const QByteArray key = QByteArray::fromHex("060e2b34025301010d01020101100100");
+            // Each segment's start and duration (tags 3f0c and 3f0d, 8 bytes each) in order, together every frame once.
+            int64_t next = 0;
+            int segments = 0;
+            for (qsizetype at = bytes.indexOf(key); at >= 0; at = bytes.indexOf(key, at + 16)) {
+                auto field = [&](uint16_t tag) {
+                    const QByteArray t = QByteArray::fromHex(QByteArray::number(tag, 16)) + QByteArray::fromHex("0008");
+                    const qsizetype i = bytes.indexOf(t, at);
+                    int64_t v = 0;
+                    for (int k = 0; k < 8; ++k) v = v << 8 | uint8_t(bytes[i + 4 + k]);
+                    return v;
+                };
+                QCOMPARE(field(0x3f0c), next);
+                next += field(0x3f0d);
+                ++segments;
+            }
+            QCOMPARE(segments, 2);
+            QCOMPARE(next, int64_t(6000));
+            AVFormatContext* fmt = nullptr;
+            QCOMPARE(avformat_open_input(&fmt, path("long.dmcvt.mxf").c_str(), nullptr, nullptr), 0);
+            avformat_find_stream_info(fmt, nullptr);
+            AVPacket* pkt = av_packet_alloc();
+            int elements = 0;
+            while (av_read_frame(fmt, pkt) >= 0) {
+                ++elements;
+                av_packet_unref(pkt);
+            }
+            av_packet_free(&pkt);
+            avformat_close_input(&fmt);
+            QCOMPARE(elements, 6000);
+        }
+        // Labels: 4,095 fit, 4,096 do not.
+        auto labelsOf = [](int n) {
+            std::vector<TimeLabel> v;
+            for (int i = 0; i < n; ++i) {
+                TimeLabel l;
+                l.count = i, l.duration = 1;
+                l.sourceName = "R" + std::to_string(i);
+                l.rate = {25, 1}, l.timecode = 1000 + 2 * i, l.roundedBase = 25;
+                v.push_back(l);
+            }
+            return v;
+        };
+        const std::vector<TimeLabel> most = labelsOf(4095);
+        QVERIFY2(writeDmcvtMxf(path("labels.dmcvt.mxf"), {25, 1}, 4095, {}, most, &err), err.c_str());
+        std::vector<TimeLabel> back;
+        QVERIFY(readMxfTimeLabels(path("labels.dmcvt.mxf"), back));
+        QVERIFY(back == most);
+        err.clear();
+        QVERIFY(!writeDmcvtMxf(path("too-many.dmcvt.mxf"), {25, 1}, 4096, {}, labelsOf(4096), &err));
+        QVERIFY2(err.find("4,095 time labels") != std::string::npos, err.c_str());
+
+        // A probe takes a label's timecode only at the file's rate.
+        {
+            Project p = makeDefaultProject();
+            Sequence& s = *p.active();
+            s.width = 64, s.height = 36, s.fps = Rational{25, 1};
+            s.videoTracks[0].clips.push_back(makeGeneratorClip(p, "gradient", 5));
+            ExportSettings st;
+            st.path = path("plain.mp4");
+            st.videoCodec = "libx264";
+            st.audioCodec = "none";
+            st.preset = "ultrafast";
+            QVERIFY2(exportSequence(p, s, st, nullptr, nullptr, &err), err.c_str());
+        }
+        for (const bool ownRate : {false, true}) {
+            TimeLabel l;
+            l.count = 0, l.duration = 5, l.sourceName = "TAPE";
+            l.rate = ownRate ? Rational{25, 1} : Rational{30000, 1001};
+            l.timecode = 1800, l.roundedBase = ownRate ? 25 : 30, l.dropFrame = !ownRate;
+            QFile side(QString::fromStdString(timeLabelsSidecarPath(path("plain"))));
+            QVERIFY(side.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            side.write(timeLabelsJson({l}));
+            side.close();
+            MediaItem m;
+            QVERIFY2(probeMedia(path("plain.mp4"), m, &err), err.c_str());
+            QCOMPARE(m.metadata["tape"], std::string("TAPE"));
+            if (ownRate) {
+                QVERIFY2(std::abs(m.timecode - 1800.0 / 25) < 1e-9, qPrintable(QString::number(m.timecode)));
+            } else {
+                QVERIFY2(m.timecode < 0, qPrintable(QString::number(m.timecode)));
+                QVERIFY(!m.metadata.count("timecode_drop"));
+            }
+        }
+    }
+
     // The origin against connections that never finish a request: each let go after 10 s, and a full house makes room
     // for a player; a missing file that is not one the packager writes is answered at once.
     void liveOriginSlowRequests() {

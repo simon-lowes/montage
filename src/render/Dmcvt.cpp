@@ -87,10 +87,16 @@ Uuid newUuid() {
     return u;
 }
 
-// A local set: two-byte tags and lengths.
+// A local set: two-byte tags and lengths. An item longer than 64 KB cannot be written in one: the set is marked
+// (`tooLong`) and the item left out, for the writer to refuse the file rather than write a length cut to 16 bits.
 struct Set {
     Bytes body;
+    bool tooLong = false;
     void item(uint16_t tag, const Bytes& v) {
+        if (v.size() > 0xffff) {
+            tooLong = true;
+            return;
+        }
         put16(body, tag);
         put16(body, v.size());
         putBytes(body, v);
@@ -321,7 +327,7 @@ bool parseHdrSdrLevelsSet(const uint8_t* data, size_t size, HdrSdrLevels& l, siz
         length = size_t(be(data + at, n));
         at += size_t(n);
     }
-    if (at + length > size) return false;
+    if (length > size - at) return false;  // (not at + length: an 8-byte length wraps it)
     if (used) *used = at + length;
     l = HdrSdrLevels{};
     bool app = false, version = false;
@@ -572,8 +578,13 @@ bool writeDmcvtMxf(const std::string& path, Rational rate, int64_t frames, const
         }
         putBytes(header, klv(ul(kPrimer), primer));
     }
-    auto addSet = [&](const char* key, const Set& s) { putBytes(header, klv(ul(key), s.body)); };
+    bool tooLong = false;  // (an item past 64 KB: see Set)
+    auto addSet = [&](const char* key, const Set& s) {
+        tooLong |= s.tooLong;
+        putBytes(header, klv(ul(key), s.body));
+    };
     auto emitKind = [&](uint8_t kind, const Set& s) {
+        tooLong |= s.tooLong;
         Ul key = ul("060e2b34025301010d01010101010000");
         key[14] = kind;
         putBytes(header, klv(key, s.body));
@@ -774,31 +785,34 @@ bool writeDmcvtMxf(const std::string& path, Rational rate, int64_t frames, const
         s.rational(kMinLum, std::llround(l.minLuminance * 10000), 10000);
         addSet(kTargetSubDescriptor, s);
     }
-    // ---- The index: one segment of every frame's offset, each a random access point.
+    if (tooLong)
+        return fail("The DMCVT track file's header cannot hold this: an item over 64 KB (more than 4,095 time labels, or a name that long)");
+    // ---- The index: every frame's offset, each a random access point, in segments of at most 5,957 frames (an item's
+    // length is 16 bits: 8 bytes and 11 a frame), one after another.
     Bytes index;
-    {
+    constexpr int64_t kEntriesPerSegment = (0xffff - 8) / 11;
+    for (int64_t first = 0; first < frames; first += kEntriesPerSegment) {
+        const int64_t count = std::min(kEntriesPerSegment, frames - first);
         Set s;
         s.uuid(0x3c0a, newUuid());
         s.rational(0x3f0b, rate.num, rate.den);
-        s.i64(0x3f0c, 0);
-        s.i64(0x3f0d, frames);
+        s.i64(0x3f0c, first);
+        s.i64(0x3f0d, count);
         s.u32(0x3f05, 0);
         s.u32(0x3f06, kIndexSid);
         s.u32(0x3f07, kBodySid);
         s.u8(0x3f08, 0);
         Bytes entries;
-        put32(entries, offsets.size());
+        put32(entries, uint64_t(count));
         put32(entries, 11);
-        for (uint64_t o : offsets) {
+        for (int64_t i = first; i < first + count; ++i) {
             put8(entries, 0);
             put8(entries, 0);
             put8(entries, 0x80);
-            put64(entries, o);
+            put64(entries, offsets[size_t(i)]);
         }
-        // (an item's length is 16 bits: longer arrays go in a segment of their own past 5957 frames)
-        if (entries.size() > 0xffff) return fail("A DMCVT track file of more than 5957 frames needs several index segments");
         s.item(0x3f0a, entries);
-        index = klv(ul(kIndexSegment), s.body);
+        putBytes(index, klv(ul(kIndexSegment), s.body));
     }
     // ---- The partitions.
     const uint64_t headerPackSize = partitionPack(kHeaderPartition, 0, 0, 0, 0, 0, 0, 0).size();
@@ -868,7 +882,7 @@ bool readMxf(const std::string& path, MxfFile& m, std::string* error, bool heade
             length = size_t(be(h + p, n));
             p += size_t(n);
         }
-        if (length < 40 || p + length > size_t(head.size())) return false;
+        if (length < 40 || length > size_t(head.size()) - p) return false;
         const uint64_t headerBytes = be(h + p + 32, 8);
         const uint64_t want = std::min<uint64_t>(uint64_t(p + length) + headerBytes, uint64_t(64) << 20);
         f.seek(0);
@@ -894,7 +908,7 @@ bool readMxf(const std::string& path, MxfFile& m, std::string* error, bool heade
             length = size_t(be(d + p, n));
             p += size_t(n);
         }
-        if (p + length > size || std::memcmp(key, prefix, 4) != 0) break;
+        if (length > size - p || std::memcmp(key, prefix, 4) != 0) break;  // (an 8-byte length would wrap p + length)
         const uint8_t* v = d + p;
         if (std::memcmp(key, primerKey.data(), 16) == 0 && length >= 8) {
             const size_t count = size_t(be(v, 4));

@@ -1019,12 +1019,15 @@ bool probeMedia(const std::string& path, MediaItem& out, std::string* error) {
         }
         // Time labels beside the file (ST 2120-1 JSON) or in its MXF header (ST 2134): what each of its frames came
         // from, kept with it (and passed on when it is delivered again). Without its own timecode the file takes its
-        // first frame's source timecode, and without a tape name its first frame's source.
+        // first frame's source timecode (only where the source ran at the file's own rate: a timecode counted at
+        // another rate, and its drop-frame flag, are not the file's), and without a tape name its first frame's source.
         if (std::vector<TimeLabel> labels; readTimeLabels(file, labels)) {
             m.metadata["time_labels"] = QJsonDocument::fromJson(timeLabelsJson(labels)).toJson(QJsonDocument::Compact).toStdString();
             TimeLabel first;
             if (timeLabelAt(labels, 0, first)) {
-                if (m.timecode < 0 && first.hasTimecode()) {
+                const bool fileRate = fr.num > 0 && fr.den > 0 && first.rate.num > 0 && first.rate.den > 0 &&
+                                      int64_t(first.rate.num) * fr.den == int64_t(fr.num) * first.rate.den;
+                if (m.timecode < 0 && first.hasTimecode() && fileRate) {
                     m.timecode = double(first.timecode) * first.rate.den / first.rate.num;
                     if (first.dropFrame) m.metadata["timecode_drop"] = "1";
                 }
