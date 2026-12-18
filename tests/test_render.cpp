@@ -29735,11 +29735,11 @@ colorspaces:
         checkFollowing(ReviewPage{[&](const QString& e) { return tab.js(e); }}, rig);
     }
 
-    // Phase 25 #13: a browser that copies nothing from its WebRTC video onto a plain canvas (as the Mac's browser did
-    // on the runners: the frame held showed nothing), and one that also copies only black onto a canvas kept for
-    // reading (as it did next), and one with no VideoFrames besides. Chrome is made to: the page finds what its ways
-    // of copying give, copies the way that gives pictures (onto canvases kept for reading; through VideoFrames; through
-    // WebGL) and holding a frame shows that frame (reviewtest::checkFollowing).
+    // Phase 25 #13: a browser that copies nothing from its WebRTC video onto a plain canvas, nor from a canvas kept for
+    // reading (as the Mac's browser may have done on the runners: the frame held showed nothing), one that also copies
+    // only black onto a canvas kept for reading, and one with no VideoFrames besides. Chrome is made to: the page finds
+    // what its ways of copying give, copies the way that gives pictures (onto canvases kept for reading; through
+    // VideoFrames; through WebGL) and holding a frame shows that frame (reviewtest::checkFollowing).
     void browserReviewWhereCopiesComeBlank_data() {
         QTest::addColumn<bool>("blackWhenRead");
         QTest::addColumn<bool>("noVideoFrames");
@@ -29767,8 +29767,10 @@ colorspaces:
         QVERIFY(tab.js(QStringLiteral(
                            "(() => { const draw = CanvasRenderingContext2D.prototype.drawImage, black = %1; if (%2) window.VideoFrame = undefined;"
                            " CanvasRenderingContext2D.prototype.drawImage = function (from, ...rest) {"
+                           "   const read = (g) => !!(g && g.getContextAttributes().willReadFrequently);"
+                           "   if (!read(this) && from instanceof HTMLCanvasElement && read(from.getContext('2d'))) return;"
                            "   if (from instanceof HTMLVideoElement) {"
-                           "     if (!this.getContextAttributes().willReadFrequently) return;"
+                           "     if (!read(this)) return;"
                            "     if (black) { const [x, y, w, h] = rest; this.save(); this.fillStyle = '#000';"
                            "       this.fillRect(x, y, w === undefined ? from.videoWidth : w, h === undefined ? from.videoHeight : h); this.restore(); return; } }"
                            "   return draw.call(this, from, ...rest); };"

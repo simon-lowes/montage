@@ -392,25 +392,28 @@ const char* browserReviewScript() {
   function picture(how = state.capture.how) {
     const c = document.createElement('canvas');
     c.how = how;
-    c.g = c.getContext('2d', how === 'readable' ? { willReadFrequently: true } : undefined);
+    // (a plain canvas for the first way only: the others' pictures are kept on canvases kept for reading, where the
+    // browser whose plain canvases took nothing from its video drew them)
+    c.g = c.getContext('2d', how === 'canvas' ? undefined : { willReadFrequently: true });
     return c;
   }
-  // Draws the video's picture onto the context `g` at w x h the way `how`; false when nothing could be drawn.
+  // Draws the video's picture onto the context `g` at w x h the way `how` (throwing what stopped it); drawVideo, the
+  // same, false when nothing could be drawn.
+  function copyVideo(g, v, w, h, how) {
+    if (how === 'frame') {
+      if (typeof VideoFrame !== 'function') throw new Error('no VideoFrame');
+      const f = new VideoFrame(v);
+      try { g.drawImage(f, 0, 0, w, h); } finally { f.close(); }
+    } else if (how === 'gl') {
+      const c = textured(v, w, h);
+      if (!c) throw new Error('no WebGL');
+      g.drawImage(c, 0, 0, w, h);
+    } else {
+      g.drawImage(v, 0, 0, w, h);
+    }
+  }
   function drawVideo(g, v, w, h, how = state.capture.how) {
-    try {
-      if (how === 'frame') {
-        if (typeof VideoFrame !== 'function') return false;
-        const f = new VideoFrame(v);
-        try { g.drawImage(f, 0, 0, w, h); } finally { f.close(); }
-      } else if (how === 'gl') {
-        const c = textured(v, w, h);
-        if (!c) return false;
-        g.drawImage(c, 0, 0, w, h);
-      } else {
-        g.drawImage(v, 0, 0, w, h);
-      }
-      return true;
-    } catch (e) { return false; }  // (no picture yet)
+    try { copyVideo(g, v, w, h, how); return true; } catch (e) { return false; }  // (no picture yet)
   }
   state.draw = drawVideo;
   // The video's picture drawn through WebGL at w x h, on a WebGL canvas of its own (null where there is no WebGL).
@@ -451,8 +454,7 @@ const char* browserReviewScript() {
   }
   // Whether a copy has anything drawn, and how far apart its lightest and darkest are (over 5 x 5 points across it).
   function look(c) {
-    let px;
-    try { px = c.g.getImageData(0, 0, c.width, c.height).data; } catch (e) { return null; }
+    const px = c.g.getImageData(0, 0, c.width, c.height).data;
     let drawn = false, lo = 1, hi = 0;
     for (let j = 1; j <= 5; ++j) for (let i = 1; i <= 5; ++i) {
       const k = (Math.floor(j * c.height / 6) * c.width + Math.floor(i * c.width / 6)) * 4;
@@ -471,9 +473,13 @@ const char* browserReviewScript() {
     for (const how of copies) {
       const c = probes[how] || (probes[how] = picture(how));
       if (c.width !== w || c.height !== h) { c.width = w; c.height = h; } else c.g.clearRect(0, 0, w, h);
-      const l = drawVideo(c.g, v, w, h, how) ? look(c) : null;
+      // (what each way gave, or what stopped it: the drawing, else the reading back)
+      let l;
+      try { copyVideo(c.g, v, w, h, how); } catch (e) { l = { drawn: false, drawing: String(e) }; }
+      if (!l) try { l = look(c); } catch (e) { l = { drawn: false, reading: String(e) }; }
+      l.size = [v.videoWidth, v.videoHeight];
       k.looks[how] = l;
-      if (!l || !l.drawn) continue;
+      if (!l.drawn) continue;
       if (l.spread > 0.02) { use(how); k.proven = true; return; }
       if (first === null) first = how;
     }
@@ -535,7 +541,9 @@ const char* browserReviewScript() {
     if (!h) { $('tc').textContent = state.tc || '--:--:--:--'; status(); return; }
     const e = h.list[h.i];
     if (held.width !== e.c.width || held.height !== e.c.height) { held.width = e.c.width; held.height = e.c.height; }
-    held.getContext('2d').drawImage(e.c, 0, 0);
+    // (a canvas kept for reading too, like the copies: a browser has drawn nothing from its video onto a plain canvas,
+    // and shown nothing of the frame held on one)
+    held.getContext('2d', { willReadFrequently: true }).drawImage(e.c, 0, 0);
     $('tc').textContent = e.tag.tc;
     $('heldTag').textContent = 'Held: ' + e.tag.tc + (h.i < h.list.length - 1 ? ' (' + (h.i - h.list.length + 1) + ')' : '');
     state.held.tc = e.tag.tc;

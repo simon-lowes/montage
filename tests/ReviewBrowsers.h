@@ -749,6 +749,24 @@ inline QString heldFrameCodeScript() {
         " return code; })()");
 }
 
+// What the review page holds, should the picture held not show the frame held: the frame code's 24 levels (0 to 1, the
+// mean of the nine pixels read for each) and size, or what reading it threw, of the canvas shown and of the copy kept,
+// with the video's size and how the page copies its pictures.
+inline QString heldDiagnosisScript() {
+    return QStringLiteral(
+        "(() => { const s = __montage, v = document.querySelector('video');"
+        " const read = (c) => { if (!c) return null; const w = c.width, h = c.height; try {"
+        "  const g = c.getContext('2d'), b = Math.max(4, Math.floor(h / 30) & ~1), rw = Math.min(w, 26 * b);"
+        "  const px = g.getImageData(0, 0, rw, 2 * b).data, levels = [];"
+        "  for (let bit = 0; bit < 24; ++bit) { const cx = (bit + 1) * b, cy = b; let sum = 0;"
+        "   for (let dy = -1; dy <= 1; ++dy) for (let dx = -1; dx <= 1; ++dx) { const i = ((cy + dy) * rw + cx + dx) * 4;"
+        "    sum += (0.2126 * px[i] + 0.7152 * px[i + 1] + 0.0722 * px[i + 2]) / 255; }"
+        "   levels.push(Math.round(100 * sum / 9) / 100); }"
+        "  return { size: [w, h], alpha: px[(b * rw + b) * 4 + 3], levels }; } catch (e) { return { size: [w, h], thrown: String(e) }; } };"
+        " const h = s.held; return JSON.stringify({ shown: read(document.getElementById('held')), kept: h ? read(h.list[h.i].c) : null,"
+        "  keptHow: h ? h.list[h.i].c.how : null, video: v ? [v.videoWidth, v.videoHeight] : null, capture: s.capture }); })()");
+}
+
 // A note's words typed into the page's note field, as a reviewer types them (the field told of each change).
 inline QString typeNoteScript(const QString& text) {
     return QStringLiteral(
@@ -817,10 +835,15 @@ inline void checkFollowing(const ReviewPage& page, ReviewRig& rig) {
     QVERIFY2(page.js("__montage.capture.proven").toBool(), qPrintable(page.js("JSON.stringify(__montage.capture)").toString()));
     // The picture shown is that frame (its burnt-in frame code, within the two frames a picture's tag may be from it
     // while playing), and stays on it while the live picture plays on underneath.
-    const int code = page.js(heldFrameCodeScript()).toInt();
-    // (with how the page copied its pictures off the video, should it show another or none)
+    const QJsonValue read = page.js(heldFrameCodeScript());
+    const int code = read.toInt(-3);
+    // (with what was read, should it show another or none)
     QVERIFY2(std::abs(code - heldFrame) <= 2,
-             qPrintable(QStringLiteral("%1 shown for %2; copied by %3").arg(code).arg(heldFrame).arg(page.js("JSON.stringify(__montage.capture)").toString())));
+             qPrintable(QStringLiteral("%1 shown for %2 (read %3); %4")
+                            .arg(code)
+                            .arg(heldFrame)
+                            .arg(QString::fromUtf8(QJsonDocument(QJsonArray{read}).toJson(QJsonDocument::Compact)))
+                            .arg(page.js(heldDiagnosisScript()).toString())));
     QCOMPARE(page.js("document.getElementById('tc').textContent").toString(), tc(heldFrame));
     const int liveThen = page.js("__montage.frame").toInt();
     QThread::msleep(600);
