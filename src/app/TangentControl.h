@@ -89,6 +89,9 @@ public:
     // A panel map's targets (TangentMaps.h) by name, with their ids, as offered.
     std::vector<std::string> parameterNames() const;
     uint32_t actionId(const QString& command) const;
+    // The command an action id from the Hub reaches (empty if none): a control mapped before a command's menu text
+    // changed sends the id its former name hashed to, and still reaches it.
+    QString actionCommand(uint32_t id) const;
     // What it offers, as controls.xml says it.
     tangent::ControlSystem controls() const;
     // The graded clip, its node, and the frame within it (0 clip: none).

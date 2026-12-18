@@ -34,6 +34,8 @@ QKeySequence defaultKey(const QAction* action);
 // The window's commands, in menu order.
 QList<QAction*> actions(const QWidget* window);
 QAction* find(const QWidget* window, const QString& id);
+// The ids a command had before its menu text changed (saved keys and control surface mappings may hold them).
+QStringList formerIds(const QString& id);
 
 // Applies the saved keys (at startup).
 void load(QWidget* window);

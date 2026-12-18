@@ -349,7 +349,11 @@ bool OscControl::handle(const osc::Message& m, const QHostAddress& from, QString
         QAction* found = nullptr;
         for (QAction* a : keymap::actions(window_)) {
             const QString id = keymap::idOf(a);
-            if (!id.isEmpty() && (slug(id) == want || id == want)) {
+            if (id.isEmpty()) continue;
+            // (or by the id it had before its menu text changed, as mappings made then still send it)
+            bool match = slug(id) == want || id == want;
+            for (const QString& was : keymap::formerIds(id)) match = match || slug(was) == want || was == want;
+            if (match) {
                 found = a;
                 if (a->isEnabled()) break;
             }

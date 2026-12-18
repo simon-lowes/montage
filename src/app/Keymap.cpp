@@ -44,10 +44,31 @@ QList<QKeySequence> defaultKeys(const QAction* a) {
     return out;
 }
 
+// The ids commands had before their menu text changed (an id is its menu and text): keys saved under them, and
+// controller and Speed Editor mappings naming them, still reach the command.
+const std::pair<const char*, const char*> kRenamedIds[] = {
+    {"File/Export Final Cut Pro 7 XML (Premiere, Resolve)", "File/Export Final Cut Pro 7 XML"},
+    {"File/Export FCPXML (Final Cut Pro)", "File/Export FCPXML"},
+    {"File/Export AAF (Pro Tools, Fairlight, Media Composer)", "File/Export AAF"},
+    {"File/Export AAF, Sound Only (Pro Tools, Fairlight)", "File/Export AAF, Sound Only"},
+    {"File/Export AAF with Media (Media Composer)", "File/Export AAF with Media"},
+};
+
+// An id as commands are named now.
+QString currentId(const QString& id) {
+    for (const auto& [was, is] : kRenamedIds)
+        if (id == QLatin1String(was)) return QString::fromLatin1(is);
+    return id;
+}
+
 // Saves the action's key if it differs from its own, else forgets it.
 void persist(const QAction* a) {
     QSettings s = appSettings();
     const QString id = idOf(a);
+    // (a key saved under the command's former id is this one's now: gone with it, so it cannot come back at the next
+    // start once this key is cleared or given to another command)
+    for (const auto& [was, is] : kRenamedIds)
+        if (id == QLatin1String(is)) s.remove(kGroup + QString::fromLatin1(was));
     if (a->shortcuts() == defaultKeys(a)) s.remove(kGroup + id);
     else s.setValue(kGroup + id, a->shortcut().isEmpty() ? QStringLiteral("none") : keyText(a->shortcut()));
 }
@@ -175,24 +196,14 @@ const Preset* findPreset(const QString& name) {
     return nullptr;
 }
 
-// The ids commands had before their menu text changed (an id is its menu and text): keys saved under them, and
-// controller and Speed Editor mappings naming them, still reach the command.
-const std::pair<const char*, const char*> kRenamedIds[] = {
-    {"File/Export Final Cut Pro 7 XML (Premiere, Resolve)", "File/Export Final Cut Pro 7 XML"},
-    {"File/Export FCPXML (Final Cut Pro)", "File/Export FCPXML"},
-    {"File/Export AAF (Pro Tools, Fairlight, Media Composer)", "File/Export AAF"},
-    {"File/Export AAF, Sound Only (Pro Tools, Fairlight)", "File/Export AAF, Sound Only"},
-    {"File/Export AAF with Media (Media Composer)", "File/Export AAF with Media"},
-};
-
-// An id as commands are named now.
-QString currentId(const QString& id) {
-    for (const auto& [was, is] : kRenamedIds)
-        if (id == QLatin1String(was)) return QString::fromLatin1(is);
-    return id;
-}
-
 }  // namespace
+
+QStringList formerIds(const QString& id) {
+    QStringList out;
+    for (const auto& [was, is] : kRenamedIds)
+        if (id == QLatin1String(is)) out << QString::fromLatin1(was);
+    return out;
+}
 
 void setKey(QAction* a, const QKeySequence& k) { setKeys(a, k.isEmpty() ? QList<QKeySequence>{} : QList<QKeySequence>{k}); }
 
@@ -231,9 +242,15 @@ void load(QWidget* window) {
             a->setProperty(kDefault, keys.join(QStringLiteral("; ")));
         }
         QVariant v = s.value(kGroup + idOf(a));
-        // (a key saved under the id the command had before it was renamed)
+        // (a key saved under the id the command had before it was renamed: moved to the id it has now, once)
         for (const auto& [was, is] : kRenamedIds)
-            if (!v.isValid() && idOf(a) == QLatin1String(is)) v = s.value(kGroup + QString::fromLatin1(was));
+            if (idOf(a) == QLatin1String(is) && s.contains(kGroup + QString::fromLatin1(was))) {
+                if (!v.isValid()) {
+                    v = s.value(kGroup + QString::fromLatin1(was));
+                    s.setValue(kGroup + idOf(a), v);
+                }
+                s.remove(kGroup + QString::fromLatin1(was));
+            }
         if (!v.isValid()) continue;
         const QString text = v.toString();
         setKey(a, text == QStringLiteral("none") ? QKeySequence() : QKeySequence::fromString(text, QKeySequence::PortableText));

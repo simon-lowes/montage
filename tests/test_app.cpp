@@ -18780,6 +18780,41 @@ const auto seq = [this] { return state()->sequence(); };
         keymap::load(w);
         for (size_t i = 0; i < 5; ++i)
             QCOMPARE(keymap::find(w, QString::fromLatin1(renamed[i].second))->shortcut().toString(QKeySequence::PortableText), QString::fromLatin1(keys[i]));
+        // The old key moved to the new id: cleared, it stays cleared at the next start; given to another command, the
+        // renamed one does not get it back.
+        for (const auto& r : renamed) QVERIFY(!settings.contains(QStringLiteral("keymap/") + QString::fromLatin1(r.first)));
+        QAction* fcp7 = keymap::find(w, QString::fromLatin1(renamed[0].second));
+        QVERIFY(keymap::assign(w, QString::fromLatin1(renamed[0].second), QKeySequence(), false));
+        QVERIFY(fcp7->shortcut().isEmpty());
+        QAction* other = keymap::find(w, QStringLiteral("Sequence/Add Marker"));
+        QVERIFY(other && other != fcp7);
+        QVERIFY(keymap::assign(w, QStringLiteral("Sequence/Add Marker"), QKeySequence::fromString(QString::fromLatin1(keys[1]), QKeySequence::PortableText), true));
+        QVERIFY(keymap::find(w, QString::fromLatin1(renamed[1].second))->shortcut().isEmpty());
+        keymap::load(w);  // (the next start)
+        QVERIFY(fcp7->shortcut().isEmpty());
+        QVERIFY(keymap::find(w, QString::fromLatin1(renamed[1].second))->shortcut().isEmpty());
+        QCOMPARE(other->shortcuts().count(QKeySequence::fromString(QString::fromLatin1(keys[1]), QKeySequence::PortableText)), 1);
+        // Control surfaces mapped to an old name still reach the command: OSC by its old address or id (found, and
+        // here refused while it is off, so no dialog opens), Tangent by the id the old name hashed to.
+        auto fnv = [](const QString& name) {
+            uint32_t h = 2166136261u;
+            for (unsigned char c : name.toStdString()) h = (h ^ c) * 16777619u;
+            return 0x05000000u | (h & 0x00FFFFFF);
+        };
+        for (const auto& [was, is] : renamed) {
+            QAction* a = keymap::find(w, QString::fromLatin1(is));
+            const bool enabled = a->isEnabled();
+            a->setEnabled(false);
+            for (const QString& address : {QStringLiteral("/montage/command/") + OscControl::slug(QString::fromLatin1(was)),
+                                           QStringLiteral("/montage/command/") + QString::fromLatin1(was)}) {
+                QString err;
+                QVERIFY2(!win_->oscControl()->handle({address.toStdString(), {}}, QHostAddress::LocalHost, &err), qPrintable(address));
+                QVERIFY2(err.contains(QStringLiteral("not available now")) && err.contains(QString::fromLatin1(is)), qPrintable(address + ": " + err));
+            }
+            a->setEnabled(enabled);
+            QCOMPARE(win_->tangent()->actionCommand(fnv(QString::fromLatin1(was))), QString::fromLatin1(is));
+        }
+        QVERIFY(win_->tangent()->actionCommand(fnv(QStringLiteral("File/No Such Command"))).isEmpty());
         for (const auto& r : renamed) settings.remove(QStringLiteral("keymap/") + QString::fromLatin1(r.first));
         keymap::resetAll(w);
     }

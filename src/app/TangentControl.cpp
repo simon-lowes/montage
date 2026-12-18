@@ -329,6 +329,15 @@ void TangentControl::readHub() {
     }
 }
 
+QString TangentControl::actionCommand(uint32_t id) const {
+    if (auto it = actions_.find(id); it != actions_.end()) return it->second;
+    if (!window_) return {};
+    for (QAction* a : keymap::actions(window_))
+        for (const QString& was : keymap::formerIds(keymap::idOf(a)))
+            if (hashed(0x05000000, was.toStdString()) == id) return keymap::idOf(a);
+    return {};
+}
+
 void TangentControl::buildActions() {
     actions_.clear();
     actionIds_.clear();
@@ -918,7 +927,7 @@ void TangentControl::handle(const tangent::HubMessage& m) {
             break;
         case tangent::ActionOn:
         case tangent::ActionOff:
-            if (auto it = actions_.find(m.id); it != actions_.end()) command(it->second, m.command == tangent::ActionOn);
+            if (const QString c = actionCommand(m.id); !c.isEmpty()) command(c, m.command == tangent::ActionOn);
             break;
         case tangent::ModeChange:
             // (a mode of Montage's: the Hub's maps follow it; any other: told the one it is in)
