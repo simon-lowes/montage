@@ -57,9 +57,28 @@ Param laneParam(const std::vector<DawPoint>& pts, double zero, double fps, doubl
         q.value = pts.front().v;
         return q;
     }
+    // A setting keeps a key a frame. Points sharing a frame (a jump: two at one time; or a fast move) keep both where
+    // the next frame is free: the first where it is (held, for a jump), the second on that next frame; else the last.
+    std::vector<std::pair<double, const DawPoint*>> at;
     for (const DawPoint& d : pts) {
         double t = zero + d.t * fps;
         if (std::fabs(t - std::round(t)) < 1e-6) t = std::round(t);  // (a frame, not a hair before it, which would share the frame before)
+        at.push_back({t, &d});
+    }
+    std::stable_sort(at.begin(), at.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    for (size_t i = 0; i < at.size(); ++i) {
+        double t = at[i].first;
+        const DawPoint& d = *at[i].second;
+        if (i > 0) {
+            const FrameTime f = FrameTime(std::floor(t)), last = q.keys.empty() ? f - 1 : q.keys.back().t;
+            if (f < last) {
+                t = double(last);  // (a frame already taken by a point moved on: the later value there)
+            } else if (f == last && (i + 1 == at.size() || FrameTime(std::floor(at[i + 1].first)) > last + 1)) {
+                if (std::fabs(at[i].first - at[i - 1].first) < 1e-6)  // (a jump: the value before held up to it)
+                    q.keys.back().interp = Interp::Hold;
+                t = double(last + 1);
+            }
+        }
         q.addKeyAt(t, d.v, d.hold ? Interp::Hold : Interp::Linear);
     }
     if (!q.keys.empty()) q.value = q.keys.front().v;
@@ -757,6 +776,49 @@ struct TrackPlan {
     std::vector<PlannedFade> fades;
 };
 
+// A clip that holds another inside it on its track (the other on top, as a DAW plays it) split in two around it: its
+// first part runs into the inner clip (over the inner one's fade in, a crossfade), its second from the inner clip's
+// fade out on. Montage's clips on a track follow one another, so the outer one would otherwise be cut where the inner
+// one starts, and the inner one meet it in the middle of their overlap. Returns how many it split.
+int splitContained(DawSession& session) {
+    int splits = 0;
+    for (bool again = true; again && splits < 100000;) {
+        again = false;
+        std::vector<size_t> order(session.clips.size());
+        for (size_t i = 0; i < order.size(); ++i) order[i] = i;
+        std::stable_sort(order.begin(), order.end(), [&](size_t a, size_t b) {
+            const DawClip &x = session.clips[a], &y = session.clips[b];
+            return x.track != y.track ? x.track < y.track : x.time < y.time;
+        });
+        for (size_t k = 0; k + 1 < order.size() && !again; ++k) {
+            const DawClip& outer = session.clips[order[k]];
+            for (size_t m = k + 1; m < order.size() && session.clips[order[m]].track == outer.track; ++m) {
+                const DawClip& inner = session.clips[order[m]];
+                const double outerEnd = outer.time + outer.duration, innerEnd = inner.time + inner.duration;
+                if (inner.time >= outerEnd) break;
+                if (inner.time <= outer.time + 1e-9 || innerEnd >= outerEnd - 1e-9) continue;
+                DawClip first = outer, second = outer;
+                first.duration = std::min(inner.time + inner.fadeIn, innerEnd) - outer.time;
+                first.fadeOut = inner.fadeIn;
+                const double from = std::max(innerEnd - inner.fadeOut, first.time + first.duration);
+                const double shift = from - outer.time;
+                second.time = from;
+                second.duration = outerEnd - from;
+                second.source = outer.source + shift * outer.speed;
+                second.fadeIn = inner.fadeOut;
+                for (std::vector<DawPoint>* lane : {&second.gain, &second.pan})
+                    for (DawPoint& pt : *lane) pt.t -= shift;
+                session.clips[order[k]] = first;
+                session.clips.push_back(second);
+                ++splits;
+                again = true;
+                break;
+            }
+        }
+    }
+    return splits;
+}
+
 TrackPlan planTrack(const DawSession& session, std::vector<size_t> idx, double F, std::vector<std::string>& warnings) {
     const double SR = double(std::max(1, session.sampleRate));
     const auto snap = [&](double seconds) { return std::round(seconds * SR) / SR * F; };  // (to the sample, in frames)
@@ -855,6 +917,7 @@ ImportResult importDawProject(Project& p, const std::string& path, Rational fps,
     const double F = fps.valid() ? fps.toDouble() : 25.0;
     session.rate = F;
     std::vector<std::string> warnings = session.warnings;
+    splitContained(session);
     for (size_t ti = 0; ti < session.tracks.size(); ++ti) {
         const DawTrack& dt = session.tracks[ti];
         Track& t = b.track(TrackKind::Audio, int(ti));
@@ -913,6 +976,34 @@ DawUpdateResult updateFromDawSession(Project& p, Sequence& s, const DawSession& 
     session.sampleRate = written.sampleRate;
     res.warnings = session.warnings;
 
+    // The session's tracks matched to the sequence's: by name, then where it was (a track renamed in place), else a new
+    // track; a track added or moved in the session keeps its clips under its own name.
+    std::vector<int> trackOf(session.tracks.size(), -1);
+    {
+        std::vector<char> usedT(written.tracks.size(), 0);
+        auto unique = [](const std::vector<DawTrack>& tracks, const std::string& name) {
+            return std::count_if(tracks.begin(), tracks.end(), [&](const DawTrack& t) { return t.name == name; }) == 1;
+        };
+        for (size_t ti = 0; ti < session.tracks.size(); ++ti) {
+            const std::string& name = session.tracks[ti].name;
+            if (name.empty() || !unique(session.tracks, name) || !unique(written.tracks, name)) continue;
+            for (size_t wi = 0; wi < written.tracks.size(); ++wi)
+                if (!usedT[wi] && written.tracks[wi].name == name) trackOf[ti] = int(wi), usedT[wi] = 1;
+        }
+        for (size_t ti = 0; ti < session.tracks.size(); ++ti)
+            if (trackOf[ti] < 0 && ti < written.tracks.size() && !usedT[ti]) {
+                // (where it was, unless the track there has a name the session still has elsewhere)
+                const std::string& was = written.tracks[ti].name;
+                if (std::none_of(session.tracks.begin(), session.tracks.end(), [&](const DawTrack& t) { return !was.empty() && t.name == was; }))
+                    trackOf[ti] = int(ti), usedT[ti] = 1;
+            }
+        size_t next = std::max(s.audioTracks.size(), written.tracks.size());
+        for (size_t ti = 0; ti < session.tracks.size(); ++ti)
+            if (trackOf[ti] < 0) trackOf[ti] = int(next++);
+        for (DawClip& d : session.clips)
+            d.track = d.track >= 0 && size_t(d.track) < trackOf.size() ? trackOf[size_t(d.track)] : (trackOf.empty() ? 0 : trackOf[0]);
+    }
+
     // Each clip read matched to a clip written: the same file, then the same track, then the least moved (where it
     // sits in the file is kept by a move, where it sits against the timeline by a trim).
     struct Pair {
@@ -935,25 +1026,36 @@ DawUpdateResult updateFromDawSession(Project& p, Sequence& s, const DawSession& 
     std::vector<char> usedW(written.clips.size(), 0);
     for (const Pair& pr : pairs)
         if (matchOf[pr.r] < 0 && !usedW[pr.w]) matchOf[pr.r] = long(pr.w), usedW[pr.w] = 1;
-    for (size_t r = 0; r < session.clips.size(); ++r) {
-        session.clips[r].clip = matchOf[r] >= 0 ? written.clips[size_t(matchOf[r])].clip : 0;
-        if (session.clips[r].track < 0) session.clips[r].track = 0;
-    }
+    for (size_t r = 0; r < session.clips.size(); ++r) session.clips[r].clip = matchOf[r] >= 0 ? written.clips[size_t(matchOf[r])].clip : 0;
+    // (a clip inside another: the outer one in two around it, both halves from the clip it was)
+    splitContained(session);
 
-    // Tracks: as many as the session has, each's fader, pan, mute and automation where they differ from what was written.
-    while (s.audioTracks.size() < session.tracks.size()) {
-        edit::addTrack(p, s, TrackKind::Audio);
-        ++res.tracks;
-    }
-    for (size_t ti = 0; ti < session.tracks.size() && ti < written.tracks.size(); ++ti) {
-        const DawTrack& r = session.tracks[ti];
-        const DawTrack& w = written.tracks[ti];
+    // Tracks: the session's, each's fader, pan, mute and automation where they differ from what was written; new ones
+    // with the session's name and colour.
+    int highest = -1;
+    for (int m : trackOf) highest = std::max(highest, m);
+    while (int(s.audioTracks.size()) <= highest) edit::addTrack(p, s, TrackKind::Audio);
+    for (size_t si = 0; si < session.tracks.size(); ++si) {
+        const size_t ti = size_t(trackOf[si]);
+        const DawTrack& r = session.tracks[si];
         Track& t = s.audioTracks[ti];
+        if (ti >= written.tracks.size()) {
+            if (!r.name.empty()) t.name = r.name;
+            if (!r.color.empty()) t.color = r.color;
+            t.volumeDb = r.volumeDb, t.pan = r.pan, t.muted = r.muted, t.solo = r.solo;
+            if (!r.volume.empty()) t.volumeAuto = laneParam(r.volume, 0, F, r.volumeDb);
+            if (!r.panLane.empty()) t.panAuto = laneParam(r.panLane, 0, F, r.pan);
+            if (r.volume.size() > 1 || r.panLane.size() > 1) t.automation = int(AutomationMode::Read);
+            ++res.tracks;
+            continue;
+        }
+        const DawTrack& w = written.tracks[ti];
         bool changed = false;
         if (std::fabs(r.volumeDb - w.volumeDb) > 1e-6) t.volumeDb = r.volumeDb, changed = true;
         if (std::fabs(r.pan - w.pan) > 1e-6) t.pan = r.pan, changed = true;
         if (r.muted != w.muted) t.muted = r.muted, changed = true;
         if (r.solo != w.solo) t.solo = r.solo, changed = true;
+        if (!r.name.empty() && r.name != w.name) t.name = r.name, changed = true;  // (renamed in the session)
         if (!sameLane(r.volume, w.volume)) {
             t.volumeAuto = r.volume.empty() ? Param() : laneParam(r.volume, 0, F, t.volumeDb);
             changed = true;
@@ -983,6 +1085,19 @@ DawUpdateResult updateFromDawSession(Project& p, Sequence& s, const DawSession& 
             it = t.clips.erase(it);
         }
     }
+    // Where each written clip went when written (its track's plan), to tell an unchanged clip that its neighbours now
+    // push about (cut short by one moved into it) from one left as it was.
+    std::map<Id, Placement> wasPlaced;
+    {
+        std::vector<std::string> ignored;
+        for (size_t ti = 0; ti < written.tracks.size(); ++ti) {
+            std::vector<size_t> idx;
+            for (size_t i = 0; i < written.clips.size(); ++i)
+                if (written.clips[i].track == int(ti)) idx.push_back(i);
+            for (const Placement& pl : planTrack(written, idx, F, ignored).place) wasPlaced[written.clips[pl.clip].clip] = pl;
+        }
+    }
+    std::set<Id> placedOnce;  // (a clip split in two: its second half a copy of its own)
     // Each track's clips from the session placed (a matched clip keeps everything the session does not change).
     for (size_t ti = 0; ti < s.audioTracks.size(); ++ti) {
         Track& t = s.audioTracks[ti];
@@ -999,6 +1114,13 @@ DawUpdateResult updateFromDawSession(Project& p, Sequence& s, const DawSession& 
                 c = taken[d.clip];
                 for (const DawClip& x : written.clips)
                     if (x.clip == d.clip) w = &x;
+                if (!placedOnce.insert(d.clip).second) {
+                    c.id = p.newId();
+                    if (!c.audio.empty()) c.audio.id = p.newId();
+                    if (!c.motion.empty()) c.motion.id = p.newId();
+                    if (!c.timing.empty()) c.timing.id = p.newId();
+                    for (Effect& e : c.effects) e.id = p.newId();
+                }
             } else {
                 const Id mid = mediaFor(p, d, probe);
                 c = makeClip(p, *p.findMedia(mid), TrackKind::Audio, s);
@@ -1008,7 +1130,14 @@ DawUpdateResult updateFromDawSession(Project& p, Sequence& s, const DawSession& 
             // Where it sits: changed only beyond half a sample (what was written comes back to the sample).
             const double half = 0.5 / double(std::max(1, written.sampleRate));
             const bool moved = w && (std::fabs(d.time - w->time) > half || w->track != d.track);
-            const bool trimmed = w && (std::fabs(d.duration - w->duration) > half || std::fabs(d.source - w->source) > half || std::fabs(d.speed - w->speed) > 1e-9);
+            bool trimmed = w && (std::fabs(d.duration - w->duration) > half || std::fabs(d.source - w->source) > half || std::fabs(d.speed - w->speed) > 1e-9);
+            if (w && !moved && !trimmed) {
+                // (as written, but placed otherwise now: a neighbour moved into it, or a crossfade's length changed)
+                const auto was = wasPlaced.find(d.clip);
+                trimmed = was == wasPlaced.end() || was->second.start != pl.start || was->second.duration != pl.duration ||
+                          std::fabs(was->second.head - pl.head) > 1e-6 || std::fabs(was->second.tail - pl.tail) > 1e-6 ||
+                          std::fabs(was->second.sourceIn - pl.sourceIn) > 1e-6;
+            }
             if (!w || moved || trimmed) {
                 c.start = pl.start, c.duration = pl.duration, c.head = pl.head, c.tail = pl.tail, c.sourceIn = pl.sourceIn;
                 if (!w || std::fabs(d.speed - w->speed) > 1e-9) c.speed = pl.speed, c.reverse = false;

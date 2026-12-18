@@ -16943,6 +16943,151 @@ private slots:
         Q_UNUSED(before);
     }
 
+    // Nightly 18 Dec #12: taking a session back keeps the clips apart and under their tracks. A clip the session left
+    // as it was but a neighbour now runs into ends where that one starts; a clip placed inside another with fades
+    // splits the outer one around it (crossfading in and out) rather than shrinking to a frame; a track inserted in
+    // the session keeps the others' clips under their names. Points two to a frame (a jump) keep both values.
+    void dawSessionUpdateKeepsClipsApart() {
+        Project p = makeDefaultProject();
+        Sequence& s = *p.active();
+        s.fps = {25, 1};
+        s.sampleRate = 48000;
+        auto addMedia = [&](const char* name) {
+            MediaItem m;
+            m.id = p.newId();
+            m.kind = MediaKind::Audio;
+            m.name = name;
+            m.path = std::string("/nonexistent/") + name;
+            m.duration = 60;
+            m.hasAudio = true;
+            m.channels = 2;
+            m.sampleRate = 48000;
+            p.media.push_back(m);
+            return p.media.back();
+        };
+        const MediaItem dialogue = addMedia("dialogue.wav"), music = addMedia("music.wav"), fx = addMedia("fx.wav");
+        while (s.audioTracks.size() < 2) edit::addTrack(p, s, TrackKind::Audio);
+        s.audioTracks.resize(2);
+        auto place = [&](int track, const MediaItem& m, FrameTime at, FrameTime len, double in) {
+            Clip c = makeClip(p, m, TrackKind::Audio, s);
+            c.start = at, c.duration = len, c.sourceIn = in;
+            s.audioTracks[size_t(track)].clips.push_back(c);
+            return c.id;
+        };
+        const Id a = place(0, dialogue, 0, 50, 0), b = place(0, dialogue, 60, 40, 200), mu = place(1, music, 0, 100, 0);
+        s.audioTracks[0].name = "Dialogue";
+        s.audioTracks[1].name = "Music";
+        const Project start = p;
+        const Id sid = s.id;
+        auto overlapsNone = [](const Track& t) {
+            for (size_t i = 0; i + 1 < t.clips.size(); ++i)
+                if (t.clips[i].start + t.clips[i].duration > t.clips[i + 1].start) return false;
+            return true;
+        };
+        auto clipOf = [](DawSession& d, Id id) -> DawClip& {
+            for (DawClip& c : d.clips)
+                if (c.clip == id) return c;
+            return d.clips.front();
+        };
+
+        // B moved 20 frames earlier, into A (no fades): A, as written, now ends where B starts.
+        {
+            Sequence& seq = *p.findSequence(sid);
+            DawSession d = dawSessionOf(p, seq);
+            clipOf(d, b).time -= 20.0 / 25;
+            for (DawClip& c : d.clips) c.clip = 0;  // (as read from a file)
+            const DawUpdateResult r = updateFromDawSession(p, seq, d);
+            QVERIFY2(r.ok, r.error.c_str());
+            const Track& t = p.findSequence(sid)->audioTracks[0];
+            QCOMPARE(t.clips.size(), size_t(2));
+            QVERIFY(overlapsNone(t));
+            QCOMPARE(edit::clipById(*p.findSequence(sid), b)->start, FrameTime(40));
+            QCOMPARE(edit::clipById(*p.findSequence(sid), a)->duration, FrameTime(40));
+        }
+
+        // A sound effect placed inside the music with 5-frame fades: the music in two around it, each part crossfading.
+        p = start;
+        {
+            Sequence& seq = *p.findSequence(sid);
+            DawSession d = dawSessionOf(p, seq);
+            DawClip hit;
+            hit.track = 1, hit.path = fx.path, hit.name = "fx.wav";
+            hit.time = 40.0 / 25, hit.duration = 20.0 / 25, hit.source = 1;
+            hit.fadeIn = hit.fadeOut = 5.0 / 25;
+            d.clips.push_back(hit);
+            for (DawClip& c : d.clips) c.clip = 0;
+            const DawUpdateResult r = updateFromDawSession(p, seq, d);
+            QVERIFY2(r.ok, r.error.c_str());
+            const Track& t = p.findSequence(sid)->audioTracks[1];
+            QCOMPARE(t.clips.size(), size_t(3));
+            QVERIFY(overlapsNone(t));
+            const Clip& first = t.clips[0];
+            const Clip& inner = t.clips[1];
+            const Clip& second = t.clips[2];
+            QCOMPARE(first.id, mu);
+            QCOMPARE(p.findMedia(inner.mediaId)->path, fx.path);
+            QVERIFY2(inner.duration >= 14, qPrintable(QString::number(inner.duration)));
+            QCOMPARE(p.findMedia(second.mediaId)->path, music.path);
+            QVERIFY(second.id != mu);
+            QCOMPARE(first.start, FrameTime(0));
+            QCOMPARE(second.start + second.duration, FrameTime(100));
+            // (the second part plays on where the music was: the file runs with the timeline)
+            QVERIFY(std::fabs((second.sourceIn - double(second.start)) - (first.sourceIn - double(first.start))) < 1e-6);
+            QCOMPARE(t.transitions.size(), size_t(2));
+        }
+
+        // A track inserted first in the session, with a clip: the dialogue and music stay on their tracks, the new one
+        // is added with its name.
+        p = start;
+        {
+            Sequence& seq = *p.findSequence(sid);
+            DawSession d = dawSessionOf(p, seq);
+            DawTrack extra;
+            extra.name = "Effects";
+            d.tracks.insert(d.tracks.begin(), extra);
+            for (DawClip& c : d.clips) c.track += 1, c.clip = 0;
+            DawClip hit;
+            hit.track = 0, hit.path = fx.path, hit.name = "fx.wav";
+            hit.time = 2, hit.duration = 1;
+            d.clips.push_back(hit);
+            const DawUpdateResult r = updateFromDawSession(p, seq, d);
+            QVERIFY2(r.ok, r.error.c_str());
+            const Sequence& now = *p.findSequence(sid);
+            QVERIFY(now.audioTracks.size() >= 3);
+            QCOMPARE(now.audioTracks[0].name, std::string("Dialogue"));
+            QCOMPARE(now.audioTracks[1].name, std::string("Music"));
+            QVERIFY(edit::clipById(now, a) && edit::clipById(now, b) && edit::clipById(now, mu));
+            for (const Clip& c : now.audioTracks[0].clips) QCOMPARE(p.findMedia(c.mediaId)->path, dialogue.path);
+            QCOMPARE(now.audioTracks[1].clips.size(), size_t(1));
+            QCOMPARE(now.audioTracks[1].clips[0].id, mu);
+            const Track& added = now.audioTracks.back();
+            QCOMPARE(added.name, std::string("Effects"));
+            QCOMPARE(added.clips.size(), size_t(1));
+            QCOMPARE(p.findMedia(added.clips[0].mediaId)->path, fx.path);
+            QCOMPARE(added.clips[0].start, FrameTime(50));
+        }
+
+        // A gain lane that jumps from -6 to 0 dB at one second (two points at one time): held at -6 up to it.
+        p = start;
+        {
+            Sequence& seq = *p.findSequence(sid);
+            DawSession d = dawSessionOf(p, seq);
+            DawClip hit;
+            hit.track = 0, hit.path = fx.path, hit.name = "fx.wav";
+            hit.time = 4, hit.duration = 3;
+            hit.gain = {{0, -6, false}, {1, -6, false}, {1, 0, false}, {2, 0, false}};
+            d.clips.push_back(hit);
+            const DawUpdateResult r = updateFromDawSession(p, seq, d);
+            QVERIFY2(r.ok, r.error.c_str());
+            const Clip* got = nullptr;
+            for (const Clip& c : p.findSequence(sid)->audioTracks[0].clips)
+                if (p.findMedia(c.mediaId)->path == fx.path) got = &c;
+            QVERIFY(got);
+            for (FrameTime f : {0, 12, 24}) QVERIFY2(std::fabs(got->audio.pAt("gain_db", double(f)) + 6) < 1e-9, qPrintable(QString::number(f)));
+            for (FrameTime f : {26, 40}) QVERIFY2(std::fabs(got->audio.pAt("gain_db", double(f))) < 1e-9, qPrintable(QString::number(f)));
+        }
+    }
+
     // Nightly 18 Dec #1 and #6: a crafted DAW session. Its embedded files are unpacked only inside the session's media
     // folder: a name that climbs out with "..", or is a whole path of its own, is refused with a warning and nothing is
     // written outside (the file the climbing name points at is not there afterwards). A well-formed embedded file still
