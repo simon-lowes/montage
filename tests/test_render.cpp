@@ -33269,9 +33269,10 @@ colorspaces:
     // all ahead of the relay's answer (which comes from further away, after those made up for the sendings beside):
     // one more than there are tries. Before, a nonce with no place kept no tally, so the relay's, judged by one sending
     // while each of the 64 had the weight of every sending, never got a place: all 64 tries went to them, every
-    // Refresh was lost, and the address ran out. Now a nonce turned away keeps its tally
-    // and comes back level with them, and nonces that weigh the same are tried in any order, at random: an asking
-    // seldom ends without the relay's, a Refresh lost is asked again at once, and the address is kept.
+    // Refresh was lost, and the address ran out. Now a nonce turned away keeps its tally and comes back level with them,
+    // and nonces that weigh the same are tried in any order, at random. Where the relay's answers come late (as with a
+    // busy computer's coarse timers), an asking can still end without the relay's; the next one then tries it first, as
+    // it is sent, so the Refresh asked again at once gets through and the address is kept, every time.
     void reviewRelayMoreNamedEverySendingThanTried() {
         using namespace montage::output;
         using montage::reviewtest::FakeRelay;
