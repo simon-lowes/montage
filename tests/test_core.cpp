@@ -5468,13 +5468,12 @@ private slots:
         const int W = 128, H = 128;
         std::vector<float> out(size_t(W) * H * 4, 0.0f);
         std::atomic<int64_t> turns{0};
-        QElapsedTimer clock;
-        clock.start();
         bool all = true;
         for (int y = 0; y < H; y += 32) all = shader::run(*heavy, {}, shader::valueBlock(*heavy, {}, W, H, 0, 0), W, H, y, y + 32, out.data(), nullptr, &turns) && all;
         QVERIFY(!all);
+        // (the work done counted, not timed: past the limit by no more than the pixel each of the four runs stops after)
         QVERIFY(turns.load() > shader::frameTurnLimit(W, H));
-        QVERIFY2(clock.elapsed() < 20000, qPrintable(QString::number(clock.elapsed())));
+        QVERIFY2(turns.load() <= shader::frameTurnLimit(W, H) + 4 * int64_t(shader::kPixelTurns), qPrintable(QString::number(turns.load())));
         const auto light = shader::compile("void main() {\n"
                                            "    float a = 0.0;\n"
                                            "    for (int i = 0; i < 512; i++) a += 0.001;\n"
