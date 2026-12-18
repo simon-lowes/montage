@@ -16307,6 +16307,15 @@ colorspaces:
         QVERIFY(QFile::remove(out.filePath(pictures[0])) && QFile::copy(smptePicture, out.filePath(pictures[0])));
         issues = verifyDcp(iop.folder);
         QVERIFY(std::any_of(issues.begin(), issues.end(), [](const std::string& i) { return i.find("SMPTE labels in an Interop composition") != std::string::npos; }));
+        // A subtitle font over Bv2.1's 640 KiB is caught in Interop as in SMPTE.
+        {
+            QFile font(QFileInfo(subtitleFile).dir().filePath(fonts[0]));
+            QVERIFY(font.open(QIODevice::Append));
+            font.write(QByteArray(700 * 1024, '\0'));
+            font.close();
+            issues = verifyDcp(iop.folder);
+            QVERIFY(std::any_of(issues.begin(), issues.end(), [](const std::string& i) { return i.find("Bv2.1 allows 640 KiB") != std::string::npos; }));
+        }
         // Interop plays at 24, 25 or 48, unencrypted, without immersive sound.
         DcpSettings refused = st;
         refused.title = "Refused";
@@ -16338,6 +16347,24 @@ colorspaces:
         const QString cpl3 = readText(QString::fromStdString(r3.cpl));
         QVERIFY(cpl3.contains("http://www.digicine.com/schemas/437-Y/2007/Main-Stereo-Picture-CPL") && cpl3.contains("MainStereoscopicPicture"));
         QVERIFY(cpl3.contains("<FrameRate>48 1</FrameRate>"));
+        // Interop 3D is 24 or 25 frames a second each eye: 48 is refused, and caught in a composition that says so.
+        DcpSettings fast = three;
+        fast.title = "Deep Fast";
+        fast.fps = 48;
+        const QStringList before = QDir(dir.filePath("interop")).entryList(QDir::Dirs | QDir::NoDotAndDotDot);
+        QVERIFY(!exportDcp(p, deep, fast, dir.filePath("interop").toStdString(), nullptr, {}, &err));
+        QVERIFY2(err.find("Interop 3D plays at 24 or 25") != std::string::npos && err.find("SMPTE") != std::string::npos, err.c_str());
+        QCOMPARE(QDir(dir.filePath("interop")).entryList(QDir::Dirs | QDir::NoDotAndDotDot), before);
+        {
+            QString at48 = cpl3;
+            at48.replace("<EditRate>24 1</EditRate>", "<EditRate>48 1</EditRate>");
+            QFile f(QString::fromStdString(r3.cpl));
+            QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            f.write(at48.toUtf8());
+            f.close();
+            issues = verifyDcp(r3.folder);
+            QVERIFY(std::any_of(issues.begin(), issues.end(), [](const std::string& i) { return i.find("Interop 3D at 48") != std::string::npos; }));
+        }
     }
 
     // Phase 24 #2: left and right eyes at 4K. A 4K stereoscopic DCP holds both eyes in order, and each eye decodes to

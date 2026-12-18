@@ -488,6 +488,7 @@ bool exportDcp(const Project& p, const Sequence& s, const DcpSettings& requested
     const bool interop = settings.standard == "interop";
     if (interop) {
         if (fps != 24 && fps != 25 && fps != 48) return fail("Interop DCPs play at 24, 25 or 48 frames a second");
+        if (stereo && fps == 48) return fail("Interop 3D plays at 24 or 25 frames a second each eye: for 3D at 48, choose SMPTE");
         if (settings.encrypt) return fail("Interop DCPs are not encrypted here (their KDMs are not made): choose SMPTE");
         if (settings.immersive) return fail("Immersive sound goes in a SMPTE DCP");
         settings.sign = false;
@@ -1672,6 +1673,8 @@ std::vector<std::string> verifyDcp(const std::string& folderPath, const std::fun
                         for (const auto& [aid, a] : assets) listed = listed || QFileInfo(dir.filePath(a.path)) == QFileInfo(font);
                         if (uri.isEmpty() || !QFileInfo::exists(font)) issue(QStringLiteral("%1 loads a font that is not there (%2)").arg(path, uri));
                         else if (!listed) issue(QStringLiteral("%1's font %2 is not in the asset map").arg(path, uri));
+                        else if (QFileInfo(font).size() > 655360)
+                            issue(QStringLiteral("%1's font %2 is %3 bytes (Bv2.1 allows 640 KiB)").arg(path, uri).arg(QFileInfo(font).size()));
                     }
                 checkCaptions(subs, r.kind != "MainSubtitle");
                 continue;
@@ -1694,6 +1697,7 @@ std::vector<std::string> verifyDcp(const std::string& folderPath, const std::fun
                 picture = true;
                 const bool stereo = r.kind == "MainStereoscopicPicture";
                 if (track.stereo() != stereo) issue(stereo ? path + " is not stereoscopic" : path + " is stereoscopic; the composition calls it flat");
+                if (stereo && interopCpl && r.rate == 48) issue(path + " is Interop 3D at 48 frames a second each eye (Interop's 3D is 24 or 25; 48 is SMPTE's)");
                 if (track.editUnits() != track.containerDuration())
                     issue(QStringLiteral("%1 indexes %2 frames of %3").arg(path).arg(track.editUnits()).arg(track.containerDuration()));
                 if (r.rate > 0 && double(track.largestEditUnit()) * 8 * r.rate > 250e6)
