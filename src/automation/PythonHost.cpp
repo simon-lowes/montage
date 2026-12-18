@@ -358,6 +358,10 @@ if _init.get("quiet"):
         def hook(event, args):
             if event in blocked or event.startswith(("os.exec", "os.spawn", "ctypes.", "_ctypes", "socket.")):
                 raise PermissionError(event + " is not available while a panel opens")
+            if event == "import" and args[0] in ("ctypes", "_ctypes"):
+                # (refused at the import as well, so a call that fails before it raises its own event is refused all
+                # the same)
+                raise PermissionError("import %s: ctypes is not available while a panel opens" % args[0])
             if event == "open":
                 mode, flags = args[1], args[2]
                 if (mode is not None and any(c in str(mode) for c in "wax+")) or (mode is None and flags & write):
