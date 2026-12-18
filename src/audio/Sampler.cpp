@@ -473,6 +473,11 @@ struct Engine::Disk {
     void run() {
         std::map<std::string, std::FILE*> files;
         std::vector<float> chunk;
+        // (the slow disk's own time while it keeps reading: when what it has given so far is done. Each read is paced
+        // from the one before, not from when the thread woke, so a wake that comes late, as a coarse timer or a busy
+        // computer has them, is made up by the reads after it: a disk's speed is not lost to the scheduler)
+        std::chrono::steady_clock::time_point paced{};
+        bool reading = false;
         while (running) {
             bool worked = false;
             for (const auto& wp : windows) {
@@ -505,8 +510,13 @@ struct Engine::Disk {
                     const size_t got = std::fread(chunk.data(), sizeof(float), chunk.size(), file);
                     if (got < chunk.size()) std::fill(chunk.begin() + std::ptrdiff_t(got), chunk.end(), 0.0f);
                 }
-                if (const double t = gThrottle.load(); t > 0)  // (a slow disk, for the tests)
-                    std::this_thread::sleep_for(std::chrono::duration<double>(t * double(chunk.size() * sizeof(float)) / 1e6));
+                if (const double t = gThrottle.load(); t > 0) {  // (a slow disk, for the tests)
+                    if (!reading) paced = std::chrono::steady_clock::now();
+                    paced += std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+                        std::chrono::duration<double>(t * double(chunk.size() * sizeof(float)) / 1e6));
+                    std::this_thread::sleep_until(paced);
+                    reading = true;
+                }
                 for (int64_t i = 0; i < n; ++i) {
                     const size_t k = size_t((f + i) % w.capacity) * 2;
                     w.buf[k] = chunk[size_t(i) * 2];
@@ -516,6 +526,7 @@ struct Engine::Disk {
                 worked = true;
             }
             if (!worked) {
+                reading = false;
                 std::unique_lock<std::mutex> lock(m);
                 wake.wait_for(lock, std::chrono::milliseconds(2));
             }

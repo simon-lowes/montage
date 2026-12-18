@@ -26,6 +26,7 @@
 #include <cstring>
 #ifdef Q_OS_LINUX
 #include <fcntl.h>
+#include <sys/prctl.h>
 #endif
 #include "core/Cdl.h"
 #include "core/TranscriptCorrect.h"
@@ -2538,6 +2539,38 @@ private slots:
             QVERIFY(streamUnderruns() > before);
             setDiskThrottle(0);
         }
+#ifdef Q_OS_LINUX
+        {
+            // The same with every timed wait here waking up to a fifth of a second late, as a busy computer's coarse
+            // timers have them (a Mac run, 18 Dec): the slow disk's late wakes are made up by its reads after them, not
+            // lost to it, so still nothing is late. (Linux's timer slack, which the disk thread made here inherits.)
+            const int was = ::prctl(PR_GET_TIMERSLACK, 0, 0, 0, 0);
+            QVERIFY(::prctl(PR_SET_TIMERSLACK, 200000000UL, 0, 0, 0) == 0);
+            auto putBack = qScopeGuard([was] { ::prctl(PR_SET_TIMERSLACK, static_cast<unsigned long>(was), 0, 0, 0); });
+            setDiskThrottle(0.5);
+            auto unthrottle = qScopeGuard([] { setDiskThrottle(0); });
+            Engine a(rate), b(rate);
+            a.setKit(memory);
+            b.setKit(disk);
+            a.noteOn(61, 100, 0);
+            b.noteOn(61, 100, 0);
+            const int64_t before = streamUnderruns();
+            std::vector<float> ma(512), mb(512);
+            QElapsedTimer clock;
+            clock.start();
+            for (int64_t at = 0; at < 3 * rate; at += 256) {
+                std::fill(ma.begin(), ma.end(), 0.0f);
+                std::fill(mb.begin(), mb.end(), 0.0f);
+                a.render(at, 256, ma.data());
+                b.render(at, 256, mb.data());
+                QVERIFY2(ma == mb, qPrintable(QStringLiteral("differs in the block at %1, waking late").arg(at)));
+                const qint64 due = (at + 256) * 1000000 / rate;  // (microseconds)
+                const qint64 now = clock.nsecsElapsed() / 1000;
+                if (due > now) QThread::usleep(unsigned(due - now));
+            }
+            QCOMPARE(streamUnderruns(), before);
+        }
+#endif
         memory.reset();
         disk.reset();
         QVERIFY(!QFileInfo::exists(QString::fromStdString(cacheFile)));  // (a loader's sound: its cache goes with the kit)
