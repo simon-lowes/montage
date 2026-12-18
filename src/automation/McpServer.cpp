@@ -7070,13 +7070,13 @@ void McpServer::Impl::addTools() {
             "velocity_curve":{"type":"string","enum":["linear","soft","hard","drawn"]},
             "velocity_points":{"type":"array","items":{"type":"array","items":{"type":"integer"}},"description":"drawn: [velocity in, velocity out] pairs"},
             "output":{"type":"string","description":"The track this slot's part of a pass is recorded onto (A2...; \"\" this one)"},
-            "clip_per_hit":{"type":"boolean","description":"play: one clip a note (kept for the track's later passes)"},
-            "sensitivity":{"type":"number","default":50},"min_gap":{"type":"number","default":0.05},
-            "notes":{"type":"array","items":{"type":"object","properties":{"key":{"type":"integer"},"velocity":{"type":"integer","default":100},
             "device_output":{"type":"integer","description":"The first of the pair of device outputs the slot plays live straight to (3 for outputs 3-4), 0 the mix"},
             "sync_beats":{"type":"number","description":"Notes start on the clock's next multiple of this many beats (0.25, 0.5, 1, 2, 4); 0 as played"},
             "clock":{"type":"string","enum":["","tempo","midi"],"description":"load: the clock the track's following slots start on"},
             "bpm":{"type":"number","description":"load: the tempo clock's beats a minute"},
+            "clip_per_hit":{"type":"boolean","description":"play: one clip a note (kept for the track's later passes)"},
+            "sensitivity":{"type":"number","default":50},"min_gap":{"type":"number","default":0.05},
+            "notes":{"type":"array","items":{"type":"object","properties":{"key":{"type":"integer"},"velocity":{"type":"integer","default":100},
                 "at":{"type":["number","string"]},"length":{"type":"number","default":0.1}},"required":["key","at"]}},
             "seed":{"type":"integer","description":"play: the hits' random variation (default 1)"},
             "lane":{"type":["number","string"],"description":"revoice: the pass's lane, by id or name"}},"required":["project","action"]})json",
@@ -7210,9 +7210,6 @@ void McpServer::Impl::addTools() {
                 if (a.contains("choke")) sl.choke = std::clamp(a.value("choke").toInt(), 0, 16);
                 if (a.contains("pitch_variation")) sl.pitchVariation = std::clamp(a.value("pitch_variation").toDouble(), 0.0, 12.0);
                 if (a.contains("level_variation")) sl.levelVariation = std::clamp(a.value("level_variation").toDouble(), 0.0, 24.0);
-                check(sampler::setSlot(s, track, sl));
-                kit();  // (every sound readable)
-                save(l);
                 if (a.contains("device_output")) sl.deviceOutput = std::clamp(a.value("device_output").toInt(), 0, 255);
                 if (a.contains("sync_beats")) sl.syncBeats = std::clamp(a.value("sync_beats").toDouble(), 0.0, 64.0);
                 if (a.contains("clock")) {
@@ -7221,6 +7218,9 @@ void McpServer::Impl::addTools() {
                     trackAt(s, track)->sampler.clock = c.toStdString();
                 }
                 if (a.contains("bpm")) trackAt(s, track)->sampler.bpm = std::clamp(a.value("bpm").toDouble(), 20.0, 300.0);
+                check(sampler::setSlot(s, track, sl));
+                kit();  // (every sound readable)
+                save(l);
                 return ok(QStringLiteral("Key %1 \"%2\": %3 sound(s)").arg(key).arg(QString::fromStdString(sl.name)).arg(sl.sounds.size()),
                           {{"key", key}, {"sounds", int(sl.sounds.size())}});
             }
