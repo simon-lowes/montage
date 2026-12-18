@@ -17183,6 +17183,72 @@ private slots:
     // unpacks beside the session. A clip at a time of 1e300 seconds, one a billion seconds long and one with an endless fade
     // are left out (or the fade dropped) with warnings, so no clip holds a frame count past what 100 hours
     // makes; lanes nested 300 deep read without running out of stack, their clip left out with a warning.
+    // Nightly 18 Dec (interchange minors): a session's tracks as a DAW gives them. A fader and automation in normalized
+    // units (a fader's travel, of a law the file does not give) are not read as decibels: left at 0 dB, the lane and a
+    // clip's gain left out, each said. A return channel is not a track of clips. A muted folder's tracks are muted.
+    void dawSessionChannelsAndUnits() {
+        const std::string xml = R"(<?xml version="1.0" encoding="UTF-8"?>
+<Project version="1.0">
+  <Transport><Tempo value="120" unit="bpm"/></Transport>
+  <Structure>
+    <Track id="t1" name="Lead" contentType="audio"><Channel id="c1" role="regular" audioChannels="2">
+      <Volume id="v1" unit="normalized" min="0" max="1" value="0.8"/><Pan id="p1" unit="normalized" min="0" max="1" value="0.5"/></Channel></Track>
+    <Track id="f1" name="Drums" contentType="tracks"><Channel id="cf" role="submix"><Mute id="mf" value="true"/></Channel>
+      <Track id="t2" name="Kick" contentType="audio"><Channel id="c2" role="regular"><Volume id="v2" unit="decibel" value="-3"/><Mute id="m2" value="false"/></Channel></Track>
+    </Track>
+    <Track id="r1" name="Reverb" contentType="audio"><Channel id="cr" role="effect"><Volume id="vr" unit="decibel" value="-6"/></Channel></Track>
+    <Track id="t3" name="Bass" contentType="audio"><Channel id="c3" role="regular"><Volume id="v3" unit="linear" value="0.5"/></Channel></Track>
+    <Track id="m" name="Master" contentType="audio"><Channel id="cm" role="master"/></Track>
+  </Structure>
+  <Arrangement>
+    <Lanes timeUnit="seconds">
+      <Lanes track="t1">
+        <Clips>
+          <Clip time="0" duration="2" name="lead"><Lanes><Audio duration="2" channels="2" sampleRate="48000"><File path="lead.wav"/></Audio>
+            <Points unit="normalized"><Target expression="gain"/><RealPoint time="0" value="0.2"/><RealPoint time="1" value="0.9"/></Points></Lanes></Clip>
+        </Clips>
+        <Points unit="normalized"><Target parameter="v1"/><RealPoint time="0" value="0.1"/><RealPoint time="1" value="0.7"/></Points>
+      </Lanes>
+      <Lanes track="t2"><Clips><Clip time="0" duration="1" name="kick"><Audio duration="1"><File path="kick.wav"/></Audio></Clip></Clips>
+        <Points unit="decibel"><Target parameter="v2"/><RealPoint time="0" value="-3"/><RealPoint time="1" value="-9"/></Points></Lanes>
+    </Lanes>
+  </Arrangement>
+</Project>)";
+        DawSession s;
+        std::string err;
+        QVERIFY2(readDawProjectXml(xml, s, &err), err.c_str());
+        std::string report;
+        for (const std::string& w : s.warnings) report += w + "\n";
+        std::vector<std::string> names;
+        for (const DawTrack& t : s.tracks) names.push_back(t.name);
+        QCOMPARE(names, (std::vector<std::string>{"Lead", "Kick", "Bass"}));
+        const DawTrack &lead = s.tracks[0], &kick = s.tracks[1], &bass = s.tracks[2];
+        QCOMPARE(lead.volumeDb, 0.0);
+        QVERIFY(lead.volume.empty());
+        QVERIFY(!lead.muted && kick.muted && !bass.muted);
+        QCOMPARE(kick.volumeDb, -3.0);
+        QCOMPARE(kick.volume.size(), size_t(2));
+        QVERIFY(std::abs(bass.volumeDb - 20 * std::log10(0.5)) < 1e-9);
+        QCOMPARE(s.clips.size(), size_t(2));
+        QVERIFY(s.clips[0].name == "lead" && s.clips[0].gain.empty());
+        const auto said = [&](const char* a, const char* b) {
+            return std::any_of(s.warnings.begin(), s.warnings.end(),
+                               [&](const std::string& w) { return w.find(a) != std::string::npos && w.find(b) != std::string::npos; });
+        };
+        QVERIFY2(said("\"Lead\"'s fader", "left at 0 dB"), report.c_str());
+        QVERIFY2(said("\"Lead\"'s volume automation", "left out"), report.c_str());
+        QVERIFY2(said("clip's gain", "normalized"), report.c_str());
+        QVERIFY2(said("Return and VCA channels", "Reverb"), report.c_str());
+        // Montage's own sessions (faders in decibels, pans normalized) read as before.
+        DawSession own;
+        own.tracks = {DawTrack{}};
+        own.tracks[0].name = "A", own.tracks[0].volumeDb = -4.5, own.tracks[0].pan = 0.25;
+        DawSession back;
+        QVERIFY2(readDawProjectXml(dawProjectXml(own), back, &err), err.c_str());
+        QVERIFY(back.warnings.empty() && back.tracks.size() == 1);
+        QVERIFY(std::abs(back.tracks[0].volumeDb + 4.5) < 1e-9 && std::abs(back.tracks[0].pan - 0.25) < 1e-9);
+    }
+
     void dawSessionCraftedRefused() {
         QTemporaryDir dir;
         const QString outside = dir.filePath("outside");

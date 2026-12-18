@@ -471,26 +471,49 @@ struct Reader {
         return std::clamp(v, -1.0, 1.0);
     }
 
-    void track(const QDomElement& t, int depth = 0) {
+    // A volume in normalized units is a fader's travel, whose law the file does not give (it is not decibels, nor an
+    // amplitude): not guessed.
+    static bool unknownVolume(const QString& unit) { return unit == "normalized"; }
+    std::set<std::string> warnedOnce;
+    bool warnedBus = false;
+    void warnOnce(const std::string& w) {
+        if (warnedOnce.insert(w).second) out.warnings.push_back(w);
+    }
+
+    // A track of the structure, and the folders' inside it (`folderMuted`: a folder around it is muted, so it is too).
+    void track(const QDomElement& t, int depth = 0, bool folderMuted = false) {
         if (depth > kMaxNesting) {
             nestedTooDeep();
             return;
         }
         const QDomElement ch = t.firstChildElement("Channel");
-        const bool isMaster = ch.attribute("role") == "master";
+        const QString role = ch.attribute("role");
+        const bool isMaster = role == "master";
+        // (a return's or VCA's channel is a bus, not a track of clips: what is sent to it is not carried, so it is left out)
+        const bool isBus = role == "effect" || role == "vca";
         const QString content = t.attribute("contentType");
         const bool audio = content.isEmpty() || content.contains("audio");
-        if (!isMaster && audio && !ch.isNull()) {
+        const bool muted = folderMuted || ch.firstChildElement("Mute").attribute("value") == "true";
+        if (isBus && audio && !warnedBus) {
+            out.warnings.push_back("Return and VCA channels are left out (\"" + t.attribute("name").toStdString() +
+                                   "\" and any like it): what the tracks send to them is not carried");
+            warnedBus = true;
+        }
+        if (!isMaster && !isBus && audio && !ch.isNull()) {
             DawTrack dt;
             dt.name = t.attribute("name").toStdString();
             dt.color = t.attribute("color").toStdString();
             dt.channels = std::max(1, ch.attribute("audioChannels", "2").toInt());
             dt.solo = ch.attribute("solo") == "true";
-            const QDomElement vol = ch.firstChildElement("Volume"), pan = ch.firstChildElement("Pan"), mute = ch.firstChildElement("Mute");
+            const QDomElement vol = ch.firstChildElement("Volume"), pan = ch.firstChildElement("Pan");
             if (!vol.isNull()) dt.volumeDb = volumeDb(attr(vol, "value", 1), vol.attribute("unit"));
             if (vol.attribute("unit") == "linear" && vol.attribute("value").isEmpty()) dt.volumeDb = 0;
+            if (unknownVolume(vol.attribute("unit"))) {
+                dt.volumeDb = 0;
+                out.warnings.push_back("Track \"" + dt.name + "\"'s fader is in normalized units, whose scale the file does not give: left at 0 dB");
+            }
             if (!pan.isNull()) dt.pan = panValue(attr(pan, "value", 0.5), pan.attribute("unit"), attr(pan, "min", 0), attr(pan, "max", 1));
-            if (!mute.isNull()) dt.muted = mute.attribute("value") == "true";
+            dt.muted = muted;  // (its own mute, or a folder's around it)
             const int index = int(out.tracks.size());
             out.tracks.push_back(dt);
             trackOf[t.attribute("id")] = index;
@@ -498,7 +521,7 @@ struct Reader {
             if (!vol.isNull()) paramOf[vol.attribute("id")] = {index, 0}, paramUnit[vol.attribute("id")] = vol.attribute("unit");
             if (!pan.isNull()) paramOf[pan.attribute("id")] = {index, 1}, paramUnit[pan.attribute("id")] = pan.attribute("unit");
         }
-        for (QDomElement c = t.firstChildElement("Track"); !c.isNull(); c = c.nextSiblingElement("Track")) track(c, depth + 1);  // (folders)
+        for (QDomElement c = t.firstChildElement("Track"); !c.isNull(); c = c.nextSiblingElement("Track")) track(c, depth + 1, muted);  // (folders)
     }
 
     bool warnedDeep = false;
@@ -562,7 +585,9 @@ struct Reader {
         } else if (tag == "Points") {
             const QDomElement target = e.firstChildElement("Target");
             const QString unitOf = e.attribute("unit");
-            if (target.attribute("expression") == "gain")
+            if (target.attribute("expression") == "gain" && unknownVolume(unitOf))
+                warnOnce("A clip's gain is in normalized units, whose scale the file does not give: left out");
+            else if (target.attribute("expression") == "gain")
                 c.gain = points(e, u, 0, [unitOf](double v) { return volumeDb(v, unitOf); });
             else if (target.attribute("expression") == "pan")
                 c.pan = points(e, u, 0, [unitOf](double v) { return panValue(v, unitOf); });
@@ -653,7 +678,9 @@ struct Reader {
                 if (it == paramOf.end()) continue;
                 const QString pu = k.attribute("unit", paramUnit[id]);
                 DawTrack& t = out.tracks[size_t(it->second.first)];
-                if (it->second.second == 0) t.volume = points(k, k.attribute("timeUnit", u), 0, [pu](double v) { return volumeDb(v, pu); });
+                if (it->second.second == 0 && unknownVolume(pu))
+                    out.warnings.push_back("Track \"" + t.name + "\"'s volume automation is in normalized units, whose scale the file does not give: left out");
+                else if (it->second.second == 0) t.volume = points(k, k.attribute("timeUnit", u), 0, [pu](double v) { return volumeDb(v, pu); });
                 else t.panLane = points(k, k.attribute("timeUnit", u), 0, [pu](double v) { return panValue(v, pu); });
             }
         }
