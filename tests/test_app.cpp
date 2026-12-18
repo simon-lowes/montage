@@ -26841,6 +26841,8 @@ const auto seq = [this] { return state()->sequence(); };
         const QString path = dir_.path() + "/trims-playing.montage";
         Project demo = demoProject();
         demo.active()->colorSpace = "rec2100pq";
+        // (Blue made long, so playback is still going when a slow machine has made its first frame beside it)
+        edit::clipById(*demo.active(), clipNamed(*demo.active(), "Blue")->id)->duration = 1800;
         QVERIFY(saveProject(demo, path.toStdString()));
         QVERIFY(win_->openProject(path));
         auto* trims = win_->findChild<TrimPanel*>();
