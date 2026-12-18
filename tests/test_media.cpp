@@ -11049,6 +11049,41 @@ private slots:
         QVERIFY(r.contains("error") || r.value("result").toObject().value("isError").toBool());
     }
 
+    void broadcastMxfRefusesBottomFieldFirst() {
+        // HD 1080i deliveries in RDD 9 and AS-11 are top field first: a bottom-first export is refused before anything
+        // is rendered (the UK DPP always codes fields; the others when interlaced or by pulldown), and a progressive
+        // RDD 9 with the box left ticked is not.
+        Project p = makeDefaultProject();
+        Sequence& s = *p.active();
+        s.width = 320, s.height = 180, s.fps = Rational{25, 1};
+        edit::overwrite(p, s, {TrackKind::Video, 0}, makeGeneratorClip(p, "color", 10));
+        const ExportPreset* xd = findExportPreset("XDCAM HD422 (MXF)");
+        const ExportPreset* avci = findExportPreset("AVC-Intra 100 (MXF)");
+        QVERIFY(xd && avci);
+        std::string err;
+        for (const auto& [preset, delivery, interlaced] : std::vector<std::tuple<const ExportPreset*, std::string, bool>>{
+                 {xd, "rdd9", true}, {xd, "as11-x8", true}, {avci, "as11-x2", true}, {avci, "as11-dpp", false}}) {
+            ExportSettings st = preset->settings;
+            st.path = path(("bff-" + delivery + ".mxf").c_str());
+            st.mxfDelivery = delivery;
+            st.interlaced = interlaced;
+            st.bottomFieldFirst = true;
+            int rendered = 0;
+            QVERIFY2(!exportSequence(p, s, st, [&](double, FrameTime) { ++rendered; }, nullptr, &err), delivery.c_str());
+            QVERIFY2(err.find("top field first") != std::string::npos, err.c_str());
+            QCOMPARE(rendered, 0);
+            QVERIFY(!QFileInfo::exists(QString::fromStdString(st.path)));
+        }
+        if (broadcastMxfAvailable()) {
+            ExportSettings st = xd->settings;
+            st.path = path("bff-progressive.mxf");
+            st.mxfDelivery = "rdd9";
+            st.interlaced = false;
+            st.bottomFieldFirst = true;
+            QVERIFY2(exportSequence(p, s, st, nullptr, nullptr, &err), err.c_str());
+        }
+    }
+
     void audioChannelMapping() {
         constexpr int sr = 48000;
         // A field recorder's four-channel WAV: 200, 300, 400 and 500 Hz on channels 1-4, the first two named in bext.

@@ -3319,6 +3319,9 @@ bool checkBroadcastDelivery(const Sequence& seq, const ExportSettings& s, std::s
     };
     const std::string& d = s.mxfDelivery;
     if (d != "rdd9" && d != "as11-dpp" && d != "as11-x2" && d != "as11-x8") return fail("Unknown broadcast MXF delivery \"" + d + "\"");
+    // (HD 1080i is top field first in all of them: the UK DPP always codes fields, the others when asked to or by pulldown)
+    if (s.bottomFieldFirst && (d == "as11-dpp" || s.interlaced || s.rateChange == "pulldown"))
+        return fail("RDD 9 and AS-11 deliveries are top field first: turn off bottom field first");
     if (!broadcastMxfAvailable()) return fail("This build of Montage cannot write broadcast MXF (it has no bmx)");
     if (lowered(std::filesystem::path(s.path).extension().string()) != ".mxf") return fail("Broadcast MXF deliveries are .mxf files");
     const bool mpeg2 = d == "rdd9" || d == "as11-x8";
