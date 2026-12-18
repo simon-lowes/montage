@@ -26834,6 +26834,50 @@ const auto seq = [this] { return state()->sequence(); };
         state()->newProject();
     }
 
+    // Nightly 13 Dec #7: Side by Side during playback. Before, the master and target beside the Program monitor were
+    // made only while paused, on the window's thread, so during playback they stayed at the frame playback began on. Now
+    // they are made in the background as playback goes, the newest frame wanted taken once one is done.
+    void trimSideBySideFollowsPlayback() {
+        const QString path = dir_.path() + "/trims-playing.montage";
+        Project demo = demoProject();
+        demo.active()->colorSpace = "rec2100pq";
+        QVERIFY(saveProject(demo, path.toStdString()));
+        QVERIFY(win_->openProject(path));
+        auto* trims = win_->findChild<TrimPanel*>();
+        QVERIFY(trims && trims->addTarget("sdr"));
+        MonitorPanel* programPanel = nullptr;
+        for (auto* mp : win_->findChildren<MonitorPanel*>())
+            if (mp->mode() == MonitorPanel::Mode::Program) programPanel = mp;
+        QVERIFY(programPanel);
+        PlaybackController* program = programPanel->controller();
+        state()->setPlayhead(40);
+        win_->setMasterSideBySide(true);
+        win_->setMasterBeside(true);
+        QVERIFY(programPanel->viewer()->twoUp());
+        // (the colour of a half's picture low on its left, clear of the title)
+        auto shade = [&](bool right) {
+            const QImage& img = programPanel->viewer()->twoUpImage(right);
+            return img.isNull() ? QColor() : img.pixelColor(img.width() / 10, img.height() * 9 / 10);
+        };
+        QTRY_VERIFY_WITH_TIMEOUT(shade(false).red() > 100 && shade(false).blue() < 60, 5000);  // Red
+        program->play();
+        QVERIFY(program->isPlaying());
+        // Into Blue while still playing: both halves follow.
+        QTRY_VERIFY_WITH_TIMEOUT(state()->playhead() >= 66 || !program->isPlaying(), 10000);
+        QVERIFY(program->isPlaying());
+        // (seen while still playing: once playback stops at the end, the halves were redrawn before as well)
+        bool blueWhilePlaying = false;
+        QTRY_VERIFY_WITH_TIMEOUT(!program->isPlaying() ||
+                                     (blueWhilePlaying = shade(false).blue() > 100 && shade(false).red() < 60 && shade(true).blue() > 100),
+                                 10000);
+        QVERIFY2(blueWhilePlaying, qPrintable(QString("playback ended at %1 before the halves showed Blue").arg(state()->playhead())));
+        program->pause();
+        win_->setMasterBeside(false);
+        win_->setMasterSideBySide(false);
+        QVERIFY(!programPanel->viewer()->twoUp());
+        state()->newProject();
+    }
+
     void linedScriptPanel() {
         // Two takes of a speech (the second a copy of the first file), each read by its transcript.
         state()->newProject();

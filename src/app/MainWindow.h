@@ -885,6 +885,11 @@ private:
     bool masterTwoUpShown_ = false;  // (the Program monitor's two-up is the master beside's)
     QTimer* masterTimer_ = nullptr;
     void refreshMasterBeside();
+    // The master beside following the playhead and the edits, in the background (never on the window's thread): while
+    // paused once things settle, while playing as fast as its frames are made (the newest frame wanted taken once one
+    // is done), so Side by Side keeps up with playback rather than showing the frame it began on.
+    void followMasterBeside();
+    bool masterBusy_ = false, masterPending_ = false;
     QAction* trimView_ = nullptr;  // Playback › Two-Up Trim View
     class ReviewOverlay* reviewOverlay_ = nullptr;  // reviewers' drawings over the Program monitor
     QAction* hdrViewer_ = nullptr;  // Playback › HDR Viewer

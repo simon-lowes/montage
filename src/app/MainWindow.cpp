@@ -889,16 +889,19 @@ void MainWindow::buildPanels() {
     masterTimer_->setSingleShot(true);
     masterTimer_->setInterval(150);
     connect(masterTimer_, &QTimer::timeout, this, [this] {
-        if (masterBeside_ && !program_->isPlaying()) refreshMasterBeside();
+        if (masterBeside_) followMasterBeside();
     });
     auto followMaster = [this] {
-        if (masterBeside_) masterTimer_->start();
+        if (!masterBeside_) return;
+        // (while playing, every frame shown is wanted beside it: the newest is made once the one before is done)
+        if (program_->isPlaying()) followMasterBeside();
+        else masterTimer_->start();
     };
     connect(state_, &EditorState::playheadChanged, this, followMaster);
     connect(state_, &EditorState::projectChanged, this, followMaster);
     connect(state_, &EditorState::sequenceSwitched, this, followMaster);
     connect(program_, &PlaybackController::playingChanged, this, [this](bool playing) {
-        if (masterBeside_ && !playing) refreshMasterBeside();
+        if (masterBeside_ && !playing) followMasterBeside();
     });
     connect(trims_, &TrimPanel::queueRequested, this, [this] {
         const QString folder = QFileDialog::getExistingDirectory(this, tr("Render the Trim Passes Into"), QFileInfo(state_->filePath()).absolutePath());
@@ -10622,6 +10625,55 @@ void MainWindow::refreshMasterBeside() {
     programPanel_->viewer()->setTwoUp(master, renderProgramFrameRgba8(state_->project(), *s, t, to), tr("Master"),
                                       QString::fromStdString(trimPassLabel(*s, *target)));
     masterTwoUpShown_ = true;
+}
+
+void MainWindow::followMasterBeside() {
+    if (!masterBeside_ || !programPanel_) return;
+    if (masterBusy_) {
+        masterPending_ = true;
+        return;
+    }
+    const std::shared_ptr<const Project> project = program_->snapshot();
+    const Sequence* s = state_->sequence();
+    if (!project || !s) return;
+    const Id seq = s->id;
+    const FrameTime t = std::clamp<FrameTime>(state_->playhead(), 0, std::max<FrameTime>(0, s->duration() - 1));
+    const TrimTarget* shownTarget = masterSideBySide_ && trims_ ? findTrimTarget(*s, trims_->shown().toStdString()) : nullptr;
+    const std::string target = shownTarget ? shownTarget->id : std::string();
+    const QString targetLabel = shownTarget ? QString::fromStdString(trimPassLabel(*s, *shownTarget)) : QString();
+    const bool sideBySide = masterSideBySide_;
+    masterBusy_ = true;
+    masterPending_ = false;
+    auto* watcher = new QFutureWatcher<std::pair<QImage, QImage>>(this);
+    connect(watcher, &QFutureWatcher<std::pair<QImage, QImage>>::finished, this, [this, watcher, sideBySide, targetLabel] {
+        const auto images = watcher->result();
+        watcher->deleteLater();
+        masterBusy_ = false;
+        // (shown only while the master is still beside as it was asked for; a newer frame wanted meanwhile is made next)
+        if (masterBeside_ && programPanel_ && sideBySide == masterSideBySide_ && !images.first.isNull()) {
+            if (images.second.isNull()) {
+                programPanel_->viewer()->setCompare(images.first, tr("Master"));
+            } else {
+                programPanel_->viewer()->setTwoUp(images.first, images.second, tr("Master"), targetLabel);
+                masterTwoUpShown_ = true;
+            }
+        }
+        if (masterPending_ && masterBeside_) followMasterBeside();
+    });
+    watcher->setFuture(QtConcurrent::run([project, seq, t, target] {
+        std::pair<QImage, QImage> out;
+        const Sequence* sq = project->findSequence(seq);
+        if (!sq) return out;
+        RenderOptions o;
+        o.scale = std::min(1.0, 1280.0 / std::max(1, sq->width));
+        o.displaySpace = "rec709";  // (as the Program monitor shows a target)
+        out.first = renderProgramFrameRgba8(*project, *sq, t, o);
+        if (!target.empty() && findTrimTarget(*sq, target)) {
+            o.trimTarget = target;
+            out.second = renderProgramFrameRgba8(*project, *sq, t, o);
+        }
+        return out;
+    }));
 }
 
 bool MainWindow::analyseHdrLightLevels(bool ask) {
