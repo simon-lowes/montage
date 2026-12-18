@@ -23652,8 +23652,9 @@ colorspaces:
                 sched.submit(t, grey(t));
                 for (int i = 0; i < 1000 && !sched.ready(t); ++i) QThread::msleep(2);
             }
-            // (The device's clock woken three frame times late once, as a busy machine's can be: the frames after go out
-            // a frame time apart all the same, not early to make up for it. Counted from the one sent late.)
+            // (The sending thread woken three frame times late once, as a busy machine's coarse timers can: the frames
+            // still go out a frame time apart, neither early to make up for it nor late. Counted from the one given
+            // late.)
             std::atomic<FrameTime> at{0};
             std::atomic<int> late{-1};
             paced->setOnSent([&] {

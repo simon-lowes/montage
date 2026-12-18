@@ -697,8 +697,19 @@ bool VirtualBackend::send(const VideoFrame& frame, const Audio& a) {
     s.timecode = frame.timecode;
     s.data.assign(frame.data, frame.data + frameBytes(frame.format, frame.width, frame.height));
     s.audioFrames = a.frames;
+    // Paced (not manual), as a device that plays out what it is given on its own clock: a frame time each, from when it
+    // was opened, a few frames given ahead of it at most (as a device's playout queue holds them), so a sending thread
+    // woken late, as a busy machine's coarse timers wake it, is made up for without the picture's pace changing. Each
+    // frame goes out at the first of its frame times not passed when it is given (those passed with nothing given are
+    // gone, not made up by sending the next ones early), and `at` is that time.
+    constexpr int kAhead = 4;
+    const auto period = std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>(1.0 / frame.fps.toDouble()));
     s.at = std::chrono::steady_clock::now();
-    const auto at = s.at;
+    if (!manual_ && period.count() > 0) {
+        if (next_ < s.at) next_ += period * ((s.at - next_ + period - std::chrono::steady_clock::duration(1)) / period);
+        s.at = next_;
+        next_ += period;
+    }
     sent_.push_back(std::move(s));
     if (sent_.size() > kept_) sent_[sent_.size() - kept_ - 1].data.clear();  // (only the last few frames' pictures kept)
     if (a.samples) audio_.insert(audio_.end(), a.samples, a.samples + size_t(a.frames) * size_t(a.channels));
@@ -715,13 +726,8 @@ bool VirtualBackend::send(const VideoFrame& frame, const Audio& a) {
         cv_.wait(lock, [&] { return permits_ > 0 || woken_ || !open_; });
         if (permits_ > 0) --permits_;
     } else {
-        // (a frame each frame time by the device's clock; one given it more than a frame time late goes out at once and
-        // the clock goes on from it, as a device's frame times that pass with nothing given are gone, not made up by
-        // sending the next ones early)
-        const auto period = std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>(1.0 / frame.fps.toDouble()));
-        if (at - next_ > period) next_ = at;
-        next_ += period;
-        cv_.wait_until(lock, next_, [&] { return woken_ || !open_; });
+        // (room for the next once fewer than kAhead frames wait to go out)
+        cv_.wait_until(lock, next_ - kAhead * period, [&] { return woken_ || !open_; });
     }
     return !woken_ && open_;
 }
