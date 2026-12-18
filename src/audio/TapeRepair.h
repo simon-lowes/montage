@@ -56,13 +56,16 @@ bool removeWowFlutter(const AudioBuffer& in, AudioBuffer& out, double wow, doubl
 // the speech's own rhythm far more surely. Empty when no rate stands out well enough (`found`, if given, says what was
 // seen). Intonation's own movement at the wow's rate is what limits it, however long the speech: on four minutes of
 // calm read speech a 2 % wow at 0.5 Hz is found (at its rate given, surely; looked for anywhere, mostly) and its depth
-// read to about a third, so correcting it leaves a quarter to a third of it; a wow under about 1 % is not found.
+// read to about a third, so correcting it leaves a quarter to a third of it; a wow under about 1 % is not found. Up to
+// ten minutes of voice every rate is fitted over the whole sound; longer, the rate is found in two-minute parts first,
+// so the time it takes grows as the length (an hour's interview takes seconds, not many minutes).
 struct SpeechWow {
     double rate = 0;          // Hz
     double depth = 0;         // the speed's peak deviation, a fraction (0.01 is 1 %)
     double phase = 0;         // radians: the speed is 1 + depth sin(2 pi rate t + phase), t in seconds from the start
     double significance = 0;  // how far it stands out of the pitch's other slow movements (a ratio)
     double voiced = 0;        // seconds of voiced speech followed
+    double scanned = 0;       // the work of finding it: sine fits made, one for each reading fitted at each rate tried
 };
 TransferSpeed measureSpeechWow(const AudioBuffer& in, double rateHz = 0, const std::atomic<bool>* cancel = nullptr, SpeechWow* found = nullptr,
                                const std::function<void(double)>& progress = {});

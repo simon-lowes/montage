@@ -678,58 +678,55 @@ TransferSpeed speechSpeed(const AudioBuffer& in, double rateHz, const std::atomi
     };
     demean(y);
     // The least-squares sine at each rate from 0.3 to 4 Hz, a quarter of the sound's own resolution apart (each
-    // reading's cosine and sine turned on from the last rate's, the stretches' means taken out of them too).
-    const double step = 1 / (4 * span), from = 0.3, to = 4;
-    const size_t rates = size_t((to - from) / step) + 1;
-    std::vector<double> amp(rates), depthAt(rates), ph(rates);
-    std::vector<cd> z(t.size()), turn(t.size());
-    for (size_t i = 0; i < t.size(); ++i) z[i] = std::polar(1.0, 2 * M_PI * from * t[i]), turn[i] = std::polar(1.0, 2 * M_PI * step * t[i]);
+    // reading's cosine and sine turned on from the last rate's, the stretches' means taken out of them too), over the
+    // readings [i0, i1) (whole stretches): `amp` how much of the pitch's movement each explains, `depthAt` and `ph`
+    // its depth and phase. Each rate is a pass over the readings, so over the whole sound this is as the square of its
+    // length; past ten minutes of voice the rate is found first in two-minute parts (their fits' strengths added up,
+    // which a steady wow adds to in each), then over the whole sound only about it, and the rest of the rates the
+    // significance is judged against are a sample of them: as the length, not its square.
+    const double from = 0.3, to = 4;
     std::vector<double> c(t.size()), s(t.size());
-    for (size_t r = 0; r < rates; ++r) {
-        if ((r & 63) == 0) {
-            if (cancelled(cancel)) return out;
-            report(0.8 + 0.15 * double(r) / double(rates));
-            // (worked out afresh now and then, so rounding does not build up)
-            const double f = from + double(r) * step;
-            for (size_t i = 0; i < t.size(); ++i) z[i] = std::polar(1.0, 2 * M_PI * f * t[i]);
+    std::vector<cd> z(t.size()), turn(t.size());
+    // (a stretch's means over [i0, i1) taken out: whole stretches, so they are the stretch's own)
+    auto demeanIn = [&](std::vector<double>& v, size_t i0, size_t i1) {
+        for (size_t i = i0; i < i1; ++i) mean[size_t(run[i])] = 0;
+        for (size_t i = i0; i < i1; ++i) mean[size_t(run[i])] += v[i];
+        for (size_t i = i0; i < i1; ++i) v[i] -= mean[size_t(run[i])] / count[size_t(run[i])];
+    };
+    auto scanRates = [&](size_t i0, size_t i1, double f0, double df, size_t nr, std::vector<double>& amp, std::vector<double>& depthAt,
+                         std::vector<double>& ph, const Progress& part) {
+        amp.assign(nr, 0.0), depthAt.assign(nr, 0.0), ph.assign(nr, 0.0);
+        for (size_t i = i0; i < i1; ++i) z[i] = std::polar(1.0, 2 * M_PI * f0 * t[i]), turn[i] = std::polar(1.0, 2 * M_PI * df * t[i]);
+        for (size_t r = 0; r < nr; ++r) {
+            if ((r & 63) == 0) {
+                if (cancelled(cancel)) return false;
+                part(double(r) / double(nr));
+                // (worked out afresh now and then, so rounding does not build up)
+                const double f = f0 + double(r) * df;
+                for (size_t i = i0; i < i1; ++i) z[i] = std::polar(1.0, 2 * M_PI * f * t[i]);
+            }
+            for (size_t i = i0; i < i1; ++i) c[i] = z[i].real(), s[i] = z[i].imag();
+            demeanIn(c, i0, i1);
+            demeanIn(s, i0, i1);
+            double cc = 0, ss = 0, cs = 0, cy = 0, sy = 0;
+            for (size_t i = i0; i < i1; ++i) cc += c[i] * c[i], ss += s[i] * s[i], cs += c[i] * s[i], cy += c[i] * y[i], sy += s[i] * y[i];
+            const double det = cc * ss - cs * cs;
+            double a = 0, b = 0;  // y = a cos + b sin
+            if (det > 0) a = (cy * ss - sy * cs) / det, b = (sy * cc - cy * cs) / det;
+            depthAt[r] = std::hypot(a, b);
+            ph[r] = std::atan2(a, b);  // a cos + b sin = A sin(x + phase)
+            // (how much of the pitch's movement the sine explains: a slow sine's depth alone would favour the slowest
+            // rates, whose tilt within each short voiced stretch is all that is left of them)
+            amp[r] = std::sqrt(std::max(0.0, a * cy + b * sy));
+            w.scanned += double(i1 - i0);
+            for (size_t i = i0; i < i1; ++i) {
+                const cd v = z[i], u = turn[i];
+                z[i] = cd(v.real() * u.real() - v.imag() * u.imag(), v.real() * u.imag() + v.imag() * u.real());
+            }
         }
-        for (size_t i = 0; i < t.size(); ++i) c[i] = z[i].real(), s[i] = z[i].imag();
-        demean(c);
-        demean(s);
-        double cc = 0, ss = 0, cs = 0, cy = 0, sy = 0;
-        for (size_t i = 0; i < t.size(); ++i) cc += c[i] * c[i], ss += s[i] * s[i], cs += c[i] * s[i], cy += c[i] * y[i], sy += s[i] * y[i];
-        const double det = cc * ss - cs * cs;
-        double a = 0, b = 0;  // y = a cos + b sin
-        if (det > 0) a = (cy * ss - sy * cs) / det, b = (sy * cc - cy * cs) / det;
-        depthAt[r] = std::hypot(a, b);
-        ph[r] = std::atan2(a, b);  // a cos + b sin = A sin(x + phase)
-        // (how much of the pitch's movement the sine explains: a slow sine's depth alone would favour the slowest
-        // rates, whose tilt within each short voiced stretch is all that is left of them)
-        amp[r] = std::sqrt(std::max(0.0, a * cy + b * sy));
-        for (size_t i = 0; i < t.size(); ++i) {
-            const cd v = z[i], u = turn[i];
-            z[i] = cd(v.real() * u.real() - v.imag() * u.imag(), v.real() * u.imag() + v.imag() * u.real());
-        }
-    }
-    // The strongest rate (near the one given, or anywhere), against the median of the rates about it but not next to
-    // it (within 0.6 Hz, more than three of the sound's resolution away).
-    size_t best = rates;
-    for (size_t r = 0; r < rates; ++r) {
-        const double f = from + double(r) * step;
-        if (rateHz > 0 && std::fabs(f / rateHz - 1) > 0.03) continue;
-        if (best == rates || amp[r] > amp[best]) best = r;
-    }
-    if (best == rates) return out;
-    const double bf = from + double(best) * step;
-    std::vector<double> around;
-    for (size_t r = 0; r < rates; ++r) {
-        const double d = std::fabs(from + double(r) * step - bf);
-        if (d > 3 / span && d < 0.6) around.push_back(amp[r]);
-    }
-    const double floor = median(around);
-    w.significance = floor > 0 ? amp[best] / floor : 0;
-    // The rate itself between the scan's steps (golden sections over the steps either side), as a rate a quarter of a
-    // step off has drifted an eighth of a turn by the sound's ends.
+        return true;
+    };
+    // The sine at one rate over the whole sound (as above).
     auto fitAt = [&](double f, double* depth, double* phase) {
         for (size_t i = 0; i < t.size(); ++i) {
             const cd v = std::polar(1.0, 2 * M_PI * f * t[i]);
@@ -744,8 +741,84 @@ TransferSpeed speechSpeed(const AudioBuffer& in, double rateHz, const std::atomi
         if (det > 0) a = (cy * ss - sy * cs) / det, b = (sy * cc - cy * cs) / det;
         if (depth) *depth = std::hypot(a, b);
         if (phase) *phase = std::atan2(a, b);
+        w.scanned += double(t.size());
         return std::sqrt(std::max(0.0, a * cy + b * sy));
     };
+    // The strongest rate of a scan (near the one given, or anywhere).
+    auto strongest = [&](double f0, double df, const std::vector<double>& amp) {
+        size_t best = amp.size();
+        for (size_t r = 0; r < amp.size(); ++r) {
+            const double f = f0 + double(r) * df;
+            if (f < from - 1e-9 || f > to + 1e-9) continue;
+            if (rateHz > 0 && std::fabs(f / rateHz - 1) > 0.03) continue;
+            if (best == amp.size() || amp[r] > amp[best]) best = r;
+        }
+        return best;
+    };
+    constexpr double kWholeScan = 600, kPart = 120;  // seconds
+    const double step = 1 / (4 * span);
+    std::vector<double> amp, depthAt, ph;
+    double scanFrom = from;
+    size_t best = 0;
+    double floor = 0;
+    if (span <= kWholeScan) {
+        const size_t rates = size_t((to - from) / step) + 1;
+        if (!scanRates(0, t.size(), from, step, rates, amp, depthAt, ph, report.part(0.8, 0.95))) return out;
+        best = strongest(from, step, amp);
+        if (best == amp.size()) return out;
+        // (against the median of the rates about it but not next to it: within 0.6 Hz, more than three of the sound's
+        // resolution away)
+        const double bf = from + double(best) * step;
+        std::vector<double> around;
+        for (size_t r = 0; r < rates; ++r) {
+            const double d = std::fabs(from + double(r) * step - bf);
+            if (d > 3 / span && d < 0.6) around.push_back(amp[r]);
+        }
+        floor = median(around);
+    } else {
+        // Two-minute parts (cut where a stretch ends), each scanned a quarter of its own resolution apart.
+        const double partStep = 1 / (4 * kPart);
+        const size_t partRates = size_t((to - from) / partStep) + 1;
+        std::vector<double> power(partRates, 0.0), pa, pd, pp;
+        std::vector<std::pair<size_t, size_t>> parts;
+        for (size_t i0 = 0, i = 0; i < t.size(); ++i)
+            if (i + 1 == t.size() || (run[i + 1] != run[i] && t[i + 1] - t[i0] > kPart)) parts.push_back({i0, i + 1}), i0 = i + 1;
+        for (size_t k = 0; k < parts.size(); ++k) {
+            const auto [i0, i1] = parts[k];
+            if (i1 - i0 < 100) continue;
+            if (!scanRates(i0, i1, from, partStep, partRates, pa, pd, pp,
+                           report.part(0.8 + 0.1 * double(k) / double(parts.size()), 0.8 + 0.1 * double(k + 1) / double(parts.size()))))
+                return out;
+            for (size_t r = 0; r < partRates; ++r) power[r] += pa[r] * pa[r];
+        }
+        const size_t near = strongest(from, partStep, power);
+        if (near == power.size()) return out;
+        // The whole sound's scan two of the parts' steps either side of it.
+        const double centre = from + double(near) * partStep;
+        scanFrom = centre - 2 * partStep;
+        const size_t rates = size_t(4 * partStep / step) + 1;
+        if (!scanRates(0, t.size(), scanFrom, step, rates, amp, depthAt, ph, report.part(0.9, 0.93))) return out;
+        best = strongest(scanFrom, step, amp);
+        if (best == amp.size()) return out;
+        // The rates about it as above, 256 of them evenly over that span.
+        const double bf = scanFrom + double(best) * step;
+        const double a = std::max(from, bf - 0.6), b = std::min(to, bf + 0.6);
+        std::vector<double> around;
+        constexpr int kAround = 256;
+        for (int k = 0; k < kAround; ++k) {
+            if ((k & 15) == 0) {
+                if (cancelled(cancel)) return out;
+                report(0.93 + 0.02 * k / kAround);
+            }
+            const double f = a + (b - a) * (k + 0.5) / kAround;
+            if (std::fabs(f - bf) > 3 / span) around.push_back(fitAt(f, nullptr, nullptr));
+        }
+        floor = median(around);
+    }
+    const double bf = scanFrom + double(best) * step;
+    w.significance = floor > 0 ? amp[best] / floor : 0;
+    // The rate itself between the scan's steps (golden sections over the steps either side), as a rate a quarter of a
+    // step off has drifted an eighth of a turn by the sound's ends.
     double lo = bf - step, hi = bf + step;
     const double golden = (std::sqrt(5.0) - 1) / 2;
     double x1 = hi - golden * (hi - lo), x2 = lo + golden * (hi - lo);

@@ -64783,16 +64783,38 @@ private slots:
             for (double t = 0; t < seconds; t += 0.001) mean += speedAt(t), ++count;
             mean /= count;
         }
+        double fourMinutes = 0;  // (the work of finding it, looked for anywhere)
         for (const double given : {0.0, 0.5}) {
             SpeechWow found;
             const TransferSpeed got = measureSpeechWow(wobbly, given, nullptr, &found);
             const QString seen = QString("given %1: rate %2, depth %3, significance %4, voiced %5 s")
                                      .arg(given).arg(found.rate).arg(found.depth).arg(found.significance).arg(found.voiced);
+            if (given == 0) fourMinutes = found.scanned;
             QVERIFY2(!got.speed.empty(), qPrintable(seen));
             QVERIFY2(std::fabs(found.rate - rate) < 0.002 && std::fabs(found.depth / A - 1) < 0.35 && found.voiced > 100, qPrintable(seen));
             double worst = 0;
             for (double t = 1; t < seconds - 1; t += 0.01) worst = std::max(worst, std::fabs(got.at(t) - speedAt(t) / mean));
             QVERIFY2(worst < 0.75 * A, qPrintable(QString::number(worst) + "; " + seen));
+        }
+        // Nightly 13 Dec #9: eleven minutes of it (the same speech said again from its start, the wow going on). Before,
+        // every rate was fitted over the whole sound, a quarter of its resolution apart, so the work grew as the square of
+        // its length (an hour's interview took many minutes); now past ten minutes the rate is found in two-minute parts
+        // first, the work growing as the length, and the wow is found as well as in four minutes.
+        {
+            const double longer = 660;
+            AudioBuffer eleven;
+            eleven.sampleRate = sr;
+            eleven.channels = 1;
+            eleven.samples.resize(size_t(longer * sr));
+            for (size_t i = 0; i < eleven.samples.size(); ++i) eleven.samples[i] = float(speech(std::fmod(tauAt(double(i) / sr), seconds - 1)));
+            SpeechWow found;
+            const TransferSpeed got = measureSpeechWow(eleven, 0, nullptr, &found);
+            const QString seen = QString("eleven minutes: rate %1, depth %2, significance %3, voiced %4 s, work %5 (four minutes %6)")
+                                     .arg(found.rate).arg(found.depth).arg(found.significance).arg(found.voiced).arg(found.scanned).arg(fourMinutes);
+            QVERIFY2(!got.speed.empty(), qPrintable(seen));
+            QVERIFY2(std::fabs(found.rate - rate) < 0.002 && std::fabs(found.depth / A - 1) < 0.35 && found.voiced > 300, qPrintable(seen));
+            // (as the length: 2.75 times the speech, under twice the work, where fitting every rate over it all is 7.5 times)
+            QVERIFY2(fourMinutes > 0 && found.scanned < 1.5 * (longer / seconds) * fourMinutes, qPrintable(seen));
         }
         // Corrected (Wow and Flutter with speech looked at): what is left, measured at that rate, is under 40 % of it
         // (0.34 at worst of the nine voices).
