@@ -5,7 +5,9 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <deque>
 #include <fstream>
+#include <utility>
 
 #include <QByteArray>
 #include <QDir>
@@ -429,10 +431,28 @@ std::string TetherSession::runWatch(bool live) {
     std::string failure;
     Lines out, err;
     QByteArray frames;
+    // gphoto2 says where it saves a shot before the shot is there under that name (it writes a file of its own and
+    // renames it after): each is taken once it is there, or once gphoto2 has gone on to the next or ended.
+    std::deque<std::pair<std::string, QElapsedTimer>> saving;
+    auto takeSaved = [&](bool all) {
+        while (!saving.empty()) {
+            QString p = QString::fromStdString(saving.front().first);
+            if (QFileInfo(p).isRelative()) p = QDir(staging.path()).filePath(p);
+            if (!all && !QFileInfo::exists(p) && saving.front().second.elapsed() < 30000) break;
+            const std::string saved = saving.front().first;
+            saving.pop_front();
+            shotSaved(saved, staging, false);
+        }
+    };
     auto outLine = [&](const std::string& l) {
         addLine(l);
-        if (l.rfind("Saving file as ", 0) == 0) shotSaved(l.substr(15), staging, false);
-        else if (l.find("*** Error") != std::string::npos) failure = l;
+        if (l.rfind("Saving file as ", 0) == 0) {
+            takeSaved(true);  // (the one before is renamed by now)
+            saving.emplace_back(l.substr(15), QElapsedTimer());
+            saving.back().second.start();
+        } else if (l.find("*** Error") != std::string::npos) {
+            failure = l;
+        }
     };
     auto errLine = [&](const std::string& l) {
         addLine(l);
@@ -475,6 +495,7 @@ std::string TetherSession::runWatch(bool live) {
         if (live) feedFrames(proc.readAllStandardOutput());
         else out.feed(proc.readAllStandardOutput(), outLine);
         err.feed(proc.readAllStandardError(), errLine);
+        takeSaved(false);
         if (stop_ || pending_ > 0 || liveView_ != live) {
             interrupt(proc);
             interrupted = true;
@@ -486,6 +507,7 @@ std::string TetherSession::runWatch(bool live) {
     err.feed(proc.readAllStandardError(), errLine);
     out.finish(outLine);
     err.finish(errLine);
+    takeSaved(true);  // (gphoto2 has ended: its last rename done)
     if (live) {
         std::lock_guard<std::mutex> lock(mutex_);
         live_ = QImage();

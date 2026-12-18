@@ -11563,6 +11563,91 @@ private slots:
         dlg->close();
     }
 
+    void tetheredCaptureDetectsOffTheWindowsThread() {
+        // Looking for cameras takes gphoto2 a while on a busy bus (here 800 ms; nightly 17 Dec: up to 30 s with the
+        // window frozen): the window goes on meanwhile, with Detect unavailable and the dialog saying it is looking,
+        // and the camera is found as before.
+        QTemporaryDir dir;
+        qputenv("MONTAGE_TEST_GPHOTO2_STATE", dir.filePath(QStringLiteral("taken.txt")).toLocal8Bit());
+        qputenv("MONTAGE_TEST_GPHOTO2_DETECT_DELAY", "800");
+        qunsetenv("MONTAGE_TEST_GPHOTO2_UNPLUG");
+        win_->findChild<QAction*>("tetheredCapture")->trigger();
+        auto* dlg = win_->findChild<TetherDialog*>("tetherDialog");
+        QVERIFY(dlg && dlg->isVisible());
+        dlg->setProgram(QStringLiteral(MONTAGE_TEST_GPHOTO2));
+        auto* detectButton = dlg->findChild<QPushButton*>(QStringLiteral("tetherDetect"));
+        QVERIFY(detectButton);
+        QTRY_VERIFY(!dlg->running() && detectButton->isEnabled());  // (an earlier session's end delivered)
+        int ticks = 0, unavailable = 0;
+        QStringList said;
+        QTimer tick;
+        tick.setInterval(50);
+        connect(&tick, &QTimer::timeout, this, [&] {
+            ++ticks;
+            unavailable += detectButton->isEnabled() ? 0 : 1;
+            said << dlg->statusText();
+        });
+        tick.start();
+        QVERIFY2(dlg->detect(), qPrintable(dlg->statusText()));
+        tick.stop();
+        QVERIFY2(ticks >= 5 && unavailable >= 5, qPrintable(QString("%1 ticks, %2 with Detect unavailable").arg(ticks).arg(unavailable)));
+        QVERIFY2(said.first().contains(QStringLiteral("Looking for cameras")), qPrintable(said.join(" | ")));
+        QVERIFY(detectButton->isEnabled());
+        QCOMPARE(dlg->findChild<QComboBox*>("tetherCamera")->currentText(), QStringLiteral("Test Camera Mark II (usb:001,007)"));
+        for (const char* v : {"MONTAGE_TEST_GPHOTO2_STATE", "MONTAGE_TEST_GPHOTO2_DETECT_DELAY"}) qunsetenv(v);
+        dlg->close();
+    }
+
+    void tetheredCaptureWaitsForTheRename() {
+        // gphoto2 says the name it saves a shot under before the shot is there (it renames the file it wrote after;
+        // nightly 18 Dec: the shot was moved, and read, before then): two shots taken with the camera's own button
+        // while tethered, each renamed 400 ms after it is named, both land in the bin from the shots' folder, each
+        // with its own picture and Exif, and nothing is left beside them.
+        QTemporaryDir dir;
+        const QString card = dir.filePath(QStringLiteral("card")), shots = dir.filePath(QStringLiteral("shots"));
+        QVERIFY(QDir().mkpath(card));
+        const QColor colours[] = {Qt::red, Qt::blue};
+        for (int i = 0; i < 2; ++i) {
+            QImage img(32, 24, QImage::Format_RGB32);
+            img.fill(colours[i]);
+            QVERIFY(img.save(card + QStringLiteral("/IMG_%1.JPG").arg(i + 1, 4, 10, QLatin1Char('0')), "JPEG", 95));
+        }
+        qputenv("MONTAGE_TEST_GPHOTO2_CARD", card.toLocal8Bit());
+        qputenv("MONTAGE_TEST_GPHOTO2_STATE", dir.filePath(QStringLiteral("taken.txt")).toLocal8Bit());
+        qputenv("MONTAGE_TEST_GPHOTO2_PRESSES", "2");
+        qputenv("MONTAGE_TEST_GPHOTO2_LATE_RENAME", "400");
+        for (const char* v : {"MONTAGE_TEST_GPHOTO2_UNPLUG", "MONTAGE_TEST_GPHOTO2_PREVIEW", "MONTAGE_TEST_GPHOTO2_RAM", "MONTAGE_TEST_GPHOTO2_LOG"}) qunsetenv(v);
+        win_->findChild<QAction*>("tetheredCapture")->trigger();
+        auto* dlg = win_->findChild<TetherDialog*>("tetherDialog");
+        QVERIFY(dlg && dlg->isVisible());
+        dlg->setProgram(QStringLiteral(MONTAGE_TEST_GPHOTO2));
+        dlg->setFolder(shots);
+        dlg->setBin(QStringLiteral("Renamed"));
+        const size_t before = state()->project().media.size(), importedBefore = dlg->imported().size();
+        QVERIFY2(dlg->start(), qPrintable(dlg->statusText()));
+        QTRY_COMPARE_WITH_TIMEOUT(dlg->shots(), 2, 15000);
+        dlg->stop();
+        QTRY_VERIFY(!dlg->running());
+        QCOMPARE(state()->project().media.size(), before + 2);
+        for (int i = 0; i < 2; ++i) {
+            const MediaItem* m = state()->project().findMedia(dlg->imported()[importedBefore + size_t(i)]);
+            QVERIFY(m);
+            const QString file = QString::fromStdString(m->path);
+            QCOMPARE(QFileInfo(file).absolutePath(), QFileInfo(shots).absoluteFilePath());
+            const QImage got(file);
+            QVERIFY2(!got.isNull(), qPrintable(file));
+            const QRgb px = got.pixel(16, 12), want = colours[i].rgb();
+            QVERIFY2(std::abs(qRed(px) - qRed(want)) < 40 && std::abs(qBlue(px) - qBlue(want)) < 40, qPrintable(file));
+            QVERIFY(m->kind == MediaKind::Image && m->width == 32);
+        }
+        QCOMPARE(QDir(shots).entryList(QDir::Files | QDir::Dirs | QDir::Hidden | QDir::NoDotAndDotDot).size(), 2);
+        for (int i = 0; i < 2; ++i) state()->undo();
+        QCOMPARE(state()->project().media.size(), before);
+        for (const char* v : {"MONTAGE_TEST_GPHOTO2_CARD", "MONTAGE_TEST_GPHOTO2_STATE", "MONTAGE_TEST_GPHOTO2_PRESSES", "MONTAGE_TEST_GPHOTO2_LATE_RENAME"})
+            qunsetenv(v);
+        dlg->close();
+    }
+
     void tetheredCaptureProgramNotFromAgentLink() {
         // The agent link cannot name the program tethered capture runs: asked with one, it refuses, runs nothing, and
         // the program the person chose (kept for their next session) stays as it was. Started over the link with the
@@ -11605,6 +11690,24 @@ private slots:
         QVERIFY(QFileInfo(dir.filePath(QStringLiteral("linked"))).isDir());
         QCOMPARE(appSettings().value(QStringLiteral("tether/folder")).toString(), dir.filePath(QStringLiteral("mine")));
         QCOMPARE(appSettings().value(QStringLiteral("tether/program")).toString(), QStringLiteral("gphoto2"));
+        // Nor does it land in the dialog (nightly 18 Dec: the person's next Start there used it, and kept it): their
+        // own folder is the one a Start there uses and keeps.
+        dlg->setFolder(dir.filePath(QStringLiteral("mine")));
+        {
+            QJsonObject structured;
+            bool isError = false;
+            const QString said = dlg->runTool({{"action", "start"}, {"folder", dir.filePath(QStringLiteral("linked2"))}}, structured, isError);
+            QVERIFY2(!isError, qPrintable(said));
+            dlg->stop();
+            QTRY_VERIFY(!dlg->running());
+        }
+        QVERIFY(QFileInfo(dir.filePath(QStringLiteral("linked2"))).isDir());
+        QCOMPARE(dlg->findChild<QLineEdit*>(QStringLiteral("tetherFolder"))->text(), dir.filePath(QStringLiteral("mine")));
+        QVERIFY2(dlg->start(), qPrintable(dlg->statusText()));
+        dlg->stop();
+        QTRY_VERIFY(!dlg->running());
+        QVERIFY(QFileInfo(dir.filePath(QStringLiteral("mine"))).isDir());
+        QCOMPARE(appSettings().value(QStringLiteral("tether/folder")).toString(), dir.filePath(QStringLiteral("mine")));
         for (const char* v : {"MONTAGE_TEST_GPHOTO2_LOG", "MONTAGE_TEST_GPHOTO2_CARD", "MONTAGE_TEST_GPHOTO2_STATE"}) qunsetenv(v);
         if (savedProgram.isValid()) st.setValue(QStringLiteral("tether/program"), savedProgram);
         else st.remove(QStringLiteral("tether/program"));

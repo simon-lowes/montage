@@ -13,6 +13,11 @@
 // MONTAGE_TEST_GPHOTO2_LOG: each run's arguments are added to this file as a line.
 // MONTAGE_TEST_GPHOTO2_RAM: the camera captures to its own memory, as many do when tethered: it names each shot
 // "capt0000" with its extension, counting from 0 again in each run of gphoto2.
+// MONTAGE_TEST_GPHOTO2_DETECT_DELAY: looking for cameras (--auto-detect) takes this many milliseconds, as it can on a
+// busy USB bus.
+// MONTAGE_TEST_GPHOTO2_LATE_RENAME: each shot is written under a name of the stand-in's own, "Saving file as" said,
+// and the shot renamed to that name only this many milliseconds after (as gphoto2 itself saves a file: it says the
+// name, then renames the file it wrote to it).
 #include <algorithm>
 #include <chrono>
 #include <csignal>
@@ -103,13 +108,20 @@ bool shoot(const std::string& pattern, bool keep) {
         else out += c;
     }
     std::printf("New file is in location /store_00020001/DCIM/100TEST/%s on the camera\n", shot.filename().string().c_str());
+    const int late = std::atoi(env("MONTAGE_TEST_GPHOTO2_LATE_RENAME").c_str());
+    const std::string written = late > 0 ? "tmpfile" + std::to_string(n) : out;
     std::error_code ec;
-    fs::copy_file(shot, out, fs::copy_options::overwrite_existing, ec);
+    fs::copy_file(shot, written, fs::copy_options::overwrite_existing, ec);
     if (ec) {
         std::fprintf(stderr, "\n*** Error (-1: 'Unspecified error') ***\n\n");
         return false;
     }
     std::printf("Saving file as %s\n", out.c_str());
+    if (late > 0) {
+        std::fflush(stdout);
+        std::this_thread::sleep_for(std::chrono::milliseconds(late));
+        fs::rename(written, out, ec);
+    }
     // (without --keep, gphoto2 deletes the camera's copy once it is saved)
     std::printf("%s file /store_00020001/DCIM/100TEST/%s on the camera\n", keep ? "Keeping" : "Deleting", shot.filename().string().c_str());
     std::fflush(stdout);
@@ -138,6 +150,8 @@ int main(int argc, char** argv) {
         return 0;
     }
     if (has("--auto-detect")) {
+        if (const int delay = std::atoi(env("MONTAGE_TEST_GPHOTO2_DETECT_DELAY").c_str()); delay > 0)
+            std::this_thread::sleep_for(std::chrono::milliseconds(delay));
         std::printf("Model                          Port\n----------------------------------------------------------\n");
         if (!unplugged()) std::printf("Test Camera Mark II            usb:001,007\n");
         return 0;
