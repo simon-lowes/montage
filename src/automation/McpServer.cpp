@@ -14552,7 +14552,9 @@ void McpServer::Impl::addTools() {
                 st.segments.push_back({FrameTime(o.value("frame").toDouble()), str(o, "name").toStdString()});
             }
             if (a.contains("replace_segment")) {
-                if (!wholeJsonNumber(a.value("replace_segment")) || a.value("replace_segment").toDouble() < 1) throw ArgError{"\"replace_segment\" is 1 or more"};
+                if (!wholeJsonNumber(a.value("replace_segment")) || a.value("replace_segment").toDouble() < 1 ||
+                    a.value("replace_segment").toDouble() > double(std::numeric_limits<int>::max()))
+                    throw ArgError{"\"replace_segment\" is a segment's number, 1 or more"};
                 st.replaceSegment = int(a.value("replace_segment").toDouble());
             }
             st.title = str(a, "title", QFileInfo(need(a, "project")).completeBaseName()).toStdString();
