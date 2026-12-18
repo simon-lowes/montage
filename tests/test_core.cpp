@@ -16559,6 +16559,33 @@ private slots:
         QCOMPARE(startOf(three), FrameTime(20));
     }
 
+    // The keys of several settings as one curve's: each time once, in order, a key's way between them kept where they
+    // agree (else linear); a long keyed setting's (a key a frame for hours) merged by sorting, not one search a key.
+    void interchangeCurveKeysMerge() {
+        Param a, b;
+        a.addKey(10, 1, Interp::Hold), a.addKey(0, 0, Interp::Linear), a.addKey(20, 2, Interp::Bezier);
+        b.addKey(10, 5, Interp::Hold), b.addKey(5, 3, Interp::Linear), b.addKey(20, 4, Interp::Linear);
+        const auto keys = curveKeys({&a, nullptr, &b});
+        QCOMPARE(keys.size(), size_t(4));
+        QVERIFY(keys[0].first == 0 && keys[1].first == 5 && keys[2].first == 10 && keys[3].first == 20);
+        QVERIFY(keys[2].second == Interp::Hold && keys[3].second == Interp::Linear);
+        Param longA, longB;
+        const FrameTime n = 200000;  // (over two hours at 24, keyed every frame; the second setting every other frame)
+        auto key = [](FrameTime t, double v) {
+            Keyframe k;
+            k.t = t, k.v = v;
+            return k;
+        };
+        for (FrameTime t = 0; t < n; ++t) longA.keys.push_back(key(t, double(t % 7)));
+        for (FrameTime t = 0; t < n; t += 2) longB.keys.push_back(key(t, 1.0));
+        QElapsedTimer clock;
+        clock.start();
+        const auto many = curveKeys({&longA, &longB});
+        QVERIFY2(clock.elapsed() < 5000, qPrintable(QString::number(clock.elapsed())));
+        QCOMPARE(many.size(), size_t(n));
+        for (size_t i = 0; i < many.size(); i += 9973) QCOMPARE(many[i].first, double(i));
+    }
+
     void interchangeEasingsAndExpressions() {
         // A picture clip whose position bounces, opacity eases, rotation springs and scale eases under an expression,
         // and a sound clip whose gain eases under an expression with its pan springing: written to FCPXML (1.15 and
