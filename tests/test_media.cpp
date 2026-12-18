@@ -19839,6 +19839,33 @@ private slots:
         QVERIFY(info.codec == "ipcm" && info.bitDepth == 24 && info.sampleRate == rate);
         QVERIFY(info.sceneBased && info.ambisonicChannels == 16 && info.substreams == 16 && info.coupled == 0);
         QCOMPARE(info.loudnessSoundSystems, std::vector<int>{0});
+        {
+            // Decoded, a scene is in its order's layout as Montage names it (the first order's "ambix"); one whose
+            // count of channels is no whole order's (nightly 18 Dec: 15 read as "ambix3") is refused with a message.
+            IamfDecoded scene;
+            QVERIFY2(decodeIamf(hoa, scene, {}, &err), err.c_str());
+            QVERIFY(scene.layout == "ambix3" && scene.channels == 16 && ambisonicOrder(scene.layout) == 3);
+            Project first = q;
+            first.active()->audioLayout = "ambix";
+            const std::string foa = path("left1oa.iamf");
+            QVERIFY2(exportIamf(first, *first.active(), st, foa, nullptr, {}, &err), err.c_str());
+            QVERIFY2(decodeIamf(foa, scene, {}, &err), err.c_str());
+            QVERIFY2(scene.layout == "ambix" && scene.channels == 4, scene.layout.c_str());
+            const std::string bare = path("left3oa.iamf"), odd = path("left3oa-15.iamf");
+            QVERIFY2(exportIamf(q, field, st, bare, nullptr, {}, &err), err.c_str());
+            QFile in(QString::fromStdString(bare));
+            QVERIFY(in.open(QIODevice::ReadOnly));
+            QByteArray bytes = in.readAll();
+            // (its scene's description: mono-coded (0), 16 channels, 16 substreams, then channel i in substream i)
+            const qsizetype at = bytes.indexOf(QByteArray::fromHex("001010000102030405060708090a0b0c0d0e0f"));
+            QVERIFY(at > 0);
+            bytes[at + 1] = 15;
+            QFile o(QString::fromStdString(odd));
+            QVERIFY(o.open(QIODevice::WriteOnly) && o.write(bytes) == bytes.size());
+            o.close();
+            QVERIFY(!decodeIamf(odd, scene, {}, &err));
+            QVERIFY2(err.find("not a whole ambisonic order") != std::string::npos, err.c_str());
+        }
 #if LIBAVFORMAT_VERSION_INT >= AV_VERSION_INT(61, 7, 100)
         {
             // The components as FFmpeg decodes them: from the left, Y (ACN 1) as strong as W, X and Z silent.

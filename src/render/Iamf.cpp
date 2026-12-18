@@ -1901,8 +1901,12 @@ bool decodeIamf(const std::string& path, IamfDecoded& out, const std::string& la
     if (info.sceneBased) {
         if (!layer.empty()) return fail("An ambisonic scene has no layers");
         if (info.ambisonicChannels <= 0 || info.ambisonicChannels > 25) return fail("A scene of an unread size");
+        // (a whole order's components, (order + 1)² of them, from the first: any other count is no order's)
+        const int order = int(std::lround(std::sqrt(double(info.ambisonicChannels)))) - 1;
+        if (order < 1 || ambisonicChannels(order) != info.ambisonicChannels)
+            return fail("A scene of " + std::to_string(info.ambisonicChannels) + " channels is not a whole ambisonic order of the first or higher");
         for (size_t k = 0; k < subCount; ++k) carries[k] = {int(k)};
-        out.layout = "ambix" + std::to_string(int(std::lround(std::sqrt(double(info.ambisonicChannels)))) - 1);
+        out.layout = ambisonicLayoutFor(order);
         out.channels = info.ambisonicChannels;
     } else {
         size_t k = 0;
