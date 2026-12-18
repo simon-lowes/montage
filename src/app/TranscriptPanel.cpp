@@ -31,9 +31,12 @@
 #include <QToolButton>
 #include <QVBoxLayout>
 #include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <cmath>
 #include <limits>
 #include <map>
+#include <thread>
 
 #include "DialogJobs.h"
 #include "EditorState.h"
@@ -49,6 +52,7 @@
 #include "media/Transcriber.h"
 #include "media/VoiceClone.h"
 #include "media/WordAlign.h"
+#include "WorkProgress.h"
 
 namespace montage {
 
@@ -807,12 +811,7 @@ Id TranscriptPanel::regenerateSelection(const QString& text, const std::string& 
     const Id media = c->mediaId;
     const QStringList said = text.simplified().split(' ');
     Transcript aligned;
-    if (const MediaItem* m = state_->project().findMedia(media)) {
-        WordAlignOptions o;
-        bool checking = false;
-        o.model = transcriptionModelPathChecked(&checking);
-        if (!alignTextToFile(m->path, text.simplified().toStdString(), voice.language, aligned, o)) aligned = Transcript();
-    }
+    if (const MediaItem* m = state_->project().findMedia(media)) aligned = alignSaid(m->path, text, voice.language);
     state_->amend([&](Project& p, Sequence&) {
         MediaItem* m = p.findMedia(media);
         if (!m || said.isEmpty()) return false;
@@ -842,6 +841,31 @@ Id TranscriptPanel::regenerateSelection(const QString& text, const std::string& 
         return true;
     });
     return made.front();
+}
+
+Transcript TranscriptPanel::alignSaid(const std::string& file, const QString& text, const std::string& language) {
+    WordAlignOptions o;
+    bool checking = false;
+    o.model = transcriptionModelPathChecked(&checking);
+    const std::string said = text.simplified().toStdString();
+    // Off the window's thread, which goes on meanwhile, behind a progress dialog with a Cancel; cancelled (or not read),
+    // nothing is placed.
+    return withProgress<Transcript>(window(), tr("Placing the new words in their sound…"), [file, said, language, o](const auto& progress) {
+        // (no steps to count: the dialog's Cancel looked at every 50 ms, and passed on as the flag alignTextToFile reads
+        // as it works)
+        std::atomic<bool> cancel{false}, done{false};
+        std::thread watch([&] {
+            while (!done.load() && !cancel.load()) {
+                if (!progress(0.0, QString())) cancel = true;
+                std::this_thread::sleep_for(std::chrono::milliseconds(50));
+            }
+        });
+        Transcript t;
+        if (!alignTextToFile(file, said, language, t, o, &cancel) || cancel.load()) t = Transcript();
+        done = true;
+        watch.join();
+        return t;
+    });
 }
 
 Id TranscriptPanel::translateTranscript(const std::string& to, QString* error) {

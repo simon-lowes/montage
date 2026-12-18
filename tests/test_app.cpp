@@ -31,6 +31,11 @@
 #include <mutex>
 #include <QThread>
 #include <thread>
+#ifndef _WIN32
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
 #include <sstream>
 #include <QElapsedTimer>
 #include <QTcpServer>
@@ -102,6 +107,7 @@
 #include "AutoDuckDialog.h"
 #include "Settings.h"
 #include "media/MediaPool.h"
+#include "media/WordAlign.h"
 #include "media/Exr.h"
 #include "media/Jxl.h"
 #include "media/ImageSequence.h"
@@ -18134,6 +18140,59 @@ private slots:
         state()->undo();
         QCOMPARE(state()->sequence()->captionTracks.size(), size_t(1));
         state()->newProject();
+    }
+
+    void transcriptAlignsNewWordsOffTheWindowsThread() {
+        // The words said again in a new voice are placed in their sound off the window's thread (nightly 17 Dec: the
+        // sound was decoded and the words placed on it, with no progress or Cancel): here the sound arrives through
+        // a pipe half a second late, and the window goes on meanwhile; the words are then placed as they are directly.
+#ifdef _WIN32
+        QSKIP("A named pipe stands in for slow sound here, which Windows does not make with mkfifo");
+#else
+        auto* panel = win_->findChild<TranscriptPanel*>();
+        QVERIFY(panel);
+        const std::string wav = MONTAGE_TEST_DATA_DIR "/jfk.wav";
+        const QString said = QStringLiteral("And so my fellow Americans");
+        Transcript direct;
+        QVERIFY(alignTextToFile(wav, said.toStdString(), "en", direct));
+        QVERIFY(!direct.segments.empty() && direct.segments.front().words.size() == 5);
+        const QString pipe = dir_.path() + "/slow-sound.wav";
+        QVERIFY(::mkfifo(QFile::encodeName(pipe).constData(), 0600) == 0);
+        QFile in(QStringLiteral(MONTAGE_TEST_DATA_DIR "/jfk.wav"));
+        QVERIFY(in.open(QIODevice::ReadOnly));
+        const QByteArray bytes = in.readAll();
+        std::thread late([&] {
+            std::this_thread::sleep_for(std::chrono::milliseconds(500));
+            // (opened without waiting, again until it is read, for at most 20 seconds: a test that fails does not hang)
+            const QByteArray name = QFile::encodeName(pipe);
+            int fd = -1;
+            for (int i = 0; i < 400 && fd < 0; ++i)
+                if ((fd = ::open(name.constData(), O_WRONLY | O_NONBLOCK)) < 0) std::this_thread::sleep_for(std::chrono::milliseconds(50));
+            if (fd < 0) return;
+            ::fcntl(fd, F_SETFL, 0);
+            for (qsizetype at = 0; at < bytes.size();) {
+                const ssize_t n = ::write(fd, bytes.constData() + at, size_t(bytes.size() - at));
+                if (n <= 0) break;
+                at += n;
+            }
+            ::close(fd);
+        });
+        int ticks = 0;
+        QTimer tick;
+        tick.setInterval(50);
+        connect(&tick, &QTimer::timeout, this, [&] { ++ticks; });
+        tick.start();
+        const Transcript placed = panel->alignSaid(pipe.toStdString(), said, "en");
+        tick.stop();
+        late.join();
+        QFile::remove(pipe);
+        QVERIFY2(ticks >= 5, qPrintable(QString("%1 ticks").arg(ticks)));
+        QVERIFY(!placed.segments.empty() && placed.segments.front().words.size() == 5);
+        for (size_t i = 0; i < 5; ++i) {
+            QCOMPARE(placed.segments.front().words[i].text, direct.segments.front().words[i].text);
+            QVERIFY(std::fabs(placed.segments.front().words[i].start - direct.segments.front().words[i].start) < 1e-6);
+        }
+#endif
     }
 
     void regenerateWordsAndDubInTheSpeakersVoice() {
