@@ -20208,6 +20208,126 @@ private slots:
         }
     }
 
+    void iamfDemixWeightRampsAndSubblocks() {
+        // A scalable 5.1.2 bed over stereo and 3.1.2 with demixing mode 4: the overhead weight's index starts at 0 and
+        // steps up a temporal unit at a time to 10 (w from 0 to 0.5), and 3.1.2's overhead pair is the 5.1.2 one plus w
+        // times delta of the surrounds unit by unit, as a decoder demixes it; the 5.1.2 decoded is the mix again.
+        const int rate = 48000;
+        Project p = makeDefaultProject();
+        Sequence& s = *p.active();
+        s.fps = Rational{25, 1};
+        s.audioLayout = "5.1.2";
+        const std::vector<Speaker>& speakers = layoutSpeakers("5.1.2");
+        for (int c = 0; c < int(speakers.size()); ++c) {
+            const double hz = speakers[size_t(c)].lfe ? 60.0 : 200.0 + 100.0 * c;
+            std::vector<float> x(static_cast<size_t>(rate));
+            for (size_t i = 0; i < x.size(); ++i) x[i] = float(0.25 * std::sin(2 * M_PI * hz * double(i) / rate));
+            const std::string f = path(("iamfw" + std::to_string(c) + ".wav").c_str());
+            QVERIFY(writeMonoWav(f, x, rate));
+            p.media.push_back(probeOrFail(p, f));
+            while (int(s.audioTracks.size()) <= c) edit::addTrack(p, s, TrackKind::Audio);
+            QVERIFY(edit::placeMedia(p, s, p.media.back().id, 0, 0, -1, {TrackKind::Video, 0}, {TrackKind::Audio, c}, false).ok);
+            SurroundPan& pan = s.audioTracks[size_t(c)].surround;
+            const double a = speakers[size_t(c)].angle * M_PI / 180;
+            pan.x = std::sin(a), pan.y = std::cos(a), pan.z = speakers[size_t(c)].elevation > 0 ? 1 : 0, pan.width = 0;
+            if (speakers[size_t(c)].lfe) pan.lfeDb = 10;
+        }
+        const int64_t total = std::llround(double(s.duration()) * rate / s.fpsValue());
+        std::vector<float> mix(size_t(total) * 8);
+        {
+            Sequence at48 = s;
+            at48.sampleRate = rate;
+            AudioMixer mixer;
+            mixer.mixLayout(p, at48, 0, int(total), mix.data());
+        }
+        IamfSettings st;
+        st.codec = "lpcm";  // (no codec delay and no loss: the downmix itself is what is compared)
+        st.layers = {"stereo", "3.1.2"};
+        st.demixMode = 4;
+        std::string err;
+        const std::string file = path("ramp512.iamf");
+        QVERIFY2(exportIamf(p, s, st, file, nullptr, {}, &err), err.c_str());
+        IamfInfo info;
+        QVERIFY2(readIamfInfo(file, info, &err), err.c_str());
+        QVERIFY(info.defaultDemixMode == 4 && info.defaultW == 0 && info.demixDuration > 0);
+        QVERIFY(!info.demixModes.empty() && std::all_of(info.demixModes.begin(), info.demixModes.end(), [](int m) { return m == 4; }));
+        const int unit = info.demixDuration;
+        static const float table[11] = {0.0f, 0.0179f, 0.0391f, 0.0658f, 0.1038f, 0.25f, 0.3962f, 0.4342f, 0.4609f, 0.4821f, 0.5f};
+        IamfDecoded mid, top;
+        QVERIFY2(decodeIamf(file, mid, "3.1.2", &err), err.c_str());
+        QVERIFY2(decodeIamf(file, top, {}, &err), err.c_str());
+        QVERIFY(mid.channels == 6 && size_t(mid.samples.size()) == size_t(total) * 6 && top.samples.size() == mix.size());
+        // (Montage's 5.1.2: L R C LFE Ls Rs Ltf Rtf; 3.1.2: L R C LFE Ltf Rtf, mode 4's delta 0.707)
+        double worstMid = 0, worstTop = 0;
+        for (int64_t i = 0; i < total; ++i) {
+            const float* m = &mix[size_t(i) * 8];
+            const float w = table[std::min<int64_t>(i / unit + 1, 10)];
+            const float want[6] = {m[0] + 0.707f * m[4], m[1] + 0.707f * m[5], m[2], m[3], m[6] + w * 0.707f * m[4], m[7] + w * 0.707f * m[5]};
+            for (int c = 0; c < 6; ++c) worstMid = std::max(worstMid, double(std::fabs(mid.samples[size_t(i) * 6 + size_t(c)] - want[c])));
+            for (int c = 0; c < 8; ++c) worstTop = std::max(worstTop, double(std::fabs(top.samples[size_t(i) * 8 + size_t(c)] - m[c])));
+        }
+        QVERIFY2(worstMid < 3e-4, qPrintable(QString::number(worstMid)));
+        QVERIFY2(worstTop < 3e-4, qPrintable(QString::number(worstTop)));
+
+        // The same stream with its demixing given per block (param_definition_mode 1), each block in two subblocks of
+        // half a unit with their durations: each subblock's duration comes before its own data, so the mode is read
+        // after the first one's, not after all of them.
+        QFile in(QString::fromStdString(file));
+        QVERIFY(in.open(QIODevice::ReadOnly));
+        const QByteArray bytes = in.readAll();
+        auto leb = [](uint64_t v) {
+            QByteArray b;
+            do {
+                uint8_t x = uint8_t(v & 0x7f);
+                v >>= 7;
+                if (v) x |= 0x80;
+                b.append(char(x));
+            } while (v);
+            return b;
+        };
+        const QByteArray definition = QByteArray::fromHex("016680f70200") + leb(uint64_t(unit)) + leb(uint64_t(unit));
+        QByteArray rewritten;
+        int blocks = 0, definitions = 0;
+        for (qsizetype at = 0; at < bytes.size();) {
+            const uint8_t head = uint8_t(bytes[at]);
+            uint64_t size = 0;
+            int shift = 0;
+            qsizetype k = at + 1;
+            while (k < bytes.size()) {
+                const uint8_t x = uint8_t(bytes[k++]);
+                size |= uint64_t(x & 0x7f) << shift;
+                shift += 7;
+                if (!(x & 0x80)) break;
+            }
+            QByteArray payload = bytes.mid(k, qsizetype(size));
+            const int type = head >> 3;
+            if (type == 1 && payload.contains(definition)) {
+                payload.replace(definition, QByteArray::fromHex("016680f70280"));
+                ++definitions;
+            } else if (type == 3 && payload.size() == 2 && uint8_t(payload[0]) == 0x66) {
+                const char mode = payload[1];
+                payload = QByteArray(1, char(0x66)) + leb(uint64_t(unit)) + QByteArray::fromHex("0002") + leb(uint64_t(unit / 2)) + QByteArray(1, mode) +
+                          leb(uint64_t(unit - unit / 2)) + QByteArray(1, mode);
+                ++blocks;
+            }
+            rewritten += char(head) + leb(uint64_t(payload.size())) + payload;
+            at = k + qsizetype(size);
+        }
+        QVERIFY(definitions == 1 && blocks == int(info.demixModes.size()));
+        const std::string perBlock = path("ramp512-subblocks.iamf");
+        QFile out(QString::fromStdString(perBlock));
+        QVERIFY(out.open(QIODevice::WriteOnly) && out.write(rewritten) == rewritten.size());
+        out.close();
+        IamfInfo again;
+        QVERIFY2(readIamfInfo(perBlock, again, &err), err.c_str());
+        QCOMPARE(int(again.demixModes.size()), blocks);
+        QVERIFY(std::all_of(again.demixModes.begin(), again.demixModes.end(), [](int m) { return m == 4; }));
+        IamfDecoded midAgain;
+        QVERIFY2(decodeIamf(perBlock, midAgain, "3.1.2", &err), err.c_str());
+        QCOMPARE(midAgain.samples.size(), mid.samples.size());
+        for (size_t i = 0; i < mid.samples.size(); ++i) QVERIFY(std::fabs(midAgain.samples[i] - mid.samples[i]) < 1e-6);
+    }
+
     void surroundMixExportAndStems() {
         // Two mono tones: 440 Hz on A1 (narrowed to the centre, with some LFE) and 1 kHz on A2 (a point, back left).
         const int rate = 48000;
