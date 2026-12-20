@@ -28022,6 +28022,44 @@ if ui["pressed"] == "add":
         QVERIFY(!runScript("import ctypes\nctypes.CDLL(None)", "q.py", o, &error) && error.contains("ctypes"));
         QVERIFY(!runScript(QStringLiteral("import sqlite3\nsqlite3.connect(r'%1/x.db')").arg(dir.path()), "q.py", o, &error) && error.contains("sqlite3"));
         QVERIFY(!runScript("import multiprocessing\nmultiprocessing.get_context('spawn').Process(target=print).start()", "q.py", o, &error));
+        // Nightly 20 Dec #10 and #14: the guard's gaps closed (a fresh _posixsubprocess, extended attributes, a
+        // process group); ctypes imports, as libraries import it (pandas whether or not it uses it), and what it does
+        // is refused, its memory calls with it; a fresh ctypes is refused as a module that is not there.
+        QVERIFY(!runScript("import sys\nsys.modules.pop('_posixsubprocess', None)\nimport _posixsubprocess", "q.py", o, &error));
+        QVERIFY2(error.contains("_posixsubprocess"), qPrintable(error));
+        QVERIFY(!runScript("import os\nos.killpg(os.getpgid(0), 0)", "q.py", o, &error) && error.contains("os.killpg"));
+        {
+            QFile mine(dir.path() + "/mine.txt");
+            QVERIFY(mine.open(QIODevice::WriteOnly));
+            mine.close();
+            QVERIFY(!runScript(QStringLiteral("import os\nos.setxattr(r'%1', 'user.montage', b'1')").arg(mine.fileName()), "q.py", o, &error));
+            QVERIFY2(error.contains("os.setxattr"), qPrintable(error));
+            QVERIFY(!runScript(QStringLiteral("import os\nos.removexattr(r'%1', 'user.montage')").arg(mine.fileName()), "q.py", o, &error));
+            QVERIFY2(error.contains("os.removexattr"), qPrintable(error));
+        }
+        printed.clear();
+        QVERIFY2(runScript("import ctypes\nprint(ctypes.sizeof(ctypes.c_int))", "q.py", o, &error), qPrintable(error));
+        QCOMPARE(printed, QStringList{"4"});
+        QVERIFY(!runScript("import ctypes\nctypes.memset(id(1), 0, 1)", "q.py", o, &error) && error.contains("ctypes"));
+        QVERIFY(!runScript("import ctypes\nctypes.pythonapi.Py_GetVersion", "q.py", o, &error) && error.contains("ctypes"));
+        printed.clear();
+        QVERIFY2(runScript("import sys\nfor m in ('ctypes', '_ctypes'):\n    sys.modules.pop(m, None)\ntry:\n    import ctypes\n"
+                           "except ImportError as e:\n    print(type(e).__name__)",
+                           "q.py", o, &error),
+                 qPrintable(error));
+        QCOMPARE(printed, QStringList{"ModuleNotFoundError"});
+        {
+            // numpy and pandas, where this Python has them, import as they do anywhere.
+            o.quiet = false;
+            const bool has = runScript("import numpy, pandas", "q.py", o, &error);
+            o.quiet = true;
+            if (has) {
+                printed.clear();
+                QVERIFY2(runScript("import numpy, pandas\nprint(int(numpy.arange(4).sum()), len(pandas.DataFrame({'a': [1, 2]})))", "q.py", o, &error),
+                         qPrintable(error));
+                QCOMPARE(printed, QStringList{"6 2"});
+            }
+        }
         QVERIFY2(runScript("import os, sqlite3\nos.putenv('MONTAGE_X', '1')\nsqlite3.connect(':memory:')", "q.py", o, &error), qPrintable(error));
         QVERIFY(!QFileInfo::exists(dir.path() + "/x.db"));
         QVERIFY2(runScript(QStringLiteral("import json, collections\ncollections.namedtuple('P', 'x')\nprint(open(r'%1').read() if False else 'read')")
