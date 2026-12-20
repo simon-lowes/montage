@@ -80,6 +80,10 @@ using VideoDepthEstimate = std::function<bool(int count, const std::function<boo
                                               const std::function<bool(int, const DepthMap&)>& sink, float& lo, float& hi)>;
 bool analyzeVideoDepth(const std::string& path, double start, double end, const VideoDepthEstimate& estimate, int size = 518,
                        std::string* error = nullptr);
+// The analyses of several files that show one scene (a stereo clip's eyes) stretched over one range, the widest of
+// theirs, so that one distance is one depth in each (each analysed on its own is stretched over its own). False where
+// one of them has no analysis, or it cannot be written.
+bool shareAnalysedDepthRange(const std::vector<std::string>& paths, std::string* error = nullptr);
 
 // What was analysed for the file as it is now (the same size and modification time): its media range (the first and
 // last frames analysed, `step` seconds apart; the depth reaches a step beyond either end), or false.

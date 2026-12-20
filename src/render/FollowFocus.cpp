@@ -116,8 +116,8 @@ bool clipMediaRange(const Project& p, const Sequence& seq, const Clip& c, std::s
 namespace {
 
 // What is analysed for the clip's depth: the file (the whole sphere, for a view reframed from 360°: each view is its
-// part of it), and the right eye's picture too for stereo footage (analysed on its own, as the eyes differ), over the
-// media seconds the clip shows.
+// part of it), and the right eye's picture too for stereo footage (analysed on its own, as the eyes differ, then
+// stretched as the left is), over the media seconds the clip shows.
 bool clipDepthFiles(const Project& p, const Sequence& seq, const Clip& c, std::vector<std::string>& paths, double& from, double& to) {
     const MediaItem* m = c.isGenerator() ? nullptr : p.findMedia(c.mediaId);
     if (!m || m->kind != MediaKind::Video || !m->hasVideo || c.duration <= 0 || !c.layer.empty()) return false;
@@ -148,7 +148,8 @@ bool analyzeClipDepth(const Project& p, const Sequence& seq, const Clip& c, int 
                                                           : std::function<bool(double)>();
         if (!analyzeVideoDepth(paths[i], from, to, size, part, error)) return false;
     }
-    return true;
+    // (a stereo clip's eyes stretched alike: one distance one depth in both, not each eye's own stretch)
+    return paths.size() < 2 || shareAnalysedDepthRange(paths, error);
 }
 
 bool clipDepthAnalysed(const Project& p, const Sequence& seq, const Clip& c) {

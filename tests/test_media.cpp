@@ -66615,6 +66615,59 @@ private slots:
         for (int i = 0; i < N; i += 7) QVERIFY2(wall.at(i) < 30, qPrintable(QString("%1: %2").arg(i).arg(wall.at(i))));
     }
 
+    // A stereo clip's two eyes, each analysed on its own, stretched over one range (nightly 20 Dec, GPU and export
+    // minors): stretched each over its own, one distance is two depths; stretched over the wider of the two, it is the
+    // same depth in either eye, and what was read of either before is not given again. Without an analysis of one of
+    // them nothing is changed.
+    void stereoEyesStretchedAlike() {
+        qputenv("MONTAGE_DEPTH_CACHE", path("depth-cache-eyes").c_str());
+        std::vector<QImage> frames;
+        for (int i = 0; i < 4; ++i) {
+            QImage q(64, 36, QImage::Format_RGB32);
+            q.fill(QColor(90, 120, 150));
+            frames.push_back(q);
+        }
+        const std::string left = path("eyes-left.mp4"), right = path("eyes-right.mp4");
+        writeFrames(left, frames, 25);
+        writeFrames(right, frames, 25);
+        // Each eye's depth a ramp across the picture (as a network gives one scene alike in both eyes), the right
+        // eye's analysis stretched over twice the left's range.
+        auto ramp = [](float top) -> VideoDepthEstimate {
+            return [top](int count, const std::function<bool(int, Image&)>& frameAt, const std::function<bool(int, const DepthMap&)>& sink, float& lo,
+                         float& hi) {
+                for (int i = 0; i < count; ++i) {
+                    Image img;
+                    if (!frameAt(i, img)) return false;
+                    DepthMap d;
+                    d.width = img.width, d.height = img.height;
+                    for (int y = 0; y < img.height; ++y)
+                        for (int x = 0; x < img.width; ++x) d.values.push_back(float(x) / float(img.width - 1));
+                    if (!sink(i, d)) return false;
+                }
+                lo = 0, hi = top;
+                return true;
+            };
+        };
+        std::string err;
+        QVERIFY2(analyzeVideoDepth(left, 0, 1, ramp(1), 70, &err), err.c_str());
+        QVERIFY2(analyzeVideoDepth(right, 0, 1, ramp(2), 70, &err), err.c_str());
+        auto at = [](const std::string& file, double u) {
+            const auto d = analysedDepth(file, 0.04);
+            if (!d || d->width < 2) return -1.0f;
+            return d->values[size_t(std::lround(u * (d->width - 1)))];
+        };
+        QVERIFY(std::fabs(at(left, 0.5) - 2 * at(right, 0.5)) < 0.01);  // (each stretched over its own)
+        const std::string stamp = analysedDepthStamp(right);
+        QVERIFY(!shareAnalysedDepthRange({left, path("eyes-none.mp4")}, &err));
+        QVERIFY(std::fabs(at(left, 0.5) - 2 * at(right, 0.5)) < 0.01);
+        QVERIFY2(shareAnalysedDepthRange({left, right}, &err), err.c_str());
+        QVERIFY(analysedDepthStamp(right) != stamp);
+        for (double u : {0.0, 0.25, 0.5, 0.75, 1.0}) {
+            QVERIFY2(std::fabs(at(left, u) - at(right, u)) < 1.0f / 1000, qPrintable(QString("%1: %2 %3").arg(u).arg(at(left, u)).arg(at(right, u))));
+            QVERIFY2(std::fabs(at(left, u) - float(u) / 2) < 0.02, qPrintable(QString("%1: %2").arg(u).arg(at(left, u))));
+        }
+    }
+
     void followFocusOnABall() {
         if (!videoDepthAvailable() || !videoDepthModel().installed()) QSKIP("Set MONTAGE_VIDEO_DEPTH_MODEL to Video Depth Anything Small");
         qputenv("MONTAGE_DEPTH_CACHE", path("depth-cache").c_str());

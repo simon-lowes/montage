@@ -901,6 +901,41 @@ bool analyzeVideoDepth(const std::string& path, double start, double end, int si
         size, error);
 }
 
+bool shareAnalysedDepthRange(const std::vector<std::string>& paths, std::string* error) {
+    float lo = 0, hi = 0;
+    std::vector<QString> files;
+    for (const std::string& path : paths) {
+        QString file;
+        int64_t stamp;
+        const auto k = keptFor(path, file, stamp);
+        if (!k) {
+            if (error) *error = "There is no depth analysis of " + path;
+            return false;
+        }
+        lo = files.empty() ? k->lo : std::min(lo, k->lo), hi = files.empty() ? k->hi : std::max(hi, k->hi);
+        files.push_back(file);
+    }
+    // (the header's stretch rewritten in place: after the magic, version, media stamp, times and sizes; the file marked
+    // changed, a millisecond on at least, so what was made from it before is told from what is made now)
+    constexpr qint64 kStretchAt = 4 + 4 + 2 * 8 + 3 * 8 + 3 * 4;
+    for (const QString& file : files) {
+        QFile f(file);
+        const QDateTime was = QFileInfo(file).lastModified();
+        QByteArray range;
+        writeValue(range, lo);
+        writeValue(range, hi);
+        if (!f.open(QIODevice::ReadWrite) || !f.seek(kStretchAt) || f.write(range) != range.size() || !f.flush()) {
+            if (error) *error = "Cannot write " + file.toStdString();
+            return false;
+        }
+        f.setFileTime(std::max(QDateTime::currentDateTime(), was.addMSecs(1)), QFileDevice::FileModificationTime);
+    }
+    std::lock_guard lock(gKeptMutex);
+    for (const std::string& path : paths) gKept.erase(path);
+    gFrames.clear();
+    return true;
+}
+
 bool analyzeVideoDepth(const std::string& path, double start, double end, const VideoDepthEstimate& estimate, int size, std::string* error) {
     int64_t mediaSize, modified;
     if (!mediaStamp(path, mediaSize, modified)) {
