@@ -3507,8 +3507,10 @@ AudioBufferPtr decodeAmbisonic(const std::string& path, int sampleRate, std::str
     std::vector<int> map, locked;
     // (a box with head-locked stereo maps only the field's channels: the pair after them is not part of it, and is
     // given after the field's channels)
+    // (a box naming a channel past the stream's own, as a crafted or mislabelled file's can, is not followed: its map
+    // checks its values against the box's channel count, which need not be the stream's)
     if (fuma || readSpatialAudioBox(uninterpretedPath(path), &map, nullptr, nullptr, &locked) <= 0 || int(map.size()) > n ||
-        int(map.size()) < nch)
+        int(map.size()) < nch || std::any_of(map.begin(), map.end(), [n](int c) { return c < 0 || c >= n; }))
         map.clear(), locked.clear();
     if (locked.size() != 2 || locked[0] < 0 || locked[0] >= n || locked[1] < 0 || locked[1] >= n) locked.clear();
     // Each ACN component's channel and gain: Furse-Malham's channels (W X Y Z R S T U V K L M N O P Q, each harmonic

@@ -14614,6 +14614,119 @@ private slots:
         AudioBuffer tone;
         tone.sampleRate = 48000;
         for (int i = 0; i < 48000; ++i) {
+    // Nightly 20 Dec #3: a crafted Spatial Audio box whose map names channels the stream does not have. A four-channel
+    // AAC file carrying a box for a six-channel field with head-locked stereo, mapped 5, 4, 3, 2 (the field) and 1, 0
+    // (the pair): the box's map is checked against its own six channels, so it read as valid, and the field was taken
+    // from channels 5 and 4 of a four-channel stream (the next frame's samples, and past the end at the last). Now a map
+    // naming a channel past the stream's is not followed: the four channels decode in their own order, as without a box.
+    void spatialAudioMapPastTheStream() {
+        const int rate = 48000, frames = 48000;
+        const float level[4] = {0.4f, 0.2f, 0.1f, 0.3f};
+        const std::string m4a = path("sa3d-past.mp4");
+        {
+            // Four channels of a 500 Hz tone, channel c at level[c], in AAC in MP4 (as speakers, so no box of FFmpeg's).
+            AVFormatContext* oc = nullptr;
+            QVERIFY(avformat_alloc_output_context2(&oc, nullptr, "mp4", m4a.c_str()) >= 0);
+            const AVCodec* codec = avcodec_find_encoder(AV_CODEC_ID_AAC);
+            QVERIFY(codec);
+            AVCodecContext* c = avcodec_alloc_context3(codec);
+            c->sample_rate = rate;
+            c->sample_fmt = AV_SAMPLE_FMT_FLTP;
+            c->bit_rate = 256000;
+            const AVChannelLayout quad = AV_CHANNEL_LAYOUT_4POINT0;
+            av_channel_layout_copy(&c->ch_layout, &quad);
+            c->time_base = {1, rate};
+            if (oc->oformat->flags & AVFMT_GLOBALHEADER) c->flags |= AV_CODEC_FLAG_GLOBAL_HEADER;
+            QVERIFY(avcodec_open2(c, codec, nullptr) >= 0);
+            AVStream* st = avformat_new_stream(oc, nullptr);
+            avcodec_parameters_from_context(st->codecpar, c);
+            st->time_base = c->time_base;
+            QVERIFY(avio_open(&oc->pb, m4a.c_str(), AVIO_FLAG_WRITE) >= 0);
+            QVERIFY(avformat_write_header(oc, nullptr) >= 0);
+            AVFrame* fr = av_frame_alloc();
+            AVPacket* pkt = av_packet_alloc();
+            auto drain = [&] {
+                while (avcodec_receive_packet(c, pkt) >= 0) {
+                    av_packet_rescale_ts(pkt, c->time_base, st->time_base);
+                    pkt->stream_index = st->index;
+                    av_interleaved_write_frame(oc, pkt);
+                }
+            };
+            for (int at = 0; at < frames; at += c->frame_size) {
+                fr->nb_samples = c->frame_size;
+                fr->format = c->sample_fmt;
+                av_channel_layout_copy(&fr->ch_layout, &c->ch_layout);
+                fr->sample_rate = rate;
+                QVERIFY(av_frame_get_buffer(fr, 0) >= 0);
+                for (int ch = 0; ch < 4; ++ch) {
+                    float* d = reinterpret_cast<float*>(fr->data[ch]);
+                    for (int i = 0; i < fr->nb_samples; ++i) d[i] = level[ch] * float(std::sin(2 * M_PI * 500 * (at + i) / double(rate)));
+                }
+                fr->pts = at;
+                QVERIFY(avcodec_send_frame(c, fr) >= 0);
+                av_frame_unref(fr);
+                drain();
+            }
+            avcodec_send_frame(c, nullptr);
+            drain();
+            av_write_trailer(oc);
+            av_frame_free(&fr);
+            av_packet_free(&pkt);
+            avcodec_free_context(&c);
+            avio_closep(&oc->pb);
+            avformat_free_context(oc);
+        }
+        QCOMPARE(readSpatialAudioBox(m4a), 0);
+        // The sample entry said to hold six channels while the box goes in (a field of four and a pair), the box's map
+        // made 5 4 3 2 | 1 0, then the entry's own count of four put back: the stream is four channels, the box six.
+        auto bytesOf = [&] {
+            QFile f(QString::fromStdString(m4a));
+            return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+        };
+        auto save = [&](const QByteArray& b) {
+            QFile f(QString::fromStdString(m4a));
+            return f.open(QIODevice::WriteOnly) && f.write(b) == b.size();
+        };
+        auto setChannels = [&](int n) {
+            QByteArray b = bytesOf();
+            const qsizetype entry = b.indexOf("mp4a");  // (its box type; the channel count 20 bytes on)
+            if (entry < 4 || entry + 22 > b.size()) return false;
+            b[entry + 20] = char(n >> 8), b[entry + 21] = char(n & 0xff);
+            return save(b);
+        };
+        QVERIFY(setChannels(6));
+        std::string err;
+        QVERIFY2(writeSpatialAudioBox(m4a, 1, &err, true), err.c_str());
+        {
+            QByteArray b = bytesOf();
+            const qsizetype box = b.indexOf("SA3D") - 4;
+            QVERIFY(box > 0);
+            for (int c = 0; c < 6; ++c) {
+                const qsizetype at = box + 20 + 4 * c;
+                b[at] = 0, b[at + 1] = 0, b[at + 2] = 0, b[at + 3] = char(5 - c);
+            }
+            QVERIFY(save(b));
+        }
+        QVERIFY(setChannels(4));
+        std::vector<int> map, locked;
+        bool present = false;
+        QCOMPARE(readSpatialAudioBox(m4a, &map, &present, nullptr, &locked), 1);
+        QVERIFY(map == (std::vector<int>{5, 4, 3, 2}));
+        QVERIFY(locked == (std::vector<int>{1, 0}));
+        // Decoded: the stream's four channels in their own order, no more.
+        AudioBufferPtr b = decodeAmbisonic(m4a, rate, &err);
+        QVERIFY2(b, err.c_str());
+        QCOMPARE(b->channels, 4);
+        const size_t n = b->samples.size() / 4;
+        QVERIFY(n > size_t(rate) / 2);
+        for (int c = 0; c < 4; ++c) {
+            double e = 0;
+            for (size_t i = n / 4; i < n * 3 / 4; ++i) e += double(b->samples[i * 4 + size_t(c)]) * b->samples[i * 4 + size_t(c)];
+            const double got = std::sqrt(e / double(n / 2)), want = level[c] / std::sqrt(2.0);
+            QVERIFY2(std::fabs(got - want) < 0.1 * want, qPrintable(QString("channel %1: %2 for %3").arg(c).arg(got).arg(want)));
+        }
+    }
+
             const float v = 0.3f * float(std::sin(2 * M_PI * 3000 * i / 48000.0));
             tone.samples.push_back(v);
             tone.samples.push_back(v);
