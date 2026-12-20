@@ -677,6 +677,33 @@ private slots:
             QCOMPARE(deliver(as, sliceMode(false, 60, 1), ts += 1800, 0), 1);
             QCOMPARE(as.passedOver(), int64_t(1));
         }
+        // Nightly 20 Dec #8: a frame sent out of order whose header unit is whole but does not read (crafted, or
+        // damaged), then 300,000 packets of slices. Each packet looked for the header again, through every part held
+        // (some 10^10 steps: minutes, stalling the receiver); now the header is looked at once, the packets are taken in
+        // well under a second each thousand, and the frame is passed over when the next begins, which is rebuilt whole.
+        {
+            st::JxsvAssembler as;
+            uint32_t ts = 9100;
+            auto send = [&](uint32_t header, const std::vector<uint8_t>& data, uint32_t at, bool marker) {
+                std::vector<uint8_t> payload;
+                put32(payload, header);
+                payload.insert(payload.end(), data.begin(), data.end());
+                keep.push_back(rtpBytes(112, seq++, at, marker, payload));
+                st::RtpPacket p;
+                if (!st::parseRtp(keep.back().data(), keep.back().size(), p)) return false;
+                const bool done = as.add(p);
+                keep.pop_back();
+                return done;
+            };
+            QVERIFY(!send(head(false, 1, true, 0x7FF, 0, 0), std::vector<uint8_t>(40, 0x33), ts, false));
+            QElapsedTimer clock;
+            clock.start();
+            for (int i = 0; i < 300000; ++i) QVERIFY(!send(head(false, 1, false, i % 2000, i / 2000, 0), {uint8_t(i)}, ts, false));
+            QVERIFY2(clock.elapsed() < 30000, qPrintable(QString::number(clock.elapsed())));
+            const int64_t before = as.passedOver();
+            QCOMPARE(deliver(as, sliceMode(false, 60, 1), ts += 1800, 0), 1);
+            QCOMPARE(as.passedOver(), before + 1);
+        }
 
         // Their SDPs.
         const std::string sdp =
