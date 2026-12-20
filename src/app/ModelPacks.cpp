@@ -72,8 +72,8 @@ void ModelPackDownload::fail(const QString& error) { emit finished(false, error)
 void ModelPackDownload::next() {
     const auto& files = pack_.files;
     auto fileIn = [this](const ModelFile& f) { return QString::fromStdString(pack_.path(f)); };
-    // Files already in place (from an earlier, interrupted download) are kept.
-    while (index_ < files.size() && QFileInfo(fileIn(files[index_])).size() == files[index_].bytes) {
+    // Files already in place (from an earlier, interrupted download) are kept only if their checksum matches.
+    while (index_ < files.size() && modelFileVerified(fileIn(files[index_]).toStdString(), files[index_])) {
         done_ += files[index_].bytes;
         ++index_;
     }

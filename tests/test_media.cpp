@@ -66757,6 +66757,93 @@ private slots:
             QCOMPARE(info.frames, int64_t(frames));
         }
     }
+
+    void modelUnpackPathAndChecksumSecurity() {
+        // Safe flat PyTorch weight names pass; traversal, separators, drive letters, NUL/control bytes fail.
+        QVERIFY(isSafeModelEntryName("0"));
+        QVERIFY(isSafeModelEntryName("175"));
+        QVERIFY(isSafeModelEntryName("weight_0.bin"));
+        QVERIFY(!isSafeModelEntryName(""));
+        QVERIFY(!isSafeModelEntryName("."));
+        QVERIFY(!isSafeModelEntryName(".."));
+        QVERIFY(!isSafeModelEntryName("../evil"));
+        QVERIFY(!isSafeModelEntryName("/abs"));
+        QVERIFY(!isSafeModelEntryName("a/b/../c"));
+        QVERIFY(!isSafeModelEntryName("sub/file"));
+        QVERIFY(!isSafeModelEntryName("a\\b"));
+        QVERIFY(!isSafeModelEntryName("C:evil"));
+        QVERIFY(!isSafeModelEntryName(std::string("a\0b", 3)));
+        QVERIFY(!isSafeModelEntryName("bad\nname"));
+
+        QTemporaryDir td;
+        QVERIFY(td.isValid());
+        const QString dataDir = td.path() + "/data";
+        QVERIFY(QDir().mkpath(dataDir));
+        std::string resolved, err;
+        QVERIFY2(resolveModelUnpackPath(dataDir.toStdString(), "0", resolved, &err), err.c_str());
+        QVERIFY(QString::fromStdString(resolved).startsWith(QFileInfo(dataDir).canonicalFilePath() + "/"));
+        QVERIFY(!resolveModelUnpackPath(dataDir.toStdString(), "../evil", resolved, &err));
+        QVERIFY(!resolveModelUnpackPath(dataDir.toStdString(), "/abs", resolved, &err));
+        QVERIFY(!resolveModelUnpackPath(dataDir.toStdString(), "a/b/../c", resolved, &err));
+        QVERIFY(!resolveModelUnpackPath(dataDir.toStdString(), "", resolved, &err));
+#ifndef Q_OS_WIN
+        const QString outside = td.path() + "/outside.txt";
+        {
+            QFile out(outside);
+            QVERIFY(out.open(QIODevice::WriteOnly));
+            out.write("keep");
+        }
+        const QString symTarget = dataDir + "/sym";
+        QVERIFY(QFile::link(outside, symTarget));
+        QVERIFY(!resolveModelUnpackPath(dataDir.toStdString(), "sym", resolved, &err));
+        const QString symDir = td.path() + "/symdata";
+        QVERIFY(QFile::link(td.path(), symDir));
+        QVERIFY(!resolveModelUnpackPath(symDir.toStdString(), "0", resolved, &err));
+#endif
+
+        // RIFE and Video Depth packs declare usable licences and refuse unverified archives.
+        QCOMPARE(rifeModel().licence, std::string("MIT"));
+        QCOMPARE(videoDepthModel().licence, std::string("Apache-2.0"));
+        QVERIFY(modelLicenceUsable(rifeModel().licence));
+        QVERIFY(modelLicenceUsable(videoDepthModel().licence));
+
+        const QByteArray prevVd = qgetenv("MONTAGE_VIDEO_DEPTH_MODEL");
+        const QString fakeDir = td.path() + "/vd-tampered";
+        QVERIFY(QDir().mkpath(fakeDir));
+        qputenv("MONTAGE_VIDEO_DEPTH_MODEL", fakeDir.toUtf8());
+        err.clear();
+        QVERIFY(videoDepthFolder(&err).empty());
+        QVERIFY(err.find("not downloaded") != std::string::npos);
+        {
+            QFile bogus(fakeDir + "/" + QString::fromStdString(videoDepthModel().files[0].name));
+            QVERIFY(bogus.open(QIODevice::WriteOnly));
+            bogus.write("not a valid checkpoint");
+        }
+        err.clear();
+        QVERIFY(videoDepthFolder(&err).empty());
+        QVERIFY(err.find("checksum") != std::string::npos);
+        if (prevVd.isEmpty()) qunsetenv("MONTAGE_VIDEO_DEPTH_MODEL");
+        else qputenv("MONTAGE_VIDEO_DEPTH_MODEL", prevVd);
+    }
+
+    void recoverPictureSliceBounds() {
+        QVERIFY(validRecoverPictureSlice(0, 1024, 4096));
+        QVERIFY(validRecoverPictureSlice(3072, 1024, 4096));
+        QVERIFY(validRecoverPictureSlice(0, kMaxRecoverPictureBytes, kMaxRecoverPictureBytes));
+        // 64->32-bit truncation overflow (> INT_MAX) and oversized frames must be rejected.
+        const int64_t wrapSize = (int64_t(1) << 32) + 16;
+        QVERIFY(!validRecoverPictureSlice(0, wrapSize, wrapSize + 64));
+        QVERIFY(!validRecoverPictureSlice(0, kMaxRecoverPictureBytes + 1, kMaxRecoverPictureBytes + 1024));
+        // Zero/negative sizes, negative offsets, and out-of-bounds slices must be rejected.
+        QVERIFY(!validRecoverPictureSlice(0, 0, 1024));
+        QVERIFY(!validRecoverPictureSlice(0, -16, 1024));
+        QVERIFY(!validRecoverPictureSlice(-1, 16, 1024));
+        QVERIFY(!validRecoverPictureSlice(1000, 100, 1024));
+        QVERIFY(!validRecoverPictureSlice(2048, 1, 1024));
+        QVERIFY(!validRecoverPictureSlice(std::numeric_limits<int64_t>::max() - 8, 16, std::numeric_limits<int64_t>::max()));
+        QVERIFY(!validRecoverPictureSlice(0, 1, 0));
+        QVERIFY(!validRecoverPictureSlice(0, 1, -10));
+    }
 };
 
 QTEST_MAIN(TestMedia)
