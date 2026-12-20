@@ -293,6 +293,8 @@
 #include "core/Xlsx.h"
 #include "core/FilmCount.h"
 #include "render/Compositor.h"
+#include "render/GpuCompositor.h"
+#include "render/VideoDepthGpu.h"
 #include "render/Titles.h"
 #include "render/Exporter.h"
 #include "render/RenderFarm.h"
@@ -66944,6 +66946,89 @@ private slots:
         Param wall;
         QVERIFY2(followFocus(p, s, clip, lens, fs, wall, {}, &err), err.c_str());
         for (int i = 0; i < N; i += 7) QVERIFY2(wall.at(i) < 30, qPrintable(QString("%1: %2").arg(i).arg(wall.at(i))));
+    }
+
+    // The video depth network on the GPU, run on batches of frames with tiled kernels: a 40-frame analysis (a stand-in
+    // model with random weights) takes far fewer runs and dispatches a frame than each frame on its own, its
+    // convolutions and linear layers read far fewer values from the device's memory, and the depth is the same as each
+    // frame on its own with the plain kernels, and as ONNX Runtime's.
+    void gpuDepthBatched() {
+        std::string why;
+        if (!videoDepthAvailable()) QSKIP("This build has no ONNX Runtime");
+        if (!gpu::initialize(&why)) QSKIP(why.c_str());
+        if (!gpu::runsNets(&why)) QSKIP(why.c_str());
+        qInfo("on %s", gpu::deviceName().c_str());
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        QVERIFY2(makeVideoDepthStandIn(dir.path().toStdString(), 7, &why), why.c_str());
+        const auto onGpu = videoDepthGpu(dir.path().toStdString(), &why);
+        QVERIFY2(onGpu, why.c_str());
+        const auto onnx = videoDepthOnnx(dir.path().toStdString(), &why);
+        QVERIFY2(onnx, why.c_str());
+        const auto back = qScopeGuard([] {
+            setVideoDepthBatchForTesting(0);
+            setTiledVideoDepthForTesting(true);
+        });
+        // A bright disc moving across a gradient, 40 frames at 56 x 42 (4 x 3 patches).
+        const int N = 40;
+        auto frameAt = [](int i, Image& img) {
+            img = Image(56, 42);
+            for (int y = 0; y < 42; ++y)
+                for (int x = 0; x < 56; ++x) {
+                    const double dx = x - (10 + 0.9 * i), dy = y - 21;
+                    const float disc = dx * dx + dy * dy < 9 * 9 ? 0.6f : 0.0f, ground = 0.2f + 0.5f * float(y) / 42;
+                    float* p = img.at(x, y);
+                    p[0] = std::min(1.0f, ground + disc), p[1] = ground * 0.8f + disc * 0.5f, p[2] = 0.3f, p[3] = 1;
+                }
+            return true;
+        };
+        struct Run {
+            std::vector<std::vector<float>> depth;
+            float lo = 0, hi = 0;
+            double runs = 0, steps = 0, loads = 0;  // (a frame)
+        };
+        auto analyse = [&](VideoDepthStages& stages, int batch, bool tiled, Run& out) {
+            setVideoDepthBatchForTesting(batch);
+            setTiledVideoDepthForTesting(tiled);
+            out.depth.assign(N, {});
+            gpu::resetStats();
+            if (!estimateVideoDepth(stages, N, frameAt, [&](int i, const DepthMap& d) { return out.depth[size_t(i)] = d.values, true; }, out.lo,
+                                    out.hi, 42, {}, &why))
+                return false;
+            const gpu::Stats st = gpu::stats();
+            out.runs = double(st.netRuns) / N, out.steps = double(st.netSteps) / N, out.loads = st.netLoads / N;
+            return true;
+        };
+        Run single, batched, reference;
+        QVERIFY2(analyse(*onGpu, 1, false, single), why.c_str());
+        QVERIFY2(analyse(*onGpu, 0, true, batched), why.c_str());
+        QCOMPARE(videoDepthBatch(), 8);
+        QVERIFY2(analyse(*onnx, 0, true, reference), why.c_str());
+        qInfo("a frame: %.2f runs, %.0f steps, %.3g values read on its own; %.2f runs, %.0f steps, %.3g values read batched and tiled",
+              single.runs, single.steps, single.loads, batched.runs, batched.steps, batched.loads);
+        // (each frame encoded and decoded on its own: two runs a frame and a window's temporal pass)
+        QVERIFY2(single.runs >= 2, qPrintable(QString::number(single.runs)));
+        QVERIFY2(batched.runs * 4 <= single.runs, qPrintable(QString("%1 %2").arg(batched.runs).arg(single.runs)));
+        QVERIFY2(batched.steps * 4 <= single.steps, qPrintable(QString("%1 %2").arg(batched.steps).arg(single.steps)));
+        QVERIFY2(batched.loads * 4 <= single.loads, qPrintable(QString("%1 %2").arg(batched.loads).arg(single.loads)));
+        // The same depth: against each frame on its own, and ONNX Runtime's.
+        auto apart = [&](const Run& a, const Run& b, const char* what) {
+            const double range = std::max(1e-6f, b.hi - b.lo);
+            double worst = 0;
+            for (int i = 0; i < N; ++i) {
+                if (a.depth[size_t(i)].size() != b.depth[size_t(i)].size()) return QString("%1: frame %2's size").arg(what).arg(i);
+                for (size_t k = 0; k < a.depth[size_t(i)].size(); ++k)
+                    worst = std::max(worst, double(std::fabs(a.depth[size_t(i)][k] - b.depth[size_t(i)][k])));
+            }
+            qInfo("%s: %.3g of the range at worst", what, worst / range);
+            return worst <= 1e-3 * range ? QString() : QString("%1: %2 of the range").arg(what).arg(worst / range);
+        };
+        QString off = apart(batched, single, "batched against each frame on its own");
+        QVERIFY2(off.isEmpty(), qPrintable(off));
+        off = apart(batched, reference, "against ONNX Runtime");
+        QVERIFY2(off.isEmpty(), qPrintable(off));
+        // A frame's depth is not its neighbours': the disc moves from one to the next.
+        QVERIFY(batched.depth[0] != batched.depth[N - 1]);
     }
 
     // A stereo clip's two eyes, each analysed on its own, stretched over one range (nightly 20 Dec, GPU and export

@@ -5,6 +5,7 @@
 #include "VideoDepthGpu.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <map>
 #include <mutex>
@@ -22,6 +23,8 @@ using Values = std::shared_ptr<const std::vector<float>>;
 constexpr int kWindow = 32;
 constexpr int kChannels[4] = {48, 96, 192, 384};
 constexpr int kDim = 384, kHeads = 6, kFeatures = 64;
+
+std::atomic<bool> gTiled{true};  // (the tiled steps, gpunet.comp's 13 and 14, for the convolutions and linear layers)
 
 // A program built step by step. Working buffers are named from kWorking up until the program is finished (the constants'
 // count is known only then); one no step needs any more is used again for a later step's output of a size it holds.
@@ -362,13 +365,17 @@ private:
 
     // Steps: a convolution of n pictures (flags: 2 ReLU first, 4 ReLU after; no bias where it is null), and with
     // `kept` its output pinned (a run's output).
+    // (In tiles where they fit: a stride of 1 and a kernel up to 3 x 3.)
     static int conv(Builder& b, int in, int n, int cin, int h, int w, int cout, int k, int stride, int pad, const Values& weight,
                     const Values& bias, int flags, bool kept = false) {
         const int ho = (h + 2 * pad - k) / stride + 1, wo = (w + 2 * pad - k) / stride + 1;
         const size_t floats = size_t(n) * size_t(cout) * size_t(ho) * size_t(wo);
-        return b.step(0, floats, floats, in, b.constant(weight), bias ? b.constant(bias) : -1,
+        const int tx = (wo + 7) / 8, ty = (ho + 7) / 8;
+        const bool tiled = gTiled.load() && stride == 1 && k <= 3;
+        return b.step(tiled ? 14 : 0, tiled ? size_t(n) * size_t(cout) * size_t(tx) * size_t(ty) * 64 : floats, floats, in, b.constant(weight),
+                      bias ? b.constant(bias) : -1,
                       {whole(cin), whole(h), whole(w), whole(cout), whole(k), whole(stride), whole(pad), whole(flags | (bias ? 1 : 0)),
-                       whole(ho), whole(wo), 0, 0},
+                       whole(ho), whole(wo), whole(tx), whole(ty)},
                       kept);
     }
     static int convT(Builder& b, int in, int n, int cin, int h, int w, int cout, int k, const Values& weight, const Values& bias) {
@@ -378,8 +385,11 @@ private:
     static int linear(Builder& b, int in, size_t rows, int inner, int outer, const Values& weight, const Values& bias, int row0 = 0,
                       int bias0 = 0) {
         const size_t floats = rows * size_t(outer);
-        return b.step(3, floats, floats, in, b.constant(weight), bias ? b.constant(bias) : -1,
-                      {0, whole(inner), whole(outer), whole(bias ? 1 : 0), whole(row0), whole(bias0), 0, 0});
+        const size_t across = size_t(outer + 7) / 8, down = (rows + 7) / 8;
+        const bool tiled = gTiled.load();
+        return b.step(tiled ? 13 : 3, tiled ? across * down * 64 : floats, floats, in, b.constant(weight), bias ? b.constant(bias) : -1,
+                      {whole(int(rows)), whole(inner), whole(outer), whole(bias ? 1 : 0), whole(row0), whole(bias0), 0, 0,
+                       whole(int(across)), 0, 0, 0});
     }
     static int layerNorm(Builder& b, int in, size_t rows, int c, const Values& scale, const Values& shift, float epsilon) {
         return b.step(4, rows, rows * size_t(c), in, b.constant(scale), b.constant(shift), {0, whole(c), 0, 0, epsilon, 0, 0, 0});
@@ -490,6 +500,8 @@ private:
 };
 
 }  // namespace
+
+void setTiledVideoDepthForTesting(bool tiled) { gTiled = tiled; }
 
 std::shared_ptr<VideoDepthStages> videoDepthGpu(const std::string& folder, std::string* error) {
     if (!gpu::runsNets(error)) return nullptr;

@@ -35,6 +35,16 @@ bool videoDepthAvailable();  // built with ONNX Runtime
 bool estimateVideoDepth(int count, const std::function<bool(int, Image&)>& frameAt,
                         const std::function<bool(int, const DepthMap&)>& sink, float& lo, float& hi, int size = 518,
                         const std::function<bool(double)>& progress = {}, std::string* error = nullptr);
+class VideoDepthStages;
+// The same on `stages` (a stand-in model's, or one place's alone) in place of the model's.
+bool estimateVideoDepth(VideoDepthStages& stages, int count, const std::function<bool(int, Image&)>& frameAt,
+                        const std::function<bool(int, const DepthMap&)>& sink, float& lo, float& hi, int size = 518,
+                        const std::function<bool(double)>& progress = {}, std::string* error = nullptr);
+
+// How many frames the network's encoder and decoder take at once (8, fewer where the frames are large): each batch
+// one run of each, a dispatch a layer for them all. For tests, another (1: each frame on its own; 0: the default).
+int videoDepthBatch();
+void setVideoDepthBatchForTesting(int frames);
 
 // ---- The network's parts ----------------------------------------------------------------------------------------
 // The network in its three parts, as estimateVideoDepth runs them, for h x w patches (the picture's sides over 14):

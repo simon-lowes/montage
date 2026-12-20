@@ -294,6 +294,9 @@ struct Stats {
     long blurredLayers = 0, blurPlacements = 0;  // layers drawn with their transform's motion blur, and their placements
     long textureSteps = 0;                 // texture steps run (TextureStep: plug-ins drawing into the compositor's textures)
     long netRuns = 0, netSteps = 0;        // networks run (runNet) and their steps, since resetStats
+    // Values their convolutions and linear layers read from the device's memory, by each kernel's own reads (a plain
+    // step's every input and weight for every output; a tiled step's once a tile), since resetStats.
+    double netLoads = 0;
     // Splat layers sorted and blended on the GPU (Layer::splats), their splats, and the batches they took (one a
     // layer within the budget); and why the last splat clip was drawn on the CPU instead (countSplatsOnCpu).
     long splatLayers = 0, splatsDrawn = 0, splatBatches = 0;

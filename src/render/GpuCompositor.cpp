@@ -3158,8 +3158,22 @@ bool runNet(const NetProgram& program, const std::vector<std::pair<int, const fl
     const bool ok = d->serve([&] { return d->runNet(program, inputs, outputs, whyNot); });
     if (!ok && why) *why = whyNot.empty() ? "the graphics device failed running the network" : whyNot;
     if (ok) {
+        double loads = 0;
+        for (const NetStep& st : program.steps) {
+            auto w = [&](int k) {
+                int v;
+                std::memcpy(&v, &st.p[k], sizeof v);
+                return double(v);
+            };
+            const double threads = double(st.threads);
+            if (st.op == 0) loads += threads * w(4) * w(8) * w(8) * 2;  // (Cin k² inputs and weights an output)
+            else if (st.op == 3) loads += threads * w(5) * 2;           // (In inputs and weights an output)
+            else if (st.op == 13) loads += threads / 64 * std::ceil(w(5) / 16) * 256;  // (8 x 16 of each a tile, In / 16 times)
+            else if (st.op == 14) loads += threads / 64 * w(4) * ((w(8) + 7) * (w(8) + 7) + w(8) * w(8));  // (a tile's inputs and weights, Cin times)
+        }
         std::lock_guard statsLock(gStatsMutex);
         ++gStats.netRuns, gStats.netSteps += long(program.steps.size());
+        gStats.netLoads += loads;
     }
     return ok;
 }
