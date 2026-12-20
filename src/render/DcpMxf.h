@@ -790,6 +790,17 @@ public:
     // MGA (ST 2127-1): frame `index`'s samples (channels() interleaved, 24-bit) and its first S-ADM payload's XML (ST
     // 2127-10; "" when it has none). `stored`: the payload's bytes as the file holds them (compressed or not).
     bool mgaFrame(int64_t index, std::vector<int32_t>* pcm, std::string* sadm, std::string* error = nullptr, size_t* stored = nullptr) const;
+    // A whole track's S-ADM read frame by frame is held to at most 32 times what the file holds of it and 256 MB over:
+    // S-ADM as written packs to about a tenth, and each frame's own cap of 64 MB would otherwise let a small crafted file
+    // be inflated and read a thousand times over. Each frame read with mgaFrame is counted in (its `stored` bytes and
+    // the S-ADM's): false once the track is past it.
+    struct SadmBudget {
+        uint64_t stored = 0, read = 0;
+        bool take(size_t storedBytes, size_t readBytes) {
+            stored += storedBytes, read += readBytes;
+            return read <= (uint64_t(256) << 20) + 32 * stored;
+        }
+    };
     int sampleRate() const { return sampleRate_; }  // sound, IAB and MGA: the audio's
     // Timed text: the resources the descriptor lists (an Image document's PNGs), each found in its generic stream or not.
     struct Resource {

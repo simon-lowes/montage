@@ -3607,14 +3607,25 @@ std::vector<std::string> verifyImf(const std::string& folderPath, const std::fun
                             }
                         }
                     } else if (mga && inside) {
-                        // Every frame a frame's worth of sound (24-bit, 48 kHz) and an S-ADM frame Montage reads.
+                        // Every frame a frame's worth of sound (24-bit, 48 kHz) and an S-ADM frame Montage reads. (Compressed
+                        // S-ADM read while it comes to at most 32 times what the file holds, and 256 MB over, as an import
+                        // reads it: dcp::ImfTrackReader::SadmBudget.)
                         std::vector<int32_t> pcm;
                         std::string sadm;
+                        dcp::ImfTrackReader::SadmBudget budget;
                         for (int64_t k = 0; k < reader.frames(); ++k) {
                             const int64_t want = sampleAt(k + 1, {comp.rateNum, comp.rateDen}) - sampleAt(k, {comp.rateNum, comp.rateDen});
                             AdmScene scene;
-                            if (!reader.mgaFrame(k, &pcm, &sadm, &err) || reader.sampleRate() != 48000 ||
-                                int64_t(pcm.size()) != want * reader.channels() || !parseAdm(sadm, scene, {}, &err)) {
+                            size_t held = 0;
+                            if (!reader.mgaFrame(k, &pcm, &sadm, &err, &held)) {
+                                issue(QStringLiteral("%1 frame %2 is not a frame of sound with its S-ADM: %3").arg(name).arg(k).arg(QString::fromStdString(err)));
+                                break;
+                            }
+                            if (!budget.take(held, sadm.size())) {
+                                issue(QStringLiteral("%1's S-ADM unpacks to more than 32 times its size: it is not read past frame %2").arg(name).arg(k));
+                                break;
+                            }
+                            if (reader.sampleRate() != 48000 || int64_t(pcm.size()) != want * reader.channels() || !parseAdm(sadm, scene, {}, &err)) {
                                 issue(QStringLiteral("%1 frame %2 is not a frame of sound with its S-ADM: %3").arg(name).arg(k).arg(QString::fromStdString(err)));
                                 break;
                             }

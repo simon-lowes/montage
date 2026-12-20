@@ -109,15 +109,13 @@ bool immersiveTrackScene(const std::string& mxf, AdmScene& out, std::string* err
         if (!r.admXml(xml, error) || !parseAdm(xml, sc, tracks, error, warnings)) return false;
     } else if (info.kind == ImmersiveTrackInfo::Kind::Mga) {
         // Frame by frame, each frame's blocks after the last. (Compressed S-ADM read while it comes to at most 32 times
-        // what the file holds, and 256 MB over: S-ADM as written packs to about a tenth, and each frame's own cap of
-        // 64 MB would otherwise let a small crafted file be inflated and read a thousand times over.)
+        // what the file holds, and 256 MB over: dcp::ImfTrackReader::SadmBudget.)
         std::string sadm;
-        uint64_t stored = 0, read = 0;
+        dcp::ImfTrackReader::SadmBudget budget;
         for (int64_t k = 0; k < r.frames(); ++k) {
             size_t held = 0;
             if (!r.mgaFrame(k, nullptr, &sadm, error, &held)) return false;
-            stored += held, read += sadm.size();
-            if (read > (uint64_t(256) << 20) + 32 * stored) {
+            if (!budget.take(held, sadm.size())) {
                 if (error) *error = "The S-ADM in " + mxf + " unpacks to more than 32 times its size: it is not read";
                 return false;
             }

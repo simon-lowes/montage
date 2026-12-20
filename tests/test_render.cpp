@@ -44743,6 +44743,97 @@ private slots:
         }
     }
 
+    // Phase 26 #13: the IMF package check reads an MGA track's S-ADM as an import does, while it comes to at most 32
+    // times what the file holds and 256 MB over. Before, the check read every frame's S-ADM up to that frame's own
+    // 64 MB, so a track of a few megabytes of packed S-ADM put into a package was inflated and parsed for gigabytes.
+    void imfCheckSadmBounded() {
+        QTemporaryDir dir;
+        Project p = makeDefaultProject();
+        Sequence& s = *p.active();
+        s.width = 64, s.height = 36, s.fps = Rational{24, 1};
+        s.audioLayout = "5.1.4";
+        s.videoTracks[0].clips.push_back(colorClip(p, 0.5f, 0.5f, 0.5f, 0, 48));
+        {
+            // (a second of a tone on the first audio track)
+            const QString wav = dir.filePath(QStringLiteral("tone.wav"));
+            QFile f(wav);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            const int n = 48000;
+            QByteArray d;
+            auto u32 = [&](uint32_t v) { d.append(reinterpret_cast<const char*>(&v), 4); };
+            auto u16 = [&](uint16_t v) { d.append(reinterpret_cast<const char*>(&v), 2); };
+            d.append("RIFF");
+            u32(36 + n * 2);
+            d.append("WAVEfmt ");
+            u32(16), u16(1), u16(1), u32(48000), u32(96000), u16(2), u16(16);
+            d.append("data");
+            u32(n * 2);
+            for (int i = 0; i < n; ++i) u16(uint16_t(int16_t(std::lround(0.3 * 32767 * std::sin(2 * M_PI * 1000 * i / 48000.0)))));
+            f.write(d);
+            f.close();
+            MediaItem m;
+            m.id = p.newId();
+            QVERIFY(probeMedia(wav.toStdString(), m));
+            p.media.push_back(m);
+            Clip a = makeClip(p, m, TrackKind::Audio, s);
+            a.duration = 48;
+            s.audioTracks[0].clips.push_back(a);
+        }
+        std::string err;
+        ImfSettings im;
+        im.title = "Packed";
+        im.threads = 2;
+        im.sadm = true;
+        ImfResult ir;
+        QVERIFY2(exportImf(p, s, im, dir.path().toStdString(), &ir, {}, &err), err.c_str());
+        std::vector<std::string> issues = verifyImf(ir.folder);
+        QVERIFY2(issues.empty(), issues.empty() ? "" : issues.front().c_str());
+        const QDir imf(QString::fromStdString(ir.folder));
+        QString mga;
+        for (const QString& f : imf.entryList({"*.mxf"})) {
+            ImmersiveTrackInfo info;
+            if (immersiveTrackInfo(imf.filePath(f).toStdString(), info) && info.kind == ImmersiveTrackInfo::Kind::Mga) mga = imf.filePath(f);
+        }
+        QVERIFY(!mga.isEmpty());
+        // The track written again under its own id, each frame's S-ADM followed by 8 MB of comment (spaces), gzipped to
+        // a few kilobytes a frame: 48 frames of it would come to 384 MB.
+        dcp::Uuid asset{};
+        int channels = 0;
+        int64_t frames = 0;
+        {
+            dcp::ImfTrackReader r;
+            QVERIFY2(r.open(mga.toStdString(), &err), err.c_str());
+            asset = r.asset(), channels = r.channels(), frames = r.frames();
+        }
+        QCOMPARE(frames, int64_t(48));
+        AdmScene sc;
+        sc.title = "Packed", sc.rate = 48000, sc.channels = channels, sc.samples = 2000 * frames;
+        sc.objects.push_back({"Object 1", 0, {AdmBlock{0, sc.samples, AdmPoint{}, false}}});
+        const std::string padding = "<!--" + std::string(size_t(8) << 20, ' ') + "-->";
+        const std::vector<int32_t> pcm(size_t(2000) * size_t(channels), 0);
+        const std::string packed = (mga + ".packed").toStdString();
+        {
+            dcp::ImfMgaSadmWriter w;
+            w.compressSadm(true);
+            QVERIFY2(w.open(packed, asset, {24, 1}, channels, "en", "Packed", "1", "APR_1001", &err), err.c_str());
+            for (int64_t k = 0; k < frames; ++k)
+                QVERIFY2(w.write(pcm.data(), 2000, sadmFrame(sc, k + 1, k * 2000, 2000, "flow") + padding, &err), err.c_str());
+            QVERIFY2(w.close(&err), err.c_str());
+        }
+        QVERIFY(QFileInfo(QString::fromStdString(packed)).size() < 4 << 20);
+        QVERIFY(QFile::remove(mga) && QFile::rename(QString::fromStdString(packed), mga));
+        // The check stops reading it once it is past the bound, and says so (its hash no longer matching too).
+        QElapsedTimer took;
+        took.start();
+        issues = verifyImf(ir.folder);
+        const auto said = std::find_if(issues.begin(), issues.end(), [](const std::string& i) { return i.find("unpacks to more than 32 times its size") != std::string::npos; });
+        QVERIFY2(said != issues.end(), issues.empty() ? "no issues" : issues.front().c_str());
+        // (about 32 frames in: 256 MB of S-ADM read where the file held a few hundred kilobytes, not all 48)
+        const int at = QString::fromStdString(*said).section(QStringLiteral("past frame "), 1).toInt();
+        QVERIFY2(at >= 16 && at < 47, said->c_str());
+        qInfo("checked in %lld ms", took.elapsed());
+    }
+
     // The origin against connections that never finish a request: each let go after 10 s, and a full house makes room
     // for a player; a missing file that is not one the packager writes is answered at once.
     void liveOriginSlowRequests() {
