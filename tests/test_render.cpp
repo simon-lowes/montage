@@ -33979,6 +33979,49 @@ colorspaces:
         QCOMPARE(relay.loginsRefused.load(), 0);
     }
 
+    // Nightly 20 Dec: a Refresh whose answers are all lost, with only made-up 438s with no nonce coming back, is a lost
+    // asking, not the relay's refusal: the bridge says its answers could not be checked (never "refused (438)"), asks
+    // again at once rather than five seconds on, and keeps the address once answers come again.
+    void reviewRelayLostAskingIsNotRefused() {
+        using namespace montage::output;
+        using montage::reviewtest::FakeRelay;
+        // (the bridges' protocol clock ten times as fast: an address for two seconds, a Refresh every second)
+        RelayBridge::setTimeScaleForTests(10);
+        auto realTime = qScopeGuard([] { RelayBridge::setTimeScaleForTests(1); });
+        FakeRelay::Config config;
+        config.udp = true;
+        config.user = "reviewer";
+        config.password = "relay-password-20";
+        config.lifetime = 20;
+        const TurnLogin login{"reviewer", "relay-password-20"};
+        FakeRelay relay(config);
+        std::string why;
+        QVERIFY2(relay.start(&why), why.c_str());
+        RelayBridge bridge("127.0.0.1", uint16_t(relay.port()), login);
+        QCOMPARE(montage::reviewtest::allocateAt(bridge), std::string());
+        relay.madeUpChallenge = 438;
+        relay.madeUpNonce = false;
+        relay.madeUpEach = 1;
+        relay.loseKeptAnswers = true;
+        const int refreshesBefore = relay.refreshes;
+        QElapsedTimer run;
+        run.start();
+        while (run.elapsed() < 4000 && bridge.lastError().empty() && !bridge.ended()) QThread::msleep(5);
+        relay.loseKeptAnswers = false;
+        relay.madeUpChallenge = 0;
+        const std::string lost = bridge.lastError();
+        QVERIFY2(!lost.empty(), relay.told().constData());
+        QVERIFY2(lost.find("refused") == std::string::npos && lost.find("438") == std::string::npos, lost.c_str());
+        QVERIFY2(lost.find("could check") != std::string::npos, lost.c_str());
+        // Asked again at once: answered, the address kept and the error gone.
+        run.restart();
+        while (run.elapsed() < 3000 && !bridge.ended() && !bridge.lastError().empty()) QThread::msleep(5);
+        QVERIFY2(!bridge.ended(), bridge.lastError().c_str());
+        QVERIFY2(bridge.lastError().empty(), bridge.lastError().c_str());
+        QVERIFY(relay.refreshes > refreshesBefore);
+        QCOMPARE(QString::fromStdString(bridge.state()), QStringLiteral("Carrying over UDP"));
+    }
+
     // Nightly 4 Dec: more made-up challenges than the bridge tries at once do not end the address either. Twelve 438s
     // with nonces of their own come ahead of each of the relay's answers, and the relay's nonce is renewed twice. The
     // relay names its own nonce in answer to every sending and each made-up one is named once, so the relay's is
