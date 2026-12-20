@@ -586,6 +586,13 @@ Project storyProject(Id* still = nullptr, Id* song = nullptr) {
 }
 }  // namespace
 
+// The project as saved, with what undo does not take back left out: where each sequence's playhead is (undo leaves the
+// playhead where the editor is).
+static std::string savedForm(Project p, const QString& path) {
+    for (Sequence& s : p.sequences) s.playhead = 0;
+    return projectToJson(p, path.toStdString());
+}
+
 class TestApp : public QObject {
     Q_OBJECT
     QTemporaryDir dir_;
@@ -39716,6 +39723,208 @@ print("added " + ui["name"])
         QVERIFY(!state()->readOnly() && !state()->fromNewerMontage());
         QVERIFY(!projectFileIsNewer(copy.toStdString()));
         QVERIFY(state()->edit(QStringLiteral("Delete"), [first](Project& p, Sequence& q) { return edit::removeClips(p, q, {first}, false).ok; }));
+        state()->newProject();
+    }
+
+    void randomEditsUndoExactly() {
+        // A project with every kind of track and clip is edited at random, the same way for each seed: editor commands
+        // from the menus (on a random selection, playhead and target tracks), edits made straight through the edit
+        // operations with random clips, frames and amounts, drags (gestures) and slider moves merged into one step.
+        // After each command that changed the project, undo gives back exactly the project as it was before it (as saved,
+        // byte for byte) and redo exactly the project after it; now and then several steps are undone and redone in a row,
+        // each checked the same way, and the project is saved and read again, which changes nothing. Four seeds of 500
+        // commands each.
+        const QString path = dir_.filePath(QStringLiteral("every-kind.montage"));
+        QVERIFY(saveProject(testing::everyKindProject(MONTAGE_TEST_DATA_DIR), path.toStdString()));
+        // (commands that would ask something are answered No or Cancel: none of those used here should)
+        int dialogs = 0;
+        QTimer closer;
+        connect(&closer, &QTimer::timeout, this, [&dialogs] {
+            if (QWidget* w = QApplication::activeModalWidget()) {
+                ++dialogs;
+                if (auto* d = qobject_cast<QDialog*>(w)) d->reject();
+                else w->close();
+            }
+        });
+        closer.start(20);
+        const QStringList commands = {
+            "Edit/Cut", "Edit/Copy", "Edit/Paste", "Edit/Paste Insert", "Edit/Duplicate", "Edit/Delete (Lift)", "Edit/Ripple Delete",
+            "Edit/Delete Gaps", "Edit/Link", "Edit/Unlink", "Edit/Enable / Disable", "Clip/Add Edit", "Clip/Add Edit to All Tracks",
+            "Clip/Apply Default Transition", "Clip/Apply Default Audio Crossfade", "Clip/Apply Default Transitions to Selection",
+            "Clip/Add Frame Hold", "Extend Clip/By 1 Second", "Extend Clip/To the Playhead", "Clip/Swap with Previous Clip",
+            "Clip/Swap with Next Clip", "Clip/Join Through Edits", "Clip/Nudge Left", "Clip/Nudge Right", "Clip/New Title",
+            "Clip/New Colour Matte", "Clip/New Adjustment Layer", "Grade Versions/New Version", "Speed Ramp/Remove Ramp",
+            "Audio Channels/Split into Mono Clips", "Sequence/Add Video Track", "Sequence/Add Audio Track", "Sequence/Mark In",
+            "Sequence/Mark Out", "Sequence/Mark Clip", "Sequence/Clear In and Out", "Sequence/Lift", "Sequence/Extract",
+            "Sequence/Extend Edit", "Sequence/Ripple Trim Previous Edit to Playhead", "Sequence/Ripple Trim Next Edit to Playhead",
+            "Sequence/Add Marker", "Sequence/Add Chapter Marker", "Sequence/Add Ad Break Marker", "Sequence/Add Clip Marker",
+            "Sequence/Clear Marker at Playhead", "Sequence/Global Mute", "Sequence/Clear Solo", "Sequence/Select Next Clip",
+            "Sequence/Select Clip on Track Above", "Sequence/Select Clips After Playhead"};
+        std::vector<QAction*> actions;
+        for (const QString& id : commands) {
+            QAction* a = keymap::find(win_.get(), id);
+            QVERIFY2(a, qPrintable(id));
+            actions.push_back(a);
+        }
+        // Commands that are not edits: they set the marks (kept with the project, not undone).
+        const QSet<QString> marks = {"Sequence/Mark In", "Sequence/Mark Out", "Sequence/Mark Clip", "Sequence/Clear In and Out"};
+        const char* transitions[] = {"cross_dissolve", "dip_to_black", "wipe", "push", "crossfade"};
+        int commandsRun = 0, edits = 0, deep = 0, roundTrips = 0;
+        QMap<QString, int> changedBy;  // (what each kind of command changed, said at the end)
+        for (const quint32 seed : {1u, 2u, 3u, 4u}) {
+            QVERIFY(win_->openProject(path));
+            QRandomGenerator rng(seed);
+            auto pick = [&rng](int n) { return n <= 0 ? 0 : int(rng.bounded(quint32(n))); };
+            std::vector<std::string> undoable;  // the saved form before each step still to undo, oldest first
+            for (int step = 0; step < 500; ++step) {
+                if (step % 25 == 0) {
+                    // Saved and read again: the same project.
+                    const QString copy = dir_.filePath(QStringLiteral("every-kind-copy.montage"));
+                    QVERIFY(saveProject(state()->project(), copy.toStdString()));
+                    Project back;
+                    std::string why;
+                    QVERIFY2(loadProject(copy.toStdString(), back, &why), why.c_str());
+                    QVERIFY2(savedForm(back, copy) == savedForm(state()->project(), copy),
+                             qPrintable(QStringLiteral("seed %1 step %2: saving and reading again changed the project").arg(seed).arg(step)));
+                    ++roundTrips;
+                }
+                const Sequence& s = *state()->sequence();
+                std::vector<Id> clips;
+                std::vector<TrackRef> tracks = allTracks(s);
+                for (TrackRef r : tracks)
+                    for (const Clip& c : trackAt(s, r)->clips) clips.push_back(c.id);
+                const FrameTime length = std::max<FrameTime>(10, s.duration());
+                auto anyClip = [&] { return clips.empty() ? Id(0) : clips[size_t(pick(int(clips.size())))]; };
+                // A random selection, playhead and target tracks for the commands to work on.
+                std::vector<Id> chosen;
+                for (int k = pick(3); k > 0; --k)
+                    if (const Id c = anyClip()) chosen.push_back(c);
+                state()->setSelection(chosen);
+                state()->setPlayhead(pick(int(length + 10)));
+                state()->setTargetVideoTrack(pick(int(s.videoTracks.size())));
+                state()->setTargetAudioTrack(pick(int(s.audioTracks.size())));
+                const std::string before = savedForm(state()->project(), path);
+                const size_t stepsBefore = state()->history().undoCount();
+                QString what;
+                const int kind = pick(10);
+                if (kind < 4) {
+                    QAction* a = actions[size_t(pick(int(actions.size())))];
+                    what = keymap::idOf(a);
+                    if (a->isEnabled()) a->trigger();
+                } else if (kind < 8) {
+                    // An edit operation straight through the editor's state.
+                    const Id c = anyClip();
+                    const TrackRef t = tracks.empty() ? TrackRef{} : tracks[size_t(pick(int(tracks.size())))];
+                    const FrameTime at = pick(int(length)), d = FrameTime(pick(41)) - 20;
+                    const int op = pick(18);
+                    what = QStringLiteral("operation %1").arg(op);
+                    state()->apply(what, [&](Project& p, Sequence& q) -> edit::Result {
+                        switch (op) {
+                        case 0: return edit::razor(p, q, t, at);
+                        case 1: return edit::removeClips(p, q, {c}, pick(2));
+                        case 2: return edit::moveClips(p, q, chosen.empty() ? std::vector<Id>{c} : chosen, d, pick(3) - 1, pick(3) - 1, pick(2));
+                        case 3: return edit::trim(p, q, c, pick(2) ? edit::Edge::In : edit::Edge::Out, d, pick(2) ? edit::TrimMode::Ripple : edit::TrimMode::Normal);
+                        case 4: return edit::slip(p, q, c, d);
+                        case 5: return edit::slide(p, q, c, d);
+                        case 6: return edit::setSpeed(p, q, c, 0.5 + pick(7) * 0.25, pick(2), pick(4) == 0);
+                        case 7: return edit::addTransition(p, q, c, pick(2) ? edit::Edge::In : edit::Edge::Out, transitions[pick(5)], 4 + pick(12));
+                        case 8: return edit::insertGap(p, q, t, at, 1 + pick(10));
+                        case 9: return edit::closeGap(p, q, t, at);
+                        case 10: return edit::liftRange(p, q, at, at + 1 + pick(15), {t});
+                        case 11: return edit::extractRange(p, q, at, at + 1 + pick(15), {t});
+                        case 12: return edit::duplicateClips(p, q, {c}, at);
+                        case 13: return edit::addFrameHold(p, q, c, at);
+                        case 14: return edit::makeCompound(p, q, chosen.empty() ? std::vector<Id>{c} : chosen, "Nest");
+                        case 15: return edit::swapClip(p, q, c, pick(2));
+                        case 16: {
+                            for (const Track& tr : q.videoTracks)
+                                for (const Transition& x : tr.transitions) return edit::setTransitionDuration(q, x.id, 2 + pick(20));
+                            return edit::Result::fail("none");
+                        }
+                        default: {
+                            const Clip* cl = edit::clipById(q, c);
+                            const Clip* next = nullptr;
+                            if (cl)
+                                for (TrackRef r : allTracks(q))
+                                    for (const Clip& o : trackAt(q, r)->clips)
+                                        if (o.start == cl->end()) next = &o;
+                            return next ? edit::roll(p, q, c, next->id, d) : edit::Result::fail("no edit");
+                        }
+                        }
+                    });
+                } else if (kind == 8) {
+                    // A drag: a gesture updated a few times, then let go.
+                    const Id c = anyClip();
+                    what = QStringLiteral("drag");
+                    state()->beginGesture(QStringLiteral("Move"));
+                    for (int k = 1; k <= 3; ++k)
+                        state()->updateGesture([&](Project& p, Sequence& q) { edit::moveClips(p, q, {c}, k * 3 * (pick(2) ? 1 : -1), 0, 0); });
+                    state()->endGesture(true);
+                } else {
+                    // A slider moved: changes merged into one undo step.
+                    const Id c = anyClip();
+                    what = QStringLiteral("slider");
+                    for (int k = 0; k < 3; ++k)
+                        state()->edit(QStringLiteral("Opacity"), [&](Project&, Sequence& q) {
+                            Clip* cl = edit::clipById(q, c);
+                            if (!cl) return false;
+                            cl->motion.params["opacity"].value = 20 + pick(80);
+                            return true;
+                        }, QStringLiteral("opacity:%1").arg(c));
+                }
+                ++commandsRun;
+                const std::string after = savedForm(state()->project(), path);
+                const size_t stepsAfter = state()->history().undoCount();
+                if (after == before) continue;
+                ++changedBy[what];
+                if (marks.contains(what) && stepsAfter == stepsBefore) {
+                    // (the marks: no undo step, and nothing else changed)
+                    Project p = state()->project(), q;
+                    QVERIFY(projectFromJson(before, q));
+                    for (size_t i = 0; i < p.sequences.size() && i < q.sequences.size(); ++i)
+                        p.sequences[i].inPoint = q.sequences[i].inPoint, p.sequences[i].outPoint = q.sequences[i].outPoint;
+                    QVERIFY2(savedForm(p, path) == before, qPrintable(what));
+                    undoable.clear();  // (an undo now brings the marks back as they are, not as they were)
+                    continue;
+                }
+                QVERIFY2(stepsAfter == stepsBefore + 1 || (stepsAfter == stepsBefore && stepsBefore == 500),
+                         qPrintable(QStringLiteral("seed %1 step %2: %3 changed the project with %4 undo steps").arg(seed).arg(step).arg(what).arg(int(stepsAfter) - int(stepsBefore))));
+                ++edits;
+                state()->undo();
+                QVERIFY2(savedForm(state()->project(), path) == before,
+                         qPrintable(QStringLiteral("seed %1 step %2: undoing %3 did not give back the project before it").arg(seed).arg(step).arg(what)));
+                state()->redo();
+                QVERIFY2(savedForm(state()->project(), path) == after,
+                         qPrintable(QStringLiteral("seed %1 step %2: redoing %3 did not give back the project after it").arg(seed).arg(step).arg(what)));
+                undoable.push_back(before);
+                if (step % 50 == 49 && !undoable.empty()) {
+                    // Several steps undone in a row, each giving back the project before it, and redone again.
+                    std::vector<std::string> forward;
+                    const size_t n = std::min<size_t>(undoable.size(), 2 + size_t(pick(8)));
+                    for (size_t k = 0; k < n; ++k) {
+                        forward.push_back(savedForm(state()->project(), path));
+                        state()->undo();
+                        QVERIFY2(savedForm(state()->project(), path) == undoable[undoable.size() - 1 - k],
+                                 qPrintable(QStringLiteral("seed %1 step %2: undo %3 of %4 in a row").arg(seed).arg(step).arg(k + 1).arg(n)));
+                    }
+                    for (size_t k = 0; k < n; ++k) {
+                        state()->redo();
+                        QVERIFY2(savedForm(state()->project(), path) == forward[n - 1 - k],
+                                 qPrintable(QStringLiteral("seed %1 step %2: redo %3 of %4 in a row").arg(seed).arg(step).arg(k + 1).arg(n)));
+                    }
+                    ++deep;
+                }
+            }
+        }
+        closer.stop();
+        // Most commands changed something, and every kind of check was made.
+        QStringList never;
+        for (const QString& id : commands)
+            if (!changedBy.contains(id) && !marks.contains(id)) never << id;
+        qInfo("changed the project: %s; never: %s", qPrintable(QStringList(changedBy.keys()).join(QStringLiteral(", "))), qPrintable(never.join(QStringLiteral(", "))));
+        QVERIFY2(edits > 1000 && deep >= 20 && roundTrips == 80, qPrintable(QStringLiteral("%1 commands, %2 edits, %3 runs of undos, %4 round trips")
+                                                                             .arg(commandsRun).arg(edits).arg(deep).arg(roundTrips)));
+        QCOMPARE(dialogs, 0);
         state()->newProject();
     }
 };
