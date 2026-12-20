@@ -2,6 +2,7 @@
 
 #include <QDesktopServices>
 #include <QDir>
+#include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QHBoxLayout>
@@ -25,6 +26,7 @@
 #include "Settings.h"
 #include "core/Preferences.h"
 #include "render/BackgroundJobs.h"
+#include "render/FarmService.h"
 #include "render/FarmStore.h"
 
 namespace montage {
@@ -188,9 +190,28 @@ RenderQueuePanel::RenderQueuePanel(RenderQueue* queue, QWidget* parent) : QWidge
     });
     connect(send_, &QPushButton::clicked, this, [this] { sendToFarm(selectedJob()); });
     auto farmAction = [this](bool (*act)(const std::string&, const std::string&, std::string*)) {
+        const std::string id = selectedFarmJob(), farm = farm_.toStdString();
+        if (id.empty()) return;
+        // (A farm server is asked on a worker: one not answering would hold the window as long as its client waits.)
+        if (FarmStore::isServer(farm)) {
+            ++farmBusy_;
+            for (QPushButton* b : {farmCancel_, farmRetry_, farmRemove_}) b->setEnabled(false);
+            auto* asking = new QFutureWatcher<std::string>(this);
+            connect(asking, &QFutureWatcherBase::finished, this, [this, asking] {
+                --farmBusy_;
+                const std::string err = asking->result();
+                asking->deleteLater();
+                if (!err.empty()) farmWarning(QString::fromStdString(err));
+                refreshFarm();
+            });
+            asking->setFuture(QtConcurrent::run([act, farm, id] {
+                std::string err;
+                return act(farm, id, &err) ? std::string() : err.empty() ? std::string("The farm server could not be asked") : err;
+            }));
+            return;
+        }
         std::string err;
-        const std::string id = selectedFarmJob();
-        if (!id.empty() && !act(farm_.toStdString(), id, &err)) QMessageBox::warning(this, tr("Render Farm"), QString::fromStdString(err));
+        if (!act(farm, id, &err)) QMessageBox::warning(this, tr("Render Farm"), QString::fromStdString(err));
         refreshFarm();
     };
     connect(farmCancel_, &QPushButton::clicked, this, [farmAction] { farmAction(&cancelFarmJob); });
@@ -210,12 +231,39 @@ RenderQueuePanel::RenderQueuePanel(RenderQueue* queue, QWidget* parent) : QWidge
     connect(list_, &QTreeWidget::itemSelectionChanged, this, &RenderQueuePanel::refresh);
     connect(queue_, &RenderQueue::changed, this, &RenderQueuePanel::refresh);
     refresh();
-    setFarmFolder(appSettings().value(QStringLiteral("renderFarm/folder")).toString());
+    // (A farm server's address kept with its key by an earlier version: the key moved into its own file.)
+    QString kept = appSettings().value(QStringLiteral("renderFarm/folder")).toString();
+    if (FarmStore::isServer(kept.toStdString())) {
+        QUrl url(kept);
+        if (!url.userInfo().isEmpty()) {
+            setFarmFolder(kept);
+            return;
+        }
+        QFile f(farmServerKeyFile());
+        const QByteArray key = f.open(QIODevice::ReadOnly) ? f.read(4096).trimmed() : QByteArray();
+        if (!key.isEmpty()) url.setUserInfo(QString::fromLatin1(key)), kept = url.toString();
+    }
+    setFarmFolder(kept);
+}
+
+QString RenderQueuePanel::farmServerKeyFile() {
+    return QFileInfo(appSettings().fileName()).dir().filePath(QStringLiteral("render-farm-server.key"));
 }
 
 void RenderQueuePanel::setFarmFolder(const QString& folder) {
     farm_ = folder;
-    appSettings().setValue(QStringLiteral("renderFarm/folder"), folder);
+    // (A farm server's key kept apart from the settings, which other users of the computer may be able to read: in a
+    // file only this user may read, made so from the start.)
+    if (FarmStore::isServer(folder.toStdString())) {
+        const QString key = QUrl(folder).userInfo();
+        QFile kept(farmServerKeyFile());
+        const bool same = kept.open(QIODevice::ReadOnly) && kept.read(4096).trimmed() == key.toLatin1();
+        if (!key.isEmpty() && !same && !writePrivateFile(farmServerKeyFile().toStdString(), key.toLatin1() + '\n', true, true))
+            farmWarning(tr("The farm server's key could not be kept for next time: %1").arg(QDir::toNativeSeparators(farmServerKeyFile())));
+        appSettings().setValue(QStringLiteral("renderFarm/folder"), QString::fromStdString(FarmStore::shown(folder.toStdString())));
+    } else {
+        appSettings().setValue(QStringLiteral("renderFarm/folder"), folder);
+    }
     // (A farm server's key is never shown.)
     const bool server = FarmStore::isServer(folder.toStdString());
     farmLabel_->setText(folder.isEmpty() ? tr("No render farm folder")
@@ -324,7 +372,33 @@ void RenderQueuePanel::refreshTasks() {
 
 bool RenderQueuePanel::sendToFarm(int id) {
     const RenderQueue::Job* j = queue_->job(id);
-    if (!j || farm_.isEmpty() || j->status == RenderQueue::Status::Rendering) return false;
+    if (!j || farm_.isEmpty() || j->status == RenderQueue::Status::Rendering || sending_.contains(id)) return false;
+    if (FarmStore::isServer(farm_.toStdString())) {
+        // (On a worker: a server not answering would hold the window as long as its client waits.)
+        sending_.insert(id);
+        refresh();
+        const std::string farm = farm_.toStdString(), name = j->name.toStdString();
+        const std::shared_ptr<const Project> project = j->project;
+        const Id sequence = j->sequence;
+        const ExportSettings settings = j->settings;
+        const int stems = j->stems, segments = segments_->value();
+        auto* sending = new QFutureWatcher<std::string>(this);
+        connect(sending, &QFutureWatcherBase::finished, this, [this, sending, id] {
+            sending_.remove(id);
+            const std::string err = sending->result();
+            sending->deleteLater();
+            if (!err.empty()) farmWarning(tr("Not sent to the render farm: %1").arg(QString::fromStdString(err)));
+            else if (const RenderQueue::Job* k = queue_->job(id); k && k->status != RenderQueue::Status::Rendering) queue_->remove(id);
+            refresh();
+            refreshFarm();
+        });
+        sending->setFuture(QtConcurrent::run([=] {
+            std::string err;
+            if (submitFarmJob(farm, name, *project, sequence, settings, stems, nullptr, &err, segments)) return std::string();
+            return err.empty() ? std::string("The farm server could not be reached") : err;
+        }));
+        return true;
+    }
     std::string err;
     if (!submitFarmJob(farm_.toStdString(), j->name.toStdString(), *j->project, j->sequence, j->settings, j->stems, nullptr, &err, segments_->value())) {
         QMessageBox::warning(this, tr("Render Farm"), tr("Not sent to the render farm: %1").arg(QString::fromStdString(err)));
@@ -333,6 +407,13 @@ bool RenderQueuePanel::sendToFarm(int id) {
     queue_->remove(id);
     refreshFarm();
     return true;
+}
+
+void RenderQueuePanel::farmWarning(const QString& text) {
+    auto* box = new QMessageBox(QMessageBox::Warning, tr("Render Farm"), text, QMessageBox::Ok, this);
+    box->setObjectName(QStringLiteral("farmWarning"));
+    box->setAttribute(Qt::WA_DeleteOnClose);
+    box->open();
 }
 
 std::string RenderQueuePanel::selectedFarmJob() const {
@@ -423,9 +504,9 @@ void RenderQueuePanel::showFarm(const FarmView& view) {
     const int alive = int(answering.size());
     nodes_->setText(farm_.isEmpty() ? QString() : alive ? tr("%n node(s)", nullptr, alive) : tr("No nodes running"));
     nodes_->setToolTip(nodes.join('\n'));
-    farmCancel_->setEnabled(sel && (sel->state == FarmState::Waiting || (sel->state == FarmState::Rendering && !sel->cancelRequested)));
-    farmRetry_->setEnabled(sel && (sel->state == FarmState::Failed || sel->state == FarmState::Cancelled || sel->state == FarmState::Done));
-    farmRemove_->setEnabled(sel && sel->state != FarmState::Rendering);
+    farmCancel_->setEnabled(!farmBusy_ && sel && (sel->state == FarmState::Waiting || (sel->state == FarmState::Rendering && !sel->cancelRequested)));
+    farmRetry_->setEnabled(!farmBusy_ && sel && (sel->state == FarmState::Failed || sel->state == FarmState::Cancelled || sel->state == FarmState::Done));
+    farmRemove_->setEnabled(!farmBusy_ && sel && sel->state != FarmState::Rendering);
 }
 
 int RenderQueuePanel::selectedJob() const {
@@ -478,7 +559,8 @@ void RenderQueuePanel::refresh() {
                                sel->status == RenderQueue::Status::Done));
     clear_->setEnabled(std::any_of(jobs.begin(), jobs.end(), [](const auto& j) { return j.status == RenderQueue::Status::Done; }));
     reveal_->setEnabled(sel != nullptr);
-    send_->setEnabled(sel && !farm_.isEmpty() && sel->status != RenderQueue::Status::Rendering && sel->status != RenderQueue::Status::Done);
+    send_->setEnabled(sel && !farm_.isEmpty() && sel->status != RenderQueue::Status::Rendering && sel->status != RenderQueue::Status::Done &&
+                      !sending_.contains(sel->id));
 }
 
 }  // namespace montage

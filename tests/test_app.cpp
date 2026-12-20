@@ -33555,6 +33555,100 @@ print("added " + ui["name"])
         QTRY_COMPARE_WITH_TIMEOUT(list->topLevelItemCount(), 0, 10000);
     }
 
+    // Nightly 20 Dec: with the farm server down, the Render Queue's farm actions and Send to Farm are asked on a worker:
+    // the window goes on at once (each held it for as long as a client waits for the server), and what failed is said
+    // when it has. The server's key is kept out of the settings, in a file beside them only this user may read.
+    void renderFarmServerDownInTheQueue() {
+        state()->newProject();
+        auto* panel = win_->findChild<RenderQueuePanel*>();
+        QVERIFY(panel);
+        FarmServerOptions so;
+        so.database = dir_.filePath("farm-down/farm.db").toStdString();
+        so.port = 0;
+        so.watch = false;
+        FarmServerThread server;
+        std::string err;
+        QVERIFY2(server.start(so, &err), err.c_str());
+        const QString farm = QString::fromStdString(server.url());
+        struct Restore {
+            RenderQueuePanel* panel;
+            QString was;
+            int patience = farmServerPatience();
+            ~Restore() {
+                setFarmServerPatience(patience);
+                panel->setFarmFolder(was);
+                for (QMessageBox* box : panel->findChildren<QMessageBox*>("farmWarning")) box->close();
+            }
+        } restore{panel, panel->farmFolder()};
+        // (a box that would hold the test, closed as it opens)
+        QTimer closer;
+        QObject::connect(&closer, &QTimer::timeout, [] {
+            if (QWidget* w = QApplication::activeModalWidget()) w->close();
+        });
+        closer.start(100);
+        panel->setFarmFolder(farm);
+        QCOMPARE(appSettings().value("renderFarm/folder").toString(), QString::fromStdString(FarmStore::shown(server.url())));
+        {
+            QFile key(RenderQueuePanel::farmServerKeyFile());
+            QVERIFY(key.open(QIODevice::ReadOnly));
+            QCOMPARE(key.readAll().trimmed(), QByteArray::fromStdString(server.key()));
+#ifdef Q_OS_UNIX
+            QVERIFY(!(key.permissions() & (QFileDevice::ReadGroup | QFileDevice::ReadOther)));
+#endif
+        }
+        // Found again with its key by the next session's queue; one kept with its key by an earlier version moves it out.
+        {
+            RenderQueue other;
+            RenderQueuePanel again(&other);
+            QCOMPARE(again.farmFolder(), farm);
+        }
+        QVERIFY(QFile::remove(RenderQueuePanel::farmServerKeyFile()));
+        appSettings().setValue("renderFarm/folder", farm);
+        {
+            RenderQueue other;
+            RenderQueuePanel again(&other);
+            QCOMPARE(again.farmFolder(), farm);
+            QVERIFY(!appSettings().value("renderFarm/folder").toString().contains(QString::fromStdString(server.key())));
+            QVERIFY(QFileInfo::exists(RenderQueuePanel::farmServerKeyFile()));
+        }
+        // A job there; then the server gone.
+        Project p = makeDefaultProject();
+        p.active()->width = 320;
+        p.active()->height = 180;
+        edit::overwrite(p, *p.active(), {TrackKind::Video, 0}, makeGeneratorClip(p, "color", 25));
+        ExportSettings st;
+        st.path = dir_.filePath("farm-out/down.mp4").toStdString();
+        st.audioCodec = "none";
+        RenderQueue* queue = win_->renderQueue();
+        QVERIFY(panel->sendToFarm(queue->add("Before", "H.264", p, p.active()->id, st)));
+        auto* list = panel->findChild<QTreeWidget*>("farmJobs");
+        QTRY_COMPARE_WITH_TIMEOUT(list->topLevelItemCount(), 1, 10000);
+        list->setCurrentItem(list->topLevelItem(0));
+        list->topLevelItem(0)->setSelected(true);
+        auto* cancel = panel->findChild<QPushButton*>("farmCancel");
+        QTRY_VERIFY_WITH_TIMEOUT(cancel->isEnabled(), 10000);
+        server.stop();
+        setFarmServerPatience(3000);
+        QElapsedTimer t;
+        t.start();
+        cancel->click();
+        QVERIFY2(t.elapsed() < 1500, qPrintable(QString::number(t.elapsed())));
+        QVERIFY(!cancel->isEnabled());  // (until it is answered)
+        const int after = queue->add("After", "H.264", p, p.active()->id, st);
+        t.restart();
+        QVERIFY(panel->sendToFarm(after));
+        QVERIFY2(t.elapsed() < 1500, qPrintable(QString::number(t.elapsed())));
+        QVERIFY(!panel->sendToFarm(after));  // (on its way already)
+        auto said = [&] {
+            QStringList all;
+            for (QMessageBox* box : panel->findChildren<QMessageBox*>("farmWarning")) all << box->text();
+            return all.join('\n');
+        };
+        QTRY_VERIFY_WITH_TIMEOUT(said().contains("Not sent to the render farm"), 30000);
+        QVERIFY(queue->job(after));  // (still on the queue: the server never had it)
+        queue->remove(after);
+    }
+
     void renderNodeAsAService() {
         // ---- The service a node is installed as: the same command and options, started again whenever it stops, a farm
         // server's key kept out of its command (Linux, macOS).
