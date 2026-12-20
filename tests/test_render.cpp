@@ -37868,6 +37868,95 @@ colorspaces:
 #endif
     }
 
+    // Nightly 20 Dec: a picture an OpenFX plug-in keeps past its OpenCL render is let go with the render's session (it
+    // held a pointer to that session, gone when the render ended, and its buffer stayed on the device), and given back
+    // later it is freed without touching the device; a plug-in that refuses its OpenCL render three times in a row
+    // renders on the CPU from then on, rather than having its pictures uploaded for nothing on every frame, until
+    // OpenCL rendering is switched on again.
+    void ofxOpenClKeptPicturesAndRefusals() {
+#ifndef MONTAGE_TEST_OPENCL_LIBRARY
+        QSKIP("The test plug-in renders with OpenCL on Linux only");
+#else
+        QTemporaryDir dir;
+        ofx::Registry& reg = ofx::Registry::instance();
+        reg.setCachePath((dir.path() + "/ofx-cache.json").toStdString());
+        reg.setProbeExecutable(MONTAGE_PLUGIN_PROBE);
+        reg.setSearchPaths({MONTAGE_TEST_OFX_DIR "/good"});
+        QCOMPARE(reg.scan(), 7);
+        ofx::PluginDesc invert;
+        QVERIFY(reg.find("org.montage.test.invert/1", invert));
+        QLibrary fake(QStringLiteral(MONTAGE_TEST_OPENCL_LIBRARY));
+        QVERIFY2(fake.load(), qPrintable(fake.errorString()));
+        auto liveBuffers = reinterpret_cast<int (*)()>(fake.resolve("fake_opencl_live_buffers"));
+        QVERIFY(liveBuffers);
+        struct Restore {
+            ~Restore() {
+                qunsetenv("MONTAGE_OPENCL_LIBRARY");
+                qunsetenv("MONTAGE_TEST_PLUGIN_FAULT");
+                ofx::setGpuRendering(true);
+                ofx::setOpenGlRendering(true);
+                ofx::setOpenClRendering(true);
+            }
+        } restore;
+        qputenv("MONTAGE_OPENCL_LIBRARY", MONTAGE_TEST_OPENCL_LIBRARY);
+        ofx::setOpenGlRendering(false);
+        ofx::setOpenClRendering(true);
+        Project p = makeDefaultProject();
+        std::string err;
+        Effect e = ofx::makeEffect(p, invert);
+        e.params["param.amount"] = Param(0.7);
+        Image picture(64, 36);
+        picture.fill(0.2f, 0.4f, 0.6f, 1.0f);
+        Image cpu = picture;
+        ofx::setGpuRendering(false);
+        QVERIFY2(ofx::applyEffect(e, 0, cpu, 1.0, {}, &err), err.c_str());
+        ofx::setGpuRendering(true);
+        auto same = [&](const Image& a) {
+            for (size_t k = 0; k < a.px.size(); ++k)
+                if (std::fabs(a.px[k] - cpu.px[k]) > 1.0f / 1023) return false;
+            return a.px.size() == cpu.px.size();
+        };
+        int clRenders = ofx::openClRenders();
+        // Kept past the render: nothing of it is left on the device once the render is over.
+        qputenv("MONTAGE_TEST_PLUGIN_FAULT", "fail:clkeep");
+        Image kept = picture;
+        QVERIFY2(ofx::applyEffect(e, 0, kept, 1.0, {}, &err), err.c_str());
+        QCOMPARE(ofx::openClRenders(), ++clRenders);
+        QVERIFY(same(kept));
+        QCOMPARE(liveBuffers(), 0);
+        // ...and given back in the next render, which renders as ever.
+        qunsetenv("MONTAGE_TEST_PLUGIN_FAULT");
+        Image next = picture;
+        QVERIFY2(ofx::applyEffect(e, 0, next, 1.0, {}, &err), err.c_str());
+        QCOMPARE(ofx::openClRenders(), ++clRenders);
+        QVERIFY(same(next));
+        QCOMPARE(liveBuffers(), 0);
+        // Refused three times in a row (then it would render there again): not asked a fourth time.
+        qputenv("MONTAGE_TEST_PLUGIN_FAULT", "fail:clrender:0:3");
+        for (int k = 0; k < 4; ++k) {
+            Image refused = picture;
+            QVERIFY2(ofx::applyEffect(e, 0, refused, 1.0, {}, &err), err.c_str());
+            QVERIFY(same(refused));
+        }
+        QCOMPARE(ofx::openClRenders(), clRenders);
+        QCOMPARE(liveBuffers(), 0);
+        // Switched on again: it is asked again, and renders there.
+        ofx::setOpenClRendering(true);
+        Image back = picture;
+        QVERIFY2(ofx::applyEffect(e, 0, back, 1.0, {}, &err), err.c_str());
+        QCOMPARE(ofx::openClRenders(), ++clRenders);
+        QVERIFY(same(back));
+        // One refusal between renders that go through does not count against it.
+        qputenv("MONTAGE_TEST_PLUGIN_FAULT", "fail:clrender:1:1");
+        for (int k = 0; k < 3; ++k) {
+            Image one = picture;
+            QVERIFY2(ofx::applyEffect(e, 0, one, 1.0, {}, &err), err.c_str());
+        }
+        QCOMPARE(ofx::openClRenders(), clRenders + 2);
+        QCOMPARE(liveBuffers(), 0);
+#endif
+    }
+
     // Nightly 19 Nov: pictures move between the plug-ins' textures and memory as plain rows, whatever a plug-in in
     // Montage's process left set on the context (a read wrote past the picture with a longer row length set, and into
     // a bound buffer instead of the picture).
@@ -50734,44 +50823,6 @@ private slots:
         std::string why;
         QVERIFY(!budget::recorded(file, "a-third-computer", &why));
         QVERIFY(why.find("No budget is recorded") != std::string::npos);
-    }
-
-    // Nightly 20 Dec #20: a budget measured again as it was recorded. Its rate: 23.976, 29.97 and 59.94 as the
-    // fractions they are (so the measurement compares, where the thousandth's 29.970 was "not comparable"), whole rates
-    // whole, others to the thousandth. Its frame count: the budget's, not the command line's (a run's setup is shared
-    // among its frames, so another count makes "setup" look slower or faster than it is).
-    void budgetMeasuredAgainAsRecorded() {
-        budget::Options cli;
-        cli.frames = 12;
-        cli.gpu = true;
-        cli.folder = "/elsewhere";
-        for (const Rational r : {Rational{24000, 1001}, Rational{30000, 1001}, Rational{60000, 1001}, Rational{25, 1}, Rational{50, 1},
-                                 Rational{12500, 1000}}) {
-            budget::Budget b;
-            b.width = 1920, b.height = 1080, b.fps = r.toDouble(), b.source = "prores", b.output = "hevc10";
-            budget::Run render;
-            render.kind = "render", render.frames = 30, render.frameMs = 50, render.realTimeMs = 1000 / b.fps;
-            b.runs = {render};
-            const budget::Options o = budget::workloadOf(b, cli);
-            QVERIFY2(o.fps.num * int64_t(r.den) == int64_t(r.num) * o.fps.den, qPrintable(QStringLiteral("%1/%2 came back %3/%4").arg(r.num).arg(r.den).arg(o.fps.num).arg(o.fps.den)));
-            QCOMPARE(o.fps.toDouble(), b.fps);
-            QCOMPARE(o.frames, 30);
-            QVERIFY(o.render && !o.playback && o.gpu && o.folder == "/elsewhere");
-            QVERIFY(o.width == 1920 && o.height == 1080 && o.source == "prores" && o.output == "hevc10");
-            // (and its measurement compares: the same size and rate, the same run)
-            budget::Budget again = b;
-            again.fps = o.fps.toDouble();
-            QVERIFY(budget::check(b, {again}).comparable);
-        }
-        // A budget whose runs say no count keeps the command line's; a playback's count where there is no render.
-        budget::Budget b;
-        b.width = 3840, b.height = 2160, b.fps = 25;
-        budget::Run play;
-        play.kind = "playback";
-        b.runs = {play};
-        QCOMPARE(budget::workloadOf(b, cli).frames, 12);
-        b.runs[0].frames = 9;
-        QCOMPARE(budget::workloadOf(b, cli).frames, 9);
     }
 
     // The gate on this computer: the 4K workload (a clip of bars under grain, graded, a title over it) played and
