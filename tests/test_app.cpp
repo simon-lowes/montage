@@ -93,6 +93,8 @@
 #include "Language.h"
 #include "SimpleAnalysis.h"
 #include "GettingStarted.h"
+#include "HelpManual.h"
+#include "BuildInfo.h"
 #include "StarterPackMenu.h"
 #include "media/InterfaceDrafts.h"
 #include "RemoteReviewPanel.h"
@@ -22648,6 +22650,161 @@ const auto seq = [this] { return state()->sequence(); };
 
     // Help › Getting started: the page built in is docs/getting-started.md as it is in the source, every link on it
     // goes somewhere (its own sections, followed in place), and the README's Simple mode section's links resolve.
+    void helpOpensAtThePanelsPage() {
+        // The manual is built in: its pages in order, then the release notes and the known issues.
+        const std::vector<ManualPage>& pages = manualPages();
+        QVERIFY(pages.size() >= 8);
+        QCOMPARE(pages.front().title, QStringLiteral("Welcome to Montage"));
+        QCOMPARE(pages[pages.size() - 2].name, QStringLiteral("release-notes"));
+        QCOMPARE(pages.back().name, QStringLiteral("known-issues"));
+        for (const ManualPage& p : pages) {
+            QVERIFY2(!p.markdown.isEmpty(), qPrintable(p.name));
+            QVERIFY2(!p.markdown.contains("<!--"), qPrintable(p.name));  // (the panel comments taken out)
+            QFile f(QStringLiteral(MONTAGE_SOURCE_DIR "/docs/%1%2.md")
+                        .arg(p.name.contains(QRegularExpression("^\\d")) ? QStringLiteral("manual/") : QString(), p.name));
+            QVERIFY2(f.open(QIODevice::ReadOnly), qPrintable(f.fileName()));  // (the files in docs, each of them)
+        }
+        QVERIFY(QDir(MONTAGE_SOURCE_DIR "/docs/manual").entryList({"*.md"}, QDir::Files).size() == int(pages.size()) - 2);
+        // Every panel has its section: each dock of the window, the timeline, and a script's own panel (the console's).
+        QStringList panels{QStringLiteral("timeline")};
+        for (QDockWidget* d : win_->findChildren<QDockWidget*>()) panels << panelOf(d->widget() ? d->widget() : d);
+        QVERIFY(panels.size() > 30);
+        for (const QString& panel : panels) {
+            QString page, heading;
+            QVERIFY2(manualSectionFor(panel, &page, &heading), qPrintable(panel));
+            QVERIFY2(!heading.isEmpty(), qPrintable(panel));
+        }
+        QCOMPARE(panelOf(win_->findChild<TimelineWidget*>()), QStringLiteral("timeline"));
+        QCOMPARE(panelOf(win_.get()), QString());
+        QVERIFY(!manualSectionFor(QStringLiteral("noSuchPanel"), nullptr, nullptr));
+
+        // Opened from a panel: at the page and heading of its section, for every panel.
+        HelpManual* manual = nullptr;
+        for (QDockWidget* d : win_->findChildren<QDockWidget*>()) {
+            QWidget* inside = d->widget() ? d->widget() : d;
+            manual = HelpManual::openFor(win_.get(), inside);
+            QString page, heading;
+            QVERIFY(manualSectionFor(panelOf(inside), &page, &heading));
+            QCOMPARE(manual->currentPage(), page);
+            QCOMPARE(manual->currentHeading(), heading);
+        }
+        QCOMPARE(win_->findChildren<HelpManual*>().size(), 1);  // (one, shown again)
+        QVERIFY(manual->isVisible());
+        // Help › Manual for This Panel: the panel the keyboard is in (a shown panel's), else the first page.
+        QWidget* focused = nullptr;
+        QString focusedPanel;
+        for (QDockWidget* d : win_->findChildren<QDockWidget*>()) {
+            if (!d->isVisible() || focused) continue;
+            for (QWidget* w : d->findChildren<QWidget*>())
+                if (w->isVisible() && w->isEnabled() && (w->focusPolicy() & Qt::TabFocus)) {
+                    focused = w;
+                    focusedPanel = d->objectName();
+                    break;
+                }
+        }
+        QVERIFY(focused);
+        win_->activateWindow();
+        QTRY_VERIFY(QApplication::activeWindow() == win_.get());
+        focused->setFocus();
+        QTRY_VERIFY(QApplication::focusWidget() == focused);
+        manual->showPage(pages.front().name);
+        auto* forPanel = win_->findChild<QAction*>("manualForPanel");
+        QVERIFY(forPanel);
+        QCOMPARE(forPanel->shortcut(), QKeySequence(Qt::SHIFT | Qt::Key_F1));
+        forPanel->trigger();
+        {
+            QString page, heading;
+            QVERIFY(manualSectionFor(focusedPanel, &page, &heading));
+            QCOMPARE(manual->currentPage(), page);
+            QCOMPARE(manual->currentHeading(), heading);
+        }
+        QVERIFY(manual->view()->textCursor().block().blockFormat().headingLevel() > 0);  // (at the section's heading)
+        QCOMPARE(manual->pageList()->currentItem()->data(Qt::UserRole).toString(), manual->currentPage());
+        HelpManual::openFor(win_.get(), nullptr);
+        QCOMPARE(manual->currentPage(), pages.front().name);
+        QVERIFY(manual->showPanel("timeline"));
+        QCOMPARE(manual->currentHeading(), QStringLiteral("The timeline"));
+
+        // Searched: only the pages with every word are listed, the words are marked, and Enter goes on to the next.
+        const int found = manual->search(QStringLiteral("loudness"));
+        QVERIFY(found >= 2);
+        int listed = 0;
+        for (int i = 0; i < manual->pageList()->count(); ++i) listed += !manual->pageList()->item(i)->isHidden();
+        QCOMPARE(listed, found);
+        QVERIFY(manual->marked() > 0);
+        QVERIFY(manual->view()->textCursor().selectedText().compare("loudness", Qt::CaseInsensitive) == 0);
+        const QString first = manual->currentPage();
+        bool moved = false;
+        for (int i = 0; i < 50 && !moved; ++i) {
+            QVERIFY(manual->findNext());
+            moved = manual->currentPage() != first;
+        }
+        QVERIFY(moved);
+        QVERIFY(manual->view()->textCursor().selectedText().compare("loudness", Qt::CaseInsensitive) == 0);
+        QCOMPARE(manual->search(QStringLiteral("loudness zzzznothing")), 0);
+        QCOMPARE(manual->findChild<QLabel*>("manualFound")->text(), QStringLiteral("Nothing found"));
+        QCOMPARE(manual->search(QString()), int(pages.size()));
+        QCOMPARE(manual->marked(), 0);
+
+        // The release notes and the known issues, from Help.
+        win_->findChild<QAction*>("showReleaseNotes")->trigger();
+        QCOMPARE(manual->currentPage(), QStringLiteral("release-notes"));
+        QVERIFY(manual->view()->toPlainText().contains(QStringLiteral("Montage %1 beta").arg(MONTAGE_VERSION)));
+        win_->findChild<QAction*>("showKnownIssues")->trigger();
+        QCOMPARE(manual->currentPage(), QStringLiteral("known-issues"));
+        // The known issues are every phase's Not done in PROGRESS.md, as scripts/known-issues.py makes the page now.
+        const QString known = pages.back().markdown;
+        {
+            QFile f(MONTAGE_SOURCE_DIR "/docs/known-issues.md");
+            QVERIFY(f.open(QIODevice::ReadOnly));
+            QCOMPARE(known, QString::fromUtf8(f.readAll()).replace(QLatin1String("\r\n"), QLatin1String("\n")));
+        }
+        QVERIFY(known.count(QLatin1String("\n  - ")) > 200);
+        QString python = QStandardPaths::findExecutable(QStringLiteral("python3"));
+        if (python.isEmpty()) python = QStandardPaths::findExecutable(QStringLiteral("python"));
+#ifndef Q_OS_WIN
+        QVERIFY(!python.isEmpty());
+#endif
+        if (!python.isEmpty()) {
+            QProcess made;
+            made.start(python, {QStringLiteral("-I"), QStringLiteral(MONTAGE_SOURCE_DIR "/scripts/known-issues.py"), QStringLiteral("--stdout")});
+            QVERIFY(made.waitForFinished(60000));
+            QCOMPARE(made.exitCode(), 0);
+            QVERIFY2(QString::fromUtf8(made.readAllStandardOutput()).replace(QLatin1String("\r\n"), QLatin1String("\n")) == known,
+                     "docs/known-issues.md is not the page PROGRESS.md makes now: run scripts/known-issues.py");
+        }
+        // Each "Not done" of PROGRESS.md is there (its first clause, unless that one names another company's product).
+        {
+            QFile f(MONTAGE_SOURCE_DIR "/PROGRESS.md");
+            QVERIFY(f.open(QIODevice::ReadOnly));
+            const QString progress = QString::fromUtf8(f.readAll());
+            static const QRegularExpression notDone(QStringLiteral("Not done:\\s+([a-z][^;(\\n]{20,60})"));
+            int checked = 0;
+            for (auto it = notDone.globalMatch(progress); it.hasNext();) {
+                const QString start = it.next().captured(1);
+                if (known.contains(start)) ++checked;
+            }
+            QVERIFY2(checked > 100, qPrintable(QString::number(checked)));
+        }
+        manual->hide();
+
+        // About Montage: the version and the build.
+        QString about;
+        whenModal<QMessageBox>(this, [&](QMessageBox* box) {
+            about = box->text();
+            box->accept();
+        });
+        win_->findChild<QAction*>("showManual")->trigger();
+        QVERIFY(manual->isVisible());
+        manual->hide();
+        for (QAction* a : win_->findChildren<QAction*>())
+            if (a->text() == QStringLiteral("&About Montage")) a->trigger();
+        QVERIFY(about.contains(QStringLiteral(MONTAGE_VERSION)));
+        QVERIFY2(about.contains(QString::fromLatin1(build::commit())) && about.contains(QString::fromLatin1(build::type())), qPrintable(about));
+        QVERIFY(QString::fromLatin1(build::compiler()) != QLatin1String("unknown"));
+        QVERIFY(QString::fromLatin1(build::arch()) != QLatin1String("unknown"));
+    }
+
     void gettingStartedPage() {
         const QString root = QStringLiteral(MONTAGE_TEST_DATA_DIR "/../..");
         const QString text = gettingStartedText();

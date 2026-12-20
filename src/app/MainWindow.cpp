@@ -117,6 +117,8 @@ extern "C" {
 #include "audio/SpeechCleanup.h"
 #include "audio/TapeRepair.h"
 #include "core/Surround.h"
+#include "BuildInfo.h"
+#include "HelpManual.h"
 #include "core/Folders.h"
 #include "core/ColorGroups.h"
 #include "core/GradeVersions.h"
@@ -3638,6 +3640,15 @@ void MainWindow::buildMenus() {
     });
     syncWorkspaceUi();
     QMenu* help = menuIn(menuBar(), QT_TR_NOOP("&Help"));
+    add(help, QT_TR_NOOP("&Manual"), QKeySequence(), [this] { HelpManual::open(this); })->setObjectName(QStringLiteral("showManual"));
+    // (the panel the keyboard is in: its section of the manual)
+    add(help, QT_TR_NOOP("Manual for This &Panel"), QKeySequence(Qt::SHIFT | Qt::Key_F1), [this] {
+        HelpManual::openFor(this, QApplication::focusWidget());
+    })->setObjectName(QStringLiteral("manualForPanel"));
+    add(help, QT_TR_NOOP("&Release Notes"), QKeySequence(), [this] { HelpManual::open(this)->showPage(QStringLiteral("release-notes")); })
+        ->setObjectName(QStringLiteral("showReleaseNotes"));
+    add(help, QT_TR_NOOP("Known &Issues"), QKeySequence(), [this] { HelpManual::open(this)->showPage(QStringLiteral("known-issues")); })
+        ->setObjectName(QStringLiteral("showKnownIssues"));
     add(help, QT_TR_NOOP("&Keyboard Shortcuts"), QKeySequence(Qt::Key_F1), [this] { showShortcuts(); });
     add(help, QT_TR_NOOP("&Find Command…"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_P), [this] {
         // (made each time: the commands, effects and presets as they are now)
@@ -12593,7 +12604,8 @@ void MainWindow::about() {
                           "(<a href=\"https://ndi.video\">ndi.video</a>). VST® is a registered trademark of Steinberg Media "
                           "Technologies GmbH.</p>")
                            .arg(QStringLiteral(MONTAGE_VERSION), QString::fromLatin1(qVersion()), ffmpegVersion().toHtmlEscaped(),
-                                ffmpegLicence().toHtmlEscaped()));
+                                ffmpegLicence().toHtmlEscaped()) +
+                           tr("<p>Beta. Build %1.</p>").arg(build::describe().toHtmlEscaped()));
 }
 
 void MainWindow::raisePanel(const QString& name) {

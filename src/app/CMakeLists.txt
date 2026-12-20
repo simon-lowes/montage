@@ -11,9 +11,27 @@ set_target_properties(montage_ui PROPERTIES AUTOMOC ON)
 # Help › Licences…: Montage's licence and the third-party notices, built in (LicencesDialog).
 qt_add_resources(montage_ui "licences" PREFIX "/montage/licences" BASE "${PROJECT_SOURCE_DIR}"
   FILES ${PROJECT_SOURCE_DIR}/LICENSE ${PROJECT_SOURCE_DIR}/LICENSE-EXCEPTION ${PROJECT_SOURCE_DIR}/THIRD_PARTY_NOTICES.md)
-# Help › Getting started in Simple mode (GettingStarted.h): the page in docs, built in.
+# Help › Getting started in Simple mode (GettingStarted.h), and the release notes and known issues (HelpManual.h): the
+# pages in docs, built in.
 qt_add_resources(montage_ui "docs" PREFIX "/montage/docs" BASE "${PROJECT_SOURCE_DIR}/docs"
-  FILES ${PROJECT_SOURCE_DIR}/docs/getting-started.md)
+  FILES ${PROJECT_SOURCE_DIR}/docs/getting-started.md ${PROJECT_SOURCE_DIR}/docs/release-notes.md
+        ${PROJECT_SOURCE_DIR}/docs/known-issues.md)
+# Help › Manual (HelpManual.h): every page of docs/manual, built in.
+file(GLOB MONTAGE_MANUAL_PAGES CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/docs/manual/*.md)
+qt_add_resources(montage_ui "manual" PREFIX "/montage/manual" BASE "${PROJECT_SOURCE_DIR}/docs/manual"
+  FILES ${MONTAGE_MANUAL_PAGES})
+# Help › About Montage's build line (BuildInfo.h): cmake/BuildInfo.cmake writes BuildInfo.cpp at every build, changed
+# only when the commit, compiler, build type or processor is.
+set(MONTAGE_BUILD_INFO ${CMAKE_CURRENT_BINARY_DIR}/BuildInfo.cpp)
+set(MONTAGE_BUILD_INFO_ARGS -DSOURCE_DIR=${PROJECT_SOURCE_DIR} -DOUTPUT=${MONTAGE_BUILD_INFO}
+    "-DCOMPILER=${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION}" -DARCH=${CMAKE_SYSTEM_PROCESSOR})
+execute_process(COMMAND ${CMAKE_COMMAND} ${MONTAGE_BUILD_INFO_ARGS} -DBUILD_TYPE=${CMAKE_BUILD_TYPE}
+                -P ${PROJECT_SOURCE_DIR}/cmake/BuildInfo.cmake)
+add_custom_target(montage_build_info
+  COMMAND ${CMAKE_COMMAND} ${MONTAGE_BUILD_INFO_ARGS} -DBUILD_TYPE=$<CONFIG> -P ${PROJECT_SOURCE_DIR}/cmake/BuildInfo.cmake
+  BYPRODUCTS ${MONTAGE_BUILD_INFO} VERBATIM)
+target_sources(montage_ui PRIVATE ${MONTAGE_BUILD_INFO})
+add_dependencies(montage_ui montage_build_info)
 # Window › Language: the translations in translations/montage_<language>.ts (edited in Qt Linguist), built in as .qm
 # files when Qt's lrelease is found, each with how far it is done (cmake/TranslationStatus.cmake).
 # `cmake --build build --target montage_lupdate` brings every .ts file up to date with the tr() strings in the source
