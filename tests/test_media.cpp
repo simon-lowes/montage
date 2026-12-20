@@ -14609,11 +14609,6 @@ private slots:
             QVERIFY2(rmsOf(six, 6, ch) < 0.01 * want, qPrintable(QString("speaker %1: %2").arg(ch).arg(rmsOf(six, 6, ch))));
     }
 
-    void ambisonicAudio() {
-        // A 3 kHz tone, both sides alike (high enough for the head to shade the far ear).
-        AudioBuffer tone;
-        tone.sampleRate = 48000;
-        for (int i = 0; i < 48000; ++i) {
     // Nightly 20 Dec #3: a crafted Spatial Audio box whose map names channels the stream does not have. A four-channel
     // AAC file carrying a box for a six-channel field with head-locked stereo, mapped 5, 4, 3, 2 (the field) and 1, 0
     // (the pair): the box's map is checked against its own six channels, so it read as valid, and the field was taken
@@ -14727,6 +14722,11 @@ private slots:
         }
     }
 
+    void ambisonicAudio() {
+        // A 3 kHz tone, both sides alike (high enough for the head to shade the far ear).
+        AudioBuffer tone;
+        tone.sampleRate = 48000;
+        for (int i = 0; i < 48000; ++i) {
             const float v = 0.3f * float(std::sin(2 * M_PI * 3000 * i / 48000.0));
             tone.samples.push_back(v);
             tone.samples.push_back(v);
