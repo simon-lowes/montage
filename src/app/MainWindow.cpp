@@ -10589,7 +10589,7 @@ void MainWindow::setMasterBeside(bool on) {
         }
         if (gallery_) gallery_->wipeEnded();
         if (conformView().on()) setConformView({});
-        refreshMasterBeside();
+        followMasterBeside();  // (made in the background, shown when it is done)
     } else {
         programPanel_->viewer()->clearCompare();
         if (masterTwoUpShown_) programPanel_->viewer()->clearTwoUp();
@@ -10603,28 +10603,7 @@ void MainWindow::setMasterSideBySide(bool on) {
     if (masterTwoUpShown_ && !on) programPanel_->viewer()->clearTwoUp();
     masterTwoUpShown_ = false;
     programPanel_->viewer()->clearCompare();
-    refreshMasterBeside();
-}
-
-void MainWindow::refreshMasterBeside() {
-    const Sequence* s = state_->sequence();
-    if (!s || !programPanel_) return;
-    RenderOptions o;
-    o.scale = std::min(1.0, 1280.0 / std::max(1, s->width));
-    o.displaySpace = "rec709";  // (as the Program monitor shows a target)
-    const FrameTime t = std::clamp<FrameTime>(state_->playhead(), 0, std::max<FrameTime>(0, s->duration() - 1));
-    const QImage master = renderProgramFrameRgba8(state_->project(), *s, t, o);
-    const TrimTarget* target = masterSideBySide_ && trims_ ? findTrimTarget(*s, trims_->shown().toStdString()) : nullptr;
-    if (!target) {
-        programPanel_->viewer()->setCompare(master, tr("Master"));
-        return;
-    }
-    // Side by side: the target rendered as the Program monitor shows it, beside the master.
-    RenderOptions to = o;
-    to.trimTarget = target->id;
-    programPanel_->viewer()->setTwoUp(master, renderProgramFrameRgba8(state_->project(), *s, t, to), tr("Master"),
-                                      QString::fromStdString(trimPassLabel(*s, *target)));
-    masterTwoUpShown_ = true;
+    followMasterBeside();
 }
 
 void MainWindow::followMasterBeside() {
@@ -10632,6 +10611,11 @@ void MainWindow::followMasterBeside() {
     if (masterBusy_) {
         masterPending_ = true;
         return;
+    }
+    // (the project as it is now: an edit not yet passed to the Program monitor is passed first)
+    if (syncTimer_.isActive()) {
+        syncTimer_.stop();
+        syncProgram();
     }
     const std::shared_ptr<const Project> project = program_->snapshot();
     const Sequence* s = state_->sequence();

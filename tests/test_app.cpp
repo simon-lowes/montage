@@ -26705,7 +26705,9 @@ const auto seq = [this] { return state()->sequence(); };
         auto* beside = win_->findChild<QToolButton*>("trimMasterBeside");
         QVERIFY(beside && beside->isEnabled());
         beside->click();
-        QVERIFY(win_->masterBeside() && programPanel->viewer()->comparing());
+        // (its picture made in the background and shown once it is: Phase 26 #13)
+        QVERIFY(win_->masterBeside());
+        QTRY_VERIFY_WITH_TIMEOUT(programPanel->viewer()->comparing(), 10000);
         state()->setPlayhead(20);
         QVERIFY(programPanel->viewer()->comparing());
         trims->showTarget(QString());
@@ -26720,13 +26722,13 @@ const auto seq = [this] { return state()->sequence(); };
         side->click();
         QVERIFY(win_->masterSideBySide() && !programPanel->viewer()->twoUp());  // (only while the master is beside)
         win_->setMasterBeside(true);
-        QVERIFY(programPanel->viewer()->twoUp() && !programPanel->viewer()->comparing());
+        QTRY_VERIFY_WITH_TIMEOUT(programPanel->viewer()->twoUp() && !programPanel->viewer()->comparing(), 10000);
         QCOMPARE(programPanel->viewer()->twoUpLabel(false), QString("Master"));
         QCOMPARE(programPanel->viewer()->twoUpLabel(true), QString::fromStdString(findTrimTarget(*state()->sequence(), "sdr")->name));
         side->click();
-        QVERIFY(!programPanel->viewer()->twoUp() && programPanel->viewer()->comparing());
+        QTRY_VERIFY_WITH_TIMEOUT(!programPanel->viewer()->twoUp() && programPanel->viewer()->comparing(), 10000);
         side->click();
-        QVERIFY(programPanel->viewer()->twoUp());
+        QTRY_VERIFY_WITH_TIMEOUT(programPanel->viewer()->twoUp(), 10000);
         win_->setMasterBeside(false);
         QVERIFY(!programPanel->viewer()->twoUp() && !programPanel->viewer()->comparing());
         side->click();
@@ -26855,7 +26857,7 @@ const auto seq = [this] { return state()->sequence(); };
         state()->setPlayhead(40);
         win_->setMasterSideBySide(true);
         win_->setMasterBeside(true);
-        QVERIFY(programPanel->viewer()->twoUp());
+        QTRY_VERIFY_WITH_TIMEOUT(programPanel->viewer()->twoUp(), 10000);
         // (the colour of a half's picture low on its left, clear of the title)
         auto shade = [&](bool right) {
             const QImage& img = programPanel->viewer()->twoUpImage(right);
@@ -26877,6 +26879,49 @@ const auto seq = [this] { return state()->sequence(); };
         win_->setMasterBeside(false);
         win_->setMasterSideBySide(false);
         QVERIFY(!programPanel->viewer()->twoUp());
+        state()->newProject();
+    }
+
+    // Phase 26 #13 (the limit 13 Dec nightly #7 left): turning Master Beside or Side by Side on renders its first picture
+    // in the background too. Before, it was rendered inside the call, on the window's thread (a slow grade held the
+    // window still); now the call returns at once and the picture is shown when it is made.
+    void masterBesideTurnedOnOffTheWindowsThread() {
+        const QString path = dir_.path() + "/trims-turned-on.montage";
+        Project demo = demoProject();
+        demo.active()->colorSpace = "rec2100pq";
+        QVERIFY(saveProject(demo, path.toStdString()));
+        QVERIFY(win_->openProject(path));
+        auto* trims = win_->findChild<TrimPanel*>();
+        QVERIFY(trims && trims->addTarget("sdr"));
+        MonitorPanel* programPanel = nullptr;
+        for (auto* mp : win_->findChildren<MonitorPanel*>())
+            if (mp->mode() == MonitorPanel::Mode::Program) programPanel = mp;
+        QVERIFY(programPanel);
+        state()->setPlayhead(40);
+        QVERIFY(!programPanel->viewer()->comparing() && !programPanel->viewer()->twoUp());
+        // (a picture shown can only come back through the window's events: none is there as the call returns)
+        win_->setMasterBeside(true);
+        QVERIFY(win_->masterBeside());
+        QVERIFY(!programPanel->viewer()->comparing());
+        QTRY_VERIFY_WITH_TIMEOUT(programPanel->viewer()->comparing(), 10000);
+        // Side by Side turned on while the master is beside: the two pictures come once made.
+        win_->setMasterSideBySide(true);
+        QVERIFY(!programPanel->viewer()->twoUp());
+        QTRY_VERIFY_WITH_TIMEOUT(programPanel->viewer()->twoUp() && !programPanel->viewer()->comparing(), 10000);
+        // (Red at frame 40, low on the left of each half, clear of the title)
+        for (bool right : {false, true}) {
+            const QImage& img = programPanel->viewer()->twoUpImage(right);
+            QVERIFY(!img.isNull());
+            const QColor c = img.pixelColor(img.width() / 10, img.height() * 9 / 10);
+            QVERIFY2(c.red() > 100 && c.blue() < 60, qPrintable(c.name()));
+        }
+        // Turned off at once; a picture still being made is not shown after.
+        win_->setMasterSideBySide(false);
+        win_->setMasterBeside(true);
+        win_->setMasterBeside(false);
+        QVERIFY(!programPanel->viewer()->twoUp() && !programPanel->viewer()->comparing());
+        QTest::qWait(500);
+        QVERIFY(!programPanel->viewer()->twoUp() && !programPanel->viewer()->comparing());
         state()->newProject();
     }
 
