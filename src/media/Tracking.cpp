@@ -459,6 +459,133 @@ std::vector<TrackRegion> trackRegion(const std::string& path, double from, doubl
     return out;
 }
 
+// ---- Tracking on the sphere -------------------------------------------------------
+
+void sphereToEquirect(double yaw, double pitch, double span, double& u, double& v) {
+    u = 0.5 + yaw / std::max(1.0, span);
+    if (span >= 360) u -= std::floor(u);
+    v = 0.5 - pitch / 180;
+}
+
+void equirectToSphere(double u, double v, double span, double& yaw, double& pitch) {
+    yaw = (u - 0.5) * std::max(1.0, span);
+    pitch = (0.5 - v) * 180;
+}
+
+void sphereViewDirection(double yaw, double pitch, double size, double x, double y, double& outYaw, double& outPitch) {
+    // The camera's ray (x, y up, 1 ahead) on the plane at a tangent's reach, turned up by the pitch, then right by the yaw.
+    const double t = std::tan(std::clamp(size, 1e-3, 170.0) * M_PI / 360);
+    double dx = x * t, dy = y * t, dz = 1;
+    const double n = std::sqrt(dx * dx + dy * dy + dz * dz);
+    dx /= n, dy /= n, dz /= n;
+    const double cp = std::cos(pitch * M_PI / 180), sp = std::sin(pitch * M_PI / 180);
+    const double y1 = dy * cp + dz * sp, z1 = -dy * sp + dz * cp;
+    const double cy = std::cos(yaw * M_PI / 180), sy = std::sin(yaw * M_PI / 180);
+    const double x2 = dx * cy + z1 * sy, z2 = -dx * sy + z1 * cy;
+    outYaw = std::atan2(x2, z2) * 180 / M_PI;
+    outPitch = std::asin(std::clamp(y1, -1.0, 1.0)) * 180 / M_PI;
+}
+
+namespace {
+
+// A rectilinear view n x n pixels, `size` degrees across, centred on (yaw, pitch), of an equirectangular picture
+// covering `span` degrees (wrapping across its left and right edges where it is the whole sphere).
+GrayImage sphereView(const GrayImage& eq, double span, double yaw, double pitch, double size, int n) {
+    GrayImage out;
+    out.width = out.height = n;
+    out.px.assign(size_t(n) * size_t(n), 0.0f);
+    const bool wraps = span >= 360;
+    for (int j = 0; j < n; ++j)
+        for (int i = 0; i < n; ++i) {
+            double dy, dp, u, v;
+            sphereViewDirection(yaw, pitch, size, (i + 0.5) / n * 2 - 1, 1 - (j + 0.5) / n * 2, dy, dp);
+            sphereToEquirect(dy, dp, span, u, v);
+            double x = u * eq.width - 0.5;
+            const double y = std::clamp(v * eq.height - 0.5, 0.0, double(eq.height - 1));
+            if (!wraps && (x < -0.5 || x > eq.width - 0.5)) continue;  // (behind a VR180 camera)
+            int x0 = int(std::floor(x));
+            const double fx = x - x0;
+            const int y0 = int(y), y1 = std::min(eq.height - 1, y0 + 1);
+            const double fy = y - y0;
+            auto col = [&](int X) { return wraps ? ((X % eq.width) + eq.width) % eq.width : std::clamp(X, 0, eq.width - 1); };
+            const int xa = col(x0), xb = col(x0 + 1);
+            out.px[size_t(j) * size_t(n) + size_t(i)] =
+                float((eq.at(xa, y0) * (1 - fx) + eq.at(xb, y0) * fx) * (1 - fy) + (eq.at(xa, y1) * (1 - fx) + eq.at(xb, y1) * fx) * fy);
+        }
+    return out;
+}
+
+}  // namespace
+
+std::vector<SphereRegion> trackSphereRegion(const std::string& path, double from, double to, const SphereRegion& start, double span,
+                                            const TrackProgress& progress, const std::atomic<bool>* cancel, std::string* error) {
+    VideoDecoder dec;
+    if (!dec.open(path, error)) return {};
+    const double fps = dec.fps() > 0 ? dec.fps() : 25;
+    // The whole picture, finer than the flat tracker's (a region is a small part of the sphere).
+    const int mw = std::max(1, dec.displayWidth()), mh = std::max(1, dec.displayHeight());
+    const int w = std::min(1920, mw), h = std::max(16, int(std::lround(double(w) * mh / mw)));
+    auto frame = [&](double t, GrayImage& out) {
+        Frame16Ptr f = dec.frameAt(t, w, h);
+        if (!f) return false;
+        out = toGray(*f);
+        return true;
+    };
+    std::vector<SphereRegion> out{start};
+    const double dir = to >= from ? 1 : -1;
+    const int frames = int(std::floor(std::fabs(to - from) * fps + 1e-6));
+    GrayImage cur, next;
+    if (!frame(from, cur)) {
+        if (error) *error = "Cannot read the clip's frames";
+        return {};
+    }
+    SphereRegion r = start;
+    for (int i = 1; i <= frames; ++i) {
+        if (cancel && cancel->load()) break;
+        if (!frame(from + dir * i / fps, next)) break;
+        // A view four times the region's size (room for it to move), at least at the picture's own detail (a pixel of it
+        // no larger than one of the picture's at the view's centre), the region in its middle.
+        const double view = std::clamp(r.size * 4, 4.0, 150.0);
+        const double degreesPerPixel = std::max(1e-3, span / cur.width);
+        const int n = std::clamp(int(std::lround(2 * std::tan(view * M_PI / 360) / (degreesPerPixel * M_PI / 180))), 128, 512);
+        const GrayImage a = sphereView(cur, span, r.yaw, r.pitch, view, n);
+        GrayImage b = sphereView(next, span, r.yaw, r.pitch, view, n);
+        const double half = n * std::tan(r.size * M_PI / 360) / std::tan(view * M_PI / 360) / 2;
+        // The next view brought to this one's brightness about the region (a subject nearing a light, an exposure
+        // changing): following brightness assumes it stays, and a change left in it pulls the points off their way.
+        {
+            const int lo = std::max(0, int(n / 2.0 - 2 * half)), hi = std::min(n, int(n / 2.0 + 2 * half) + 1);
+            double sa = 0, sb = 0;
+            for (int y = lo; y < hi; ++y)
+                for (int x = lo; x < hi; ++x) sa += a.at(x, y), sb += b.at(x, y);
+            const float shift = float((sa - sb) / std::max(1, (hi - lo) * (hi - lo)));
+            for (float& v : b.px) v += shift;
+        }
+        const auto pts = goodFeatures(a, 120, std::max(3.0, half / 6), n / 2.0 - half, n / 2.0 - half, n / 2.0 + half, n / 2.0 + half);
+        if (pts.size() < 3) break;  // nothing to hold on to
+        std::vector<Point2> moved;
+        std::vector<bool> ok;
+        trackPoints(a, b, pts, moved, ok);
+        std::vector<Point2> pa, pb;
+        for (size_t k = 0; k < pts.size(); ++k)
+            if (ok[k]) pa.push_back(pts[k]), pb.push_back(moved[k]);
+        Similarity m;
+        // (moved, not scaled: a few points close together say little about a change of size, and a size guessed
+        // wrong each frame would grow or shrink the view until the region was lost)
+        const bool fitted = pa.size() >= 3 && fitMotion(pa, pb, MotionModel::Translation, m);
+        if (!fitted) break;  // lost
+        // The middle of the view moved: where it went is the region's new direction.
+        const Point2 c = m.apply({n / 2.0, n / 2.0});
+        double yaw, pitch;
+        sphereViewDirection(r.yaw, r.pitch, view, c.x / n * 2 - 1, 1 - c.y / n * 2, yaw, pitch);
+        r.yaw = yaw, r.pitch = pitch;
+        out.push_back(r);
+        std::swap(cur, next);
+        if (progress && frames > 0) progress(double(i) / frames);
+    }
+    return out;
+}
+
 // ---- Planar tracking -------------------------------------------------------------
 
 Point2 Homography::apply(Point2 p) const {

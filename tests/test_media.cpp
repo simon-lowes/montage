@@ -66467,6 +66467,154 @@ private slots:
         QVERIFY2(leftSide > 1000 && rightSide > 1000, qPrintable(QString("%1 %2").arg(leftSide).arg(rightSide)));
     }
 
+    // Follow Focus on a view reframed from 360° footage: a textured ball, nearing as it brightens, travels across the
+    // footage's left and right edges (behind the viewer's back in the footage, in front of the view). Tracked on the
+    // sphere it is followed across the edge and, elsewhere, round near a pole where the footage stretches; the focus
+    // keyed from the point picked in the view follows the ball's distance on every frame.
+    void followFocusOn360() {
+        qputenv("MONTAGE_DEPTH_CACHE", path("depth-cache-360").c_str());
+        const auto cacheOff = qScopeGuard([] { qunsetenv("MONTAGE_DEPTH_CACHE"); });
+        const int W = 720, H = 360, N = 30;
+        auto dirOf = [](double yaw, double pitch, double out[3]) {
+            const double y = yaw * M_PI / 180, q = pitch * M_PI / 180;
+            out[0] = std::cos(q) * std::sin(y), out[1] = std::sin(q), out[2] = std::cos(q) * std::cos(y);
+        };
+        auto hash = [](int x, int y) {
+            uint32_t h = uint32_t(x) * 668265263u + uint32_t(y) * 2246822519u + 99u;
+            h = (h ^ (h >> 13)) * 1274126177u;
+            return double(h ^ (h >> 16)) / 4294967295.0;
+        };
+        // The footage: a dim mottled sphere and a ball 9° across in radius at (yaw, pitch), its grey `bright` mottled
+        // in patches 1.5° across that it carries.
+        auto sphereFrame = [&](double yaw, double pitch, double bright) {
+            QImage q(W, H, QImage::Format_RGB32);
+            double c[3], e[3], n[3];
+            dirOf(yaw, pitch, c);
+            dirOf(yaw + 90, 0, e);
+            n[0] = c[1] * e[2] - c[2] * e[1], n[1] = c[2] * e[0] - c[0] * e[2], n[2] = c[0] * e[1] - c[1] * e[0];
+            for (int y = 0; y < H; ++y)
+                for (int x = 0; x < W; ++x) {
+                    double d[3];
+                    dirOf(((x + 0.5) / W - 0.5) * 360, (0.5 - (y + 0.5) / H) * 180, d);
+                    const double cosA = d[0] * c[0] + d[1] * c[1] + d[2] * c[2];
+                    double g;
+                    if (cosA > std::cos(9 * M_PI / 180)) {
+                        const double lx = std::asin(std::clamp(d[0] * e[0] + d[1] * e[1] + d[2] * e[2], -1.0, 1.0)) * 180 / M_PI;
+                        const double ly = std::asin(std::clamp(d[0] * n[0] + d[1] * n[1] + d[2] * n[2], -1.0, 1.0)) * 180 / M_PI;
+                        // (mottled, not a repeating pattern: one moved by half its repeat would look the same either way)
+                        const double fx = (lx + 20) / 1.5, fy = (ly + 20) / 1.5;
+                        const int ix = int(fx), iy = int(fy);
+                        const double u = fx - ix, v = fy - iy;
+                        g = bright + 0.2 * ((hash(ix + 500, iy) * (1 - u) + hash(ix + 501, iy) * u) * (1 - v) +
+                                            (hash(ix + 500, iy + 1) * (1 - u) + hash(ix + 501, iy + 1) * u) * v - 0.5);
+                    } else {
+                        const double fx = x / 12.0, fy = y / 12.0;
+                        const int ix = int(fx), iy = int(fy);
+                        const double u = fx - ix, v = fy - iy;
+                        g = 0.12 + 0.18 * ((hash(ix % (W / 12), iy) * (1 - u) + hash((ix + 1) % (W / 12), iy) * u) * (1 - v) +
+                                           (hash(ix % (W / 12), iy + 1) * (1 - u) + hash((ix + 1) % (W / 12), iy + 1) * u) * v);
+                    }
+                    const int k = std::clamp(int(std::lround(g * 255)), 0, 255);
+                    q.setPixel(x, y, qRgb(k, k, k));
+                }
+            return q;
+        };
+        auto angle = [&](double y1, double p1, double y2, double p2) {
+            double a[3], b[3];
+            dirOf(y1, p1, a), dirOf(y2, p2, b);
+            return std::acos(std::clamp(a[0] * b[0] + a[1] * b[1] + a[2] * b[2], -1.0, 1.0)) * 180 / M_PI;
+        };
+        // Across the edge: from 165° to 223° (-137°) at 10° up, brightening from 0.5 to 0.85.
+        std::vector<QImage> frames;
+        auto ballYaw = [](int i) { return 165.0 + 2.0 * i; };
+        auto ballBright = [&](int i) { return 0.5 + 0.35 * i / (N - 1); };
+        for (int i = 0; i < N; ++i) frames.push_back(sphereFrame(ballYaw(i), 10, ballBright(i)));
+        const std::string video = path("sphere-ball.mp4");
+        writeFrames(video, frames, 25);
+        // Near a pole: round at 72° up, 5° of longitude a frame (in the footage, three times as far as on the sphere).
+        std::vector<QImage> polar;
+        for (int i = 0; i < 12; ++i) polar.push_back(sphereFrame(-40.0 + 5.0 * i, 72, 0.7));
+        const std::string polarVideo = path("sphere-pole.mp4");
+        writeFrames(polarVideo, polar, 25);
+        for (const auto& [file, count, yaw0, step, pitch] : {std::tuple{video, N, 165.0, 2.0, 10.0}, std::tuple{polarVideo, 12, -40.0, 5.0, 72.0}}) {
+            std::string err;
+            const std::vector<SphereRegion> run = trackSphereRegion(file, 0, (count - 1) / 25.0, SphereRegion{yaw0, pitch, 5}, 360, {}, nullptr, &err);
+            QVERIFY2(int(run.size()) == count, qPrintable(QString("%1: %2 of %3 frames %4").arg(QString::fromStdString(file)).arg(run.size()).arg(count).arg(QString::fromStdString(err))));
+            double worst = 0;
+            for (int i = 0; i < count; ++i) worst = std::max(worst, angle(run[size_t(i)].yaw, run[size_t(i)].pitch, yaw0 + step * i, pitch));
+            qInfo("tracked on the sphere at %.0f° up: %.2f° off at worst", pitch, worst);
+            QVERIFY2(worst < 1.5, qPrintable(QString::number(worst)));
+            // And back the other way.
+            const std::vector<SphereRegion> back =
+                trackSphereRegion(file, (count - 1) / 25.0, 0, SphereRegion{yaw0 + step * (count - 1), pitch, 5}, 360, {}, nullptr, &err);
+            QCOMPARE(int(back.size()), count);
+            QVERIFY(angle(back.back().yaw, back.back().pitch, yaw0, pitch) < 1.5);
+        }
+
+        // The clip: the footage seen through a 90° view looking back at the edge, its depth analysed (each frame's
+        // brightness standing in for the model's).
+        Project p = makeDefaultProject();
+        Sequence& s = *p.active();
+        s.width = 320, s.height = 180, s.fps = Rational{25, 1};
+        MediaItem m = probeOrFail(p, video);
+        p.media.push_back(m);
+        QVERIFY(edit::placeMedia(p, s, m.id, 0, 0, -1, {TrackKind::Video, 0}, {TrackKind::Audio, 0}, false).ok);
+        Clip& clip = s.videoTracks[0].clips.at(0);
+        QCOMPARE(clip.duration, FrameTime(N));
+        Effect vr = makeEffect(p, "reframe_360");
+        vr.params["yaw"] = Param(180.0), vr.params["pitch"] = Param(0.0), vr.params["fov"] = Param(90.0);
+        clip.effects.push_back(vr);
+        const VideoDepthEstimate fromBrightness = [](int count, const std::function<bool(int, Image&)>& frameAt,
+                                                     const std::function<bool(int, const DepthMap&)>& sink, float& lo, float& hi) {
+            for (int i = 0; i < count; ++i) {
+                Image img;
+                if (!frameAt(i, img)) return false;
+                DepthMap d;
+                d.width = img.width, d.height = img.height;
+                for (int y = 0; y < img.height; ++y)
+                    for (int x = 0; x < img.width; ++x) d.values.push_back(img.at(x, y)[1]);
+                if (!sink(i, d)) return false;
+            }
+            lo = 0.05f, hi = 0.95f;
+            return true;
+        };
+        std::string err;
+        QVERIFY2(analyzeVideoDepth(m.path, 0, (N - 1) / 25.0, fromBrightness, 140, &err), err.c_str());
+        QVERIFY(clipDepthAnalysed(p, s, clip));
+        // The ball as the view shows it on frame 0 (165° is 15° left of the view's middle, 10° up).
+        double vx = 0, vy = 0;
+        {
+            const double t = std::tan(45 * M_PI / 180);
+            const double yaw = (165.0 - 180) * M_PI / 180, pitch = 10 * M_PI / 180;
+            const double dx = std::cos(pitch) * std::sin(yaw), dy = std::sin(pitch), dz = std::cos(pitch) * std::cos(yaw);
+            vx = 0.5 + dx / dz / t / 2, vy = 0.5 - dy / dz / t / 2 * (320.0 / 180);
+        }
+        // (and it is there: the view's picture is bright round that point)
+        const Image shown = renderSequenceFrame(p, s, 0, {});
+        QVERIFY2(shown.at(int(vx * 320), int(vy * 180))[1] > 0.4f, qPrintable(QString("%1,%2").arg(vx).arg(vy)));
+        Effect lens = makeEffect(p, "depth_blur");
+        FollowFocusSettings fs;
+        fs.target = FocusTarget::Point;
+        fs.x = vx, fs.y = vy;
+        fs.ease = 0;
+        Param focus;
+        double reached = 0;
+        QVERIFY2(followFocus(p, s, clip, lens, fs, focus, [&](double f) { reached = f; return true; }, &err), err.c_str());
+        QCOMPARE(reached, 1.0);
+        double worst = 0;
+        for (int i = 0; i < N; ++i) {
+            const double want = 100 * (ballBright(i) - 0.05) / 0.9;
+            worst = std::max(worst, std::fabs(focus.at(i) - want));
+        }
+        qInfo("the focus %.1f to %.1f, %.2f off the ball's distance at worst", focus.at(0), focus.at(N - 1), worst);
+        QVERIFY2(worst < 4, qPrintable(QString::number(worst)));
+        // Picked off the ball, on the wall behind, it stays on the wall's distance.
+        fs.x = 0.8, fs.y = 0.8;
+        Param wall;
+        QVERIFY2(followFocus(p, s, clip, lens, fs, wall, {}, &err), err.c_str());
+        for (int i = 0; i < N; i += 7) QVERIFY2(wall.at(i) < 30, qPrintable(QString("%1: %2").arg(i).arg(wall.at(i))));
+    }
+
     void followFocusOnABall() {
         if (!videoDepthAvailable() || !videoDepthModel().installed()) QSKIP("Set MONTAGE_VIDEO_DEPTH_MODEL to Video Depth Anything Small");
         qputenv("MONTAGE_DEPTH_CACHE", path("depth-cache").c_str());

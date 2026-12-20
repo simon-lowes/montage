@@ -74,6 +74,28 @@ std::vector<TrackRegion> trackRegion(const std::string& path, double from, doubl
                                      MotionModel model, const TrackProgress& progress = {},
                                      const std::atomic<bool>* cancel = nullptr, std::string* error = nullptr);
 
+// ---- Tracking on the sphere (360° footage) --------------------------------------
+// A region of equirectangular footage as a direction and an angular size: `yaw` degrees right of the picture's centre,
+// `pitch` degrees up, `size` degrees across.
+struct SphereRegion {
+    double yaw = 0, pitch = 0, size = 10;
+};
+// Follows `start` (the region at media time `from` of 360° footage at `path`, the whole sphere across its width, or
+// the half in front for `span` 180) frame by frame to `to`, as trackRegion does: each step is tracked in a rectilinear
+// view of the sphere centred on where the region was, as a camera there would see it, so the region keeps its shape
+// across the picture's left and right edges and near the poles, where the equirectangular picture stretches. The region
+// keeps its size (its direction is what is followed). One a frame, the first `start`; shorter where it was lost.
+std::vector<SphereRegion> trackSphereRegion(const std::string& path, double from, double to, const SphereRegion& start,
+                                            double span = 360, const TrackProgress& progress = {},
+                                            const std::atomic<bool>* cancel = nullptr, std::string* error = nullptr);
+// Where a direction (degrees right of the centre, degrees up) is in an equirectangular picture covering `span` degrees
+// of longitude (fractions of its width and height), and back.
+void sphereToEquirect(double yaw, double pitch, double span, double& u, double& v);
+void equirectToSphere(double u, double v, double span, double& yaw, double& pitch);
+// A rectilinear view `size` degrees across centred on direction (yaw, pitch): the direction its point (x, y) is in,
+// x and y from -1 to 1 across it (y up).
+void sphereViewDirection(double yaw, double pitch, double size, double x, double y, double& outYaw, double& outPitch);
+
 // ---- Planar tracking (corner pins) --------------------------------------------
 // p' = H p in homogeneous coordinates (row-major, h[8] = 1): how a flat
 // surface moves under any camera move, perspective included.
