@@ -455,6 +455,31 @@ private slots:
         if (bypass.udpSent >= 0) QVERIFY2(bypass.udpSent < int64_t(perFrame) * frames / 2, qPrintable(QString::number(bypass.udpSent)));
     }
 
+    void st2110BypassFailureIsNotADrop() {
+        // A kernel-bypass queue that cannot send (not open, no such route, a payload over its largest) says it failed,
+        // not that it was full: the sender counts it as the path's error (ST 2022-7's other path going on), not as a
+        // packet the queue dropped. (A full queue is the one loss a busy network also has.)
+        using Result = st::bypass::Queue::Result;
+        st::bypass::Queue q;
+        const std::vector<uint8_t> payload(100, 0x5A);
+        QVERIFY(q.send(0, payload.data(), payload.size()) == Result::Failed);
+        QVERIFY(q.send(-1, payload.data(), payload.size()) == Result::Failed);
+        std::string why;
+        if (!st::bypass::supported(&why) || !q.open("127.0.0.1", "127.0.0.1", &why)) {
+            qInfo("kernel bypass not here (%s): an unopened queue only", why.c_str());
+            return;
+        }
+        QVERIFY(q.send(5, payload.data(), payload.size()) == Result::Failed);
+        const int r = q.addRoute("", 5004, "127.0.0.1", 9, 1, 0, [] {}, &why);
+        if (r < 0) {
+            qInfo("no route on the loopback interface here (%s)", why.c_str());
+            return;
+        }
+        const std::vector<uint8_t> large(q.maxPayload() + 1, 0x5A);
+        QVERIFY(q.send(r, large.data(), large.size()) == Result::Failed);
+        QVERIFY(q.send(r, payload.data(), payload.size()) == Result::Sent);
+    }
+
     // ST 2110-22 as other makers' senders packetize JPEG XS (RFC 9134): with and without the boxes, the codestream mode
     // in packets of any size, the slice mode in order and out of order (T 0: the header segment and slices in any
     // order, the marker anywhere), RTP headers with contributing sources, extensions and padding. Each frame is read

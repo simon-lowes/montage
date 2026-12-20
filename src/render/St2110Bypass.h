@@ -32,9 +32,11 @@ public:
     // there yet). Its number for `send`, or -1 with why.
     int addRoute(const std::string& source, int sourcePort, const std::string& to, int port, int ttl, int dscp,
                  const std::function<void()>& prime, std::string* why);
-    // A UDP payload to route `route`, queued and the interface told: false when the queue stayed full for a few
-    // milliseconds (the packet is lost, as a network would lose it) or the interface is down.
-    bool send(int route, const uint8_t* payload, size_t size);
+    // A UDP payload to route `route`, queued and the interface told (Sent); Full when the queue stayed full for a few
+    // milliseconds (the packet is lost, as a network would lose it); Failed when it cannot go (the interface down, the
+    // queue not open, no such route, or a payload larger than maxPayload): a path failing, not a busy one.
+    enum class Result { Sent, Full, Failed };
+    Result send(int route, const uint8_t* payload, size_t size);
     std::string interfaceName() const;
     bool zeroCopy() const;  // the driver sends from the packet memory itself
     int64_t sent() const;

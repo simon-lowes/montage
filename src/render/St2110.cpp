@@ -1268,8 +1268,11 @@ struct Sender::Sockets {
             if (drop && drop(stream, path, index)) continue;
             const sockaddr_in& a = *(path ? second : first)[stream];
             if (queue[path] && route[stream][path] >= 0 && size <= queue[path]->maxPayload()) {
-                // (past the kernel: a queue still full after a few milliseconds loses the packet)
-                if (!queue[path]->send(route[stream][path], data, size)) ++queueDrops;
+                // (past the kernel: a queue still full after a few milliseconds loses the packet; one that cannot
+                // send (its interface down) fails the path, as a socket's error does, for ST 2022-7's other to go on)
+                const bypass::Queue::Result r = queue[path]->send(route[stream][path], data, size);
+                if (r == bypass::Queue::Result::Full) ++queueDrops;
+                if (r == bypass::Queue::Result::Failed) ++errors[path], ++failed;
                 continue;
             }
             // (a queue still full after a few milliseconds loses the packet, as a network would: the stream goes on)
