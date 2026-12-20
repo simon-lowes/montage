@@ -62,8 +62,13 @@ public:
     // `leaveOut` (a job's project: listed, its data not sent). A server answers in pages of bounded size, however large
     // the tree, so a farm of any size is listed whole.
     virtual std::vector<FarmEntry> tree(const QString& folder, int64_t limit, const QStringList& leaveOut = {}) = 0;
-    // The store's clock now (ms since 1970): the server's, or 0 for a folder (whose files the share stamps).
-    virtual int64_t now() = 0;
+    // The store's clock now (ms since 1970): the server's, or 0 for a folder (whose files the share stamps). `started`
+    // gets when the server last started, by the same clock (0 for a folder or an older server): nothing was written
+    // while it was down, so a file is never judged older than that.
+    virtual int64_t now(int64_t* started = nullptr) = 0;
+    // Whether this thread's last operation failed because the farm could not be reached (its server down or away, its
+    // folder gone), rather than finding nothing there: what failed then is not known to be missing.
+    virtual bool lost() const = 0;
     // The folder on this computer, "" for a server's.
     virtual std::string folder() const { return {}; }
 };

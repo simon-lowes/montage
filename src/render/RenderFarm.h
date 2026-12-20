@@ -208,6 +208,11 @@ public:
     explicit FarmHeartbeats(int64_t ms = 60000) : ms_(ms) {}
     bool stale(const std::string& key, int64_t beat, int64_t age = 0);
     void forget(const std::string& key) { seen_.erase(key); }
+    // `ms` that did not count (the farm could not be reached, so no heartbeat could be written or read): every beat
+    // watched is judged as if seen that much later.
+    void pause(int64_t ms) {
+        for (auto& [key, s] : seen_) s.since += ms;
+    }
 
 private:
     struct Seen {
@@ -236,12 +241,15 @@ public:
     explicit FarmWatcher(const FarmWatchOptions& options);
     // One look. `ageOf` gives how long ago a file stamped `written` (by the share's or server's clock) was written, for
     // a heartbeat seen for the first time (FarmHeartbeats); without it a server's clock is asked, and a folder's
-    // heartbeats count from now.
+    // heartbeats count from now. A file is never judged older than the server's last start. While the farm cannot be
+    // reached nothing is judged, and that time does not count once it is back: an outage alone takes no job back.
     void look(const std::function<int64_t(int64_t written)>& ageOf = {});
 
 private:
     FarmWatchOptions o_;
     FarmHeartbeats beats_;
+    int64_t lastLook_ = 0;  // when the farm was last looked at whole (this computer's clock)
+    int64_t lostAt_ = 0;    // the last whole look before the farm could not be reached (0 while it can)
     struct Still {
         double progress = -1;
         int64_t since = 0;

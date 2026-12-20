@@ -106,7 +106,11 @@ public:
         std::sort(out.begin(), out.end(), [](const FarmEntry& a, const FarmEntry& b) { return a.path < b.path; });
         return out;
     }
-    int64_t now() override { return 0; }
+    int64_t now(int64_t* started = nullptr) override {
+        if (started) *started = 0;
+        return 0;
+    }
+    bool lost() const override { return !QFileInfo::exists(path(QStringLiteral("jobs"))); }
 
 private:
     QString path(const QString& key) const { return key.isEmpty() ? root_ : QDir(root_).filePath(key); }
@@ -137,6 +141,7 @@ struct Link {
     QByteArray buffer;
     QByteArray client = QByteArray::number(QRandomGenerator::global()->generate64(), 16);
     qint64 seq = 0;
+    bool lost = false;  // the last operation could not reach the server
     ~Link() {
         if (socket) socket->abort();
     }
@@ -210,11 +215,17 @@ public:
         }
         return out;
     }
-    int64_t now() override {
+    int64_t now(int64_t* started = nullptr) override {
         QJsonObject r;
         QByteArray p;
+        if (started) *started = 0;
         if (!call({{"op", "time"}}, {}, &r, &p)) return 0;
+        if (started) *started = int64_t(r.value("started").toDouble());
         return int64_t(r.value("time").toDouble());
+    }
+    bool lost() const override {
+        const auto it = tLinks.find(e_.id());
+        return it != tLinks.end() && it->second && it->second->lost;
     }
 
 private:
@@ -300,6 +311,7 @@ private:
                 continue;
             }
             if (receive(l, answer, data, 120000)) {
+                l.lost = false;
                 if (answer->contains("error") && !answer->value("ok").toBool()) {
                     why = answer->value("error").toString().toStdString();
                     if (error) *error = why;
@@ -310,6 +322,7 @@ private:
             why = "Lost the farm server " + shown_;
             l.socket.reset();
         }
+        l.lost = true;
         if (error) *error = why.empty() ? "Cannot reach the farm server " + shown_ : why;
         return false;
     }

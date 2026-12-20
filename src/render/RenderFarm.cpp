@@ -1323,19 +1323,40 @@ FarmWatcher::FarmWatcher(const FarmWatchOptions& options) : o_(options), beats_(
 
 void FarmWatcher::look(const std::function<int64_t(int64_t)>& ageOf) {
     const Store fs = storeOf(o_.farm);
-    const int64_t serverNow = !ageOf && fs->server() ? fs->now() : 0;
+    int64_t started = 0;
+    const int64_t serverNow = fs->server() ? fs->now(&started) : 0;
+    // The farm out of reach: nothing judged now, and from the last whole look until it is back, nothing counts (no node
+    // could write its heartbeat, nor anyone read it).
+    auto unreachable = [&] {
+        if (!lostAt_) lostAt_ = lastLook_ ? lastLook_ : nowMs();
+    };
+    if (fs->server() ? serverNow <= 0 : fs->lost()) return unreachable();
     auto age = [&](const QString& key) -> int64_t {
         const int64_t written = fs->modified(key);
         if (written <= 0) return 0;
-        if (ageOf) return ageOf(written);
-        return serverNow > 0 ? std::max<int64_t>(0, serverNow - written) : 0;
+        int64_t a = ageOf ? ageOf(written) : serverNow > 0 ? std::max<int64_t>(0, serverNow - written) : 0;
+        // (never older than the server's last start: a heartbeat could not be written while it was down)
+        if (serverNow > 0 && started > 0) a = std::min(a, std::max<int64_t>(0, serverNow - started));
+        return a;
     };
     auto log = [&](const std::string& s) {
         if (o_.log) o_.log(s);
     };
     const int64_t stallMs = int64_t(farmNotifySettings(o_.farm).stallSeconds) * 1000;
+    const std::vector<FarmJob> jobs = farmJobs(o_.farm);
+    if (fs->lost()) return unreachable();
+    if (lostAt_) {
+        const int64_t gone = nowMs() - lostAt_;
+        beats_.pause(gone);
+        for (auto& [key, st] : still_)
+            if (st.since > 0) st.since += gone;
+        log("The farm " + FarmStore::shown(o_.farm) + " answers again: the " + std::to_string(gone / 1000) +
+            " s it could not be reached do not count against any node");
+        lostAt_ = 0;
+    }
+    lastLook_ = nowMs();
     std::set<std::string> seen;
-    for (const FarmJob& j : farmJobs(o_.farm)) {
+    for (const FarmJob& j : jobs) {
         if (j.state != FarmState::Rendering) continue;
         // (Watched per claim: a job taken by another node is watched afresh.)
         // (A job first seen is as old as its status, or its claim when it has none yet.)
@@ -1686,20 +1707,40 @@ struct Node {
         return fs.read(in(jobDir(group), "encoder"), &held) && held == QByteArray::fromStdString(kind);
     }
     // Whether this node still holds the job's claim (another may have taken it back while this one was silent). Its
-    // claim counts while another node has it aside for a moment, checking whether it was the stale one.
-    bool holds(const QString& d) const {
+    // claim counts while another node has it aside for a moment, checking whether it was the stale one. While the farm
+    // cannot be reached the claim is not known to be lost, so it counts (the render goes on, and is asked about again
+    // once the farm answers); `sure` (before a render is put in place) waits for the farm to answer instead, and counts
+    // the claim only once it has been read.
+    bool holds(const QString& d, bool sure = false) const {
+        if (sure) {
+            for (int64_t since = nowMs();;) {
+                const bool held = holds(d);
+                if (!fs.lost()) return held;
+                if (stopped() || nowMs() - since > 10 * 60 * 1000) return false;
+                std::this_thread::sleep_for(std::chrono::milliseconds(500));
+            }
+        }
         const QString claim = in(d, "claim");
         auto mine = [&](const QString& key) {
             QByteArray held;
             return fs.read(key, &held) && held == QByteArray::fromStdString(token);
         };
         if (mine(claim)) return true;
-        if (fs.exists(claim)) return false;  // another node's
+        if (fs.lost()) return true;  // (not read: the farm out of reach)
+        if (fs.exists(claim)) {
+            // Another node's, unless the read before failed as the farm came back: read again.
+            QByteArray held;
+            if (fs.read(claim, &held)) return held == QByteArray::fromStdString(token);
+            return fs.lost();
+        }
+        if (fs.lost()) return true;
         // No claim: one aside holding this node's token counts while there is still none (a claim made meanwhile is
         // another's, and wins); the claim is read again after, as it may have been put back while looking.
-        for (const QString& f : fs.list(d, FarmStore::Kind::Files))
+        const QStringList files = fs.list(d, FarmStore::Kind::Files);
+        if (fs.lost()) return true;
+        for (const QString& f : files)
             if (f.startsWith(QLatin1String(".claim-")) && mine(in(d, f))) return !fs.exists(claim) || mine(claim);
-        return mine(claim);
+        return mine(claim) || fs.lost();
     }
 
     // Jobs whose node stopped answering wait again (and are told as stalled, once).
@@ -2099,7 +2140,7 @@ struct Node {
         worker.join();
         // The finished files (the output, its stems and sidecars, an image sequence's frames) put in place; an export
         // that could not be signed too (it is kept, unsigned, and the job fails saying where).
-        if (ok && !package.empty() && !join && holds(d)) {
+        if (ok && !package.empty() && !join && holds(d, true)) {
             // (A package segment's codestreams, beside the other segments'.)
             if (!QDir().mkpath(qs(codestreams))) {
                 ok = false;
@@ -2113,7 +2154,7 @@ struct Node {
                     err = "Cannot move the segment's pictures into " + codestreams;
                 }
             }
-        } else if ((ok || kept) && holds(d) && pass != 1) {
+        } else if ((ok || kept) && holds(d, true) && pass != 1) {
             // (A package's folder, which never replaces one there.)
             for (const QFileInfo& f : QDir(scratch).entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot)) {
                 const QString to = outDir.filePath(f.fileName());
@@ -2139,7 +2180,7 @@ struct Node {
             if (kept)
                 if (const size_t at = err.rfind(st.path); at != std::string::npos) err.replace(at, st.path.size(), finalPath);
         }
-        if (ok && pass == 1 && holds(d)) {
+        if (ok && pass == 1 && holds(d, true)) {
             // (Its encoder's files: the statistics and those beside them, such as x264's .mbtree and x265's .cutree.)
             const QString stem = QFileInfo(qs(sharedStats)).fileName();
             const QDir statsDir = QFileInfo(qs(sharedStats)).absoluteDir();

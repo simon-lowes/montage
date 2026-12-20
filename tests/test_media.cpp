@@ -37562,6 +37562,91 @@ private slots:
         server.stop();
     }
 
+    // Nightly 20 Dec: the farm server out of reach for longer than its clients wait for it, and for longer than a node may
+    // stay silent: the node rendering goes on (its claim is not known to be lost while nothing can be read), and once the
+    // server is back no job is taken back for the time it was away; the render ends done, by the node that had it.
+    void farmServerOutage() {
+        QTemporaryDir dir;
+        std::mutex logged;
+        QStringList serverLog, nodeLog;
+        FarmServerOptions so;
+        so.database = (dir.path() + "/farm.db").toStdString();
+        so.port = 0;
+        so.staleMs = 3000;
+        so.log = [&](const std::string& l) {
+            std::lock_guard<std::mutex> lock(logged);
+            serverLog << QString::fromStdString(l);
+        };
+        FarmServerThread server;
+        std::string err;
+        QVERIFY2(server.start(so, &err), err.c_str());
+        const std::string farm = server.url();
+        struct Patience {
+            int was = farmServerPatience();
+            ~Patience() { setFarmServerPatience(was); }
+        } patience;
+        setFarmServerPatience(1000);
+        // A job of a few seconds' rendering at least.
+        Project p = makeDefaultProject();
+        Sequence& seq = *p.active();
+        seq.width = 1280;
+        seq.height = 720;
+        edit::overwrite(p, seq, {TrackKind::Video, 0}, makeGeneratorClip(p, "color", 25 * 600));
+        ExportSettings st;
+        st.audioCodec = "none";
+        st.videoCodec = "prores_ks";
+        st.profile = "4444";
+        st.path = (dir.path() + "/out/long.mov").toStdString();
+        std::string id;
+        QVERIFY2(submitFarmJob(farm, "Long", p, seq.id, st, 0, &id, &err), err.c_str());
+        std::atomic<bool> stop{false};
+        int rendered = 0;
+        FarmNodeOptions o;
+        o.farm = farm;
+        o.name = "Steady";
+        o.staleMs = 3000;
+        o.pollMs = 200;
+        o.stopped = [&] { return stop.load(); };
+        o.log = [&](const std::string& l) {
+            std::lock_guard<std::mutex> lock(logged);
+            nodeLog << QString::fromStdString(l);
+        };
+        struct Node {
+            std::thread t;
+            std::atomic<bool>* stop;
+            ~Node() {
+                *stop = true;
+                if (t.joinable()) t.join();
+            }
+        } node{std::thread([&] { runFarmNode(o, &rendered); }), &stop};
+        auto job = [&] {
+            for (const FarmJob& j : farmJobs(farm))
+                if (j.id == id) return j;
+            return FarmJob{};
+        };
+        QTRY_VERIFY_WITH_TIMEOUT(job().state == FarmState::Rendering && job().progress > 0, 60000);
+        // Away for five seconds: longer than the node waits for an answer, and than a node may stay silent.
+        const int port = server.port();
+        server.stop();
+        std::this_thread::sleep_for(std::chrono::seconds(5));
+        so.port = port;
+        QVERIFY2(server.start(so, &err), err.c_str());
+        // Back: still rendering on the same node, its progress moving, for longer than a silent node is given.
+        const double before = job().progress;
+        QTRY_VERIFY_WITH_TIMEOUT(job().progress > before, 30000);
+        std::this_thread::sleep_for(std::chrono::milliseconds(4500));
+        const FarmJob now = job();
+        QVERIFY2(now.state == FarmState::Rendering && now.node == "Steady", (std::string(farmStateName(now.state)) + " " + now.node + " " + now.error).c_str());
+        {
+            std::lock_guard<std::mutex> lock(logged);
+            QVERIFY2(!serverLog.join('\n').contains("Took back"), qPrintable(serverLog.join('\n')));
+            QVERIFY2(!nodeLog.join('\n').contains("ancel"), qPrintable(nodeLog.join('\n')));
+        }
+        stop = true;
+        node.t.join();
+        server.stop();
+    }
+
     void mcpBuildsACutFromAScript() {
         // Two takes of a two-line scene; the second take fluffs line one.
         Project p = makeDefaultProject();
