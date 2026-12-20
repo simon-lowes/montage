@@ -317,6 +317,12 @@ bool mayChange(QMainWindow* window, const QString& key) {
                                      8000);
     return false;
 }
+// The key OSC senders on other computers send first (OscControl::setKey): made the first time, then remembered.
+QString oscKey() {
+    QString key = appSettings().value(QStringLiteral("osc/key")).toString();
+    if (key.isEmpty()) appSettings().setValue(QStringLiteral("osc/key"), key = OscControl::makeKey());
+    return key;
+}
 }  // namespace
 
 MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
@@ -744,6 +750,7 @@ void MainWindow::buildPanels() {
         });
     osc_->setFeedbackPort(quint16(prefs::whole(QStringLiteral("osc/feedbackPort"))));
     osc_->setToolsAllowed(prefs::toggle(QStringLiteral("osc/tools")));
+    if (prefs::toggle(QStringLiteral("osc/network"))) osc_->setKey(oscKey());
     if (prefs::toggle(QStringLiteral("osc/enabled")) && !crash::safeStart().on) {
         QString err;
         if (!osc_->start(quint16(prefs::whole(QStringLiteral("osc/port"))), prefs::toggle(QStringLiteral("osc/network")), &err))
@@ -10322,8 +10329,17 @@ QDialog* MainWindow::controlSurfaceDialog() {
     auto* oscNetwork = new QCheckBox(tr("Accept messages from other computers"), oscBox);
     oscNetwork->setObjectName(QStringLiteral("oscNetwork"));
     oscNetwork->setChecked(prefs::toggle(QStringLiteral("osc/network")));
-    oscNetwork->setToolTip(tr("Otherwise only this computer can send. Anyone on the network could then play, edit with menu "
-                              "commands and, if allowed, run agent tools"));
+    oscNetwork->setToolTip(tr("Otherwise only this computer can send. Other computers send /montage/key with the key below "
+                              "first; then they can play, edit with menu commands and, if allowed, run agent tools"));
+    auto* oscKeyText = new QLineEdit(oscBox);
+    oscKeyText->setObjectName(QStringLiteral("oscKey"));
+    oscKeyText->setReadOnly(true);
+    oscKeyText->setToolTip(tr("Senders on other computers send /montage/key with this first; nothing else they send is done until they have"));
+    auto showOscKey = [oscKeyText, oscNetwork] {
+        oscKeyText->setText(oscNetwork->isChecked() ? oscKey() : QString());
+        oscKeyText->setPlaceholderText(oscNetwork->isChecked() ? QString() : tr("Only for messages from other computers"));
+    };
+    showOscKey();
     auto* oscTools = new QCheckBox(tr("Allow agent tools (/montage/tool/...)"), oscBox);
     oscTools->setObjectName(QStringLiteral("oscTools"));
     oscTools->setChecked(osc_->toolsAllowed());
@@ -10338,6 +10354,7 @@ QDialog* MainWindow::controlSurfaceDialog() {
     oscForm->addRow(tr("Port:"), oscPort);
     oscForm->addRow(tr("Feedback port:"), oscFeedback);
     oscForm->addRow(oscNetwork);
+    oscForm->addRow(tr("Key:"), oscKeyText);
     oscForm->addRow(oscTools);
     oscForm->addRow(oscStatus);
     oscForm->addRow(oscAddresses);
@@ -10374,6 +10391,7 @@ QDialog* MainWindow::controlSurfaceDialog() {
         prefs::set(QStringLiteral("osc/network"), oscNetwork->isChecked());
         QString err;
         if (oscOn->isChecked() && oscFeedback->value() == oscPort->value()) err = tr("The feedback port must differ from the port listened on.");
+        if (oscNetwork->isChecked()) osc_->setKey(oscKey());
         if (!oscOn->isChecked()) osc_->stop();
         else if (err.isEmpty()) osc_->start(quint16(oscPort->value()), oscNetwork->isChecked(), &err);
         if (!err.isEmpty()) {
@@ -10387,7 +10405,8 @@ QDialog* MainWindow::controlSurfaceDialog() {
         if (!err.isEmpty()) oscStatus->setText(err);
     };
     connect(oscOn, &QCheckBox::toggled, dlg, applyOsc);
-    connect(oscNetwork, &QCheckBox::toggled, dlg, [oscOn, applyOsc] {
+    connect(oscNetwork, &QCheckBox::toggled, dlg, [oscOn, applyOsc, showOscKey] {
+        showOscKey();
         if (oscOn->isChecked()) applyOsc();
     });
     connect(oscPort, &QSpinBox::editingFinished, dlg, [oscOn, applyOsc] {

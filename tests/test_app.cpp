@@ -3509,7 +3509,32 @@ private slots:
         dlg->findChild<QPushButton*>("oscAddresses")->click();
         auto* list = dlg->findChild<QDialog*>("oscAddressList");
         QVERIFY(list && list->findChild<QPlainTextEdit*>()->toPlainText().contains("/montage/command/sequence/add_marker"));
+        // The key for other computers: shown only once they are let send.
+        QVERIFY(dlg->findChild<QLineEdit*>("oscKey") && dlg->findChild<QLineEdit*>("oscKey")->text().isEmpty());
         dlg->close();
+        // From another computer: nothing is done until the sender has sent the key, and the network is not listened on
+        // without one.
+        const QString key = osc->key();
+        osc->setKey(QString());
+        QVERIFY(!osc->start(0, true, &err) && err.contains("key"));
+        QVERIFY(!osc->isRunning());
+        osc->setKey(QStringLiteral("k3y-for-the-tests"));
+        const QHostAddress remote(QStringLiteral("192.0.2.7"));
+        QVERIFY(osc->handle({"/montage/end", {}}));
+        QTRY_COMPARE(state()->playhead(), state()->sequence()->duration());
+        QVERIFY(!osc->handle({"/montage/start", {}}, remote, &err) && err.contains("/montage/key"));
+        QVERIFY(!osc->handle({"/montage/key", {osc::string("k3y-for-the-test")}}, remote, &err) && err.contains("not this"));
+        QVERIFY(!osc->handle({"/montage/key", {osc::int32(1)}}, remote, &err));
+        QTest::qWait(100);
+        QCOMPARE(state()->playhead(), state()->sequence()->duration());
+        QVERIFY(osc->handle({"/montage/key", {osc::string("k3y-for-the-tests")}}, remote, &err));
+        QVERIFY2(osc->handle({"/montage/start", {}}, remote, &err), qPrintable(err));
+        QTRY_COMPARE(state()->playhead(), FrameTime(0));
+        // A new key lets go of those let in.
+        osc->setKey(OscControl::makeKey());
+        QVERIFY(osc->key().size() >= 32 && osc->key() != OscControl::makeKey());
+        QVERIFY(!osc->handle({"/montage/end", {}}, remote, &err));
+        osc->setKey(key);
         osc->stop();
         osc->setFeedbackPort(0);
         QVERIFY(!osc->isRunning());

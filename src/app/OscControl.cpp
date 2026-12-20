@@ -4,6 +4,7 @@
 #include <QDateTime>
 #include <QDial>
 #include <QPointer>
+#include <QRandomGenerator>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -31,6 +32,14 @@ namespace {
 
 QByteArray compact(const QJsonObject& o) { return QJsonDocument(o).toJson(QJsonDocument::Compact); }
 
+// The same text, in a time that does not tell how much of it matched.
+bool sameKey(const QByteArray& a, const QByteArray& b) {
+    if (a.size() != b.size()) return false;
+    unsigned char d = 0;
+    for (qsizetype i = 0; i < a.size(); ++i) d |= static_cast<unsigned char>(a[i] ^ b[i]);
+    return d == 0;
+}
+
 }  // namespace
 
 OscControl::OscControl(EditorState* state, MixerPanel* mixer, PlaybackController* program, LiveLink* link, QWidget* window,
@@ -45,6 +54,11 @@ OscControl::~OscControl() = default;
 
 bool OscControl::start(quint16 port, bool network, QString* error) {
     stop();
+    if (network && key_.isEmpty()) {
+        if (error) *error = tr("OSC from other computers needs a key");
+        return false;
+    }
+    admitted_.clear();
     auto* socket = new QUdpSocket(this);
     if (!socket->bind(network ? QHostAddress(QHostAddress::Any) : QHostAddress(QHostAddress::LocalHost), port)) {
         if (error) *error = tr("Cannot listen for OSC on port %1: %2").arg(port).arg(socket->errorString());
@@ -67,6 +81,17 @@ void OscControl::stop() {
     socket_->deleteLater();
     socket_ = nullptr;
     emit runningChanged(false);
+}
+
+void OscControl::setKey(const QString& key) {
+    if (key != key_) admitted_.clear();
+    key_ = key;
+}
+
+QString OscControl::makeKey() {
+    QByteArray bytes(24, Qt::Uninitialized);
+    QRandomGenerator::system()->generate(bytes.begin(), bytes.end());
+    return QString::fromLatin1(bytes.toBase64(QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals));
 }
 
 bool OscControl::isRunning() const { return socket_ != nullptr; }
@@ -254,6 +279,26 @@ bool OscControl::handle(const osc::Message& m, const QHostAddress& from, QString
     if (address.startsWith(QLatin1String("/montage/state/")) || address.startsWith(QLatin1String("/montage/reply/")) ||
         address == QLatin1String("/montage/error"))
         return true;
+    // A sender on another computer: the key first, and nothing else until it has sent it.
+    if (!from.isLoopback() && !admitted_.contains(from)) {
+        const osc::Value* given = m.args.empty() ? nullptr : &m.args.front();
+        QString why;
+        if (address != QLatin1String("/montage/key"))
+            why = tr("Send /montage/key with this computer's OSC key first");
+        else if (key_.isEmpty() || !given || (given->type != 's' && given->type != 'S') ||
+                 !sameKey(QByteArray::fromStdString(given->s), key_.toUtf8()))
+            why = tr("That is not this computer's OSC key");
+        if (!why.isEmpty()) {
+            send({"/montage/error", {osc::string(why.toStdString())}}, from);
+            if (error) *error = why;
+            emit handled(address, false);
+            return false;
+        }
+        admitted_.push_back(from);
+        emit handled(address, true);
+        return true;
+    }
+    if (address == QLatin1String("/montage/key")) return true;  // (this computer, or let in already)
     if (from != peer_) playingSent_ = loopSent_ = -1, timecodeSent_.clear();  // (a new receiver gets everything)
     peer_ = from;
     QString err;

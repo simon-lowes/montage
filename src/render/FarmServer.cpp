@@ -134,6 +134,8 @@ public:
             sqlite3_close_v2(db_), db_ = nullptr;
             return fail("Cannot use the farm's database " + o_.database + " (another farm server may have it open): " + why);
         }
+        // Asking no key is for a network the user names: never every address by default.
+        if (o_.open && o_.address.empty()) return fail("A farm server that asks no key listens only on an address it is given (--address)");
         const QHostAddress address = o_.address.empty() ? QHostAddress(QHostAddress::Any) : QHostAddress(QString::fromStdString(o_.address));
         if (address.isNull()) return fail("Not an address of this computer: " + o_.address);
         server_ = std::make_unique<QTcpServer>();

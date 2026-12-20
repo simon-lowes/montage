@@ -230,13 +230,23 @@ bool Node::start(const NodeOptions& o, QString* error) {
             }
     if (address_.isEmpty()) address_ = QStringLiteral("127.0.0.1");
     server_ = new QTcpServer(this);
-    if (!server_->listen(QHostAddress::Any, quint16(o.port))) {
+    // (on that address alone: the one the Node is announced and registered at, not every interface of the computer)
+    QHostAddress at(address_);
+    if (at.isNull())  // (a name: its first address)
+        if (const QList<QHostAddress> named = QHostInfo::fromName(address_).addresses(); !named.isEmpty()) at = named.first();
+    if (at.isNull()) {
+        if (error) *error = text("The NMOS APIs cannot listen on %1: not an address of this computer").arg(address_);
+        delete server_;
+        server_ = nullptr;
+        return false;
+    }
+    if (!server_->listen(at, quint16(o.port))) {
         if (error) *error = text("The NMOS APIs cannot listen on port %1: %2").arg(o.port).arg(server_->errorString());
         delete server_;
         server_ = nullptr;
         return false;
     }
-    // The APIs listen on every interface, so what anyone on the network can hold open is bounded: so many connections
+    // The APIs are reached over the network, so what anyone on it can hold open is bounded: so many connections
     // in all and from one address (an IPv6 /64 counted as one, as one computer can have many addresses in it), a
     // request's headers and body, how long a connection may sit without finishing one (a request trickled in a byte at
     // a time is cut off), and how long it is kept alive at all. When every place is taken, a newcomer takes the place of
