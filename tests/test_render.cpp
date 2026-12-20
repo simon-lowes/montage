@@ -19100,6 +19100,38 @@ colorspaces:
             QVERIFY2(clock.elapsed() < 30000, qPrintable(QString::number(clock.elapsed())));  // (before: some 1e12 steps)
             QVERIFY(found.empty());
         }
+        // Crafted (nightly 20 Dec): "contexts" named in 64 places at the start of the file's first 2 MB, of its last
+        // 4 MB and of its sidecar, each inside an object that never closes: some 600 MB were looked through; now no
+        // more than 32 MB in all. A camera's FDL after a few other objects naming contexts is still found.
+        {
+            auto openEnded = [](qsizetype size) {
+                QByteArray b("{");
+                for (int k = 0; k < 64; ++k) b += "\"contexts\": [";
+                return b + QByteArray(size - b.size(), ' ');
+            };
+            const QString file = dir.filePath("crafted-wide.bin");
+            QFile f(file);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(openEnded(2 << 20) + openEnded(4 << 20));
+            f.close();
+            QFile x(dir.filePath("crafted-wide.xml"));
+            QVERIFY(x.open(QIODevice::WriteOnly));
+            x.write(openEnded(4 << 20));
+            x.close();
+            int64_t looked = 0;
+            QVERIFY(embeddedFdl(file.toStdString(), &looked).empty());
+            QVERIFY2(looked > 0 && looked <= (int64_t(32) << 20), qPrintable(QString::number(looked)));
+            QByteArray some;
+            for (int k = 0; k < 3; ++k) some += "{\"contexts\": \"none\", \"pad\": \"" + QByteArray(50000, 'p') + "\"}\n";
+            some += QByteArray::fromStdString(json);
+            const QString found = dir.filePath("some-first.bin");
+            QFile g(found);
+            QVERIFY(g.open(QIODevice::WriteOnly));
+            g.write(some);
+            g.close();
+            QCOMPARE(embeddedFdl(found.toStdString(), &looked), json.substr(0, json.rfind('}') + 1));
+            QVERIFY2(looked < (int64_t(1) << 20), qPrintable(QString::number(looked)));
+        }
         // A file's binary data before its FDL holding a brace and a lone quote, as compressed pictures do: the FDL found
         // all the same (it was taken for text inside a string, and nothing was found).
         {

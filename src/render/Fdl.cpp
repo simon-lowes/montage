@@ -8,6 +8,7 @@
 #include <QJsonObject>
 #include <QPainter>
 #include <QPainterPath>
+#include <QScopeGuard>
 #include <QUuid>
 #include <algorithm>
 #include <vector>
@@ -313,14 +314,16 @@ bool attachContext(MediaItem& m, const FdlDocument& doc, const QJsonObject& root
 // The JSON object holding the key at `key` in `text` (the innermost whose braces are open there, looked for from at
 // most 1 MB before it), or "" if there is none. One pass over the text, its braces' places held as it goes: crafted
 // text (a megabyte of "{" before the key) costs no more than any other. Bytes before the object that JSON cannot have
-// (a file's binary data) start the pass again after them, so a stray quote or brace there is not taken for JSON.
-std::string enclosingObject(const QByteArray& text, qsizetype key) {
+// (a file's binary data) start the pass again after them, so a stray quote or brace there is not taken for JSON. Each
+// byte looked at is taken from `budget`; none left, there is none.
+std::string enclosingObject(const QByteArray& text, qsizetype key, qint64& budget) {
     const qsizetype from = text.indexOf('{', std::max<qsizetype>(0, key - (1 << 20)));
     if (from < 0 || from >= key) return {};
     std::vector<qsizetype> open;
     size_t holding = 0;  // (the braces open at the key, the last of them the object holding it; 0 before the key)
     bool inString = false, escaped = false;
     for (qsizetype i = from; i < text.size() && i - from < (9 << 20); ++i) {
+        if (--budget < 0) return {};
         if (i == key) {
             if (open.empty() || inString) return {};
             holding = open.size();
@@ -355,22 +358,31 @@ std::string enclosingObject(const QByteArray& text, qsizetype key) {
     return {};
 }
 
-// The first FDL (a JSON object with contexts that reads as one) in `text`; XML text unescaped first where it is.
-std::string fdlIn(QByteArray text) {
+// The first FDL (a JSON object with contexts that reads as one) in `text`; XML text unescaped first where it is. The
+// bytes looked through and read are taken from `budget`.
+std::string fdlIn(QByteArray text, qint64& budget) {
     if (text.contains("&quot;contexts&quot;"))
         text.replace("&quot;", "\"").replace("&lt;", "<").replace("&gt;", ">").replace("&apos;", "'").replace("&amp;", "&");
     // (the first 64 places it is named: crafted text naming it everywhere is not read through again for each)
     int tries = 0;
-    for (qsizetype at = 0; tries++ < 64 && (at = text.indexOf("\"contexts\"", at)) >= 0; ++at) {
-        const std::string json = enclosingObject(text, at);
+    for (qsizetype at = 0; budget > 0 && tries++ < 64 && (at = text.indexOf("\"contexts\"", at)) >= 0; ++at) {
+        const std::string json = enclosingObject(text, at, budget);
+        if (json.empty() || (budget -= qint64(json.size())) < 0) continue;
         FdlDocument doc;
-        if (!json.empty() && parseFdl(json, doc) && !doc.contexts.empty()) return json;
+        if (parseFdl(json, doc) && !doc.contexts.empty()) return json;
     }
     return {};
 }
 }  // namespace
 
-std::string embeddedFdl(const std::string& path) {
+std::string embeddedFdl(const std::string& path, int64_t* looked) {
+    // (32 MB looked through at most, whatever the file and its sidecars: crafted text naming "contexts" in many places,
+    // each inside an object that never closes, costs no more; one camera's FDL is found within its first megabytes)
+    constexpr qint64 kBudget = qint64(32) << 20;
+    qint64 budget = kBudget;
+    const auto count = qScopeGuard([&] {
+        if (looked) *looked = kBudget - std::max<qint64>(budget, 0);
+    });
     const QFileInfo info(QString::fromStdString(path));
     // In the file: its first 2 MB and last 4 MB (where containers keep their metadata).
     constexpr qint64 kHead = 2 << 20, kTail = 4 << 20;
@@ -378,10 +390,10 @@ std::string embeddedFdl(const std::string& path) {
     if (f.open(QIODevice::ReadOnly)) {
         QByteArray head = f.read(kHead);
         if (!head.contains("contexts")) head.clear();
-        std::string json = head.isEmpty() ? std::string() : fdlIn(head);
+        std::string json = head.isEmpty() ? std::string() : fdlIn(head, budget);
         if (json.empty() && f.size() > kHead && f.seek(std::max(kHead, f.size() - kTail))) {
             const QByteArray tail = f.readAll();
-            if (tail.contains("contexts")) json = fdlIn(tail);
+            if (tail.contains("contexts")) json = fdlIn(tail, budget);
         }
         if (!json.empty()) return json;
     }
@@ -390,7 +402,7 @@ std::string embeddedFdl(const std::string& path) {
     for (const QString& sidecar : {stem + ".xml", stem + ".XML", stem + "M01.XML", stem + "M01.xml"}) {
         QFile x(sidecar);
         if (x.size() > kTail || !x.open(QIODevice::ReadOnly)) continue;
-        if (std::string json = fdlIn(x.readAll()); !json.empty()) return json;
+        if (std::string json = fdlIn(x.readAll(), budget); !json.empty()) return json;
     }
     return {};
 }
