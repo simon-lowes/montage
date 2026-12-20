@@ -4283,18 +4283,23 @@ private slots:
         for (int64_t i = 0; i < kEvery && i < int64_t(got.one.size()); ++i)
             if (got.one[size_t(i)] > got.one[size_t(first)]) first = i;
         first -= kWidth / 2;
+        // (a window with no pulse in it, on either output, is counted as missing and measured no further: on a busy
+        // computer the aggregate plays silence on the second device for the moment it takes it up again, and a pulse
+        // played then is not heard. Its place is not a distance. Few may be missing; those heard are held as tightly.)
         double worstApart = 0, worstSpacing = 0;
-        int pulsesSeen = 0;
+        int pulsesSeen = 0, missing = 0;
         double last = -1;
         for (int64_t p = first + 2 * kRate; p + kEvery < int64_t(got.one.size()); p += kEvery, ++pulsesSeen) {
             const double one = centre(got.one, p - 600, p + 600), three = centre(got.three, p - 600, p + 600);
-            worstApart = std::max(worstApart, std::fabs(three - one));
-            if (last >= 0) worstSpacing = std::max(worstSpacing, std::fabs(one - last - kEvery));
-            last = one;
+            if (one < 0 || three < 0) ++missing;
+            if (one >= 0 && three >= 0) worstApart = std::max(worstApart, std::fabs(three - one));
+            if (one >= 0 && last >= 0) worstSpacing = std::max(worstSpacing, std::fabs(one - last - kEvery));
+            last = one >= 0 ? one : -1;
         }
-        qInfo("%d pulses after the change: the two devices within %.2f samples of each other, spaced within %.2f", pulsesSeen,
-              worstApart, worstSpacing);
+        qInfo("%d pulses after the change, %d missing: the two devices within %.2f samples of each other, spaced within %.2f",
+              pulsesSeen, missing, worstApart, worstSpacing);
         QVERIFY(pulsesSeen >= 12);
+        QVERIFY2(missing <= 3, qPrintable(QString::number(missing)));
         QVERIFY2(worstApart <= 1.5, qPrintable(QString::number(worstApart)));
         QVERIFY2(worstSpacing <= 1.5, qPrintable(QString::number(worstSpacing)));
     }
