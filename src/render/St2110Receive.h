@@ -153,11 +153,22 @@ public:
     Input(const Input&) = delete;
     Input& operator=(const Input&) = delete;
     bool open(const std::vector<SdpStream>& streams, const InputOptions& o = {}, std::string* error = nullptr);
+    // Frames from a source of another kind, given as received ST 2110 frames are (an SDI card's input,
+    // render/DeckLinkInput.h): its pictures, sound and time code, read through next() as the streams' are.
+    class FrameSource {
+    public:
+        virtual ~FrameSource() = default;
+        virtual bool next(InputFrame& out, int ms) = 0;
+        virtual VideoFormat video() const = 0;
+        virtual AudioFormat audio() const = 0;  // (channels 0: no sound)
+        virtual InputStats stats() const = 0;
+    };
+    bool open(std::unique_ptr<FrameSource> source);
     // The next frame within `ms`; false when none came (or closed).
     bool next(InputFrame& out, int ms);
     void close();
     bool isOpen() const;
-    VideoFormat video() const { return video_; }
+    VideoFormat video() const { return source_ ? source_->video() : video_; }  // (a source's as it has found it)
     // The sound: the first stream's format with every stream's channels.
     AudioFormat audio() const { return audio_; }
     bool hasAudio() const { return hasAudio_; }
@@ -203,6 +214,7 @@ private:
     uint32_t ancFirst_ = 0, ancLatest_ = 0;  // the first and latest ancillary data's RTP timestamps
     InputOptions options_;
     std::vector<std::unique_ptr<Stream>> streams_;
+    std::unique_ptr<FrameSource> source_;
     std::vector<std::thread> threads_;
     std::atomic<bool> stop_{false};
     std::atomic<int> proxy_{0};

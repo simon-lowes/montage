@@ -19,6 +19,7 @@
 
 #include "render/ColorSpace.h"
 #include "render/BroadcastMxf.h"
+#include "render/DeckLinkInput.h"
 #include "render/St2110Receive.h"
 #include "JpegXs.h"
 #include "WhipEndpoint.h"
@@ -431,6 +432,30 @@ bool openOmt(Recorder::State* s, const CaptureSource& src, bool wantVideo, bool 
 }
 #endif
 
+// Waits for an opened ST 2110 input's first whole frame (`none` the error when none comes), then takes its format.
+bool firstSt2110Frame(Recorder::State* s, Input& in, const char* none, std::string* error) {
+    const auto until = Clock::now() + std::chrono::milliseconds(int64_t(s->settings.openTimeout * 1000));
+    while (!s->stopping && Clock::now() < until) {
+        auto f = std::make_shared<st2110::InputFrame>();
+        if (!in.st2110->next(*f, 50)) continue;
+        in.early2110.push_back(f);
+        break;
+    }
+    if (in.early2110.empty()) {
+        if (error) *error = s->stopping ? "Stopped" : none;
+        in.st2110.reset();
+        return false;
+    }
+    // (as the first frame came: a source that finds its signal's format has found it by then)
+    in.st2110Video = in.st2110->video();
+    in.st2110Channels = in.st2110->hasAudio() ? in.st2110->audio().channels : 0;
+    in.rate = {in.st2110Video.fps.num, in.st2110Video.fps.den};
+    in.videoStream = 0;
+    in.audioStream = in.st2110Channels > 0 ? 1 : -1;
+    in.videoTb = in.audioTb = {1, 10000000};
+    return true;
+}
+
 // Joins ST 2110 streams from their SDPs and waits for the first whole frame.
 bool openSt2110(Recorder::State* s, const CaptureSource& src, bool wantVideo, bool wantAudio, Input& in, std::string* error) {
     if (!wantVideo) {
@@ -469,25 +494,40 @@ bool openSt2110(Recorder::State* s, const CaptureSource& src, bool wantVideo, bo
     }
     for (const auto& x : streams)
         if (x.encoding == "raw" || x.encoding == "jxsv") in.st2110Full = x.fullRange;
-    in.st2110Video = in.st2110->video();
-    in.st2110Channels = in.st2110->hasAudio() ? in.st2110->audio().channels : 0;
-    const auto until = Clock::now() + std::chrono::milliseconds(int64_t(s->settings.openTimeout * 1000));
-    while (!s->stopping && Clock::now() < until) {
-        auto f = std::make_shared<st2110::InputFrame>();
-        if (!in.st2110->next(*f, 50)) continue;
-        in.early2110.push_back(f);
-        break;
-    }
-    if (in.early2110.empty()) {
-        if (error) *error = s->stopping ? "Stopped" : "No ST 2110 video came (check the SDP's addresses and the network interface)";
-        in.st2110.reset();
+    return firstSt2110Frame(s, in, "No ST 2110 video came (check the SDP's addresses and the network interface)", error);
+}
+
+// A Blackmagic DeckLink or UltraStudio card's input: "decklink" as the device (the URL the card: its number, name or
+// id, "" the first), or a decklink://<card> URL. Options: mode (a mode's name, "1080i50"; "auto" or none: the signal's,
+// where the card finds it), format ("8bit": 8-bit 4:2:2, else 10-bit where the card takes it) and channels (2, 8 or 16).
+// Its frames come as an ST 2110 feed's do (render/DeckLinkInput.h).
+bool isDeckLink(const CaptureSource& src) {
+    if (src.device == "decklink") return true;
+    return src.device.empty() && src.url.size() >= 11 &&
+           std::equal(src.url.begin(), src.url.begin() + 11, "decklink://", [](char a, char b) { return std::tolower(static_cast<unsigned char>(a)) == b; });
+}
+
+bool openDeckLink(Recorder::State* s, const CaptureSource& src, bool wantVideo, bool wantAudio, Input& in, std::string* error) {
+    if (!wantVideo) {
+        if (error) *error = "A DeckLink input is recorded as the picture's source, with its own sound";
         return false;
     }
-    in.rate = {in.st2110Video.fps.num, in.st2110Video.fps.den};
-    in.videoStream = 0;
-    in.audioStream = in.st2110Channels > 0 ? 1 : -1;
-    in.videoTb = in.audioTb = {1, 10000000};
-    return true;
+    auto option = [&](const char* name) {
+        const auto it = src.options.find(name);
+        return it == src.options.end() ? std::string() : it->second;
+    };
+    output::DeckLinkInputOptions o;
+    o.device = src.device.empty() ? src.url.substr(11) : src.url;
+    o.mode = option("mode");
+    const std::string format = option("format");
+    o.tenBit = !(format == "8bit" || format == "8" || format == "uyvy");
+    o.audioChannels = wantAudio ? (option("channels").empty() ? 2 : std::clamp(std::atoi(option("channels").c_str()), 0, 16)) : 0;
+    auto source = output::openDeckLinkInput(o, error);
+    if (!source) return false;
+    in.st2110 = std::make_unique<st2110::Input>();
+    in.st2110->open(std::move(source));
+    in.st2110Full = false;
+    return firstSt2110Frame(s, in, "No picture came from the DeckLink input (check its cable, and its mode)", error);
 }
 
 int whipSdpRead(void* opaque, uint8_t* buf, int size) {
@@ -608,6 +648,7 @@ bool openWhipReader(Recorder::State* s, int index, bool wantVideo, Input& in, co
 
 bool openInput(Recorder::State* s, int index, const CaptureSource& src, bool wantVideo, bool wantAudio, Input& in, std::string* error) {
     if (isSt2110(src)) return openSt2110(s, src, wantVideo, wantAudio, in, error);
+    if (isDeckLink(src)) return openDeckLink(s, src, wantVideo, wantAudio, in, error);
 #ifdef MONTAGE_WITH_OMT
     if (isOmt(src)) return openOmt(s, src, wantVideo, wantAudio, in, error);
 #else
@@ -758,6 +799,7 @@ std::vector<std::string> captureDeviceKinds() {
     if (omt::vmxAvailable()) out.push_back("omt");
 #endif
     out.push_back("st2110");
+    if (!output::deckLinkInputs().empty()) out.push_back("decklink");
 #ifdef MONTAGE_WITH_AVDEVICE
     avdevice_register_all();
     for (const char* name : {"v4l2", "alsa", "pulse", "avfoundation", "dshow", "lavfi"})
@@ -1055,7 +1097,7 @@ bool recordable(const CaptureFile& file, bool watched, std::string* error) {
 bool Recorder::start(const CaptureSettings& settings, std::string* error) {
     stop();
     if (!recordable({settings.path, settings.codec, settings.jpegXsBpp, settings.timecode, settings.reel}, bool(settings.live), error)) return false;
-    if (settings.video.url.empty()) {
+    if (settings.video.url.empty() && settings.video.device != "decklink") {  // (a card's input: "" its first card)
         if (error) *error = "Name the feed to record";
         return false;
     }

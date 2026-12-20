@@ -241,6 +241,7 @@
 #include "render/VideoFx.h"
 #include "render/VideoPacking.h"
 #include "core/Cea708.h"
+#include "render/DeckLinkInput.h"
 #include "render/ReferenceOutput.h"
 #include "render/Nmos.h"
 #include "render/St2110.h"
@@ -27584,6 +27585,253 @@ colorspaces:
         QVERIFY(!dl->open(d, standardModes()[0], Signal{}, 2, 48000, &why));
         QVERIFY(!why.empty());
         QCOMPARE(dl->receivers(), -1);
+    }
+
+    // A DeckLink card through the driver's interfaces, as Windows' COM classes give them and the Linux and macOS
+    // library does: a stand-in card in the driver's place (its class registered for this user on Windows, its library
+    // named on Linux and macOS). Reference output through the Scheduler: the card's modes, v210 and UYVY frames of the
+    // mode's size holding the picture's codes, RP 188 time code, HDR metadata and 48 kHz sound, paced by the card.
+    // Then capture from its input: the frames it sends (v210 and UYVY, time code, sound), a signal's format found by
+    // the card, no signal, and a recording made from it.
+    void referenceOutputWindowsCard() {
+        using namespace montage::output;
+        std::string why;
+        plugins::DynLib fake;
+        QVERIFY2(fake.open(MONTAGE_TEST_DECKLINK_LIBRARY, &why), why.c_str());
+        auto info = [&] {
+            auto fn = reinterpret_cast<int (*)(char*, int)>(fake.symbol("fake_decklink_info"));
+            char buf[2048] = {};
+            if (fn) fn(buf, sizeof buf);
+            return QString::fromUtf8(buf);
+        };
+        auto value = [&](const char* key) {
+            for (const QString& w : info().split(' '))
+                if (w.startsWith(QLatin1String(key) + '=')) return w.mid(int(std::strlen(key)) + 1);
+            return QString();
+        };
+        auto signal = reinterpret_cast<int (*)(const char*, int)>(fake.symbol("fake_decklink_signal"));
+        auto reset = reinterpret_cast<void (*)()>(fake.symbol("fake_decklink_reset"));
+        QVERIFY(signal && reset);
+#ifdef _WIN32
+        auto registered = reinterpret_cast<int (*)(int)>(fake.symbol("fake_decklink_register"));
+        QVERIFY(registered && registered(1) == 0);
+        auto undo = qScopeGuard([&] { registered(0); });
+#else
+        qputenv("MONTAGE_DECKLINK_LIBRARY", MONTAGE_TEST_DECKLINK_LIBRARY);
+        auto undo = qScopeGuard([] { qunsetenv("MONTAGE_DECKLINK_LIBRARY"); });
+#endif
+        reset();
+        const auto dl = findBackend("DeckLink");
+        QVERIFY(dl);
+        QVERIFY2(dl->available(&why), why.c_str());
+        const std::vector<Device> devices = dl->devices();
+        QCOMPARE(devices.size(), size_t(1));
+        const Device& card = devices[0];
+        QCOMPARE(card.name, std::string("DeckLink Stand-in"));
+        QCOMPARE(card.id, std::string("0:DeckLink Stand-in"));
+        QVERIFY(card.hdr);
+        QCOMPARE(card.audioChannels, (std::vector<int>{2, 8, 16}));
+        QCOMPARE(card.formats, (std::vector<PixelFormat>{PixelFormat::V210, PixelFormat::Uyvy8}));
+        for (const char* name : {"1080p25", "1080i50", "720p50", "720x576i50", "720x576i50 16:9", "720x486i59.94"})
+            QVERIFY2(findMode(card.modes, name), name);
+        QVERIFY(findMode(card.modes, "720x486i59.94")->lowerFirst && findMode(card.modes, "720x486i59.94")->fps == (Rational{30000, 1001}));
+
+        // 720p50 HDR (PQ): v210 frames of its size, black's codes, the PQ EOTF and BT.2020, two channels of sound.
+        Project p = makeDefaultProject();
+        Sequence& s = *p.active();
+        s.width = 1280, s.height = 720, s.fps = {50, 1}, s.sampleRate = 48000, s.colorSpace = "rec2100pq";
+        Config cfg;
+        cfg.scaling = Config::Scaling::None;
+        const Mode hd = *findMode(card.modes, "720p50");
+        {
+            Scheduler sched(dl);
+            QVERIFY2(sched.start(card, hd, s, cfg, &why), why.c_str());
+            sched.setAudioSource([](int64_t, int frames, int channels, float* out) {
+                for (int i = 0; i < frames; ++i) out[size_t(i) * size_t(channels)] = 0.5f, out[size_t(i) * size_t(channels) + 1] = -0.25f;
+            });
+            auto black = std::make_shared<Image>(1280, 720);
+            black->fill(0, 0, 0, 1);
+            for (FrameTime t = 0; t < 8; ++t) sched.submit(t, black);
+            sched.setPosition(0, 1);
+            QTRY_VERIFY_WITH_TIMEOUT(value("shown").toInt() >= 12, 30000);
+            // (the card paces it: no more frames sent than it has shown and holds, five of them, and one waiting for a
+            // place among them)
+            const int64_t sent = sched.stats().sent;
+            const int shown = value("shown").toInt();
+            QVERIFY2(sent <= shown + 6, qPrintable(QStringLiteral("%1 sent, %2 shown").arg(sent).arg(shown)));
+            sched.stop();
+        }
+        QString got = info();
+        for (const char* want : {"mode=720p50 ", "format=v210 ", "rowbytes=3456 ", "first=0,2,1,32,64,0,8,4 ", "middle=0,2,1,32,64,0,8,4 ",
+                                 "eotf=2 ", "space=842019376 ", "ch=2 ", "a0=0.5 ", "a1=-0.25 "})
+            QVERIFY2(got.contains(QString::fromUtf8(want)), qPrintable(got + " lacks " + want));
+        QVERIFY2(got.contains("tc=00:00:00:0"), qPrintable(got));
+        QVERIFY(value("aframes").toLongLong() >= 960 * 12);  // (48 kHz at 50 frames a second, with every frame)
+        // Stopped: the card's output given back (a second start opens it again).
+        QVERIFY(value("flushed").toInt() >= 0);
+
+        // PAL, 8-bit SDR: UYVY, a mid grey's code.
+        reset();
+        s.width = 720, s.height = 576, s.fps = {25, 1}, s.colorSpace = "rec709";
+        cfg.depth = 8;
+        const Mode pal = *findMode(card.modes, "720x576i50");
+        {
+            Scheduler sched(dl);
+            QVERIFY2(sched.start(card, pal, s, cfg, &why), why.c_str());
+            auto grey = std::make_shared<Image>(720, 576);
+            grey->fill(0.5f, 0.5f, 0.5f, 1);
+            sched.submit(0, grey);
+            sched.setPosition(0, 0);
+            // (parked on it: the frames shown after the black ones that went before it came)
+            QTRY_VERIFY_WITH_TIMEOUT(value("shown").toInt() >= 10, 30000);
+            sched.stop();
+        }
+        got = info();
+        for (const char* want : {"mode=PAL ", "format=2vuy ", "rowbytes=1440 ", "first=128,126,128,126,128,126,128,126 ", "eotf=0 "})
+            QVERIFY2(got.contains(QString::fromUtf8(want)), qPrintable(got + " lacks " + want));
+
+        // ---- Capture. The card's input, as listed.
+        std::vector<DeckLinkInputDevice> inputs = deckLinkInputs(&why);
+        QCOMPARE(inputs.size(), size_t(1));
+        QCOMPARE(inputs[0].id, std::string("0:DeckLink Stand-in"));
+        QVERIFY(inputs[0].tenBit && inputs[0].detects && inputs[0].audioChannels == 16);
+        for (const char* name : {"1080p25", "1080i50", "720p50", "720x576i50", "720x486i59.94"}) QVERIFY2(findMode(inputs[0].modes, name), name);
+        // Its frames at 720p50, 10-bit: the test picture's samples as sent (Cb Y Cr Y; Cb by the frame's number), its
+        // RP 188 time code from 10:00:00:00 (frame pairs and their field mark as frames), its sound as floats.
+        auto testSample = [](int i, int y, int64_t n) {
+            if (i % 2) return 64 + (i / 2 + y) % 877;
+            return i % 4 == 0 ? 512 + int(n % 64) : 448;
+        };
+        auto checkFrame = [&](const st2110::InputFrame& f, int w, int h, int depth, int fps, int channels) {
+            QVERIFY(f.picture.width == w && f.picture.height == h && f.picture.depth == depth);
+            QVERIFY(f.hasTimecode && f.timecode.hours == 10 && f.timecode.minutes == 0);
+            const int64_t n = int64_t(f.timecode.seconds) * fps + f.timecode.frames;
+            for (int y : {0, 1, h / 2, h - 1}) {
+                const uint16_t* row = f.picture.row(y);
+                for (int i : {0, 1, 2, 3, 4, 5, 11, 12, 13, w - 1, w, w * 2 - 2, w * 2 - 1})
+                    QVERIFY2(row[i] == testSample(i, y, n) >> (10 - depth),
+                             qPrintable(QStringLiteral("row %1 sample %2: %3, not %4").arg(y).arg(i).arg(row[i]).arg(testSample(i, y, n) >> (10 - depth))));
+            }
+            QCOMPARE(f.channels, channels);
+            QCOMPARE(f.audio.size(), size_t(48000 / fps) * size_t(channels));
+            for (int c = 0; c < channels; ++c) QCOMPARE(f.audio[size_t(c)], float(c + 1) / 128);
+        };
+        QCOMPARE(signal("720p50", 1), 0);
+        DeckLinkInputOptions o;
+        o.mode = "720p50";
+        {
+            auto in = openDeckLinkInput(o, &why);
+            QVERIFY2(in, why.c_str());
+            const st2110::VideoFormat v = in->video();
+            QVERIFY(v.width == 1280 && v.height == 720 && v.fps == (Rational{50, 1}) && !v.interlaced && v.depth == 10);
+            QCOMPARE(in->audio().channels, 2);
+            st2110::InputFrame a, b;
+            QVERIFY(in->next(a, 5000) && in->next(b, 5000));
+            checkFrame(a, 1280, 720, 10, 50, 2);
+            checkFrame(b, 1280, 720, 10, 50, 2);
+            // (one after the other: their numbers, time codes and times)
+            QCOMPARE(b.number, a.number + 1);
+            QCOMPARE(int64_t(b.timecode.seconds) * 50 + b.timecode.frames, int64_t(a.timecode.seconds) * 50 + a.timecode.frames + 1);
+            QCOMPARE(b.ptpNs - a.ptpNs, int64_t(20000000));
+        }
+        QCOMPARE(value("informat"), QStringLiteral("v210"));
+        // 8-bit, eight channels: UYVY.
+        o.tenBit = false;
+        o.audioChannels = 8;
+        {
+            auto in = openDeckLinkInput(o, &why);
+            QVERIFY2(in, why.c_str());
+            st2110::InputFrame f;
+            QVERIFY(in->next(f, 5000));
+            checkFrame(f, 1280, 720, 8, 50, 8);
+        }
+        QCOMPARE(value("informat"), QStringLiteral("2vuy"));
+        // A mode it does not have; a card that is not there.
+        o.mode = "2160p25";
+        QVERIFY(!openDeckLinkInput(o, &why));
+        QVERIFY2(QString::fromStdString(why).contains("2160p25") && QString::fromStdString(why).contains("720p50"), why.c_str());
+        o.mode.clear();
+        o.device = "Another card";
+        QVERIFY(!openDeckLinkInput(o, &why));
+        QVERIFY2(QString::fromStdString(why).contains("0:DeckLink Stand-in"), why.c_str());
+        o.device = "0";
+
+        // The signal's format found by the card (asked for none): started in its first mode, then the signal's, NTSC
+        // at 10 bits, interlaced at 29.97 frames a second.
+        reset();
+        QCOMPARE(signal("NTSC", 1), 0);
+        o.tenBit = true;
+        o.audioChannels = 2;
+        {
+            auto in = openDeckLinkInput(o, &why);
+            QVERIFY2(in, why.c_str());
+            st2110::InputFrame f;
+            QVERIFY(in->next(f, 5000));
+            QVERIFY(f.picture.width == 720 && f.picture.height == 486 && f.picture.depth == 10);
+            const st2110::VideoFormat v = in->video();
+            QVERIFY(v.width == 720 && v.height == 486 && v.interlaced && v.fps == (Rational{30000, 1001}));
+            QCOMPARE(f.audio.size(), size_t(48000 * 1001 / 30000) * 2);
+        }
+        QCOMPARE(value("changes"), QStringLiteral("1"));
+        QCOMPARE(value("inmode"), QStringLiteral("NTSC"));
+        // ...an 8-bit signal, 10 bits asked for: taken at 8.
+        reset();
+        QCOMPARE(signal("PAL", 0), 0);
+        {
+            auto in = openDeckLinkInput(o, &why);
+            QVERIFY2(in, why.c_str());
+            st2110::InputFrame f;
+            QVERIFY(in->next(f, 5000));
+            QVERIFY(f.picture.width == 720 && f.picture.height == 576 && f.picture.depth == 8);
+            QCOMPARE(in->video().depth, 8);
+        }
+        QCOMPARE(value("informat"), QStringLiteral("2vuy"));
+        // A mode asked for that the signal is not: no pictures, each counted.
+        reset();
+        QCOMPARE(signal("NTSC", 1), 0);
+        o.mode = "720x576i50";
+        {
+            auto in = openDeckLinkInput(o, &why);
+            QVERIFY2(in, why.c_str());
+            st2110::InputFrame f;
+            QVERIFY(!in->next(f, 300));
+            QTRY_VERIFY_WITH_TIMEOUT(in->stats().incomplete >= 3, 10000);
+            QCOMPARE(in->stats().frames, int64_t(0));
+        }
+        QCOMPARE(value("changes"), QStringLiteral("0"));
+        QVERIFY(value("nosignal").toInt() >= 3);
+
+        // Recorded as Capture records an ST 2110 feed: PAL from the card, its mode found, with its time code and sound.
+        reset();
+        QCOMPARE(signal("PAL", 1), 0);
+        const std::vector<std::string> kinds = captureDeviceKinds();
+        QVERIFY(std::find(kinds.begin(), kinds.end(), "decklink") != kinds.end());
+        QTemporaryDir dir;
+        CaptureSettings cs;
+        cs.video.device = "decklink";
+        cs.video.options["mode"] = "auto";
+        cs.path = dir.filePath("card.mov").toStdString();
+        cs.seconds = 0.8;
+        Recorder r;
+        QVERIFY2(r.start(cs, &why), why.c_str());
+        QTRY_VERIFY_WITH_TIMEOUT(!r.recording(), 60000);
+        const CaptureStatus st = r.status();
+        QVERIFY2(st.error.empty(), st.error.c_str());
+        QVERIFY2(st.width == 720 && st.height == 576 && st.channels == 2 && std::fabs(st.fps - 25) < 1e-6,
+                 qPrintable(QStringLiteral("%1x%2 %3 %4").arg(st.width).arg(st.height).arg(st.channels).arg(st.fps)));
+        QVERIFY2(QString::fromStdString(st.timecode).startsWith("10:00:0"), st.timecode.c_str());
+        QVERIFY(st.frames >= 15);
+        MediaItem item;
+        QVERIFY2(probeMedia(cs.path, item, &why), why.c_str());
+        QVERIFY(item.hasVideo && item.hasAudio && item.width == 720 && item.height == 576);
+        // ...a URL naming the card does the same; a card that is not there, why.
+        cs.video.device.clear();
+        cs.video.url = "decklink://No such card";
+        cs.path = dir.filePath("none.mov").toStdString();
+        Recorder none;
+        QVERIFY2(none.start(cs, &why), why.c_str());
+        QTRY_VERIFY_WITH_TIMEOUT(!none.recording(), 30000);
+        QVERIFY2(QString::fromStdString(none.status().error).contains("No DeckLink input"), none.status().error.c_str());
     }
 
     void faceShapeWarpAndIris() {

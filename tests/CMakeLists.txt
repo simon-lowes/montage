@@ -298,6 +298,27 @@ add_dependencies(test_render montage_fake_ndi)
 target_compile_definitions(test_render PRIVATE MONTAGE_TEST_NDI_DIR="${CMAKE_CURRENT_BINARY_DIR}/ndi"
   MONTAGE_TEST_NDI_LIBRARY="$<TARGET_FILE:montage_fake_ndi>")
 
+# ---- Reference output and capture: a stand-in DeckLink card (tests/plugins/fake_decklink.cpp), loaded as the Desktop
+# Video driver's library is on Linux and macOS (MONTAGE_DECKLINK_LIBRARY names it), and registered for the user as the
+# driver's COM class on Windows.
+if(APPLE)
+  add_library(montage_fake_decklink MODULE plugins/fake_decklink.cpp)
+  target_include_directories(montage_fake_decklink PRIVATE ${PROJECT_SOURCE_DIR}/third_party/decklink/mac)
+  target_link_libraries(montage_fake_decklink PRIVATE "-framework CoreFoundation")
+elseif(WIN32)
+  add_library(montage_fake_decklink MODULE plugins/fake_decklink.cpp plugins/fake_decklink.def)
+  target_include_directories(montage_fake_decklink PRIVATE ${PROJECT_SOURCE_DIR}/third_party/decklink/win)
+  target_link_libraries(montage_fake_decklink PRIVATE ole32 oleaut32 advapi32)
+else()
+  add_library(montage_fake_decklink MODULE plugins/fake_decklink.cpp)
+  target_include_directories(montage_fake_decklink PRIVATE ${PROJECT_SOURCE_DIR}/third_party/decklink/linux)
+endif()
+target_link_libraries(montage_fake_decklink PRIVATE Threads::Threads)
+set_target_properties(montage_fake_decklink PROPERTIES CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON
+  LIBRARY_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/decklink RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/decklink)
+add_dependencies(test_render montage_fake_decklink)
+target_compile_definitions(test_render PRIVATE MONTAGE_TEST_DECKLINK_LIBRARY="$<TARGET_FILE:montage_fake_decklink>")
+
 # A stand-in for a display probe's spot-reading program (tests/tools/probe_standin.cpp), which the probe calibration
 # tests run as Montage runs the real one: a separate program, never linked into Montage.
 add_executable(montage_test_probe tools/probe_standin.cpp)

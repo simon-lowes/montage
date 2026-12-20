@@ -19,7 +19,9 @@
 // transport stream's own time code (its video's GOP time code, as an encoder sends it over SRT, RIST or UDP) is the
 // feed's. ST 2110-41 fast metadata that came with an ST 2110 feed's frames is kept beside the recording
 // (render/St2110Receive.h, fastMetadataSidecar).
-// SDI and HDMI cards (Blackmagic DeckLink) and NDI need their makers' runtimes and are not here.
+// SDI and HDMI cards (Blackmagic DeckLink, device "decklink") are recorded through the Desktop Video
+// driver when it is installed (render/DeckLinkInput.h), as an ST 2110 feed is; NDI needs its maker's runtime and is not
+// here.
 #pragma once
 
 #include <atomic>
@@ -45,7 +47,8 @@ namespace montage {
 struct CaptureSource {
     std::string url;     // a stream's URL, or the device's name (e.g. "/dev/video0", "0:0", "video=My Camera"); an OMT source's
                          // omt://host:port or "HOST (Name)"
-    std::string device;  // FFmpeg's input device ("v4l2", "alsa", "pulse", "avfoundation", "dshow", "lavfi"), or "omt"; "" for a URL
+    std::string device;  // FFmpeg's input device ("v4l2", "alsa", "pulse", "avfoundation", "dshow", "lavfi"), "omt", "st2110" or
+                         // "decklink"; "" for a URL
     std::map<std::string, std::string> options;  // FFmpeg input options ("video_size", "framerate", "latency"...)
 };
 
