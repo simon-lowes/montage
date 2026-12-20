@@ -39625,6 +39625,35 @@ colorspaces:
         QCOMPARE(spread.deviceOf(0), -1);
     }
 
+    // Nightly 20 Dec #5: a frame that throws while it is made across devices. FrameSpread swallowed the exception into
+    // an empty picture, so the export went on with it (the EXR writer read the picture's missing pixels; the others
+    // wrote an empty frame or a misleading error); made on one device, the export throws and the export dialog reports
+    // it. Now take() throws the frame's own exception again, on the taking thread, so the export ends with that error as
+    // before; the frames before it come back whole, and the spread stops cleanly afterwards.
+    void frameSpreadThrowsWhereTaken() {
+        for (const int devices : {1, 2, 3}) {
+            FrameSpread spread(0, 12, devices, [](FrameTime f) {
+                if (f == 5) throw std::runtime_error("frame 5 could not be made");
+                Image img(4, 4);
+                img.px[0] = float(f);
+                return img;
+            });
+            for (FrameTime f = 0; f < 5; ++f) {
+                const Image img = spread.take(f);
+                QCOMPARE(img.width, 4);
+                QCOMPARE(img.px[0], float(f));
+            }
+            bool threw = false;
+            try {
+                spread.take(5);
+            } catch (const std::runtime_error& e) {
+                threw = std::string(e.what()) == "frame 5 could not be made";
+            }
+            QVERIFY2(threw, qPrintable(QString("on %1 devices").arg(devices)));
+            QCOMPARE(spread.take(6).px[0], 6.0f);  // (the frames after it are still there to take)
+        }
+    }
+
     // The video depth network on the GPU (render/VideoDepthGpu.h) against ONNX Runtime on the processor, part by part
     // on the same inputs: a stand-in model (the graphs, weights drawn at random) on pictures of 3 x 4 and 2 x 5 patches
     // (the fourth feature map halved to 2 x 2 and 1 x 3), each output within 1e-3 of its range (largest less smallest)

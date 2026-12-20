@@ -34,14 +34,19 @@ void FrameSpread::work(int device) {
             f = next_++;
         }
         Image img;
+        std::exception_ptr failed;
         try {
             img = make_(f);
         } catch (...) {
-            img = Image();
+            // (thrown again where the frame is taken: the export reports it as it does a frame made on its own thread)
+            failed = std::current_exception();
         }
         {
             std::lock_guard lock(mutex_);
-            if (f >= taken_) made_[f] = std::move(img);  // (unless passed over meanwhile)
+            if (f >= taken_) {  // (unless passed over meanwhile)
+                made_[f] = std::move(img);
+                if (failed) failed_[f] = failed;
+            }
             madeOn_[f] = device;
         }
         changed_.notify_all();
@@ -65,9 +70,13 @@ Image FrameSpread::take(FrameTime f) {
     if (it == made_.end()) return {};
     Image img = std::move(it->second);
     made_.erase(it);
+    std::exception_ptr failed;
+    if (const auto e = failed_.find(f); e != failed_.end()) failed = e->second, failed_.erase(e);
+    failed_.erase(failed_.begin(), failed_.lower_bound(f));  // (frames passed over: theirs let go too)
     taken_ = std::max(taken_, f + 1);
     lock.unlock();
     changed_.notify_all();
+    if (failed) std::rethrow_exception(failed);
     return img;
 }
 
