@@ -170,7 +170,7 @@ void AssistantPanel::refreshPlan() {
     planSummary_->setVisible(!plan.summary.isEmpty());
     listing_ = true;
     while (planSteps_->count() > plan.steps.size()) delete planSteps_->takeItem(planSteps_->count() - 1);
-    bool pending = false, carried = false;
+    bool pending = false;
     for (int i = 0; i < plan.steps.size(); ++i) {
         const AssistantPlanStep& step = plan.steps[i];
         QListWidgetItem* item = planSteps_->item(i);
@@ -193,11 +193,10 @@ void AssistantPanel::refreshPlan() {
         item->setFlags(open && !session_->busy() ? Qt::ItemIsEnabled | Qt::ItemIsUserCheckable : Qt::ItemIsEnabled);
         item->setCheckState(step.approved ? Qt::Checked : Qt::Unchecked);
         pending |= open && step.approved;
-        carried |= !step.undoLabel.isEmpty() && step.status != AssistantPlanStep::Reverted;
     }
     listing_ = false;
     runPlan_->setEnabled(pending && !session_->busy());
-    revertPlan_->setEnabled(carried && !session_->busy());
+    revertPlan_->setEnabled(plan.carriedOut() && !session_->busy());
 }
 
 void AssistantPanel::ask(const QString& text) {
