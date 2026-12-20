@@ -70,6 +70,8 @@
 #include "render/Gamut.h"
 #include "render/HdrView.h"
 #include "render/Compositor.h"
+#include "core/ProjectCompat.h"
+#include "EveryKindProject.h"
 #include "render/AudioFx.h"
 #include "render/ShotGroups.h"
 #include "render/PaintFx.h"
@@ -23415,6 +23417,116 @@ colorspaces:
         const std::map<int, Image> thumbs = montage::gradeNodeThumbnails(p, s, a, group, 2, 64);
         QCOMPARE(thumbs.size(), findColorGroup(s, group)->preGrade.nodes.size());
         QCOMPARE(montage::gradeNodeThumbnails(p, s, a, findColorGroup(s, group)->postId, 2, 64).size(), size_t(1));
+    }
+
+    void everyOldProjectRendersAsBefore() {
+        // Projects as each phase of Montage saved them open, save again unchanged in meaning, and render the frames they
+        // rendered when their references were stored. The phase fixtures (projects/phase-01 to phase-25) are the
+        // every-kind project (tests/EveryKindProject.h) read and written by the project reader and writer of the build
+        // that ended each phase, so each holds what that phase knew of it and no more (tests/data/README.md says how they
+        // were made); the other projects there are earlier fixtures of single features.
+        //
+        // MONTAGE_WRITE_EVERY_KIND=<file> writes the every-kind project as this build saves it (what the old builds read),
+        // MONTAGE_WRITE_FRAME_REFS=1 stores the frames as the references.
+        QVERIFY(QFontDatabase::addApplicationFont(QString(MONTAGE_TEST_DATA_DIR) + "/fonts/Oswald-wght.ttf") >= 0);
+        const QString dir = QString(MONTAGE_TEST_DATA_DIR) + "/projects";
+        if (const QByteArray out = qgetenv("MONTAGE_WRITE_EVERY_KIND"); !out.isEmpty())
+            QVERIFY(saveProject(testing::everyKindProject(MONTAGE_TEST_DATA_DIR), out.toStdString()));
+        const bool store = qEnvironmentVariableIsSet("MONTAGE_WRITE_FRAME_REFS");
+        QTemporaryDir tmp;
+        // Every project kept from an earlier build opens as one of this build's level or earlier and, saved again and
+        // read back, is the same project.
+        const QStringList all = QDir(dir).entryList({QStringLiteral("*.montage")}, QDir::Files, QDir::Name);
+        QVERIFY2(all.size() >= 38, qPrintable(all.join(' ')));
+        for (const QString& name : all) {
+            const std::string path = (dir + '/' + name).toStdString();
+            Project p;
+            std::string why;
+            QVERIFY2(loadProject(path, p, &why), qPrintable(name + ": " + QString::fromStdString(why)));
+            QVERIFY2(!projectFileIsNewer(path), qPrintable(name));
+            const std::string again = tmp.filePath(name).toStdString();
+            QVERIFY(saveProject(p, again));
+            Project back;
+            QVERIFY(loadProject(again, back));
+            // (except the marks saying its media's stereo packing and chroma siting were looked at, which every save
+            // writes: the editor looks when it opens a project without them)
+            QVERIFY((back.stereoChecked || !p.stereoChecked) && (back.chromaChecked || !p.chromaChecked));
+            back.stereoChecked = p.stereoChecked, back.chromaChecked = p.chromaChecked;
+            QVERIFY2(back == p, qPrintable(name + ": saved again and read back, it is not the same project"));
+            QVERIFY2(projectToJson(back, again) == projectToJson(p, again), qPrintable(name));
+        }
+        // The phases' projects: three frames each (red under the bars; the title over the gradient, the still and the
+        // switched-off clip; the nested sequence fading in under the dip to black), against the stored references.
+        // Text is drawn by each system's own font engine: where the title is (what it changes in the frame, and three
+        // pixels round it) the amount of ink is compared, and everything else pixel by pixel.
+        int phases = 0;
+        for (const QString& name : QDir(dir).entryList({QStringLiteral("phase-*.montage")}, QDir::Files, QDir::Name)) {
+            ++phases;
+            Project p;
+            QVERIFY(loadProject((dir + '/' + name).toStdString(), p));
+            const Sequence& s = *p.active();
+            QCOMPARE(s.width, 192);
+            QCOMPARE(s.height, 108);
+            Project bare = p;
+            int titles = 0;
+            for (Track& t : bare.active()->videoTracks)
+                for (Clip& c : t.clips)
+                    if (c.generator.type == "title") c.enabled = false, ++titles;
+            QVERIFY(titles <= 1);  // (none in a phase before titles)
+            for (const FrameTime f : {FrameTime(10), FrameTime(45), FrameTime(85)}) {
+                RenderOptions o;
+                const QImage made = renderProgramFrameRgba8(p, s, f, o).convertToFormat(QImage::Format_RGBA8888);
+                const QImage without = renderProgramFrameRgba8(bare, *bare.active(), f, o).convertToFormat(QImage::Format_RGBA8888);
+                const QString ref = QStringLiteral("%1/frames/%2-%3.png").arg(dir, QFileInfo(name).completeBaseName()).arg(f);
+                if (store) {
+                    QDir().mkpath(dir + "/frames");
+                    QVERIFY(made.save(ref));
+                    continue;
+                }
+                const QImage stored = QImage(ref).convertToFormat(QImage::Format_RGBA8888);
+                QVERIFY2(!stored.isNull() && stored.size() == made.size(), qPrintable(ref));
+                // Where the title is: what it changes in the stored frame, grown by three pixels.
+                const int w = made.width(), h = made.height();
+                std::vector<char> ink(size_t(w * h), 0), near(size_t(w * h), 0);
+                for (int y = 0; y < h; ++y)
+                    for (int x = 0; x < w; ++x) {
+                        const uchar* a = stored.constScanLine(y) + 4 * x;
+                        const uchar* b = without.constScanLine(y) + 4 * x;
+                        for (int c = 0; c < 3; ++c)
+                            if (std::abs(int(a[c]) - int(b[c])) > 2) ink[size_t(y * w + x)] = 1;
+                    }
+                for (int y = 0; y < h; ++y)
+                    for (int x = 0; x < w; ++x)
+                        if (ink[size_t(y * w + x)])
+                            for (int dy = -3; dy <= 3; ++dy)
+                                for (int dx = -3; dx <= 3; ++dx)
+                                    if (x + dx >= 0 && x + dx < w && y + dy >= 0 && y + dy < h) near[size_t((y + dy) * w + x + dx)] = 1;
+                double sum = 0, inkStored = 0, inkMade = 0;
+                int values = 0, far = 0;
+                for (int y = 0; y < h; ++y)
+                    for (int x = 0; x < w; ++x) {
+                        const uchar* a = stored.constScanLine(y) + 4 * x;
+                        const uchar* m = made.constScanLine(y) + 4 * x;
+                        const uchar* b = without.constScanLine(y) + 4 * x;
+                        for (int c = 0; c < 3; ++c) {
+                            if (near[size_t(y * w + x)]) {
+                                inkStored += std::abs(int(a[c]) - int(b[c]));
+                                inkMade += std::abs(int(m[c]) - int(b[c]));
+                                continue;
+                            }
+                            const int d = std::abs(int(a[c]) - int(m[c]));
+                            sum += d;
+                            ++values;
+                            if (d > 4) ++far;
+                        }
+                    }
+                const QString what = QStringLiteral("%1 frame %2: mean difference %3, %4 of %5 values over 4, ink %6 against %7 stored")
+                                         .arg(name).arg(f).arg(values ? sum / values : 0).arg(far).arg(values).arg(inkMade).arg(inkStored);
+                QVERIFY2(values > w * h * 3 / 2 && sum / values < 0.75 && far * 200 <= values, qPrintable(what));
+                QVERIFY2(std::abs(inkMade - inkStored) <= 0.2 * inkStored + 50, qPrintable(what));
+            }
+        }
+        QCOMPARE(phases, store ? phases : 25);
     }
 
     void colorGroupFromBeforeGraphs() {
