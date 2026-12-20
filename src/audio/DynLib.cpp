@@ -1,5 +1,7 @@
 #include "DynLib.h"
 
+#include "core/CrashReport.h"
+
 #include <QDir>
 #include <QFileInfo>
 
@@ -32,6 +34,7 @@ bool DynLib::open(const std::string& path, std::string* error) {
         *error = e ? e : "dlopen failed";
     }
 #endif
+    if (handle_) crash::noteLibrary(path);  // (its file name, in a crash report)
     return handle_ != nullptr;
 }
 

@@ -60,6 +60,7 @@
 #include <QTextBlock>
 #include <QTextDocument>
 #include <QRegularExpression>
+#include <QSysInfo>
 #include <QColorDialog>
 #include <QMenu>
 #include <QPainter>
@@ -257,6 +258,8 @@
 #include "control/SpeedEditor.h"
 #include "control/Tangent.h"
 #include "control/TangentMaps.h"
+#include "audio/DynLib.h"
+#include "core/CrashReport.h"
 #include "core/Cdl.h"
 #include "render/Amf.h"
 #include "control/Hui.h"
@@ -799,8 +802,16 @@ private slots:
         // And a folder of beat grids kept on disk of their own.
         qputenv("MONTAGE_BEATS_CACHE", dir_.filePath(QStringLiteral("beats")).toUtf8());
         // And a recovery folder, in this run's own temporary folder whatever the environment names: a run that is
-        // killed leaves its unsaved work there, where no later run looks.
-        qputenv("MONTAGE_RECOVERY_DIR", dir_.filePath(QStringLiteral("recovery")).toUtf8());
+        // killed leaves its unsaved work there, where no later run looks. (A crash report helper, crashHelper, is
+        // Montage started again and again: it keeps the recovery folder and settings it is given, and starts as
+        // Montage does, its crash handlers in and safe mode decided.)
+        if (qEnvironmentVariableIsSet("MONTAGE_TEST_CRASH_HELPER")) {
+            for (auto format : {QSettings::NativeFormat, QSettings::IniFormat})
+                QSettings::setPath(format, QSettings::UserScope, qEnvironmentVariable("MONTAGE_TEST_CRASH_SETTINGS"));
+            crash::beginSession(false);
+        } else {
+            qputenv("MONTAGE_RECOVERY_DIR", dir_.filePath(QStringLiteral("recovery")).toUtf8());
+        }
         win_ = std::make_unique<MainWindow>();
         win_->resize(1600, 1000);
         win_->show();
@@ -8085,6 +8096,202 @@ private slots:
         QVERIFY(!renderExport(state()->project(), state()->sequence()->id, tooLong, 0, {}, nullptr, &err));
         QVERIFY2(QString::fromStdString(err).contains("16,384 to 5816320 bits at this rate"), err.c_str());
         QVERIFY(!QFileInfo::exists(QString::fromStdString(tooLong.path)));
+    }
+
+    // This test binary run again as Montage started again (its only test crashHelper, in `mode`), with the recovery
+    // folder `recovery` and the settings folder `settings`; its temporary folders in this run's. Whether it crashed,
+    // and what it printed.
+    bool crashHelperRun(const QString& mode, const QString& recovery, const QString& settings, QString* output) {
+        QProcess p;
+        QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+        env.insert("MONTAGE_TEST_CRASH_HELPER", mode);
+        env.insert("MONTAGE_TEST_CRASH_SETTINGS", settings);
+        env.insert("MONTAGE_RECOVERY_DIR", recovery);
+        env.insert("QT_QPA_PLATFORM", "offscreen");
+        env.insert("MONTAGE_NO_PLUGIN_SCAN", "1");
+        env.insert("MONTAGE_NO_RECOVERY_PROMPT", "1");
+        env.remove("MONTAGE_TEST_PART");
+        const QString tmp = dir_.filePath(QStringLiteral("crash-helper-tmp"));
+        QDir().mkpath(tmp);
+        for (const char* name : {"TMPDIR", "TEMP", "TMP"}) env.insert(name, tmp);  // (a crashed helper's are left here)
+        p.setProcessEnvironment(env);
+        p.setProcessChannelMode(QProcess::MergedChannels);
+        p.start(QCoreApplication::applicationFilePath(), {"crashHelper"});
+        if (!p.waitForFinished(300000)) {
+            p.kill();
+            p.waitForFinished();
+        }
+        if (output) *output = QString::fromLocal8Bit(p.readAll());
+        return p.exitStatus() == QProcess::CrashExit;
+    }
+
+    void crashHelper() {
+        // Does nothing by itself. crashReportWrittenAndOffered and safeModeAfterTwoCrashes run this binary again with
+        // this as its only test, as Montage started again and again, MONTAGE_TEST_CRASH_HELPER saying what to do:
+        // "crash" (a project open, commands run, a library loaded, then a crash; refused in safe mode), "offer" (the
+        // report offered, shown and copied), "safe" (in safe mode after two crashes, then closed), "normal" (not).
+        const QString mode = qEnvironmentVariable("MONTAGE_TEST_CRASH_HELPER");
+        if (mode.isEmpty()) return;
+        const crash::SafeStart safe = crash::safeStart();
+        if (mode == "crash") {
+            QVERIFY(crash::installed());
+            QVERIFY2(!safe.on, "a crash helper started in safe mode");
+            // A project whose name, folder and clips are not to be in the report.
+            Project p = demoProject();
+            p.name = "Secret Holiday Cut";
+            for (Sequence& seq : p.sequences)
+                for (Track& t : seq.videoTracks)
+                    for (Clip& c : t.clips) c.name = "Zanzibar Private Clip";
+            const QString folder = dir_.filePath(QStringLiteral("Hidden Folder Q7"));
+            QVERIFY(QDir().mkpath(folder));
+            const QString file = folder + "/Secret Holiday Cut.montage";
+            QVERIFY(saveProject(p, file.toStdString()));
+            QVERIFY(win_->openProject(file));
+            for (const char* id : {"Edit/Select All", "Sequence/Zoom In"}) {
+                QAction* a = keymap::find(win_.get(), QString::fromLatin1(id));
+                QVERIFY2(a, id);
+                a->trigger();
+            }
+            // A library loaded as plug-ins are (audio/DynLib.h): its file name in the report.
+#if defined(_WIN32)
+            const std::string lib = "kernel32.dll";
+#elif defined(__APPLE__)
+            const std::string lib = "/usr/lib/libSystem.B.dylib";
+#else
+            const std::string lib = "libm.so.6";
+#endif
+            plugins::DynLib dl;
+            std::string err;
+            QVERIFY2(dl.open(lib, &err), err.c_str());
+            // The layout this window would come back in (the Colour workspace), as Montage keeps it.
+            appSettings().setValue(QStringLiteral("window/workspace"), QStringLiteral("Colour"));
+            appSettings().remove(QStringLiteral("playback/gpuStarting"));  // (this crash is not the GPU's starting)
+            appSettings().sync();
+            std::fflush(stdout);
+            int* volatile nowhere = nullptr;  // (read when it runs: the compiler cannot make the write a trap of its own)
+            *nowhere = 1;                     // (a crash)
+            QFAIL("not crashed");
+        } else if (mode == "offer") {
+            QVERIFY(!safe.on);
+            const QFileInfoList reports = QDir(crash::reportsFolder()).entryInfoList({QStringLiteral("crash-*.txt")}, QDir::Files);
+            QCOMPARE(reports.size(), 1);
+            QFile f(reports.front().absoluteFilePath());
+            QVERIFY(f.open(QIODevice::ReadOnly));
+            const QString report = QString::fromUtf8(f.readAll());
+            QDialog* offer = nullptr;
+            QTRY_VERIFY_WITH_TIMEOUT((offer = win_->findChild<QDialog*>(QStringLiteral("crashReportOffer"))) && offer->isVisible(), 10000);
+            QGuiApplication::clipboard()->clear();
+            offer->findChild<QPushButton*>(QStringLiteral("copyCrashReport"))->click();
+            QCOMPARE(QGuiApplication::clipboard()->text(), report);
+            offer->findChild<QPushButton*>(QStringLiteral("showCrashReport"))->click();
+            QDialog* shown = nullptr;
+            QTRY_VERIFY_WITH_TIMEOUT((shown = offer->findChild<QDialog*>(QStringLiteral("crashReportText"))) && shown->isVisible(), 5000);
+            QCOMPARE(shown->findChild<QPlainTextEdit*>()->toPlainText(), report);
+            // Offered once: not again.
+            QVERIFY(crash::unofferedReports().isEmpty());
+            offer->close();
+        } else if (mode == "safe" || mode == "normal") {
+            const bool on = mode == "safe";
+            QCOMPARE(safe.on, on);
+            QCOMPARE(int(safe.why), int(on ? crash::SafeReason::CrashedTwice : crash::SafeReason::None));
+            // Said so: in the title and the status bar.
+            QCOMPARE(win_->windowTitle().contains("(Safe Mode)"), on);
+            QCOMPARE(win_->findChild<QLabel*>(QStringLiteral("safeModeLabel")) != nullptr, on);
+            // No plug-ins, no GPU rendering, no control surfaces, the default layout.
+            QCOMPARE(plugins::Registry::instance().enabled(), !on);
+            QAction* gpu = win_->findChild<QAction*>(QStringLiteral("gpuRendering"));
+            QVERIFY(gpu);
+            if (on) QVERIFY(!gpu->isChecked());
+            if (on && prefs::toggle(QStringLiteral("playback/gpuRendering"))) QVERIFY2(gpu->toolTip().contains("safe mode"), qPrintable(gpu->toolTip()));
+            QTRY_COMPARE(win_->findChild<SpeedEditorControl*>(QStringLiteral("speedEditor"))->isEnabled(), !on);
+            QTRY_COMPARE(win_->findChild<TangentControl*>(QStringLiteral("tangent"))->isEnabled(), !on);
+            QCOMPARE(win_->currentWorkspace(), on ? QStringLiteral("Editing") : QStringLiteral("Colour"));
+            // Closed normally: the crashes in a row end, and safe mode leaves the saved layout as it was.
+            state()->newProject();
+            QVERIFY(win_->close());
+            QVERIFY(!QFileInfo::exists(crash::reportsFolder() + "/in-a-row"));
+            QCOMPARE(appSettings().value(QStringLiteral("window/workspace")).toString(), QStringLiteral("Colour"));
+        }
+    }
+
+    void crashReportWrittenAndOffered() {
+        // Phase 26 #9: a crash writes a report beside the recovery sessions (version, system, how it ended, the stack,
+        // the commands last run and the libraries loaded; no project content), and the next start offers to show or
+        // copy it. Nothing is sent anywhere. Before, a crash left only the recovery session. Both starts are helper
+        // processes: the first crashes.
+        const QString recovery = dir_.filePath(QStringLiteral("crash-report-recovery")), settings = dir_.filePath(QStringLiteral("crash-report-settings"));
+        QString out;
+        QVERIFY2(crashHelperRun("crash", recovery, settings, &out), qPrintable(out));
+        const QFileInfoList reports = QDir(recovery + "/crashes").entryInfoList({QStringLiteral("crash-*.txt")}, QDir::Files);
+        QVERIFY2(reports.size() == 1, qPrintable(out));
+        QFile f(reports.front().absoluteFilePath());
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        const QString report = QString::fromUtf8(f.readAll());
+        QVERIFY2(report.startsWith("Montage crash report\n"), qPrintable(report));
+#ifdef MONTAGE_VERSION
+        QVERIFY2(report.contains(QStringLiteral("Version: " MONTAGE_VERSION "\n")), qPrintable(report));
+#endif
+        QVERIFY2(report.contains("Qt: " + QString::fromLatin1(qVersion())), qPrintable(report));
+        QVERIFY2(report.contains("System: " + QSysInfo::prettyProductName()), qPrintable(report));
+#ifdef _WIN32
+        QVERIFY2(report.contains("Ended by: EXCEPTION_ACCESS_VIOLATION (a memory access fault) at address 0x"), qPrintable(report));
+        const QString lib = "kernel32.dll";
+#else
+        QVERIFY2(report.contains(QRegularExpression("Ended by: SIG(SEGV|BUS) \\(a memory access fault\\) at address 0x0+\n")), qPrintable(report));
+#ifdef __APPLE__
+        const QString lib = "libSystem.B.dylib";
+#else
+        const QString lib = "libm.so.6";
+#endif
+#endif
+        // The commands in the order they ran, and the library by its file name.
+        const qsizetype commands = report.indexOf("Last commands (oldest first):\n");
+        QVERIFY2(commands > 0, qPrintable(report));
+        const qsizetype selectAll = report.indexOf("  Edit/Select All\n", commands), zoom = report.indexOf("  Sequence/Zoom In\n", commands);
+        QVERIFY2(selectAll > commands && zoom > selectAll, qPrintable(report));
+        QVERIFY2(report.contains("Plug-ins and other libraries loaded:\n") && report.contains("  " + lib + "\n"), qPrintable(report));
+        // A stack, a frame a line.
+        const qsizetype stack = report.indexOf("\nStack:\n");
+        QVERIFY2(stack > 0 && report.mid(stack).count('\n') >= 5, qPrintable(report));
+        // Nothing of the project: its name, its folder, its clips.
+        for (const char* secret : {"Secret Holiday", "Hidden Folder Q7", "Zanzibar"}) QVERIFY2(!report.contains(secret), secret);
+        // One crash in a row.
+        QFile streak(recovery + "/crashes/in-a-row");
+        QVERIFY(streak.open(QIODevice::ReadOnly));
+        QCOMPARE(streak.readAll().trimmed(), QByteArray("1"));
+        // The next start offers it: shown and copied as it is (the helper checks), and then not again.
+        QVERIFY2(!crashHelperRun("offer", recovery, settings, &out), qPrintable(out));
+        QVERIFY2(out.contains("PASS   : TestApp::crashHelper()") && !out.contains("FAIL!"), qPrintable(out));
+        QFile offered(recovery + "/crashes/offered");
+        QVERIFY(offered.open(QIODevice::ReadOnly));
+        QCOMPARE(QString::fromUtf8(offered.readAll()).trimmed(), reports.front().fileName());
+    }
+
+    void safeModeAfterTwoCrashes() {
+        // Phase 26 #9: Montage starts in safe mode (no plug-ins, no GPU rendering, the default layout, no control
+        // surfaces, and it says so) when asked (--safe-mode), with Shift held, or after two crashes in a row; a normal
+        // close ends the run of crashes. Before, there was no safe start but the recovery prompt's (plug-ins only,
+        // asked each time).
+        using crash::SafeReason;
+        QVERIFY(!crash::decideSafeStart(false, Qt::NoModifier, 0).on);
+        QVERIFY(!crash::decideSafeStart(false, Qt::ControlModifier | Qt::AltModifier, 1).on);
+        QCOMPARE(int(crash::decideSafeStart(true, Qt::NoModifier, 0).why), int(SafeReason::Asked));
+        QCOMPARE(int(crash::decideSafeStart(false, Qt::ShiftModifier, 0).why), int(SafeReason::ShiftHeld));
+        QCOMPARE(int(crash::decideSafeStart(false, Qt::ShiftModifier | Qt::ControlModifier, 1).why), int(SafeReason::ShiftHeld));
+        QCOMPARE(int(crash::decideSafeStart(false, Qt::NoModifier, 2).why), int(SafeReason::CrashedTwice));
+        QVERIFY(crash::decideSafeStart(false, Qt::NoModifier, 5).on);
+        // Montage started again and again: two crashes (the second start not yet in safe mode), then a start in safe
+        // mode closed normally, then a start as usual (the saved layout back).
+        const QString recovery = dir_.filePath(QStringLiteral("crash-safe-recovery")), settings = dir_.filePath(QStringLiteral("crash-safe-settings"));
+        QString out;
+        for (int i = 0; i < 2; ++i) QVERIFY2(crashHelperRun("crash", recovery, settings, &out), qPrintable(out));
+        QFile streak(recovery + "/crashes/in-a-row");
+        QVERIFY(streak.open(QIODevice::ReadOnly));
+        QCOMPARE(streak.readAll().trimmed(), QByteArray("2"));
+        for (const char* mode : {"safe", "normal"}) {
+            QVERIFY2(!crashHelperRun(mode, recovery, settings, &out), qPrintable(out));
+            QVERIFY2(out.contains("PASS   : TestApp::crashHelper()") && !out.contains("FAIL!"), qPrintable(QString(mode) + ": " + out));
+        }
     }
 
     void dialogTaskHelper() {

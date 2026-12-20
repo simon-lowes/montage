@@ -39,6 +39,7 @@ add_library(montage_engine STATIC
   core/Paperwork.h core/Paperwork.cpp
   core/G2p.h core/G2p.cpp
   core/Checkerboard.h core/Checkerboard.cpp
+  core/CrashReport.h core/CrashReport.cpp
   core/Bleep.h core/Bleep.cpp
   core/FaceIndex.h core/FaceIndex.cpp
   core/Aaf.h core/Aaf.cpp core/AafMetaDictionary.inc

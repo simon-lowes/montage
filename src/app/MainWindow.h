@@ -690,6 +690,9 @@ public:
     void importTimelineFrom(QString path);
     // Adds the OGraf graphic `file` (asked for when "") at the playhead, its data its defaults; the clip, or 0.
     Id addOGrafGraphic(const QString& file = {});
+    // The crash reports kept since the last start (core/CrashReport.h; paths, newest first): offered to show or copy,
+    // the newest; then not offered again. (Asked once the window is up as Montage starts.)
+    void offerCrashReports(const QStringList& reports);
 private:
     void newSequence();
     void openInSource(Id media);

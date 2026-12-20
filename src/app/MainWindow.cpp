@@ -121,6 +121,7 @@ extern "C" {
 #include "core/GradeVersions.h"
 #include "core/GradeGraph.h"
 #include "core/AudioChannels.h"
+#include "core/CrashReport.h"
 #include "render/ClipPlacement.h"
 #include "core/Chapters.h"
 #include "core/Ale.h"
@@ -339,11 +340,29 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     recovery_ = new RecoveryManager(state_, QString(), this);
     const auto crashed = recovery_->crashedSessions();
     recovery_->beginSession();
+    // Safe mode (core/CrashReport.h: --safe-mode, Shift held, two crashes in a row): no plug-ins this session.
+    const crash::SafeStart safe = crash::safeStart();
+    if (safe.on) plugins::Registry::instance().setEnabled(false);
     if (!crashed.empty() && !qEnvironmentVariableIsSet("MONTAGE_NO_RECOVERY_PROMPT")) {
         // Ask after the window is up; the plugin scan waits for the safe-mode answer.
         QTimer::singleShot(0, this, [this, crashed] { offerRecovery(crashed); });
-    } else {
+    } else if (!safe.on) {
         scanPluginsInBackground();
+    }
+    // A crash report kept since the last start: offered to show or copy (nothing is sent anywhere).
+    if (const QStringList reports = crash::unofferedReports(); !reports.isEmpty())
+        QTimer::singleShot(0, this, [this, reports] { offerCrashReports(reports); });
+    if (safe.on) {
+        const QString why = safe.why == crash::SafeReason::Asked       ? tr("asked for as Montage started")
+                            : safe.why == crash::SafeReason::ShiftHeld ? tr("Shift was held as Montage started")
+                                                                       : tr("Montage closed unexpectedly twice in a row");
+        auto* label = new QLabel(tr("Safe Mode"), this);
+        label->setObjectName(QStringLiteral("safeModeLabel"));
+        label->setToolTip(tr("Safe mode (%1): plug-ins, GPU rendering, the saved window layout and control surfaces are off until "
+                             "Montage starts again")
+                              .arg(why));
+        statusBar()->addPermanentWidget(label);
+        QTimer::singleShot(0, this, [this, label] { statusBar()->showMessage(label->toolTip(), 15000); });
     }
 
     // Scripts' panels open when Montage last closed, opened again once the window is up.
@@ -470,7 +489,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     cacheTimer->start(1000);
 
     resize(1600, 960);
-    restoreLayout();
+    if (!crash::safeStart().on) restoreLayout();  // (safe mode: the default layout, the saved one kept for next time)
     syncProgram();
     rebuildSourceProject();
     updateTitle();
@@ -681,7 +700,7 @@ void MainWindow::buildPanels() {
     osc_ = new OscControl(state_, mixer_, program_, liveLink_, this, this);
     // Any MIDI controller, its knobs, faders and buttons mapped by MIDI Learn.
     midiLearn_ = new MidiLearn(state_, mixer_, this, this);
-    QTimer::singleShot(0, midiLearn_, [this] { midiLearn_->restore(); });
+    if (!crash::safeStart().on) QTimer::singleShot(0, midiLearn_, [this] { midiLearn_->restore(); });  // (safe mode: no control surfaces)
     const std::pair<const char*, std::function<void()>> transportCommands[] = {
         {"marker", [this] { addMarker(); }},
         {"save", [this] { save(); }},
@@ -722,7 +741,7 @@ void MainWindow::buildPanels() {
         });
     osc_->setFeedbackPort(quint16(prefs::whole(QStringLiteral("osc/feedbackPort"))));
     osc_->setToolsAllowed(prefs::toggle(QStringLiteral("osc/tools")));
-    if (prefs::toggle(QStringLiteral("osc/enabled"))) {
+    if (prefs::toggle(QStringLiteral("osc/enabled")) && !crash::safeStart().on) {
         QString err;
         if (!osc_->start(quint16(prefs::whole(QStringLiteral("osc/port"))), prefs::toggle(QStringLiteral("osc/network")), &err))
             QTimer::singleShot(0, this, [this, err] { state_->message(tr("OSC: %1").arg(err), 8000); });  // (once the window is up)
@@ -730,7 +749,7 @@ void MainWindow::buildPanels() {
     surface_->setProtocol(appSettings().value(QStringLiteral("controlSurface/protocol")).toString() == QLatin1String("hui")
                               ? SurfaceProtocol::Hui
                               : SurfaceProtocol::MackieControl);
-    if (appSettings().value(QStringLiteral("controlSurface/connect"), false).toBool()) {
+    if (appSettings().value(QStringLiteral("controlSurface/connect"), false).toBool() && !crash::safeStart().on) {
         // Reconnected at start-up, quietly: the surface may simply be unplugged today.
         const std::string in = appSettings().value(QStringLiteral("controlSurface/input")).toString().toStdString();
         const std::string out = appSettings().value(QStringLiteral("controlSurface/output")).toString().toStdString();
@@ -992,7 +1011,7 @@ void MainWindow::buildPanels() {
             if (speedEditor_->isConnected()) state_->message(tr("%1 connected").arg(speedEditor_->deviceName()), 4000);
         });
         // (after the menus: its keys are their commands)
-        const bool on = appSettings().value(QStringLiteral("speedEditor/enabled"), true).toBool();
+        const bool on = appSettings().value(QStringLiteral("speedEditor/enabled"), true).toBool() && !crash::safeStart().on;
         QTimer::singleShot(0, speedEditor_, [this, on] { speedEditor_->setEnabled(on); });
     }
     // Tangent's colour panels, through Tangent Hub when it runs.
@@ -1004,7 +1023,7 @@ void MainWindow::buildPanels() {
         connect(tangent_, &TangentControl::connectionChanged, this, [this] {
             if (tangent_->isConnected()) state_->message(tr("Tangent panels connected"), 4000);
         });
-        const bool on = appSettings().value(QStringLiteral("tangent/enabled"), true).toBool();
+        const bool on = appSettings().value(QStringLiteral("tangent/enabled"), true).toBool() && !crash::safeStart().on;
         QTimer::singleShot(0, tangent_, [this, on] { tangent_->setEnabled(on); });
     }
     // 1–9 cut to an angle of the bank of nine they reach (live while playing); Shift cuts at the playhead when stopped;
@@ -1485,6 +1504,8 @@ void MainWindow::buildMenus() {
         QAction* a = menu->addAction(text.shown);
         if (!key.isEmpty()) a->setShortcut(key);
         a->setShortcutContext(Qt::WindowShortcut);
+        // (noted first, so a command that crashes is the last in the report: its keymap id only, never its text)
+        connect(a, &QAction::triggered, this, [a] { crash::noteCommand(keymap::idOf(a)); });
         connect(a, &QAction::triggered, this, fn);
         addAction(a);  // keep shortcuts alive even when menus are hidden
         keymap::registerAction(a, menu->property("sourceTitle").toString(), text.source);  // its key can be changed (Keyboard Shortcuts)
@@ -2980,6 +3001,10 @@ void MainWindow::buildMenus() {
                 statusBar()->showMessage(tr("GPU rendering is off: %1").arg(QString::fromStdString(why)), 15000);
             });
         }
+        if (wantGpu && crash::safeStart().on) {
+            wantGpu = false;  // (for this session: the setting is kept)
+            why = tr("safe mode; it is used again when Montage next starts").toStdString();
+        }
         const bool onGpu = wantGpu && startGpuGuarded(&why);
         program_->setGpuRendering(onGpu);
         QAction* g = add(play, QT_TR_NOOP("&GPU Rendering"), QKeySequence(), [](bool) {});
@@ -3678,7 +3703,7 @@ void MainWindow::updateTitle() {
     QString name = state_->filePath().isEmpty() ? tr("Untitled") : QFileInfo(state_->filePath()).completeBaseName();
     if (state_->readOnly())
         name += state_->lockHolder().isEmpty() ? tr(" (Read-Only)") : tr(" (Read-Only: %1 is editing)").arg(state_->lockHolder());
-    setWindowTitle(QString("%1[*] — Montage").arg(name));
+    setWindowTitle(QString("%1[*] — Montage").arg(name) + (crash::safeStart().on ? tr(" (Safe Mode)") : QString()));
     setWindowModified(state_->isModified());
 }
 
@@ -4303,11 +4328,14 @@ void MainWindow::closeEvent(QCloseEvent* e) {
     source_->pause();
     surface_->disconnectSurface();  // faders down, lights off and displays blank, not left showing a closed project
     recovery_->endSession();  // a clean exit: nothing to recover next time
-    QSettings s = appSettings();
-    s.setValue("window/geometry", saveGeometry());
-    s.setValue("window/state", simple_->fullState());  // (the Full layout, also when closed in Simple mode)
-    s.setValue("window/rightToLeft", isRightToLeft());
-    s.setValue("window/workspace", workspace_);
+    crash::endedCleanly();    // (and the crashes in a row end)
+    if (!crash::safeStart().on) {  // (safe mode showed the default layout: the saved one is kept)
+        QSettings s = appSettings();
+        s.setValue("window/geometry", saveGeometry());
+        s.setValue("window/state", simple_->fullState());  // (the Full layout, also when closed in Simple mode)
+        s.setValue("window/rightToLeft", isRightToLeft());
+        s.setValue("window/workspace", workspace_);
+    }
     e->accept();
 }
 
@@ -12364,9 +12392,63 @@ void MainWindow::offerRecovery(const std::vector<RecoveryManager::Session>& cras
         plugins::Registry::instance().setEnabled(false);
         effects_->reload();
         statusBar()->showMessage(tr("Safe mode: audio plugins are disabled until Montage is restarted"), 10000);
-    } else {
+    } else if (!crash::safeStart().on) {
         scanPluginsInBackground();
     }
+}
+
+void MainWindow::offerCrashReports(const QStringList& reports) {
+    if (reports.isEmpty()) return;
+    crash::markOffered(reports);  // (offered once: they stay in their folder)
+    const QString newest = reports.front();
+    auto read = [newest] {
+        QFile f(newest);
+        return f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.readAll()) : QString();
+    };
+    auto* box = new QDialog(this);
+    box->setObjectName(QStringLiteral("crashReportOffer"));
+    box->setWindowTitle(tr("Crash Report"));
+    box->setAttribute(Qt::WA_DeleteOnClose);
+    auto* layout = new QVBoxLayout(box);
+    auto* text = new QLabel(tr("Montage closed unexpectedly. A report of the crash was kept on this computer: Montage’s version, "
+                               "this computer’s system, how it ended, the last commands and the plug-ins loaded. It holds no "
+                               "project content, and nothing was sent anywhere."),
+                            box);
+    text->setWordWrap(true);
+    layout->addWidget(text);
+    auto* where = new QLabel(QDir::toNativeSeparators(newest), box);
+    where->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    where->setWordWrap(true);
+    layout->addWidget(where);
+    auto* buttons = new QDialogButtonBox(box);
+    QPushButton* show = buttons->addButton(tr("Show Report"), QDialogButtonBox::ActionRole);
+    show->setObjectName(QStringLiteral("showCrashReport"));
+    QPushButton* copy = buttons->addButton(tr("Copy Report"), QDialogButtonBox::ActionRole);
+    copy->setObjectName(QStringLiteral("copyCrashReport"));
+    buttons->addButton(QDialogButtonBox::Close);
+    connect(buttons, &QDialogButtonBox::rejected, box, &QDialog::reject);
+    layout->addWidget(buttons);
+    connect(copy, &QPushButton::clicked, box, [this, read] {
+        QGuiApplication::clipboard()->setText(read());
+        statusBar()->showMessage(tr("Crash report copied"), 4000);
+    });
+    connect(show, &QPushButton::clicked, box, [box, newest, read] {
+        auto* view = new QDialog(box);
+        view->setObjectName(QStringLiteral("crashReportText"));
+        view->setWindowTitle(QFileInfo(newest).fileName());
+        view->setAttribute(Qt::WA_DeleteOnClose);
+        auto* v = new QVBoxLayout(view);
+        auto* body = new QPlainTextEdit(read(), view);
+        body->setReadOnly(true);
+        body->setLineWrapMode(QPlainTextEdit::NoWrap);
+        v->addWidget(body);
+        auto* close = new QDialogButtonBox(QDialogButtonBox::Close, view);
+        connect(close, &QDialogButtonBox::rejected, view, &QDialog::reject);
+        v->addWidget(close);
+        view->resize(760, 520);
+        view->show();
+    });
+    box->show();
 }
 
 void MainWindow::openSnapshot() {
