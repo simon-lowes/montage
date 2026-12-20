@@ -297,6 +297,7 @@
 #include "render/Exporter.h"
 #include "render/RenderFarm.h"
 #include "render/FarmServer.h"
+#include "render/FarmService.h"
 #include "render/FarmStore.h"
 #include "render/FarmWire.h"
 #include "render/DcpMxf.h"
@@ -37774,6 +37775,124 @@ private slots:
         QVERIFY(notifyFarmJob(farm, j, "cancelled", "test", "a test"));
         QVERIFY2(web.got().contains("/landed"), qPrintable(web.got().join(',')));
         QCOMPARE(sentTo("notified-cancelled").at(0).toObject().value("status").toInt(), 204);
+    }
+
+    // Nightly 20 Dec: a node given the folders it writes in renders only jobs whose output (and anything else they would
+    // write) lies within one of them where the file system puts it, through links too; any other fails on it, saying
+    // what it would have written where, and why. One given none writes where its jobs say, as before, and says so.
+    void farmNodeOutputFolders() {
+        QTemporaryDir dir;
+        const QString allowed = dir.path() + "/renders", elsewhere = dir.path() + "/elsewhere";
+        QVERIFY(QDir().mkpath(allowed) && QDir().mkpath(elsewhere));
+        const std::string farm = (dir.path() + "/farm").toStdString();
+        Project p = makeDefaultProject();
+        p.active()->width = 320;
+        p.active()->height = 180;
+        edit::overwrite(p, *p.active(), {TrackKind::Video, 0}, makeGeneratorClip(p, "color", 25));
+        auto send = [&](const QString& out) {
+            ExportSettings st;
+            st.audioCodec = "none";
+            st.path = out.toStdString();
+            std::string id, err;
+            if (!submitFarmJob(farm, "Job", p, p.active()->id, st, 0, &id, &err)) return std::string();
+            return id;
+        };
+        auto job = [&](const std::string& id) {
+            for (const FarmJob& j : farmJobs(farm))
+                if (j.id == id) return j;
+            return FarmJob{};
+        };
+        const std::string inside = send(allowed + "/shots/in.mp4");
+        const std::string outside = send(elsewhere + "/out.mp4");
+        const std::string climbing = send(allowed + "/../elsewhere/up.mp4");
+        std::string through;
+#ifdef Q_OS_UNIX
+        QVERIFY(QFile::link(elsewhere, allowed + "/link"));
+        through = send(allowed + "/link/through.mp4");
+#endif
+        QStringList said;
+        FarmNodeOptions o;
+        o.farm = farm;
+        o.name = "Kept";
+        o.once = true;
+        o.outputs = {allowed.toStdString()};
+        o.log = [&](const std::string& l) { said << QString::fromStdString(l); };
+        int rendered = 0;
+        QVERIFY(runFarmNode(o, &rendered));
+        QCOMPARE(job(inside).state, FarmState::Done);
+        QVERIFY(QFileInfo::exists(allowed + "/shots/in.mp4"));
+        for (const std::string& id : {outside, climbing, through}) {
+            if (id.empty()) continue;
+            const FarmJob j = job(id);
+            QVERIFY2(j.state == FarmState::Failed, farmStateName(j.state));
+            QVERIFY2(j.error.find("outside the folders node Kept writes in (" + allowed.toStdString() + ")") != std::string::npos, j.error.c_str());
+            QVERIFY2(j.error.find("--output-folder") != std::string::npos, j.error.c_str());
+        }
+        QCOMPARE(QDir(elsewhere).entryList(QDir::Files | QDir::NoDotAndDotDot), QStringList{});
+        QVERIFY(!said.join('\n').contains("writes wherever its jobs say"));
+        // None given: wherever its jobs say (as far as its account may), said when it starts.
+        QVERIFY(retryFarmJob(farm, outside));
+        o.outputs.clear();
+        o.name = "Free";
+        said.clear();
+        QVERIFY(runFarmNode(o, &rendered));
+        QCOMPARE(job(outside).state, FarmState::Done);
+        QVERIFY(said.join('\n').contains("writes wherever its jobs say"));
+    }
+
+    // Nightly 20 Dec: a file holding a farm's key (or a service's settings with it) is readable by its owner only from the
+    // moment it is made, never for a moment by others first; one written over is made anew, so no one who opened the old
+    // one (readable then) reads the new key through it.
+    void farmPrivateFiles() {
+        QTemporaryDir dir;
+        const QString file = dir.path() + "/private/farm.env";
+        std::string err;
+#ifdef Q_OS_UNIX
+        const mode_t mask = umask(0);  // (so nothing narrows what a file is made with: only how it was made counts)
+        struct Restore {
+            mode_t mask;
+            ~Restore() { umask(mask); }
+        } restore{mask};
+#endif
+        QVERIFY2(writePrivateFile(file.toStdString(), "MONTAGE_FARM_KEY=first\n", true, true, &err), err.c_str());
+#ifdef Q_OS_UNIX
+        struct stat made {};
+        QVERIFY(stat(QFile::encodeName(file).constData(), &made) == 0);
+        QCOMPARE(int(made.st_mode & 0777), 0600);
+        // Opened (by someone who could, earlier) before it is written over: what they hold is not the new one.
+        QVERIFY(chmod(QFile::encodeName(file).constData(), 0644) == 0);
+        QFile held(file);
+        QVERIFY(held.open(QIODevice::ReadOnly));
+#endif
+        QVERIFY2(writePrivateFile(file.toStdString(), "MONTAGE_FARM_KEY=second\n", true, true, &err), err.c_str());
+#ifdef Q_OS_UNIX
+        QVERIFY(!held.readAll().contains("second"));
+#endif
+        QFile now(file);
+        QVERIFY(now.open(QIODevice::ReadOnly));
+        QCOMPARE(now.readAll(), QByteArray("MONTAGE_FARM_KEY=second\n"));
+#ifdef Q_OS_UNIX
+        QVERIFY(stat(QFile::encodeName(file).constData(), &made) == 0);
+        QCOMPARE(int(made.st_mode & 0777), 0600);
+        // Not private (a service's definition): readable by all, never writable by others.
+        const QString open = dir.path() + "/private/unit";
+        QVERIFY(writePrivateFile(open.toStdString(), "[Unit]\n", false, true, &err));
+        QVERIFY(stat(QFile::encodeName(open).constData(), &made) == 0);
+        QCOMPARE(int(made.st_mode & 0777), 0644);
+#endif
+        // Not replacing: one already there is left as it is.
+        QVERIFY(!writePrivateFile(file.toStdString(), "other", true, false, &err));
+        QVERIFY(now.seek(0));
+        QCOMPARE(now.readAll(), QByteArray("MONTAGE_FARM_KEY=second\n"));
+        // A farm server's key file, made for it: readable by its owner only.
+        std::string key;
+        bool madeKey = false;
+        QVERIFY2(farmServerKey((dir.path() + "/server/farm.db.key").toStdString(), &key, &err, &madeKey), err.c_str());
+        QVERIFY(madeKey && key.size() == 43);
+#ifdef Q_OS_UNIX
+        QVERIFY(stat(QFile::encodeName(dir.path() + "/server/farm.db.key").constData(), &made) == 0);
+        QCOMPARE(int(made.st_mode & 0777), 0600);
+#endif
     }
 
     void mcpBuildsACutFromAScript() {

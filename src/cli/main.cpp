@@ -144,15 +144,18 @@ int usage() {
                  "                      server's job database; jobs wait there for render nodes. notify: web addresses told by\n"
                  "                      HTTP POST when a job is done, fails or stalls)\n"
                  "  montage-cli node <farm> [--name NAME] [--map FROM=TO]... [--once] [--poll SECONDS] [--certificates FOLDER]\n"
-                 "                     [--codecs LIST] [--memory GB] [--gpu yes|no]\n"
-                 "                     [--install-service [--system] | --remove-service [--system] | --print-service]\n"
+                 "                     [--codecs LIST] [--memory GB] [--gpu yes|no] [--output-folder FOLDER]... [--key-file FILE]\n"
+                 "                     [--install-service [--system [--service-user NAME]] | --remove-service [--system] | --print-service]\n"
                  "                     (a render node: renders the farm's waiting jobs one at a time, FROM paths read as TO;\n"
                  "                      Ctrl+C gives its job back for another node; --certificates: the DCP signing chain it\n"
                  "                      joins encrypted DCPs with, never on the farm's share; --codecs, --memory, --gpu no: only\n"
                  "                      jobs coded with those encoders (or kinds: h264, hevc, prores, dnxhr, av1, jpeg2000),\n"
                  "                      needing at most that much memory, not drawn on the GPU (and hardware encoders unused);\n"
-                 "                      --install-service: started with the computer (--system) or your session, and again\n"
-                 "                      whenever it stops: systemd, launchd or a Windows service)\n"
+                 "                      --output-folder: the only folders its jobs may write in (a service names at least one);\n"
+                 "                      --key-file: a farm server's key read from a file, not the address (also for farm);\n"
+                 "                      --install-service: started with the computer (--system, as the user installing it or\n"
+                 "                      --service-user, never root) or your session, and again whenever it stops: systemd,\n"
+                 "                      launchd or a Windows service, which runs as its own account)\n"
                  "  montage-cli farm-server --database FILE [--key-file FILE | --open] [--address ADDR] [--port N] [--no-watch]\n"
                  "                     [--install-service [--system] | --remove-service [--system] | --print-service]\n"
                  "                     (the farm's shared job database on this computer, for controllers and nodes on the local\n"
@@ -711,7 +714,16 @@ int cmdEncodeFolder(const std::vector<std::string>& args) {
 }
 
 // The render farm (render/RenderFarm.h): jobs sent, listed, cancelled, retried and removed.
-int cmdFarm(const std::vector<std::string>& args) {
+bool takeFarmKeyFile(std::vector<std::string>& args, std::string* file, std::string* error);
+
+int cmdFarm(std::vector<std::string> args) {
+    {
+        std::string keyFile, keyError;
+        if (!takeFarmKeyFile(args, &keyFile, &keyError)) {
+            std::fprintf(stderr, "error: %s\n", keyError.c_str());
+            return 1;
+        }
+    }
     if (args.size() < 2) return usage();
     const std::string farm = args[0], what = args[1];
     std::string err;
@@ -872,7 +884,7 @@ int cmdFarm(const std::vector<std::string>& args) {
 // `args` for `node` and `farm-server`.
 struct ServiceAsk {
     bool install = false, remove = false, print = false, system = false, run = false;
-    std::string name;
+    std::string name, user;
 };
 ServiceAsk takeServiceOptions(std::vector<std::string>& args) {
     ServiceAsk a;
@@ -883,8 +895,8 @@ ServiceAsk takeServiceOptions(std::vector<std::string>& args) {
         if (flag) {
             *flag = true;
             args.erase(args.begin() + long(i));
-        } else if (x == "--service-name" && i + 1 < args.size()) {
-            a.name = args[i + 1];
+        } else if ((x == "--service-name" || x == "--service-user") && i + 1 < args.size()) {
+            (x == "--service-name" ? a.name : a.user) = args[i + 1];
             args.erase(args.begin() + long(i), args.begin() + long(i) + 2);
         } else {
             ++i;
@@ -900,6 +912,7 @@ int serviceCommand(const ServiceAsk& ask, const std::string& description, const 
     svc.program = QCoreApplication::applicationFilePath().toStdString();
     svc.arguments = arguments;
     svc.system = ask.system;
+    svc.user = ask.user;
     std::string err, said;
     if (ask.print) {
         const FarmServiceFiles f = farmServiceFiles(svc);
@@ -919,6 +932,24 @@ int serviceCommand(const ServiceAsk& ask, const std::string& description, const 
 std::string absolutePath(const std::string& path) {
     return FarmStore::isServer(path) ? path : QFileInfo(QString::fromStdString(path)).absoluteFilePath().toStdString();
 }
+// --key-file FILE taken out of `args`: the farm server's key read from it, for an address given without one, so the key
+// is never in the command line (where every user of the computer can read it). False with `error` when it cannot be read.
+bool takeFarmKeyFile(std::vector<std::string>& args, std::string* file, std::string* error) {
+    for (size_t i = 0; i + 1 < args.size(); ++i)
+        if (args[i] == "--key-file") {
+            *file = QFileInfo(QString::fromStdString(args[i + 1])).absoluteFilePath().toStdString();
+            args.erase(args.begin() + long(i), args.begin() + long(i) + 2);
+            QFile f(QString::fromStdString(*file));
+            const QByteArray key = f.open(QIODevice::ReadOnly) ? f.read(4096).trimmed() : QByteArray();
+            if (key.isEmpty()) {
+                *error = "Cannot read the farm's key from " + *file;
+                return false;
+            }
+            qputenv("MONTAGE_FARM_KEY", key);
+            return true;
+        }
+    return true;
+}
 void onStopSignals() {
     std::signal(SIGINT, [](int) { gCancel = true; });
     std::signal(SIGTERM, [](int) { gCancel = true; });  // (a service manager's stop)
@@ -927,6 +958,11 @@ void onStopSignals() {
 // A render node on the farm: its waiting jobs rendered one at a time until Ctrl+C (or, --once, until none waits).
 int cmdNode(std::vector<std::string> args) {
     const ServiceAsk service = takeServiceOptions(args);
+    std::string keyFile, keyError;
+    if (!takeFarmKeyFile(args, &keyFile, &keyError)) {
+        std::fprintf(stderr, "error: %s\n", keyError.c_str());
+        return 1;
+    }
     if (args.empty()) return usage();
     FarmNodeOptions o;
     o.farm = args[0];
@@ -965,16 +1001,43 @@ int cmdNode(std::vector<std::string> args) {
                 return 2;
             }
             o.maps.push_back(m);
+        } else if (a == "--output-folder") {
+            const std::string f = next();
+            if (f.empty()) {
+                std::fprintf(stderr, "error: --output-folder takes a folder its jobs may write in\n");
+                return 2;
+            }
+            o.outputs.push_back(absolutePath(f));
         } else return usage();
     }
     // (The service runs with the same options, its folders as this computer names them now.)
     for (size_t i = 1; i < args.size(); ++i) {
         serviceArgs.push_back(args[i]);
-        if (args[i] == "--certificates" && i + 1 < args.size()) serviceArgs.push_back(absolutePath(args[++i]));
+        if ((args[i] == "--certificates" || args[i] == "--output-folder") && i + 1 < args.size()) serviceArgs.push_back(absolutePath(args[++i]));
     }
+    if (!keyFile.empty()) serviceArgs.insert(serviceArgs.end(), {"--key-file", keyFile});
     if (service.install || service.remove || service.print) {
         ServiceAsk ask = service;
         if (ask.name.empty()) ask.name = o.name.empty() ? "montage-node" : "montage-node-" + QString::fromStdString(o.name).toLower().replace(QRegularExpression(QStringLiteral("[^a-z0-9_.-]+")), QStringLiteral("-")).toStdString();
+        // A node installed to run unattended writes only in the folders it names, and one for the whole computer never
+        // as its all-powerful account.
+        if (service.install && o.outputs.empty()) {
+            std::fprintf(stderr, "error: a node installed as a service writes only in the folders it is given: name at least one (--output-folder FOLDER)\n");
+            return 2;
+        }
+#if defined(_WIN32)
+        const bool account = true;  // (a Windows service is always for the whole computer)
+#else
+        const bool account = service.system;
+#endif
+        if (account && (service.install || service.print)) {
+            std::string why;
+            ask.user = farmServiceUser(ask.name, service.user, &why);
+            if (ask.user.empty()) {
+                std::fprintf(stderr, "error: %s\n", why.c_str());
+                return 2;
+            }
+        }
         return serviceCommand(ask, "Montage render node on " + FarmStore::shown(o.farm), serviceArgs);
     }
     // (A node kept off its GPU decodes in software too.)

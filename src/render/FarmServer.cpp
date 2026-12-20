@@ -21,6 +21,7 @@
 #include <map>
 #include <sqlite3.h>
 
+#include "render/FarmService.h"
 #include "render/FarmWire.h"
 #include "render/RenderFarm.h"
 
@@ -504,13 +505,12 @@ bool farmServerKey(const std::string& file, std::string* key, std::string* error
     QByteArray bytes(32, 0);
     QRandomGenerator::system()->generate(reinterpret_cast<quint32*>(bytes.data()), reinterpret_cast<quint32*>(bytes.data() + bytes.size()));
     const QByteArray k = bytes.toBase64(QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals);
-    QDir().mkpath(QFileInfo(f).absolutePath());
-    if (!f.open(QIODevice::WriteOnly | QIODevice::NewOnly) || f.write(k + '\n') != k.size() + 1) {
-        if (error) *error = "Cannot write the farm's key file " + file;
+    // (Readable by its owner only from the moment it exists.)
+    std::string why;
+    if (!writePrivateFile(file, k + '\n', true, false, &why)) {
+        if (error) *error = "Cannot write the farm's key file " + file + (why.empty() ? std::string() : " (" + why + ")");
         return false;
     }
-    f.close();
-    f.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner);
     *key = k.toStdString();
     if (made) *made = true;
     return true;

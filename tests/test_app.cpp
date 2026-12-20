@@ -364,6 +364,7 @@
 #include <QCryptographicHash>
 #include "render/RenderFarm.h"
 #include "render/FarmServer.h"
+#include "render/FarmStore.h"
 #include "AnalysisTasks.h"
 #include "DialogJobs.h"
 #include "DialogTasks.h"
@@ -33645,6 +33646,74 @@ print("added " + ui["name"])
         const QString log = QString::fromUtf8(again.readAllStandardOutput());
         QVERIFY2(log.contains("Gave back " + QString::fromStdString(id)), qPrintable(log));
         QVERIFY(removeFarmJob(farm.toStdString(), id));
+    }
+
+    // Nightly 20 Dec: a node installed for the whole computer runs as a user of it, never as its all-powerful account
+    // (on Windows, as an account of its own), writes only in the folders it is given (a service names at least one), and
+    // takes a farm server's key from a file rather than its command line, where every user of the computer can read it.
+    void renderNodeServiceAccount() {
+        const QString served = "montage-farm://sEcReTkEy@farm.example:7451";
+        const QString out = dir_.filePath("service-renders");
+        QVERIFY(QDir().mkpath(out));
+        auto cli = [](const QStringList& args, QString* said = nullptr) {
+            QProcess p;
+            p.start(QStringLiteral(MONTAGE_CLI), args);
+            if (!p.waitForFinished(60000)) return -1;
+            if (said) *said = QString::fromUtf8(p.readAllStandardOutput() + p.readAllStandardError());
+            return p.exitCode();
+        };
+        QString said;
+#if defined(Q_OS_WIN)
+        QCOMPARE(cli({"node", served, "--name", "Night 2", "--output-folder", out, "--print-service"}, &said), 0);
+        QVERIFY2(said.contains("NT SERVICE\\montage-node-night-2") && said.contains("--key-file") && !said.contains("sEcReTkEy"), qPrintable(said));
+        QCOMPARE(cli({"node", served, "--name", "Night 2", "--service-user", "someone", "--output-folder", out, "--print-service"}, &said), 2);
+#else
+        QCOMPARE(cli({"node", served, "--name", "Night 2", "--system", "--service-user", "nobody", "--output-folder", out, "--print-service"}, &said), 0);
+        QVERIFY2(said.contains("--output-folder") && said.contains(out) && !said.contains("sEcReTkEy"), qPrintable(said));
+#if defined(Q_OS_MACOS)
+        QVERIFY2(said.contains("<key>UserName</key><string>nobody</string>"), qPrintable(said));
+#else
+        QVERIFY2(said.contains("\nUser=nobody\n"), qPrintable(said));
+#endif
+        // Never root; never a user the computer does not have.
+        QCOMPARE(cli({"node", served, "--name", "Night 2", "--system", "--service-user", "root", "--output-folder", out, "--print-service"}, &said), 2);
+        QVERIFY2(said.contains("never runs as root"), qPrintable(said));
+        QCOMPARE(cli({"node", served, "--name", "Night 2", "--system", "--service-user", "no-such-user-here", "--output-folder", out, "--print-service"}, &said), 2);
+        QVERIFY2(said.contains("There is no user no-such-user-here"), qPrintable(said));
+#endif
+        // Installed with no folder to write in: refused before anything is installed.
+        QCOMPARE(cli({"node", served, "--name", "Night 2", "--install-service"}, &said), 2);
+        QVERIFY2(said.contains("--output-folder FOLDER"), qPrintable(said));
+        // The key from a file: the address names none, the key is used (here, refused by no server: a key file that
+        // cannot be read is an error at once).
+        QCOMPARE(cli({"node", "montage-farm://farm.example:7451", "--key-file", dir_.filePath("no-such.key"), "--once"}, &said), 1);
+        QVERIFY2(said.contains("Cannot read the farm's key from"), qPrintable(said));
+        // A farm server's key file used by a node and by `farm`: the jobs rendered, the key never on a command line.
+        FarmServerOptions so;
+        so.database = dir_.filePath("keyfile-farm/farm.db").toStdString();
+        so.port = 0;
+        so.watch = false;
+        FarmServerThread server;
+        std::string err;
+        QVERIFY2(server.start(so, &err), err.c_str());
+        const QString address = QString::fromStdString(FarmStore::shown(server.url()));
+        QVERIFY(!address.contains(QString::fromStdString(server.key())));
+        const QString keyFile = QString::fromStdString(so.database) + ".key";
+        Project p = makeDefaultProject();
+        p.active()->width = 320;
+        p.active()->height = 180;
+        edit::overwrite(p, *p.active(), {TrackKind::Video, 0}, makeGeneratorClip(p, "color", 25));
+        ExportSettings st;
+        st.audioCodec = "none";
+        st.path = (out + "/keyed.mp4").toStdString();
+        std::string id;
+        QVERIFY2(submitFarmJob(server.url(), "Keyed", p, p.active()->id, st, 0, &id, &err), err.c_str());
+        QCOMPARE(cli({"farm", address, "jobs", "--key-file", keyFile}, &said), 0);
+        QVERIFY2(said.contains("Keyed"), qPrintable(said));
+        QCOMPARE(cli({"node", address, "--key-file", keyFile, "--name", "Keyed", "--once", "--output-folder", out}, &said), 0);
+        QCOMPARE(farmJobs(server.url()).front().state, FarmState::Done);
+        QVERIFY(QFileInfo::exists(out + "/keyed.mp4"));
+        server.stop();
     }
 
     void separateStemsFromTheMenu() {

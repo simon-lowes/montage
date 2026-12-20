@@ -463,6 +463,47 @@ bool folderWithin(const std::string& inner, const std::string& outer) {
     return false;
 }
 
+// Whether `path` really lies within folder `outer`: where the file system puts it, through every link on the way (a
+// link inside `outer` to a folder elsewhere leads elsewhere), or `outer` itself reached by another path (a share's two
+// mounts). A path naming a parent folder ("..") is never within: after a link it climbs out of wherever the link led.
+// (folderWithin errs the other way, for what must be kept out of a folder.)
+bool reallyWithin(const std::string& path, const std::string& outer) {
+    if (path.empty() || outer.empty()) return false;
+    for (const QString& part : QDir::fromNativeSeparators(qs(path)).split('/'))
+        if (part == QLatin1String("..")) return false;
+    // (the nearest folder that is there, through its links, then the rest, which is not there yet and so has none)
+    auto real = [](const std::string& p, QString* existing) {
+        QString at = QDir::cleanPath(QFileInfo(qs(p)).absoluteFilePath()), rest;
+        while (!QFileInfo::exists(at)) {
+            const QString up = QFileInfo(at).path();
+            if (up == at) break;
+            rest = QFileInfo(at).fileName() + (rest.isEmpty() ? QString() : QStringLiteral("/") + rest);
+            at = up;
+        }
+        const QString canonical = QFileInfo(at).canonicalFilePath();
+        if (existing) *existing = canonical;
+        return QDir::cleanPath((canonical.isEmpty() ? at : canonical) + (rest.isEmpty() ? QString() : QStringLiteral("/") + rest));
+    };
+#if defined(_WIN32) || defined(__APPLE__)
+    const Qt::CaseSensitivity cs = Qt::CaseInsensitive;
+#else
+    const Qt::CaseSensitivity cs = Qt::CaseSensitive;
+#endif
+    QString existing;
+    const QString in = real(path, &existing), out = real(outer, nullptr);
+    if (in.compare(out, cs) == 0 || in.startsWith(out + '/', cs)) return true;
+    const QFileInfo outerInfo(qs(outer));
+    if (!outerInfo.isDir() || existing.isEmpty()) return false;
+    const std::filesystem::path target = outerInfo.filesystemCanonicalFilePath();
+    for (std::filesystem::path at = QFileInfo(existing).filesystemAbsoluteFilePath();;) {
+        std::error_code ec;
+        if (std::filesystem::equivalent(at, target, ec) && !ec) return true;
+        const std::filesystem::path up = at.parent_path();
+        if (up == at || up.empty()) return false;
+        at = up;
+    }
+}
+
 // Whether the signing chain in folder `certificates` has its private key within `outer`: the folder is there, or its
 // leaf.key is a link to a file there.
 bool keyWithin(const std::string& certificates, const std::string& outer) {
@@ -1506,6 +1547,18 @@ struct Node {
         if (o.log) o.log(s);
     }
     bool stopped() const { return o.stopped && o.stopped(); }
+    // Whether the job may write `path` here: within one of this node's output folders (as the file system sees them,
+    // through links), or anywhere when it names none. `why` says what was refused, and where it may write.
+    bool mayWrite(const std::string& path, std::string* why) const {
+        if (o.outputs.empty() || path.empty()) return true;
+        std::string folders;
+        for (const std::string& f : o.outputs) {
+            if (reallyWithin(path, f)) return true;
+            folders += (folders.empty() ? "" : ", ") + f;
+        }
+        return fail(why, "The job writes " + path + ", outside the folders node " + name + " writes in (" + folders +
+                             "): send it with its output there, or give the node that folder (--output-folder)");
+    }
     QString nodeFile() const {
         QString safe = qs(name);
         for (QChar& c : safe)
@@ -1994,6 +2047,16 @@ struct Node {
             }
             st.videoBitrate = twoPassBitrates(st.videoBitrate, all, measured)[size_t(segment - 1)];
         }
+        // Everything the job would write (or remove) kept within this node's output folders.
+        {
+            std::vector<std::string> writes{st.path};
+            if (pass == 1) writes.push_back(st.passStats);
+            if (!package.empty()) writes.push_back(codestreams);
+            if (package == "dcp" && dcp.encrypt && !dcp.dkdms.empty()) writes.push_back(dcp.dkdms);
+            for (const ExportSettings& x : segSettings) writes.push_back(x.path);
+            for (const std::string& w : writes)
+                if (std::string why; !mayWrite(w, &why)) return failJob(why);
+        }
         // Rendered into a folder of this claim's own beside the output, and moved into place only while the job is
         // still this node's: a node that lost it (silent too long) never touches what another renders there.
         const QFileInfo out(qs(st.path));
@@ -2289,6 +2352,8 @@ bool runFarmNode(const FarmNodeOptions& options, int* rendered, std::string* err
                                ", where every render node can read their key: keep them on the computers that join encrypted DCPs only (--certificates)");
     Node n(options);
     n.log("Node " + n.name + " on " + FarmStore::shown(options.farm) + " (" + farmLimitsText(n.limits) + ")");
+    if (options.outputs.empty())
+        n.log("It writes wherever its jobs say, as far as this account may: name the folders it writes in (--output-folder) to keep them there");
     n.heartbeat("idle");
     n.giveBackLeftovers();
     while (!n.stopped()) {

@@ -281,6 +281,11 @@ struct FarmNodeOptions {
     // starts, and one where the package goes fails its join, as anyone reading it there would hold the key.
     std::string certificates;
     FarmLimits limits;  // what it takes
+    // The folders this node writes in, as it names them (after its maps): a job whose output, first-pass statistics,
+    // package pictures or keys would go anywhere else (through links too) fails on it, saying where and why, so no one
+    // sending jobs can make the node write over its own or anyone's files. Empty: wherever its jobs say (said once when
+    // it starts); a node installed as a service always names them.
+    std::vector<std::string> outputs;
 };
 // Runs a render node until stopped (or, `once`, out of work): the oldest waiting job claimed (a segment coded by a
 // hardware encoder only when the first of its export's segments to be taken went to a node with the same encoder), its project read with

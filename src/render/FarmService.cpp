@@ -18,13 +18,16 @@
 #define WIN32_LEAN_AND_MEAN
 #endif
 #include <windows.h>
+#include <sddl.h>
 #ifdef _MSC_VER
 #pragma comment(lib, "advapi32.lib")
 #endif
 #elif defined(__APPLE__)
+#include <pwd.h>
 #include <sys/sysctl.h>
 #include <unistd.h>
 #else
+#include <pwd.h>
 #include <unistd.h>
 #endif
 
@@ -83,18 +86,9 @@ QString qs(const std::string& s) { return QString::fromStdString(s); }
     return QString(qs(t)).toHtmlEscaped().toStdString();
 }
 
+// (Made with its permissions from the start: writePrivateFile.)
 [[maybe_unused]] bool writeFile(const std::string& path, const std::string& text, bool ownerOnly, std::string* error) {
-    QDir().mkpath(QFileInfo(qs(path)).absolutePath());
-    QFile f(qs(path));
-    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-        if (error) *error = "Cannot write " + path + (f.errorString().isEmpty() ? std::string() : ": " + f.errorString().toStdString());
-        return false;
-    }
-    f.write(QByteArray::fromStdString(text));
-    f.close();
-    f.setPermissions(ownerOnly ? QFileDevice::ReadOwner | QFileDevice::WriteOwner
-                               : QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ReadGroup | QFileDevice::ReadOther);
-    return true;
+    return writePrivateFile(path, QByteArray::fromStdString(text), ownerOnly, true, error);
 }
 
 // Runs the system's tool; false with what it said.
@@ -139,6 +133,27 @@ std::string lastError() {
     return out;
 }
 
+// An account's SID as text ("S-1-5-80-..."), "" when the account is not known (a service's own account exists once
+// its service does).
+std::string accountSid(const std::string& account) {
+    BYTE sid[SECURITY_MAX_SID_SIZE];
+    DWORD sidSize = sizeof sid;
+    wchar_t domain[256];
+    DWORD domainSize = 256;
+    SID_NAME_USE use;
+    if (!LookupAccountNameW(nullptr, wide(account).c_str(), sid, &sidSize, domain, &domainSize, &use)) return {};
+    LPWSTR text = nullptr;
+    if (!ConvertSidToStringSidW(sid, &text)) return {};
+    const std::string out = QString::fromWCharArray(text).toStdString();
+    LocalFree(text);
+    return out;
+}
+// Where a service's key is kept: the computer's program data, never its command line.
+std::string serviceKeyFile(const std::string& name) {
+    const QString data = qEnvironmentVariable("ProgramData", QStringLiteral("C:\\ProgramData"));
+    return QDir::toNativeSeparators(data + QStringLiteral("/Montage/") + qs(name) + QStringLiteral(".key")).toStdString();
+}
+
 SERVICE_STATUS_HANDLE gStatusHandle = nullptr;
 SERVICE_STATUS gStatus{};
 std::atomic<bool> gServiceStop{false};
@@ -175,6 +190,85 @@ void WINAPI serviceMain(DWORD, LPWSTR*) {
 
 }  // namespace
 
+bool writePrivateFile(const std::string& path, const QByteArray& data, bool ownerOnly, bool replace, std::string* error, const std::string& reader) {
+    auto fail = [&](const std::string& e) {
+        if (error) *error = e;
+        return false;
+    };
+    const QString file = qs(path);
+    if (!QDir().mkpath(QFileInfo(file).absolutePath())) return fail("Cannot make the folder of " + path);
+    if (replace && QFileInfo(file).exists() && !QFile::remove(file)) return fail("Cannot replace " + path);
+#if defined(_WIN32)
+    // (The system, administrators and the file's owner; everyone to read where it is not private; `reader` to read.)
+    std::wstring sddl = L"D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;FA;;;OW)";
+    if (!ownerOnly) sddl += L"(A;;FR;;;WD)";
+    if (!reader.empty()) sddl += L"(A;;FR;;;" + wide(reader) + L")";
+    PSECURITY_DESCRIPTOR sd = nullptr;
+    if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl.c_str(), SDDL_REVISION_1, &sd, nullptr))
+        return fail("Cannot make the permissions of " + path + ": " + lastError());
+    SECURITY_ATTRIBUTES sa{};
+    sa.nLength = sizeof sa;
+    sa.lpSecurityDescriptor = sd;
+    sa.bInheritHandle = FALSE;
+    const std::wstring where = QDir::toNativeSeparators(file).toStdWString();
+    HANDLE h = CreateFileW(where.c_str(), GENERIC_WRITE, 0, &sa, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+    LocalFree(sd);
+    if (h == INVALID_HANDLE_VALUE) return fail("Cannot write " + path + ": " + lastError());
+    DWORD wrote = 0;
+    const bool ok = WriteFile(h, data.constData(), DWORD(data.size()), &wrote, nullptr) && wrote == DWORD(data.size());
+    CloseHandle(h);
+    if (!ok) {
+        DeleteFileW(where.c_str());
+        return fail("Cannot write " + path);
+    }
+    return true;
+#else
+    (void)reader;
+    QFile f(file);
+    const QFileDevice::Permissions perms = ownerOnly ? QFileDevice::ReadOwner | QFileDevice::WriteOwner
+                                                     : QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ReadGroup | QFileDevice::ReadOther;
+    if (!f.open(QIODevice::WriteOnly | QIODevice::NewOnly, perms))
+        return fail("Cannot write " + path + (f.errorString().isEmpty() ? std::string() : ": " + f.errorString().toStdString()));
+    const bool ok = f.write(data) == data.size();
+    f.close();
+    if (!ok) {
+        f.remove();
+        return fail("Cannot write " + path);
+    }
+    return true;
+#endif
+}
+
+std::string farmServiceUser(const std::string& name, const std::string& asked, std::string* error) {
+    auto fail = [&](const std::string& e) {
+        if (error) *error = e;
+        return std::string();
+    };
+#if defined(_WIN32)
+    if (!asked.empty())
+        return fail("On Windows a node's service runs as its own account, NT SERVICE\\" + name + ": to run it as another, set its log-on account in Services");
+    return "NT SERVICE\\" + name;
+#else
+    std::string who = asked;
+    if (who.empty()) {
+        const QByteArray sudo = qgetenv("SUDO_USER");
+        if (!sudo.isEmpty() && sudo != "root") {
+            who = sudo.toStdString();
+        } else if (geteuid() != 0) {
+            if (const passwd* pw = getpwuid(geteuid())) who = pw->pw_name;
+        }
+    }
+    if (who.empty())
+        return fail("A render node for the whole computer never runs as root: name the user it runs as (--service-user NAME), one who may "
+                    "read the media and write in its output folders");
+    const passwd* pw = getpwnam(who.c_str());
+    if (!pw) return fail("There is no user " + who + " on this computer (--service-user)");
+    if (pw->pw_uid == 0) return fail("A render node never runs as root (" + who + "): name another user (--service-user NAME)");
+    (void)name;
+    return who;
+#endif
+}
+
 FarmServiceFiles farmServiceFiles(const FarmService& s) {
     FarmServiceFiles f;
     std::string key;
@@ -196,20 +290,25 @@ FarmServiceFiles farmServiceFiles(const FarmService& s) {
          "  <key>ThrottleInterval</key><integer>5</integer>\n"
          "  <key>ExitTimeOut</key><integer>120</integer>\n"
          "  <key>ProcessType</key><string>Background</string>\n";
+    if (s.system && !s.user.empty()) d += "  <key>UserName</key><string>" + xml(s.user) + "</string>\n";
     if (!key.empty()) d += "  <key>EnvironmentVariables</key>\n  <dict><key>MONTAGE_FARM_KEY</key><string>" + xml(key) + "</string></dict>\n";
     d += "  <key>StandardOutPath</key><string>" + xml(logs + s.name + ".log") + "</string>\n"
          "  <key>StandardErrorPath</key><string>" + xml(logs + s.name + ".log") + "</string>\n"
          "</dict>\n</plist>\n";
     f.definition = d;
 #elif defined(_WIN32)
-    // (The command the service manager runs: the key stays in the address, as Windows keeps a service's command for
-    // administrators.)
+    // (The command the service manager runs, which every user may read: a farm server's key is taken out of the
+    // address and kept in a file only the system, administrators and the service's account read.)
     std::wstring cmd = windowsWord(s.program);
-    for (const std::string& a : s.arguments) cmd += L" " + windowsWord(a);
+    for (const std::string& a : args) cmd += L" " + windowsWord(a);
+    if (!key.empty()) {
+        f.environmentWhere = serviceKeyFile(s.name);
+        f.environment = key + "\n";
+        cmd += L" --key-file " + windowsWord(f.environmentWhere);
+    }
     cmd += L" --service";
     f.definition = QString::fromStdWString(cmd).toStdString();
     f.where = "the service manager (" + s.name + ")";
-    (void)args;
 #else
     const QString config = qEnvironmentVariableIsEmpty("XDG_CONFIG_HOME") ? QDir::homePath() + QStringLiteral("/.config") : qEnvironmentVariable("XDG_CONFIG_HOME");
     f.where = s.system ? "/etc/systemd/system/" + s.name + ".service" : (config + QStringLiteral("/systemd/user/")).toStdString() + s.name + ".service";
@@ -220,7 +319,8 @@ FarmServiceFiles farmServiceFiles(const FarmService& s) {
                     "After=network-online.target\n"
                     "Wants=network-online.target\n\n"
                     "[Service]\n"
-                    "Type=simple\n"
+                    "Type=simple\n" +
+                    (s.system && !s.user.empty() ? "User=" + s.user + "\n" : std::string()) +
                     "ExecStart=" + exec + "\n"
                     "Restart=always\n"
                     "RestartSec=5\n"
@@ -247,13 +347,25 @@ bool installFarmService(const FarmService& s, std::string* error, std::string* s
         if (error) *error = "Cannot reach the service manager (run as an administrator): " + lastError();
         return false;
     }
-    const std::wstring name = wide(s.name), display = wide(s.description), command = qs(f.definition).toStdWString();
+    const std::wstring name = wide(s.name), display = wide(s.description), command = qs(f.definition).toStdWString(), account = wide(s.user);
     SC_HANDLE svc = CreateServiceW(scm, name.c_str(), display.c_str(), SERVICE_ALL_ACCESS, SERVICE_WIN32_OWN_PROCESS, SERVICE_AUTO_START,
-                                   SERVICE_ERROR_NORMAL, command.c_str(), nullptr, nullptr, nullptr, nullptr, nullptr);
+                                   SERVICE_ERROR_NORMAL, command.c_str(), nullptr, nullptr, nullptr, account.empty() ? nullptr : account.c_str(), nullptr);
     if (!svc) {
         if (error) *error = "Cannot make the service " + s.name + ": " + lastError();
         CloseServiceHandle(scm);
         return false;
+    }
+    // Its key, for its account (which exists now) to read, and no other user.
+    if (!f.environment.empty()) {
+        const std::string reader = s.user.empty() ? std::string() : accountSid(s.user);
+        std::string why;
+        if ((!s.user.empty() && reader.empty()) || !writePrivateFile(f.environmentWhere, QByteArray::fromStdString(f.environment), true, true, &why, reader)) {
+            if (error) *error = "Cannot keep the service's key in " + f.environmentWhere + (why.empty() ? std::string() : ": " + why);
+            DeleteService(svc);
+            CloseServiceHandle(svc);
+            CloseServiceHandle(scm);
+            return false;
+        }
     }
     std::wstring text = display;
     SERVICE_DESCRIPTIONW description{text.data()};
@@ -273,7 +385,9 @@ bool installFarmService(const FarmService& s, std::string* error, std::string* s
     CloseServiceHandle(scm);
     if (said)
         *said = "Installed the service " + s.name + (started ? " and started it" : " (not started: " + why + ")") +
-                ". It runs as the local system account: to reach network shares with a user's rights, set its log-on account in Services.";
+                (s.user.empty() ? std::string(". It runs as the local system account")
+                                : ". It runs as its own account, " + s.user + ": give it access to its media and output folders, or set another log-on account in Services") +
+                ".";
     return true;
 #elif defined(__APPLE__)
     if (!writeFile(f.where, f.definition, true, error)) return false;
@@ -300,7 +414,7 @@ bool installFarmService(const FarmService& s, std::string* error, std::string* s
     }
     if (said)
         *said = "Installed " + f.where + " and started it; systemd starts it again whenever it stops" +
-                (s.system ? std::string() : ". To start it before anyone logs in: loginctl enable-linger");
+                (s.system ? (s.user.empty() ? std::string() : ". It runs as " + s.user) : ". To start it before anyone logs in: loginctl enable-linger");
     return true;
 #endif
 }
@@ -318,6 +432,7 @@ bool removeFarmService(const std::string& name, bool system, std::string* error)
     SERVICE_STATUS st{};
     ControlService(svc, SERVICE_CONTROL_STOP, &st);
     const bool ok = DeleteService(svc) != 0;
+    if (ok) QFile::remove(qs(serviceKeyFile(name)));
     if (!ok && error) *error = "Cannot remove the service " + name + ": " + lastError();
     CloseServiceHandle(svc);
     CloseServiceHandle(scm);
