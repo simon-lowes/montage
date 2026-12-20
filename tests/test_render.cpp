@@ -14092,6 +14092,41 @@ colorspaces:
         QVERIFY(!exportImf(p, *p.findSequence(reels(8, 0.4f)), replace, dir.path().toStdString(), nullptr, {}, &err));
         QVERIFY2(err.find("8 frames, 10 before") != std::string::npos && err.find("multiple of five frames") != std::string::npos, err.c_str());
         QCOMPARE(size_t(QDir(dir.path()).entryList(QDir::Dirs | QDir::NoDotAndDotDot).size()), folders);
+        // Nightly 20 Dec (of 18 Dec #9): the second reel opening on four black frames, alike wherever it is taken to
+        // start. Two shorter: refused all the same (its first frame told apart from its neighbours is found two frames
+        // early); five shorter: made, as before.
+        auto blackFirst = [&](FrameTime firstLen) {
+            Sequence q = ntsc;
+            q.id = p.newId();
+            for (auto& t : q.audioTracks) t.clips.clear();
+            q.captionTracks.clear();
+            q.videoTracks[0].clips = {colorClip(p, 0.6f, 0.6f, 0.6f, 0, firstLen), colorClip(p, 0, 0, 0, firstLen, 4)};
+            for (int i = 0; i < 8; ++i) q.videoTracks[0].clips.push_back(colorClip(p, 0.1f, 0.1f, 0.2f + 0.09f * float(i), firstLen + 4 + i, 1));
+            q.videoTracks[0].clips.push_back(colorClip(p, 0.2f, 0.7f, 0.2f, firstLen + 12, 6));
+            p.sequences.push_back(q);
+            return p.sequences.back().id;
+        };
+        ImfSettings dark = reelSt;
+        dark.title = "Reels opening dark";
+        ImfResult rd;
+        QVERIFY2(exportImf(p, *p.findSequence(blackFirst(10)), dark, dir.path().toStdString(), &rd, {}, &err), err.c_str());
+        QVERIFY(rd.frames == 30 && rd.segmentStarts == (std::vector<int64_t>{0, 10}));
+        ImfSettings darkReplace = dark;
+        darkReplace.segments.clear();
+        darkReplace.supplementOf = rd.folder;
+        darkReplace.replaceSegment = 1;
+        darkReplace.title = "Dark reel 1 two shorter";
+        const size_t darkFolders = QDir(dir.path()).entryList(QDir::Dirs | QDir::NoDotAndDotDot).size();
+        QVERIFY(!exportImf(p, *p.findSequence(blackFirst(8)), darkReplace, dir.path().toStdString(), nullptr, {}, &err));
+        QVERIFY2(err.find("8 frames, 10 before") != std::string::npos && err.find("multiple of five frames") != std::string::npos, err.c_str());
+        QCOMPARE(size_t(QDir(dir.path()).entryList(QDir::Dirs | QDir::NoDotAndDotDot).size()), darkFolders);
+        darkReplace.title = "Dark reel 1 five shorter";
+        ImfResult darkFive;
+        QVERIFY2(exportImf(p, *p.findSequence(blackFirst(5)), darkReplace, dir.path().toStdString(), &darkFive, {}, &err), err.c_str());
+        QVERIFY(darkFive.frames == 25 && darkFive.codedFrames == 5);
+        QCOMPARE(darkFive.segmentStarts, (std::vector<int64_t>{0, 5}));
+        issues = verifyImf(darkFive.folder);
+        QVERIFY2(issues.empty(), issues.empty() ? "" : issues.front().c_str());
     }
 
     void exportsImfImageSubtitles() {

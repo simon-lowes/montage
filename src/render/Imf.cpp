@@ -22,6 +22,7 @@
 #include <numeric>
 #include <optional>
 #include <set>
+#include <string_view>
 #include <thread>
 
 extern "C" {
@@ -1793,16 +1794,61 @@ bool exportImf(const Project& p, const Sequence& s, const ImfSettings& settings,
         // programme's padding puts them, which is right when the new version changes the length by whole sound samples.
         // Not found there, but a few frames off (where a padding of another length would put them), the change is not
         // whole samples: the later segments would start inside a sample, so it is refused.
+        const int64_t wasStart = newAfterStart >= 0 ? int64_t(old.segments[size_t(settings.replaceSegment - 1)].start) : 0;
+        auto shifted = [&](int64_t off) {
+            const int64_t newLength = replacedLength + off, oldLength = oldAfterStart - wasStart;
+            return fail("Segment " + std::to_string(settings.replaceSegment) + "'s new version is " + std::to_string(newLength) + " frames, " +
+                        std::to_string(oldLength) + " before: at 29.97 and 59.94 fps a segment replaced before others changes length by a multiple "
+                        "of five frames (whole sound samples), so the segments after it still start on one");
+        };
         if (newAfterStart >= 0 && newAfterStart < frames && same[size_t(newAfterStart)] < 0 && !wholeSamples(1))
             for (int64_t off = -4; off <= 4; ++off) {
                 const int64_t k = newAfterStart + off;
-                if (off == 0 || k <= int64_t(old.segments[size_t(settings.replaceSegment - 1)].start) || k >= programme) continue;
+                if (off == 0 || k <= wasStart || k >= programme) continue;
                 if (!startCheck(k, oldAfterStart).get() || (k + 1 < programme && !startCheck(k + 1, oldAfterStart + 1).get())) continue;
-                const int64_t newLength = replacedLength + off, oldLength = oldAfterStart - old.segments[size_t(settings.replaceSegment - 1)].start;
-                return fail("Segment " + std::to_string(settings.replaceSegment) + "'s new version is " + std::to_string(newLength) + " frames, " +
-                            std::to_string(oldLength) + " before: at 29.97 and 59.94 fps a segment replaced before others changes length by a multiple "
-                            "of five frames (whole sound samples), so the segments after it still start on one");
+                return shifted(off);
             }
+        // Frames alike a few frames apart (black, a still) at the start of the segments after tell nothing of where they
+        // are. The first of the earlier package's frames after the one replaced that none of its four neighbours either
+        // side shares (their codestreams compared) do: each looked for in this programme a few frames either side of
+        // where it is taken to be. Found there and nowhere else, the segments after are where they were; found only a few
+        // frames off, they are not (as above). Alike at more than one place, the next such frame is tried.
+        if (newAfterStart >= 0 && newAfterStart < programme && !wholeSamples(1)) {
+            constexpr int64_t kLookThrough = 600;  // (frames of the earlier package looked through for those told apart)
+            constexpr int kTold = 8;  // (those looked for a few frames either side)
+            const int64_t oldFrames = oldPicture->length();
+            std::map<int64_t, size_t> hashes;  // (the earlier frames' codestreams, by frame: the last few)
+            auto hashAt = [&](int64_t j, size_t& h) {
+                if (j < 0 || j >= oldFrames) return false;
+                if (const auto it = hashes.find(j); it != hashes.end()) return h = it->second, true;
+                std::vector<uint8_t> cs;
+                const std::vector<ImfResource> r = slice(*oldPicture, j, 1);
+                const dcp::ImfTrackReader* f = r.size() == 1 ? oldFiles.get(r[0].trackFile) : nullptr;
+                if (!f || !f->frame(r[0].entry, cs)) return false;
+                h = std::hash<std::string_view>()(std::string_view(reinterpret_cast<const char*>(cs.data()), cs.size()));
+                hashes[j] = h;
+                if (hashes.size() > 16) hashes.erase(hashes.begin());
+                return true;
+            };
+            int told = 0;
+            for (int64_t i = 0; i < kLookThrough && told < kTold; ++i) {
+                const int64_t j = oldAfterStart + i, k = newAfterStart + i;
+                size_t h = 0, other = 0;
+                if (k + 4 >= programme || j + 4 >= oldFrames || !hashAt(j, h)) break;
+                bool apart = true;
+                for (int64_t d = -4; d <= 4 && apart; ++d)
+                    if (d != 0 && hashAt(j + d, other) && other == h) apart = false;
+                if (!apart) continue;
+                ++told;
+                int64_t shift = 0;
+                int elsewhere = 0;
+                for (int64_t off = -4; off <= 4; ++off)
+                    if (off != 0 && k + off > wasStart && startCheck(k + off, j).get()) shift = off, ++elsewhere;
+                const bool here = same[size_t(k)] >= 0;  // (as checked above)
+                if (here && elsewhere == 0) break;
+                if (!here && elsewhere == 1) return shifted(shift);
+            }
+        }
     }
 
     // Encoders at once, within about 4 GiB for the frames waiting and being coded (an encode holds roughly 30 bytes a
