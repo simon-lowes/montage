@@ -3,6 +3,7 @@
 #include "TrackGroups.h"
 #include "Automation.h"
 #include "ColorGroups.h"
+#include "WorkCount.h"
 #include "AdaptiveHdrMetadata.h"
 #include "Surround.h"
 #include "StoredAnalysis.h"
@@ -1998,6 +1999,7 @@ bool saveProject(const Project& p, const std::string& path, std::string* error) 
     }
     std::string json = projectToJson(p, path);
     f.write(json.data(), qint64(json.size()));
+    work::add(work::Kind::BytesWritten, int64_t(json.size()));
     if (!f.commit()) {
         if (error) *error = f.errorString().toStdString();
         return false;

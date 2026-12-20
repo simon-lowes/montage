@@ -4,14 +4,20 @@
 // row to select the clip and move the playhead to it; edit a name in place.
 #pragma once
 
+#include <QStringList>
 #include <QWidget>
+#include <array>
+#include <map>
+#include <tuple>
 #include <vector>
 
 #include "core/Model.h"
 
 class QLineEdit;
 class QTableWidget;
+class QTableWidgetItem;
 class QLabel;
+class QTimer;
 
 namespace montage {
 
@@ -45,8 +51,19 @@ private:
         QString role;   // an audio clip's role
     };
     void rebuildRoles();
+    // The project changed: the table is made again, at once if it is being looked at, else when it is next shown or
+    // asked (a feature's index is ten thousand rows: not made again on each edit while nobody sees it), and while shown
+    // once the edits pause (a drag's every move is a change).
     void rebuild();
+    void build();
+    QTableWidgetItem* makeItem(const Row& row, const QStringList& cells, int column, size_t index) const;
+    void filterRow(int row);
+    void countShown();
+    void ensureBuilt() const;
+    void showEvent(QShowEvent* e) override;
     void applyFilter();
+    void activateShown(int row);
+    bool renameShown(int row, const QString& name);
 
     EditorState* state_;
     QLineEdit* filter_ = nullptr;
@@ -54,7 +71,16 @@ private:
     QLabel* count_ = nullptr;
     QWidget* rolesBar_ = nullptr;
     std::vector<Row> rows_;  // by the table's item data, not position (sorting moves rows)
+    // Beside each row: its cells' text and items (none once the row is taken out), and each row by what it shows (a
+    // clip, a clip's marker, a sequence marker), for changing the table in place.
+    using Key = std::tuple<bool, Id, int>;
+    std::vector<QStringList> cells_;
+    std::vector<std::array<QTableWidgetItem*, Columns>> items_;
+    std::map<Key, size_t> keys_;
+    Id builtFor_ = 0;
     bool building_ = false;
+    bool stale_ = false;
+    QTimer* soon_ = nullptr;
 };
 
 }  // namespace montage

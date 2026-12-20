@@ -1,5 +1,7 @@
 #include "History.h"
 
+#include "WorkCount.h"
+
 #include <cctype>
 #include <cmath>
 #include <cstdio>
@@ -10,7 +12,12 @@
 namespace montage {
 
 void History::push(const std::string& label, const Project& before) {
-    undo_.push_back({label, before});
+    work::add(work::Kind::ProjectCopies);
+    push(label, Project(before));
+}
+
+void History::push(const std::string& label, Project&& before) {
+    undo_.push_back({label, std::move(before)});
     while (undo_.size() > limit_) undo_.pop_front();
     redo_.clear();
     ++revision_;
@@ -20,8 +27,8 @@ bool History::undo(Project& current) {
     if (undo_.empty()) return false;
     Entry e = std::move(undo_.back());
     undo_.pop_back();
-    redo_.push_back({e.label, current});
-    current = std::move(e.state);
+    redo_.push_back({e.label, std::move(current)});
+    current = std::move(e.state);  // (the states trade places: neither is copied)
     ++revision_;
     return true;
 }
@@ -30,8 +37,8 @@ bool History::redo(Project& current) {
     if (redo_.empty()) return false;
     Entry e = std::move(redo_.back());
     redo_.pop_back();
-    undo_.push_back({e.label, current});
-    current = std::move(e.state);
+    undo_.push_back({e.label, std::move(current)});
+    current = std::move(e.state);  // (the states trade places: neither is copied)
     ++revision_;
     return true;
 }

@@ -16,6 +16,7 @@
 #include "EditorState.h"
 #include "audio/Plugins.h"
 #include "core/ProjectIO.h"
+#include "core/WorkCount.h"
 #include "media/Decoder.h"
 
 #include <QJsonArray>
@@ -313,6 +314,7 @@ QString RecoveryManager::writeVersion(const QString& kind, const QString& name, 
             file = dir + "/" + projectName + " " + now.toString("yyyy-MM-dd HH-mm-ss") + QStringLiteral("-%1.montage").arg(n);
         const std::string json = projectToJson(state_->project(), file.toStdString());
         QSaveFile f(file);
+        work::add(work::Kind::BytesWritten, int64_t(json.size()));
         if (!f.open(QIODevice::WriteOnly) || f.write(json.data(), qint64(json.size())) != qint64(json.size()) || !f.commit()) {
             why = tr("Could not write %1: %2").arg(QDir::toNativeSeparators(file), f.errorString());
             continue;

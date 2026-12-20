@@ -3,6 +3,7 @@
 
 #include "core/TrackGroups.h"
 #include "core/Expression.h"
+#include "core/WorkCount.h"
 #include "core/CompositeGraph.h"
 #include "core/GradeGraph.h"
 #include "render/ClipAnalysis.h"
@@ -244,18 +245,20 @@ bool EditorState::edit(const QString& label, const std::function<bool(Project&, 
     Sequence* s = project_.active();
     if (!s) return false;
     Project before = project_;
+    work::add(work::Kind::ProjectCopies);
     if (!fn(project_, *project_.active())) {
         project_ = std::move(before);
         return false;
     }
     followDucks(before, true);
     followScript(before);
+    work::add(work::Kind::ProjectCompares);
     if (project_ == before) return true;
     QDateTime now = QDateTime::currentDateTimeUtc();
     bool merge = !mergeKey.isEmpty() && mergeKey == lastMergeKey_ && history_.canUndo() &&
                  (mergeKey == undoGroup_ || (lastMergeTime_.isValid() && lastMergeTime_.msecsTo(now) < 1500));
     if (merge) history_.touch();
-    else history_.push(label.toStdString(), before);
+    else history_.push(label.toStdString(), std::move(before));  // (the copy made above is the undo step: not copied again)
     lastMergeKey_ = mergeKey;
     lastMergeTime_ = now;
     pruneSelection();
@@ -272,11 +275,13 @@ bool EditorState::amend(const std::function<bool(Project&, Sequence&)>& fn) {
     Sequence* s = project_.active();
     if (!s) return false;
     Project before = project_;
+    work::add(work::Kind::ProjectCopies);
     if (!fn(project_, *project_.active())) {
         project_ = std::move(before);
         return false;
     }
     followScript(before);
+    work::add(work::Kind::ProjectCompares);
     if (project_ == before) return true;
     history_.touch();
     emit projectChanged();
@@ -313,14 +318,17 @@ void EditorState::beginGesture(const QString& label) {
     if (refuseReadOnly()) return;  // no gesture: its updates change nothing
     if (gesture_) endGesture(true);
     gesture_ = Gesture{label, project_, false};
+    work::add(work::Kind::ProjectCopies);
     lastMergeKey_.clear();
 }
 
 void EditorState::updateGesture(const std::function<void(Project&, Sequence&)>& fn) {
     if (!gesture_) return;
     project_ = gesture_->origin;
+    work::add(work::Kind::ProjectCopies);
     if (Sequence* s = project_.active()) fn(project_, *s);
     followDucks(gesture_->origin, false);
+    work::add(work::Kind::ProjectCompares);
     gesture_->changed = !(project_ == gesture_->origin);
     emit projectChanged();
 }
@@ -343,7 +351,7 @@ void EditorState::endGesture(bool commit) {
     Gesture g = std::move(*gesture_);
     gesture_.reset();
     if (commit && g.changed) {
-        history_.push(g.label.toStdString(), g.origin);
+        history_.push(g.label.toStdString(), std::move(g.origin));
         pruneSelection();
         emit historyChanged();
         emit edited(g.label);

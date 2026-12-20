@@ -331,6 +331,7 @@
 #include "SequenceIndexPanel.h"
 #include "core/Automation.h"
 #include "core/History.h"
+#include "core/WorkCount.h"
 #include "render/GrainMatch.h"
 #include "render/Av1GrainExport.h"
 #include "render/LutExport.h"
@@ -39926,6 +39927,200 @@ print("added " + ui["name"])
                                                                              .arg(commandsRun).arg(edits).arg(deep).arg(roundTrips)));
         QCOMPARE(dialogs, 0);
         state()->newProject();
+    }
+
+    void largeProjectStaysQuick() {
+        // A feature-length project: three hours at 24 fps on 40 tracks (20 of picture, 20 of sound) holding 10,000 clips,
+        // each picture clip graded (Color Correct with its exposure keyframed) and every sound clip with its gain
+        // keyframed, 400 markers on the sequence and one on every tenth clip. It is opened, scrolled from end to end,
+        // trimmed, ripple trimmed, saved and undone, and each step is held to a budget counted in the work done (timeline
+        // layouts, repaints and clips looked at, copies and comparisons of the whole project, the index of every clip made
+        // again, bytes written), which a slow computer does as surely as a fast one; the time each step takes is only
+        // held to a generous bound.
+        Project p;
+        const int videoTracks = 20, audioTracks = 20;
+        Sequence seq = makeSequence(p, "Feature", 1920, 1080, Rational{24, 1}, videoTracks, audioTracks);
+        const FrameTime length = 3 * 3600 * 24;
+        MediaItem sound;
+        sound.id = p.newId();
+        sound.kind = MediaKind::Audio;
+        sound.name = "jfk.wav";
+        sound.path = std::string(MONTAGE_TEST_DATA_DIR) + "/jfk.wav";
+        sound.duration = 11;
+        sound.hasAudio = true;
+        sound.sampleRate = 16000;
+        sound.channels = 1;
+        sound.audioCodec = "pcm_s16le";
+        p.media.push_back(sound);
+        const int perVideo = 300, perAudio = 200;
+        const FrameTime videoLength = length / perVideo, audioStep = length / perAudio, audioLength = 240;
+        int clips = 0;
+        for (int ti = 0; ti < videoTracks; ++ti)
+            for (int k = 0; k < perVideo; ++k) {
+                Clip c = makeGeneratorClip(p, "color", videoLength);
+                c.start = k * videoLength;
+                c.name = "Shot " + std::to_string(ti) + "-" + std::to_string(k);
+                c.generator.params["color.r"] = (k % 7) / 7.0;
+                Effect grade = makeEffect(p, "color_correct");
+                grade.params["exposure"].keys = {Keyframe{0, -0.5}, Keyframe{videoLength / 2, 0.25}, Keyframe{videoLength - 1, 0}};
+                c.effects.push_back(grade);
+                if (k % 10 == 0) c.markers.push_back(Marker{12, 0, "Note " + std::to_string(k)});
+                seq.videoTracks[size_t(ti)].clips.push_back(c);
+                ++clips;
+            }
+        for (int ti = 0; ti < audioTracks; ++ti)
+            for (int k = 0; k < perAudio; ++k) {
+                Clip c = makeClip(p, sound, TrackKind::Audio, seq);
+                c.start = k * audioStep + ti * 3;
+                c.duration = audioLength;
+                c.audio.params["gain_db"].keys = {Keyframe{0, -12}, Keyframe{24, 0}, Keyframe{audioLength - 24, 0}, Keyframe{audioLength - 1, -12}};
+                if (k % 10 == 0) c.markers.push_back(Marker{30, 0, "Line " + std::to_string(k)});
+                seq.audioTracks[size_t(ti)].clips.push_back(c);
+                ++clips;
+            }
+        QCOMPARE(clips, 10000);
+        for (int k = 0; k < 400; ++k) seq.markers.push_back(Marker{FrameTime(k) * length / 400, 0, "Scene " + std::to_string(k + 1)});
+        p.sequences.push_back(seq);
+        p.activeSequence = seq.id;
+        const QString path = dir_.filePath(QStringLiteral("feature.montage"));
+        QVERIFY(saveProject(p, path.toStdString()));
+        QElapsedTimer clock;
+        clock.start();
+        using work::Kind;
+        work::Tally tally;
+        // Each step's work, said in the log, and its time held to a bound a slow computer keeps easily (the work is
+        // what is held to budgets).
+        auto step = [&](const char* what) {
+            const qint64 ms = clock.restart();
+            qInfo("%s: %lld ms; %lld layouts, %lld paints, %lld clips looked at and %lld drawn, %lld project copies and %lld comparisons, "
+                  "%lld index builds, %lld bytes written",
+                  what, ms, (long long)tally[Kind::TimelineLayout], (long long)tally[Kind::TimelinePaint], (long long)tally[Kind::ClipsLookedAt],
+                  (long long)tally[Kind::ClipsDrawn], (long long)tally[Kind::ProjectCopies], (long long)tally[Kind::ProjectCompares],
+                  (long long)tally[Kind::ClipListsBuilt], (long long)tally[Kind::BytesWritten]);
+            return ms;
+        };
+        auto settle = [] {
+            for (int i = 0; i < 3; ++i) QCoreApplication::processEvents();
+        };
+
+        // Opened: the timeline laid out and painted a few times, the project not copied, the index of every clip made
+        // once (when it is shown, or here asked for).
+        auto* index = win_->findChild<SequenceIndexPanel*>();
+        QVERIFY(index);
+        const int rows = clips + clips / 10 + 400;  // (each clip, a marker on every tenth, the sequence's markers)
+        QVERIFY(win_->openProject(path));
+        settle();
+        timeline()->repaint();
+        QCOMPARE(index->rowCount(), rows);
+        QVERIFY(step("open") < 60000);
+        QCOMPARE(state()->sequence()->videoTracks.size(), size_t(videoTracks));
+        QVERIFY(tally[Kind::TimelinePaint] >= 1 && tally[Kind::TimelinePaint] <= 6);
+        QVERIFY(tally[Kind::TimelineLayout] <= 60);
+        QVERIFY(tally[Kind::ProjectCopies] <= 1);
+        QCOMPARE(tally[Kind::ClipListsBuilt], int64_t(1));
+        // Scrolled from the start to the end in forty steps at an editing zoom (a minute or so across), a repaint at
+        // each: each repaint looks at the clips in view (and the one just past it on each track), not at all 10,000.
+        while (timeline()->pixelsPerFrame() < 0.5) timeline()->zoomIn();
+        settle();
+        tally.restart();
+        clock.restart();
+        QScrollBar* bar = timeline()->horizontalScrollBar();
+        QVERIFY(bar->maximum() - bar->minimum() > 100000);
+        for (int k = 0; k <= 40; ++k) {
+            bar->setValue(bar->minimum() + int(qint64(bar->maximum() - bar->minimum()) * k / 40));
+            timeline()->viewport()->repaint();
+        }
+        QVERIFY(step("scroll") < 60000);
+        const int64_t paints = tally[Kind::TimelinePaint];
+        QVERIFY(paints >= 41 && paints <= 90);
+        QVERIFY2(tally[Kind::ClipsDrawn] > 0 && tally[Kind::ClipsDrawn] <= paints * 200, qPrintable(QString::number(tally[Kind::ClipsDrawn])));
+        QVERIFY2(tally[Kind::ClipsLookedAt] <= tally[Kind::ClipsDrawn] + paints * (videoTracks + audioTracks),
+                 qPrintable(QString::number(tally[Kind::ClipsLookedAt])));
+        QVERIFY(tally[Kind::TimelineLayout] <= paints * 10);
+        QCOMPARE(tally[Kind::ProjectCopies], int64_t(0));
+
+        // A trim and a ripple trim where the timeline shows them: each one copy of the project (its undo step) and one
+        // comparison, a repaint or two, and in the index only the rows of the clips that moved or changed length (and
+        // their markers) changed in place, not the index made again.
+        const Id middle = state()->sequence()->videoTracks[0].clips[150].id;
+        const FrameTime lastStart = state()->sequence()->videoTracks[0].clips.back().start;
+        timeline()->followPlayhead(edit::clipById(*state()->sequence(), middle)->end());
+        settle();
+        auto placesOf = [&] {
+            std::map<Id, std::pair<FrameTime, FrameTime>> out;
+            for (const auto* list : {&state()->sequence()->videoTracks, &state()->sequence()->audioTracks})
+                for (const Track& t : *list)
+                    for (const Clip& c : t.clips) out[c.id] = {c.start, c.duration};
+            return out;
+        };
+        // Rows the index must change after an edit: those of each clip placed differently, and of its markers.
+        auto rowsMoved = [&](const std::map<Id, std::pair<FrameTime, FrameTime>>& was) {
+            int64_t n = 0;
+            for (const auto* list : {&state()->sequence()->videoTracks, &state()->sequence()->audioTracks})
+                for (const Track& t : *list)
+                    for (const Clip& c : t.clips)
+                        if (const auto it = was.find(c.id); it == was.end() || it->second != std::pair{c.start, c.duration}) n += 1 + int64_t(c.markers.size());
+            return n;
+        };
+        for (const auto& [what, mode, by] : {std::tuple{"trim", edit::TrimMode::Normal, FrameTime(-10)}, std::tuple{"ripple", edit::TrimMode::Ripple, FrameTime(-20)}}) {
+            const auto was = placesOf();
+            tally.restart();
+            clock.restart();
+            QVERIFY(state()->apply(QString::fromLatin1(what), [&](Project& q, Sequence& sq) { return edit::trim(q, sq, middle, edit::Edge::Out, by, mode); }));
+            settle();
+            timeline()->repaint();
+            QCOMPARE(index->rowCount(), rows);
+            QVERIFY(step(what) < 30000);
+            QCOMPARE(tally[Kind::ProjectCopies], int64_t(1));
+            QCOMPARE(tally[Kind::ProjectCompares], int64_t(1));
+            QCOMPARE(tally[Kind::ClipListsBuilt], int64_t(0));
+            const int64_t moved = rowsMoved(was);
+            QVERIFY2(tally[Kind::ClipListRowsChanged] >= 1 && tally[Kind::ClipListRowsChanged] <= moved,
+                     qPrintable(QStringLiteral("%1 of %2").arg(tally[Kind::ClipListRowsChanged]).arg(moved)));
+            QVERIFY(tally[Kind::TimelinePaint] >= 1 && tally[Kind::TimelinePaint] <= 4);
+            QVERIFY(tally[Kind::ClipsDrawn] > 0 && tally[Kind::ClipsDrawn] <= tally[Kind::TimelinePaint] * 200);
+            QVERIFY(tally[Kind::TimelineLayout] <= 60);
+        }
+        QCOMPARE(state()->sequence()->videoTracks[0].clips.back().start, lastStart - 20);  // (the ripple moved what came after)
+
+        // Saved: the file written once, and once more as the version kept of it.
+        tally.restart();
+        clock.restart();
+        keymap::find(win_.get(), "File/Save")->trigger();
+        QVERIFY(!state()->isModified());
+        QVERIFY(step("save") < 60000);
+        const qint64 saved = QFileInfo(path).size();
+        QVERIFY2(tally[Kind::BytesWritten] >= saved && tally[Kind::BytesWritten] <= 2 * saved + 4096, qPrintable(QString::number(tally[Kind::BytesWritten])));
+        QCOMPARE(tally[Kind::ProjectCopies], int64_t(0));
+
+        // Both undone with the index out of sight: the states trade places with the project, neither copied nor
+        // compared, and the index is left as it was until it is shown again, then changed in place.
+        const bool indexHidden = index->isHidden();
+        index->hide();
+        const auto beforeUndo = placesOf();
+        tally.restart();
+        clock.restart();
+        state()->undo();
+        settle();
+        state()->undo();
+        settle();
+        timeline()->repaint();
+        QVERIFY(step("undo") < 30000);
+        QCOMPARE(tally[Kind::ProjectCopies], int64_t(0));
+        QCOMPARE(tally[Kind::ProjectCompares], int64_t(0));
+        QCOMPARE(tally[Kind::ClipListsBuilt], int64_t(0));
+        QCOMPARE(tally[Kind::ClipListRowsChanged], int64_t(0));
+        QVERIFY(tally[Kind::TimelinePaint] >= 1 && tally[Kind::TimelinePaint] <= 6);
+        QCOMPARE(state()->sequence()->videoTracks[0].clips.back().start, lastStart);
+        QCOMPARE(edit::clipById(*state()->sequence(), middle)->duration, videoLength);
+        index->show();
+        QCOMPARE(index->rowCount(), rows);
+        QCOMPARE(tally[Kind::ClipListsBuilt], int64_t(0));
+        const int64_t moved = rowsMoved(beforeUndo);
+        QVERIFY2(tally[Kind::ClipListRowsChanged] >= 1 && tally[Kind::ClipListRowsChanged] <= moved,
+                 qPrintable(QStringLiteral("%1 of %2").arg(tally[Kind::ClipListRowsChanged]).arg(moved)));
+        index->setHidden(indexHidden);
+        timeline()->zoomToFit();
     }
 };
 

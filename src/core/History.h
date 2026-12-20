@@ -18,6 +18,8 @@ public:
 
     // Records `before` as the state to return to when undoing `label`.
     void push(const std::string& label, const Project& before);
+    // The same taking `before` itself (an editor's own copy, made before the edit): not copied again.
+    void push(const std::string& label, Project&& before);
     bool canUndo() const { return !undo_.empty(); }
     bool canRedo() const { return !redo_.empty(); }
     std::string undoLabel() const { return undo_.empty() ? std::string() : undo_.back().label; }

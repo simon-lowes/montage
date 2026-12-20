@@ -44,6 +44,7 @@
 #include "core/Effects.h"
 #include "core/AudioChannels.h"
 #include "core/Automation.h"
+#include "core/WorkCount.h"
 #include "core/CaptionTools.h"
 #include "core/KeyframeEdit.h"
 #include "core/Multicam.h"
@@ -196,6 +197,7 @@ int TimelineWidget::captionLanesHeight() const {
 }
 
 void TimelineWidget::layoutRows(std::vector<Row>* rowsOut, std::vector<FolderRow>* foldersOut, int* divider, int* bottom) const {
+    work::add(work::Kind::TimelineLayout);
     const Sequence* s = state_->sequence();
     int y = scrollTop() + captionLanesHeight();
     int pinnedY = kRulerH;  // the pinned band's rows, which do not scroll
@@ -811,6 +813,7 @@ FrameTime TimelineWidget::snapDelta(const std::vector<Id>& ids, FrameTime delta)
 
 void TimelineWidget::paintEvent(QPaintEvent*) {
     QPainter p(viewport());
+    work::add(work::Kind::TimelinePaint);
     const Sequence* s = state_->sequence();
     p.fillRect(viewport()->rect(), theme::kWindow);
     if (!s) return;
@@ -841,12 +844,21 @@ void TimelineWidget::paintEvent(QPaintEvent*) {
             p.fillRect(QRect(kHeaderW, r.y, W - kHeaderW, r.h), bg);
             p.setPen(QColor(0, 0, 0, 90));
             p.drawLine(kHeaderW, r.y + r.h - 1, W, r.y + r.h - 1);
-            for (const Clip& c : t->clips) {
+            // Only the clips in view: a track's clips are in order and never overlap, so the first one ending in view is
+            // found by halving (a feature's thousands of clips are not each looked at on every repaint).
+            auto clip = std::partition_point(t->clips.begin(), t->clips.end(), [&](const Clip& c) { return xForFrame(c.end()) < kHeaderW; });
+            int looked = 0, drawn = 0;
+            for (; clip != t->clips.end(); ++clip) {
+                const Clip& c = *clip;
+                ++looked;
                 int xs = xForFrame(c.start), xe = xForFrame(c.end());
-                if (xe < kHeaderW || xs > W) continue;
+                if (xs > W) break;
                 QRect cr(xs, r.y + 1, std::max(2, xe - xs), r.h - 3);
                 paintClip(p, r, c, cr);
+                ++drawn;
             }
+            work::add(work::Kind::ClipsLookedAt, looked);
+            work::add(work::Kind::ClipsDrawn, drawn);
             if (showTrackAuto_ && r.ref.kind == TrackKind::Audio) paintTrackLane(p, r, *t);
             for (const auto& tr : t->transitions) {
                 FrameTime a, b;
