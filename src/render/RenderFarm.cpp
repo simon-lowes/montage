@@ -8,6 +8,7 @@
 #include <QNetworkRequest>
 #include <QUrl>
 #include <algorithm>
+#include <atomic>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -16,6 +17,7 @@
 #include <QRandomGenerator>
 #include <QSaveFile>
 #include <QSysInfo>
+#include <QTimer>
 #include <chrono>
 #include <filesystem>
 #include <set>
@@ -1179,24 +1181,48 @@ bool webAddress(const std::string& url) {
     return u.isValid() && (u.scheme() == QLatin1String("http") || u.scheme() == QLatin1String("https")) && !u.host().isEmpty();
 }
 
-// One POST of `body` to `url`: its HTTP status, or -1 when it could not be sent. (Within ten seconds.)
+std::atomic<int> gNotifyMs{10000};
+
+// One POST of `body` to `url`: its HTTP status, or -1 when it could not be sent. Within the notification time in all
+// (an answer that trickles in is cut off then), and a redirect is followed only to the same scheme, host and port,
+// never to another computer the farm's server or nodes can reach.
 int postJson(const std::string& url, const QByteArray& body) {
     QEventLoop loop;  // (first: a node's own thread gets its event dispatcher with it)
     QNetworkAccessManager nam;
-    QNetworkRequest rq{QUrl(qs(url))};
+    const QUrl target(qs(url));
+    QNetworkRequest rq{target};
     rq.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
     rq.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("Montage render farm"));
-    rq.setTransferTimeout(10000);
+    const int ms = std::max(1, gNotifyMs.load());
+    rq.setTransferTimeout(ms);
+    rq.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::UserVerifiedRedirectPolicy);
+    rq.setMaximumRedirectsAllowed(5);
     QNetworkReply* reply = nam.post(rq, body);
+    auto portOf = [](const QUrl& u) { return u.port(u.scheme() == QLatin1String("https") ? 443 : 80); };
+    QObject::connect(reply, &QNetworkReply::redirected, reply, [reply, target, portOf](const QUrl& to) {
+        const QUrl next = target.resolved(to);
+        if (next.scheme() == target.scheme() && next.host().compare(target.host(), Qt::CaseInsensitive) == 0 && portOf(next) == portOf(target))
+            emit reply->redirectAllowed();
+        else
+            reply->abort();
+    });
+    QTimer whole;
+    whole.setSingleShot(true);
+    QObject::connect(&whole, &QTimer::timeout, reply, &QNetworkReply::abort);
+    whole.start(ms);
     QObject::connect(reply, &QNetworkReply::finished, &loop, &QEventLoop::quit);
     if (!reply->isFinished()) loop.exec();
-    int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+    whole.stop();
+    int status = reply->error() == QNetworkReply::OperationCanceledError ? 0 : reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
     if (status == 0) status = -1;
     delete reply;
     return status;
 }
 
 }  // namespace
+
+void setFarmNotifyTimeout(int ms) { gNotifyMs = std::max(1, ms); }
+int farmNotifyTimeout() { return gNotifyMs; }
 
 bool farmNodeMayTake(const FarmLimits& limits, const FarmNeeds& needs, std::string* why) {
     if (!limits.codecs.empty() && !needs.codec.empty() &&

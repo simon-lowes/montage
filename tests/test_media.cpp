@@ -37647,6 +37647,135 @@ private slots:
         server.stop();
     }
 
+    // Nightly 20 Dec: a notification address that answers slowly, or trickles its answer a byte at a time, holds up the
+    // farm's watcher and nodes no longer than the notification time (each of its three tries), and a redirect is followed
+    // only on the same scheme, host and port: never to another computer the farm can reach.
+    void farmNotifyBounded() {
+        struct Web {
+            std::thread thread;
+            std::atomic<bool> stop{false};
+            int port = 0;
+            std::mutex m;
+            QStringList posted;  // (the paths posted to and answered)
+            Web() {
+                std::promise<int> ready;
+                std::future<int> listening = ready.get_future();
+                thread = std::thread([this, &ready] {
+                    QEventLoop loop;
+                    QTcpServer server;
+                    server.listen(QHostAddress::Any, 0);
+                    QTimer trickle;
+                    std::vector<QPointer<QTcpSocket>> slow;
+                    QObject::connect(&trickle, &QTimer::timeout, &server, [&] {
+                        for (const QPointer<QTcpSocket>& s : slow)
+                            if (s) s->write(" "), s->flush();
+                    });
+                    trickle.start(100);
+                    QObject::connect(&server, &QTcpServer::newConnection, &server, [this, &server, &slow] {
+                        while (QTcpSocket* s = server.nextPendingConnection()) {
+                            auto buffer = std::make_shared<QByteArray>();
+                            QObject::connect(s, &QTcpSocket::readyRead, s, [this, s, buffer, &slow] {
+                                *buffer += s->readAll();
+                                const qsizetype end = buffer->indexOf("\r\n\r\n");
+                                if (end < 0) return;
+                                const QString head = QString::fromLatin1(buffer->left(end));
+                                const QString path = head.section(' ', 1, 1);
+                                buffer->clear();
+                                if (path == QLatin1String("/trickle")) {
+                                    s->write("HTTP/1.1 200 OK\r\nContent-Length: 1000000\r\n\r\n");
+                                    slow.emplace_back(s);
+                                    return;
+                                }
+                                if (path == QLatin1String("/away")) {
+                                    s->write(QByteArray("HTTP/1.1 307 Temporary Redirect\r\nLocation: http://localhost:") + QByteArray::number(port) +
+                                             "/caught\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                                } else if (path == QLatin1String("/near")) {
+                                    s->write("HTTP/1.1 307 Temporary Redirect\r\nLocation: /landed\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                                } else {
+                                    {
+                                        std::lock_guard<std::mutex> lock(m);
+                                        posted << path;
+                                    }
+                                    s->write("HTTP/1.1 204 No Content\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                                }
+                                s->disconnectFromHost();
+                            });
+                            QObject::connect(s, &QTcpSocket::disconnected, s, &QObject::deleteLater);
+                        }
+                    });
+                    ready.set_value(server.serverPort());
+                    QTimer ask;
+                    QObject::connect(&ask, &QTimer::timeout, &loop, [&] {
+                        if (stop) loop.quit();
+                    });
+                    ask.start(20);
+                    loop.exec();
+                    for (const QPointer<QTcpSocket>& s : slow)
+                        if (s) s->abort();
+                });
+                port = listening.get();
+            }
+            ~Web() {
+                stop = true;
+                thread.join();
+            }
+            std::string url(const char* path) const { return "http://127.0.0.1:" + std::to_string(port) + path; }
+            QStringList got() {
+                std::lock_guard<std::mutex> lock(m);
+                return posted;
+            }
+        } web;
+        QVERIFY(web.port > 0);
+        struct Timeout {
+            int was = farmNotifyTimeout();
+            ~Timeout() { setFarmNotifyTimeout(was); }
+        } timeout;
+        QCOMPARE(farmNotifyTimeout(), 10000);
+        setFarmNotifyTimeout(1000);
+        QTemporaryDir dir;
+        const std::string farm = (dir.path() + "/farm").toStdString();
+        Project p = makeDefaultProject();
+        p.active()->width = 320;
+        p.active()->height = 180;
+        edit::overwrite(p, *p.active(), {TrackKind::Video, 0}, makeGeneratorClip(p, "color", 25));
+        ExportSettings st;
+        st.audioCodec = "none";
+        st.path = (dir.path() + "/out/x.mp4").toStdString();
+        std::string id, err;
+        QVERIFY2(submitFarmJob(farm, "Told", p, p.active()->id, st, 0, &id, &err), err.c_str());
+        const FarmJob j = farmJobs(farm).front();
+        auto sentTo = [&](const QString& mark) {
+            QFile f(QDir(QString::fromStdString(farm)).filePath("jobs/" + QString::fromStdString(id) + "/" + mark));
+            return f.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(f.readAll()).object().value("sent").toArray() : QJsonArray();
+        };
+        // Trickled: given up within its three tries' time, not held for as long as the address keeps sending.
+        QVERIFY(setFarmNotifySettings(farm, {{web.url("/trickle")}, 60}, &err));
+        QElapsedTimer t;
+        t.start();
+        std::atomic<bool> told{false};
+        struct Sending {
+            std::thread t;
+            Web& web;
+            ~Sending() {
+                if (t.joinable()) web.stop = true, t.join();  // (the address gone: what is sending ends)
+            }
+        } sending{std::thread([&] { told = notifyFarmJob(farm, j, "done", "", "a test"); }), web};
+        QTRY_VERIFY_WITH_TIMEOUT(told.load(), 30000);
+        sending.t.join();
+        QVERIFY2(t.elapsed() < 20000, qPrintable(QString::number(t.elapsed())));
+        QCOMPARE(sentTo("notified-done").at(0).toObject().value("status").toInt(), -1);
+        // Sent on to another computer (here the same one by another name): not followed.
+        QVERIFY(setFarmNotifySettings(farm, {{web.url("/away")}, 60}, &err));
+        QVERIFY(notifyFarmJob(farm, j, "failed", "test", "a test"));
+        QVERIFY2(!web.got().contains("/caught"), qPrintable(web.got().join(',')));
+        QVERIFY(sentTo("notified-failed").at(0).toObject().value("status").toInt() != 204);
+        // Sent on within the same address: followed.
+        QVERIFY(setFarmNotifySettings(farm, {{web.url("/near")}, 60}, &err));
+        QVERIFY(notifyFarmJob(farm, j, "cancelled", "test", "a test"));
+        QVERIFY2(web.got().contains("/landed"), qPrintable(web.got().join(',')));
+        QCOMPARE(sentTo("notified-cancelled").at(0).toObject().value("status").toInt(), 204);
+    }
+
     void mcpBuildsACutFromAScript() {
         // Two takes of a two-line scene; the second take fluffs line one.
         Project p = makeDefaultProject();

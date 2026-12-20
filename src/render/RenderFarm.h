@@ -85,6 +85,10 @@ struct FarmNotify {
 };
 FarmNotify farmNotifySettings(const std::string& farm);
 bool setFarmNotifySettings(const std::string& farm, const FarmNotify& notify, std::string* error = nullptr);
+// How long one notification may take in all, ms (10 s unless set): an address that answers slowly, or trickles its
+// answer, holds up the farm's watcher and nodes no longer than that (each send is tried three times).
+void setFarmNotifyTimeout(int ms);
+int farmNotifyTimeout();
 // Tells the farm's and the job's addresses of `event` for job `j` once: whoever marks the job first sends it ("stalled"
 // once for each claim, the others once for each run). False when it was told already or no one is to be told.
 bool notifyFarmJob(const std::string& farm, const FarmJob& j, const std::string& event, const std::string& detail, const std::string& by);
