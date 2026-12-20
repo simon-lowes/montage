@@ -44327,6 +44327,68 @@ private slots:
         QVERIFY(parseHdrSdrLevelsSet(brief.data(), brief.size(), back) && back == bad);
     }
 
+    // Phase 26 #13 (nightly 18 Dec): ST 2094-60's one-byte fields. The extended range minimum anchors are written in one
+    // byte each, beside the two-byte code values, as the standard's informative example has them (hdrSdrLevelsSetEncoding
+    // compares with its bytes). A set that gives them two bytes, as a writer giving every code value the same width
+    // might, reads the same; a code value of another width is not read (it was read as 0, or a four-byte one as whatever
+    // it came to), so the checker finds that anchor missing rather than taking a value nobody sent.
+    void hdrSdrLevelsOneByteFields() {
+        HdrSdrLevels l;
+        l.transfer = 1, l.range = 0;
+        l.hdrDiffuseWhite = 580, l.sdrDiffuseWhite = 940, l.hdrForSdrMax = 580;
+        l.hdrExtendedMin = 8, l.sdrExtendedMin = 16;
+        l.hdrForSdrExtendedMax = 1000, l.sdrExtendedMax = 1019;
+        QVERIFY(hdrSdrLevelsProblems(l).empty());
+        const std::vector<uint8_t> set = hdrSdrLevelsSet(l);
+        // (each item found by its tag: its length, and the set with that item's value written `width` bytes long)
+        auto itemAt = [&](const std::vector<uint8_t>& v, unsigned tag) {
+            for (size_t at = 20; at + 4 <= v.size(); at += 4 + ((size_t(v[at + 2]) << 8) | v[at + 3]))
+                if (((unsigned(v[at]) << 8) | v[at + 1]) == tag) return at;
+            return size_t(0);
+        };
+        auto widened = [&](const std::vector<uint8_t>& v, unsigned tag, int width) {
+            const size_t at = itemAt(v, tag);
+            const size_t old = (size_t(v[at + 2]) << 8) | v[at + 3];
+            uint64_t value = 0;
+            for (size_t i = 0; i < old; ++i) value = (value << 8) | v[at + 4 + i];
+            std::vector<uint8_t> out(v.begin(), v.begin() + std::ptrdiff_t(at));
+            out.insert(out.end(), {uint8_t(tag >> 8), uint8_t(tag), 0, uint8_t(width)});
+            for (int i = width - 1; i >= 0; --i) out.push_back(uint8_t(value >> (8 * i)));
+            out.insert(out.end(), v.begin() + std::ptrdiff_t(at + 4 + old), v.end());
+            const uint32_t length = uint32_t(out.size() - 20);  // (the four-byte BER length after the key)
+            out[17] = uint8_t(length >> 16), out[18] = uint8_t(length >> 8), out[19] = uint8_t(length);
+            return out;
+        };
+        for (unsigned tag : {0x364au, 0x364bu}) {
+            const size_t at = itemAt(set, tag);
+            QVERIFY(at > 0);
+            QCOMPARE(int((set[at + 2] << 8) | set[at + 3]), 1);
+        }
+        for (unsigned tag : {0x3644u, 0x3645u, 0x3648u, 0x3649u, 0x364cu, 0x364du})
+            QCOMPARE(int((set[itemAt(set, tag) + 2] << 8) | set[itemAt(set, tag) + 3]), 2);
+        HdrSdrLevels back;
+        QVERIFY(parseHdrSdrLevelsSet(set.data(), set.size(), back) && back == l);
+        // Two bytes each: the same anchors.
+        const std::vector<uint8_t> two = widened(widened(set, 0x364a, 2), 0x364b, 2);
+        QCOMPARE(two.size(), set.size() + 2);
+        QVERIFY(parseHdrSdrLevelsSet(two.data(), two.size(), back));
+        QVERIFY(back == l);
+        // Three or four bytes: not read, the anchor named as missing.
+        for (int width : {3, 4}) {
+            const std::vector<uint8_t> odd = widened(set, 0x364b, width);
+            QVERIFY(parseHdrSdrLevelsSet(odd.data(), odd.size(), back));
+            QCOMPARE(back.hdrExtendedMin, 8);
+            QCOMPARE(back.sdrExtendedMin, -1);
+            const auto problems = hdrSdrLevelsProblems(back);
+            QVERIFY2(std::find(problems.begin(), problems.end(), "The extended range minimum anchor is half there") != problems.end(),
+                     qPrintable(QString::number(width)));
+        }
+        const std::vector<uint8_t> wide = widened(set, 0x3644, 4);
+        QVERIFY(parseHdrSdrLevelsSet(wide.data(), wide.size(), back));
+        QCOMPARE(back.hdrDiffuseWhite, -1);
+        QVERIFY(!hdrSdrLevelsProblems(back).empty());
+    }
+
     // An HDR export with its levels and time labels: the ST 2094-60 metadata of each scene goes beside the file in an
     // ST 2094-2 track file and reads back on every frame; the time labels (the tape and timecode each frame came from)
     // go beside it as ST 2120-1 JSON and in that MXF as ST 2134 DMS-TLC, an import of the file reads them, and a
