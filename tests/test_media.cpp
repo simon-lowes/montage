@@ -10048,8 +10048,8 @@ private slots:
         }
         // With no industry headers but user data after the file's headers (1000 bytes, the picture at 4096 or right after
         // them; 200 bytes, the picture before 2048): the headers put in before the user data, which is kept byte for
-        // byte, as is the picture.
-        for (int imageAt : {4096, 2664, 1864}) {
+        // byte, as is the picture. (Nightly 20 Dec, of 17 Dec #17: and with their size undefined, all ones, as with none.)
+        for (const auto& [imageAt, undefined] : {std::pair{4096, false}, {2664, false}, {1864, false}, {4096, true}, {2664, true}}) {
             const std::string file = path("header-user.dpx");
             QVERIFY(makeDpx(file, false));
             const std::vector<uint16_t> before = picture(file);
@@ -10064,6 +10064,7 @@ private slots:
                 for (int i = 0; i < 4; ++i) made[at + i] = char(v >> (8 * i));
             };
             put32(4, uint32_t(imageAt)), put32(16, uint32_t(made.size())), put32(32, uint32_t(user.size())), put32(808, uint32_t(imageAt));
+            if (undefined) put32(28, 0xFFFFFFFFu);
             QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
             QCOMPARE(f.write(made), made.size());
             f.close();
