@@ -515,7 +515,19 @@ bool parseInsta360At(uint64_t size, const ReadAt& readAt, MotionData& out, std::
     const size_t item = raw ? 8 + 12 : 8 + 48;
     const uint64_t length = g->second.second, count = length / item;
     const size_t before = out.samples.size();
-    if (clipSeconds > 0 && double(count) > (clipSeconds + 60) * kMaxInsta360Rate) {
+    // No more readings than the clip's length can have, nor than the time from the first reading to the last can (so
+    // a clip whose length is not given, or is given longer than its readings run, is held to them too).
+    double seconds = clipSeconds > 0 ? clipSeconds : std::numeric_limits<double>::infinity();
+    if (count > 0) {
+        std::vector<uint8_t> first, last;
+        if (!read(g->second.first, 8, first) || !read(g->second.first + (count - 1) * item, 8, last)) {
+            if (error) *error = "The Insta360 trailer could not be read";
+            return false;
+        }
+        const double span = (double(AV_RL64(last.data())) - double(AV_RL64(first.data()))) / (raw ? 1e6 : 1e3);
+        seconds = std::min(seconds, std::max(span, 0.0));
+    }
+    if (double(count) > (seconds + 60) * kMaxInsta360Rate) {
         if (error) *error = "The Insta360 trailer holds more gyro readings than the clip's length can have";
         return false;
     }

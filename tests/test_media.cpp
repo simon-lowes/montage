@@ -60688,6 +60688,37 @@ private slots:
                 }
             }
         }
+        // Nightly 20 Dec (of 17 Dec #8): the same 700,000 readings, running a second, with the clip's length not given
+        // or given as a day: refused all the same, held to the time they run. Ten minutes of them at 200 a second, the
+        // length not given: read.
+        {
+            for (const double clip : {0.0, 86400.0}) {
+                std::vector<uint8_t> meta, gyro;
+                pbUint(meta, 24, 5000000);
+                pbUint(meta, 62, 1);
+                gyro.reserve(size_t(700000) * 20);
+                for (int k = 0; k < 700000; ++k) {
+                    putLE(gyro, uint64_t(5000000 + 2500 * int64_t(k % 400)), 8);
+                    for (int c = 0; c < 6; ++c) putLE(gyro, uint16_t(32768), 2);
+                }
+                const std::vector<uint8_t> t = insta360Trailer(meta, gyro);
+                MotionData d;
+                QVERIFY(!parseInsta360(t.data(), t.size(), d, &err, clip));
+                QVERIFY2(err.find("more gyro readings") != std::string::npos, err.c_str());
+                QVERIFY(d.samples.empty());
+            }
+            std::vector<uint8_t> meta, gyro;
+            pbUint(meta, 24, 5000);
+            pbUint(meta, 62, 0);
+            for (int n = 0; n < 120000; ++n) {
+                putLE(gyro, uint64_t(5000 + 5 * n), 8);
+                for (int c = 0; c < 6; ++c) putLE(gyro, doubleU(0.1 * c), 8);
+            }
+            const std::vector<uint8_t> t = insta360Trailer(meta, gyro);
+            MotionData d;
+            QVERIFY2(parseInsta360(t.data(), t.size(), d, &err, 0), err.c_str());
+            QCOMPARE(d.samples.size(), size_t(120000));
+        }
         // A .lottie package naming one 3 MB picture from 200 assets: each picture put in once encoded, and the whole
         // refused past 512 MB; two assets naming it are read as before.
         {
