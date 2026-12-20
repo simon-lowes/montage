@@ -7,6 +7,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <limits>
 #include <map>
 #include <sstream>
@@ -406,22 +407,148 @@ bool candidate(const AVStream* st) {
 // The most gyro readings a second an Insta360 trailer may hold (far above any camera's).
 constexpr double kMaxInsta360Rate = 10000;
 
-// An Insta360 trailer at the end of the file: its bytes (with the footer), or none.
-std::vector<uint8_t> insta360Trailer(const std::string& videoPath) {
-    std::ifstream f(std::filesystem::u8path(videoPath), std::ios::binary | std::ios::ate);
-    if (!f) return {};
-    const std::streamoff size = f.tellg();
-    if (size < 72) return {};
-    std::vector<uint8_t> footer(72);
-    f.seekg(size - 72);
-    if (!f.read(reinterpret_cast<char*>(footer.data()), 72) || std::memcmp(footer.data() + 40, "8db42d694ccc418790edff439fe026bf", 32) != 0)
-        return {};
-    const std::streamoff trailer = std::streamoff(AV_RL32(footer.data() + 32));
-    if (trailer < 72 || trailer > size || trailer > (std::streamoff(1) << 30)) return {};
-    std::vector<uint8_t> bytes(static_cast<size_t>(trailer));
-    f.seekg(size - trailer);
-    if (!f.read(reinterpret_cast<char*>(bytes.data()), trailer)) return {};
-    return bytes;
+// An Insta360 trailer is read in pieces of at most a mebibyte (the gyro readings as they are taken, the record table
+// a piece at a time), not held whole: a long clip's trailer runs to hundreds of megabytes. Its metadata (protocol
+// buffers, a few kilobytes as cameras write it) is read whole, up to 16 MB.
+constexpr size_t kInsta360Piece = size_t(1) << 20;
+constexpr size_t kInsta360Metadata = size_t(16) << 20;
+// The bytes `n` from `at` of what holds the trailer (a file, or bytes in memory), into `out`.
+using ReadAt = std::function<bool(uint64_t at, size_t n, uint8_t* out)>;
+
+bool parseInsta360At(uint64_t size, const ReadAt& readAt, MotionData& out, std::string* error, double clipSeconds, size_t* largest,
+                     uint64_t maxTrailer) {
+    size_t most = 0;
+    auto read = [&](uint64_t at, size_t n, std::vector<uint8_t>& buf) {
+        buf.resize(n);
+        most = std::max(most, n);
+        if (largest) *largest = most;
+        return n == 0 || (at <= size && n <= size - at && readAt(at, n, buf.data()));
+    };
+    // The footer: 32 bytes, the trailer's size (with the footer) and version (little-endian), then the magic.
+    static const char kMagic[] = "8db42d694ccc418790edff439fe026bf";
+    constexpr size_t kFooter = 32 + 4 + 4 + 32;
+    std::vector<uint8_t> buf;
+    if (size < kFooter || !read(size - 40, 40, buf) || std::memcmp(buf.data() + 8, kMagic, 32) != 0) {
+        if (error) *error = "The file has no Insta360 trailer";
+        return false;
+    }
+    const uint64_t trailer = AV_RL32(buf.data());
+    if (trailer < kFooter || trailer > size) {
+        if (error) *error = "The Insta360 trailer is cut short";
+        return false;
+    }
+    if (trailer > maxTrailer) {
+        if (error) *error = "The Insta360 trailer is larger than a camera writes";
+        return false;
+    }
+    const uint64_t start = size - trailer;
+    // The records: each one's bytes, then its format, type and size; the last before the footer. A table of the
+    // records (type 0) there instead says where each is. (Where each is, from the start of what holds the trailer.)
+    std::map<int, std::pair<uint64_t, uint64_t>> records;
+    uint64_t back = kFooter + 6;
+    if (back <= trailer && read(size - back, 6, buf) && buf[1] == 0) {
+        const uint64_t len = AV_RL32(buf.data() + 2);
+        if (len <= trailer - back) {
+            const uint64_t first = size - back - len, end = size - back;
+            constexpr size_t piece = kInsta360Piece / 10 * 10;
+            for (uint64_t at = first; at + 10 <= end; at += piece) {
+                const size_t n = size_t(std::min<uint64_t>(piece, (end - at) / 10 * 10));
+                if (!read(at, n, buf)) break;
+                for (size_t i = 0; i + 10 <= n; i += 10) {
+                    const uint8_t* e = buf.data() + i;
+                    const uint64_t rs = AV_RL32(e + 2), ro = AV_RL32(e + 6);
+                    if (e[0] > 0 && ro <= trailer && rs <= trailer - ro) records[e[0]] = {start + ro, rs};
+                }
+            }
+        }
+    }
+    const bool fromTable = !records.empty();
+    for (int n = 0; !fromTable && n < 256 && back <= trailer; ++n) {
+        if (!read(size - back, 6, buf)) break;
+        const int id = buf[1];
+        const uint64_t len = AV_RL32(buf.data() + 2);
+        if (len > trailer - back) break;
+        records.emplace(id, std::make_pair(size - back - len, len));
+        back += len + 6;
+    }
+    // The metadata (protocol buffers): the camera, its first frame's time, the readout, how the readings are kept.
+    bool raw = false, gyroStamp = false;
+    double firstFrame = 0, gyroOffset = 0, gyroRange = 2000, accRange = 16;
+    if (const auto m = records.find(1); m != records.end()) {
+        if (m->second.second > kInsta360Metadata) {
+            if (error) *error = "The Insta360 trailer's metadata is larger than a camera writes";
+            return false;
+        }
+        if (!read(m->second.first, size_t(m->second.second), buf)) {
+            if (error) *error = "The Insta360 trailer could not be read";
+            return false;
+        }
+        walkProto(buf.data(), buf.size(), [&](const Proto::Field& f) {
+            switch (f.number) {
+                case 24: if (f.wire == 0) firstFrame = double(int64_t(f.value)); break;
+                case 25:  // the readout, milliseconds
+                    if (f.wire == 1 && doubleBits(f.value) > 0 && doubleBits(f.value) < 1000) out.readout = doubleBits(f.value) / 1000;
+                    break;
+                case 28: if (f.wire == 1) gyroOffset = doubleBits(f.value); break;
+                case 29: if (f.wire == 0) gyroStamp = f.value != 0; break;
+                case 42: if (f.wire == 0 && f.value) out.steadiedInCamera = true; break;  // stabilised in the camera
+                case 62: if (f.wire == 0) raw = f.value != 0; break;
+                case 65:
+                    if (f.wire == 2)
+                        walkProto(f.data, f.length, [&](const Proto::Field& g) {
+                            if (g.wire == 0 && g.value > 0 && g.number == 1) accRange = double(g.value);
+                            if (g.wire == 0 && g.value > 0 && g.number == 2) gyroRange = double(g.value);
+                        });
+                    break;
+                default: break;
+            }
+        });
+    }
+    if (!gyroStamp) gyroOffset = 0;
+    // The readings: each a time (milliseconds, or microseconds when raw) then the acceleration and the gyro, as
+    // doubles (g, radians a second) or raw (offset by 32768; g and degrees a second over the sensors' ranges).
+    const auto g = records.find(3);
+    if (g == records.end()) {
+        if (error) *error = "The Insta360 trailer has no gyro readings";
+        return false;
+    }
+    const size_t item = raw ? 8 + 12 : 8 + 48;
+    const uint64_t length = g->second.second, count = length / item;
+    const size_t before = out.samples.size();
+    if (clipSeconds > 0 && double(count) > (clipSeconds + 60) * kMaxInsta360Rate) {
+        if (error) *error = "The Insta360 trailer holds more gyro readings than the clip's length can have";
+        return false;
+    }
+    out.samples.reserve(before + size_t(count));
+    const size_t piece = kInsta360Piece / item * item;
+    for (uint64_t done = 0; done + item <= length; done += piece) {
+        const size_t n = size_t(std::min<uint64_t>(piece, (length - done) / item * item));
+        if (!read(g->second.first + done, n, buf)) {
+            if (error) *error = "The Insta360 trailer could not be read";
+            return false;
+        }
+        const uint8_t* p = buf.data();
+        for (size_t at = 0; at + item <= n; at += item) {
+            const double stamp = double(AV_RL64(p + at));
+            ImuSample s;
+            s.t = (raw ? (stamp - firstFrame) / 1e6 : (stamp - firstFrame) / 1e3) - gyroOffset / 1e3;
+            for (size_t a = 0; a < 3; ++a) {
+                if (raw) {
+                    s.accel[a] = float((int(AV_RL16(p + at + 8 + 2 * a)) - 32768) * accRange / 32768 * kStandardGravity);
+                    s.gyro[a] = float((int(AV_RL16(p + at + 14 + 2 * a)) - 32768) * gyroRange / 32768 * M_PI / 180);
+                } else {
+                    s.accel[a] = float(doubleBits(AV_RL64(p + at + 8 + 8 * a)) * kStandardGravity);
+                    s.gyro[a] = float(doubleBits(AV_RL64(p + at + 32 + 8 * a)));
+                }
+            }
+            out.samples.push_back(s);
+        }
+    }
+    if (out.samples.size() == before) {
+        if (error) *error = "The Insta360 trailer has no gyro readings";
+        return false;
+    }
+    return true;
 }
 
 }  // namespace
@@ -743,100 +870,26 @@ bool parseBrawImu(const uint8_t* data, size_t size, double t, MotionData& out) {
 }
 
 bool parseInsta360(const uint8_t* data, size_t size, MotionData& out, std::string* error, double clipSeconds) {
-    // The footer: 32 bytes, the trailer's size (with the footer) and version (little-endian), then the magic.
-    static const char kMagic[] = "8db42d694ccc418790edff439fe026bf";
-    constexpr size_t kFooter = 32 + 4 + 4 + 32;
-    if (size < kFooter || std::memcmp(data + size - 32, kMagic, 32) != 0) {
-        if (error) *error = "The file has no Insta360 trailer";
+    return parseInsta360At(size, [data](uint64_t at, size_t n, uint8_t* to) { return std::memcpy(to, data + at, n), true; }, out, error,
+                           clipSeconds, nullptr, size);
+}
+
+bool parseInsta360File(const std::string& path, MotionData& out, std::string* error, double clipSeconds, size_t* largest) {
+    if (largest) *largest = 0;
+    std::ifstream f(std::filesystem::u8path(path), std::ios::binary | std::ios::ate);
+    if (!f) {
+        if (error) *error = "The file could not be opened";
         return false;
     }
-    const size_t trailer = AV_RL32(data + size - 40);
-    if (trailer < kFooter || trailer > size) {
-        if (error) *error = "The Insta360 trailer is cut short";
-        return false;
-    }
-    const uint8_t* start = data + size - trailer;
-    // The records: each one's bytes, then its format, type and size; the last before the footer. A table of the
-    // records (type 0) there instead says where each is.
-    std::map<int, std::pair<const uint8_t*, size_t>> records;
-    size_t back = kFooter + 6;
-    if (back <= trailer && data[size - back + 1] == 0) {
-        const size_t len = AV_RL32(data + size - back + 2);
-        if (len <= trailer - back)
-            for (const uint8_t* e = data + size - back - len; e + 10 <= data + size - back; e += 10) {
-                const size_t rs = AV_RL32(e + 2), ro = AV_RL32(e + 6);
-                if (e[0] > 0 && ro <= trailer && rs <= trailer - ro) records[e[0]] = {start + ro, rs};
-            }
-    }
-    const bool fromTable = !records.empty();
-    for (int n = 0; !fromTable && n < 256 && back <= trailer; ++n) {
-        const int id = data[size - back + 1];
-        const size_t len = AV_RL32(data + size - back + 2);
-        if (len > trailer - back) break;
-        records.emplace(id, std::make_pair(data + size - back - len, len));
-        back += len + 6;
-    }
-    // The metadata (protocol buffers): the camera, its first frame's time, the readout, how the readings are kept.
-    bool raw = false, gyroStamp = false;
-    double firstFrame = 0, gyroOffset = 0, gyroRange = 2000, accRange = 16;
-    if (const auto m = records.find(1); m != records.end()) {
-        walkProto(m->second.first, m->second.second, [&](const Proto::Field& f) {
-            switch (f.number) {
-                case 24: if (f.wire == 0) firstFrame = double(int64_t(f.value)); break;
-                case 25:  // the readout, milliseconds
-                    if (f.wire == 1 && doubleBits(f.value) > 0 && doubleBits(f.value) < 1000) out.readout = doubleBits(f.value) / 1000;
-                    break;
-                case 28: if (f.wire == 1) gyroOffset = doubleBits(f.value); break;
-                case 29: if (f.wire == 0) gyroStamp = f.value != 0; break;
-                case 42: if (f.wire == 0 && f.value) out.steadiedInCamera = true; break;  // stabilised in the camera
-                case 62: if (f.wire == 0) raw = f.value != 0; break;
-                case 65:
-                    if (f.wire == 2)
-                        walkProto(f.data, f.length, [&](const Proto::Field& g) {
-                            if (g.wire == 0 && g.value > 0 && g.number == 1) accRange = double(g.value);
-                            if (g.wire == 0 && g.value > 0 && g.number == 2) gyroRange = double(g.value);
-                        });
-                    break;
-                default: break;
-            }
-        });
-    }
-    if (!gyroStamp) gyroOffset = 0;
-    // The readings: each a time (milliseconds, or microseconds when raw) then the acceleration and the gyro, as
-    // doubles (g, radians a second) or raw (offset by 32768; g and degrees a second over the sensors' ranges).
-    const auto g = records.find(3);
-    if (g == records.end()) {
-        if (error) *error = "The Insta360 trailer has no gyro readings";
-        return false;
-    }
-    const size_t item = raw ? 8 + 12 : 8 + 48;
-    const uint8_t* p = g->second.first;
-    const size_t before = out.samples.size(), count = g->second.second / item;
-    if (clipSeconds > 0 && double(count) > (clipSeconds + 60) * kMaxInsta360Rate) {
-        if (error) *error = "The Insta360 trailer holds more gyro readings than the clip's length can have";
-        return false;
-    }
-    out.samples.reserve(before + count);
-    for (size_t at = 0; at + item <= g->second.second; at += item) {
-        const double stamp = double(AV_RL64(p + at));
-        ImuSample s;
-        s.t = (raw ? (stamp - firstFrame) / 1e6 : (stamp - firstFrame) / 1e3) - gyroOffset / 1e3;
-        for (size_t a = 0; a < 3; ++a) {
-            if (raw) {
-                s.accel[a] = float((int(AV_RL16(p + at + 8 + 2 * a)) - 32768) * accRange / 32768 * kStandardGravity);
-                s.gyro[a] = float((int(AV_RL16(p + at + 14 + 2 * a)) - 32768) * gyroRange / 32768 * M_PI / 180);
-            } else {
-                s.accel[a] = float(doubleBits(AV_RL64(p + at + 8 + 8 * a)) * kStandardGravity);
-                s.gyro[a] = float(doubleBits(AV_RL64(p + at + 32 + 8 * a)));
-            }
-        }
-        out.samples.push_back(s);
-    }
-    if (out.samples.size() == before) {
-        if (error) *error = "The Insta360 trailer has no gyro readings";
-        return false;
-    }
-    return true;
+    const std::streamoff size = f.tellg();
+    if (size < 0) return false;
+    return parseInsta360At(uint64_t(size),
+                           [&f](uint64_t at, size_t n, uint8_t* to) {
+                               f.clear();
+                               f.seekg(std::streamoff(at));
+                               return bool(f.read(reinterpret_cast<char*>(to), std::streamsize(n)));
+                           },
+                           out, error, clipSeconds, largest, uint64_t(1) << 30);  // (a gibibyte at most, as before)
 }
 
 bool parseGcsv(const std::string& text, MotionData& out, std::string* error) {
@@ -999,9 +1052,9 @@ bool readMotionData(const std::string& videoPath, MotionData& out, std::string* 
     }
     for (auto& [kind, d] : found) d.source = trackSource(kind);
     {
-        const std::vector<uint8_t> trailer = insta360Trailer(videoPath);
+        // (read in pieces: a trailer can run to hundreds of megabytes)
         MotionData d;
-        if (!trailer.empty() && parseInsta360(trailer.data(), trailer.size(), d, nullptr, clipSeconds)) {
+        if (parseInsta360File(videoPath, d, nullptr, clipSeconds)) {
             d.source = "Insta360";
             found[MotionTrack::None] = std::move(d);
         }

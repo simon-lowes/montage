@@ -59589,6 +59589,94 @@ private slots:
         }
     }
 
+    // Phase 26 #13 (17 Dec nightly #8): the Insta360 trailer read in pieces. Before, the whole trailer (up to 1 GiB) was
+    // read into memory and its readings made from those bytes; now the readings are read a mebibyte at a time, and the
+    // readings found are the same as from the whole trailer in memory.
+    void insta360TrailerReadInPieces() {
+        // 120,000 readings as doubles (200 a second for ten minutes), 6.7 MB, after 4 KB of something else.
+        std::vector<uint8_t> meta, gyro;
+        pbUint(meta, 24, 5000);
+        pbDouble(meta, 25, 20.0);
+        pbUint(meta, 62, 0);
+        const int count = 120000;
+        for (int n = 0; n < count; ++n) {
+            putLE(gyro, uint64_t(5000 + 5 * n), 8);
+            for (int c = 0; c < 6; ++c) putLE(gyro, doubleU(std::sin(n * 0.001 + c) * (c < 3 ? 1.0 : 0.5)), 8);
+        }
+        const std::vector<uint8_t> t = insta360Trailer(meta, gyro);
+        QVERIFY(t.size() > size_t(6) << 20);
+        const std::string file = path("pieces-insta360.mp4");
+        {
+            QFile f(QString::fromStdString(file));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(QByteArray(4096, 'x'));
+            f.write(reinterpret_cast<const char*>(t.data()), qint64(t.size()));
+        }
+        std::string err;
+        MotionData whole, pieces;
+        QVERIFY2(parseInsta360(t.data(), t.size(), whole, &err), err.c_str());
+        size_t largest = 0;
+        QVERIFY2(parseInsta360File(file, pieces, &err, 0, &largest), err.c_str());
+        QVERIFY2(largest <= size_t(1) << 20, qPrintable(QString::number(largest)));
+        QCOMPARE(pieces.samples.size(), size_t(count));
+        QCOMPARE(whole.samples.size(), size_t(count));
+        QCOMPARE(pieces.readout, whole.readout);
+        bool same = true;
+        for (size_t i = 0; i < pieces.samples.size(); ++i) {
+            const ImuSample &a = pieces.samples[i], &b = whole.samples[i];
+            same = same && a.t == b.t && a.gyro == b.gyro && a.accel == b.accel && a.accelOnly == b.accelOnly;
+        }
+        QVERIFY(same);
+        QCOMPARE(pieces.samples[1].t, 0.005);
+        // As a clip's motion data, found at the end of the file.
+        MotionData found;
+        QVERIFY2(readMotionData(file, found, &err), err.c_str());
+        QCOMPARE(found.source, std::string("Insta360"));
+        QCOMPARE(found.samples.size(), size_t(count));
+        // With a record table (type 0) saying where each record is: the same readings, the table read a piece at a time.
+        {
+            std::vector<uint8_t> tabled = meta;
+            tabled.insert(tabled.end(), gyro.begin(), gyro.end());
+            std::vector<uint8_t> table;
+            for (const auto& [id, offset, size] : {std::tuple{1, size_t(0), meta.size()}, std::tuple{3, meta.size(), gyro.size()}}) {
+                table.push_back(uint8_t(id)), table.push_back(0);
+                putLE(table, size, 4);
+                putLE(table, offset, 4);
+            }
+            tabled.insert(tabled.end(), table.begin(), table.end());
+            tabled.push_back(0), tabled.push_back(0);
+            putLE(tabled, table.size(), 4);
+            tabled.insert(tabled.end(), 32, uint8_t(0));
+            putLE(tabled, tabled.size() + 4 + 4 + 32, 4);
+            putLE(tabled, 3, 4);
+            const char* magic = "8db42d694ccc418790edff439fe026bf";
+            tabled.insert(tabled.end(), magic, magic + 32);
+            const std::string tableFile = path("pieces-insta360-table.mp4");
+            QFile f(QString::fromStdString(tableFile));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(QByteArray(100, 'y'));
+            f.write(reinterpret_cast<const char*>(tabled.data()), qint64(tabled.size()));
+            f.close();
+            MotionData fromTable;
+            QVERIFY2(parseInsta360File(tableFile, fromTable, &err, 0, &largest), err.c_str());
+            QCOMPARE(fromTable.samples.size(), size_t(count));
+            QVERIFY(fromTable.samples.back().gyro == whole.samples.back().gyro);
+            QVERIFY(largest <= size_t(1) << 20);
+        }
+        // A footer naming more than the file holds is refused.
+        {
+            std::vector<uint8_t> cut(t.end() - 1000, t.end());
+            const std::string cutFile = path("pieces-insta360-cut.mp4");
+            QFile f(QString::fromStdString(cutFile));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(reinterpret_cast<const char*>(cut.data()), qint64(cut.size()));
+            f.close();
+            MotionData none;
+            QVERIFY(!parseInsta360File(cutFile, none, &err));
+            QVERIFY2(err.find("cut short") != std::string::npos, err.c_str());
+        }
+    }
+
     // Crafted files that once cost hours or gigabytes: an MP4 whose sample-to-chunk runs were looked through for every
     // chunk (IAMF), LZMA frames given all the size they claim before a byte is decoded, an Insta360 trailer with more
     // gyro readings than its clip can have, and a .lottie package naming one large picture from many assets.
