@@ -44684,6 +44684,73 @@ private slots:
         QCOMPARE(colour(29), QColor(200, 255, 3));
     }
 
+    // Phase 26 #13 (17 Dec nightly #19): a graphic shown frame after frame has its whole-clip job (the keyed data made into
+    // actions) made and hashed once, and again only when its settings, its files or the browser change. Before, the job
+    // and its hash were made again every two seconds while it was shown.
+    void ografJobsKeptWhileUnchanged() {
+        const QString dir = QString::fromStdString(path("ograf-kept"));
+        writeText(dir + "/still/still.ograf.json",
+                  R"~({"name": "Still", "main": "still.mjs",
+                       "schema": {"type": "object", "properties": {"level": {"type": "number", "default": 0}}}})~");
+        writeText(dir + "/still/still.mjs",
+                  "export default class S extends HTMLElement {\n"
+                  "  async load() { this.style.cssText = 'position:absolute;inset:0;background:#808080'; }\n"
+                  "  async playAction() { return {}; }\n  async stopAction() { return {}; }\n  async updateAction() { return {}; }\n"
+                  "}\n");
+        qputenv("MONTAGE_OGRAF_CACHE", path("ograf-kept-cache").c_str());
+        struct Unset {
+            ~Unset() { qunsetenv("MONTAGE_OGRAF_CACHE"); }
+        } unset;
+        // A 5-frame clip at 32 x 18, its level keyed (so its job is a list of updates), rendered already: its frames
+        // in the cache, so no browser is needed to show it.
+        Project p = makeDefaultProject();
+        Clip c = makeGeneratorClip(p, "ograf", 5);
+        c.generator.strings["manifest"] = (dir + "/still/still.ograf.json").toStdString();
+        c.generator.strings["data"] = R"~({"level": 0})~";
+        QVERIFY(setOGrafDataKey(c.generator, "level", 0, "0", true) && setOGrafDataKey(c.generator, "level", 4, "200"));
+        const Effect g = c.generator;
+        const OGrafJob job = ografClipJob(g, 32, 18, 25, 5);
+        QVERIFY(job.actions.size() > 1);
+        const QString folder = QString::fromStdString(ografCacheFolder(job));
+        QVERIFY(QDir().mkpath(folder));
+        QImage grey(32, 18, QImage::Format_RGBA8888);
+        grey.fill(QColor(128, 128, 128));
+        for (int i = 0; i < 5; ++i) QVERIFY(grey.save(folder + QStringLiteral("/frame_%1.png").arg(i, 5, 10, QLatin1Char('0'))));
+        writeText(folder + "/done", "");
+        QVERIFY(ografCached(job));
+        const uint64_t before = ografClipJobsMade();
+        auto shown = [&](int i) { return ografFrame(g, i, 32, 18, 32, 18, 5, 25).at(16, 9)[0]; };
+        QVERIFY(std::fabs(shown(0) - 128 / 255.0f) < 0.01f);
+        QCOMPARE(ografClipJobsMade(), before + 1);
+        for (int i = 1; i < 5; ++i) QVERIFY(std::fabs(shown(i) - 128 / 255.0f) < 0.01f);
+        QCOMPARE(ografClipJobsMade(), before + 1);
+        // Past two seconds, its files unchanged: the same job, not made or hashed again.
+        QTest::qWait(2200);
+        QVERIFY(std::fabs(shown(2) - 128 / 255.0f) < 0.01f);
+        QCOMPARE(ografClipJobsMade(), before + 1);
+        QTest::qWait(2200);
+        shown(3);
+        QCOMPARE(ografClipJobsMade(), before + 1);
+        // Its settings changed: made again at once.
+        Effect other = g;
+        other.strings["data"] = R"~({"level": 9})~";
+        ografFrame(other, 0, 32, 18, 32, 18, 5, 25);
+        QCOMPARE(ografClipJobsMade(), before + 2);
+        // A file of the graphic edited: made again once it is looked at (within two seconds), under another folder.
+        QTest::qWait(1100);  // (a new modification time, on file systems that keep whole seconds)
+        writeText(dir + "/still/still.mjs",
+                  "export default class S extends HTMLElement {\n"
+                  "  async load() { this.style.cssText = 'position:absolute;inset:0;background:#404040'; }\n"
+                  "  async playAction() { return {}; }\n  async stopAction() { return {}; }\n  async updateAction() { return {}; }\n"
+                  "}\n");
+        QTest::qWait(2200);
+        QVERIFY(ografCacheFolder(ografClipJob(g, 32, 18, 25, 5)) != folder.toStdString());
+        const uint64_t edited = ografClipJobsMade();
+        // (no browser here, or one rendering the edited graphic: either way the job is made again)
+        ografFrame(g, 1, 32, 18, 32, 18, 5, 25);
+        QCOMPARE(ografClipJobsMade(), edited + 1);
+    }
+
     void ografLiveOutput() {
         // A graphic drawing its own clock: the left half grey at 5 code values a frame (its frame from
         // performance.now()), the right half grey at its data's level.

@@ -107,6 +107,9 @@ std::string ografFailure(const OGrafJob& job);
 // gives; else the whole clip rendered first (an export).
 Image ografFrame(const Effect& g, FrameTime t, int w, int h, int sequenceWidth, int sequenceHeight, FrameTime duration, double fps,
                  bool live = false);
+// How many whole-clip jobs ografFrame has made and hashed so far: a graphic shown again and again is made once, and again
+// only when its settings, its files or the browser change.
+uint64_t ografClipJobsMade();
 // Graphics being played live now (each a browser; let go after half a minute unasked, three at most), and all stopped.
 int ografLivePlayers();
 void ografStopLive();
