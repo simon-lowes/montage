@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Builds the FFmpeg that Montage's macOS and Windows packages bundle, from FFmpeg's release tarball with a fixed
+# Builds the FFmpeg that Montage's macOS, Windows and Linux packages bundle, from FFmpeg's release tarball with a fixed
 # configuration, instead of a package manager's build (which carries whatever codecs and libraries it chose).
 #
 #   scripts/build-ffmpeg.sh <prefix> <stage>
 #
 # Configures FFmpeg for <prefix> and installs it under <stage><prefix> (make install DESTDIR=<stage>), so CI can cache
-# the stage and copy it into place: on macOS a prefix of its own, on Windows (MSYS2) /ucrt64 itself, in place of
-# MSYS2's FFmpeg, so Qt Multimedia's FFmpeg plugin uses this build too. A stage that already holds this build is left
+# the stage and copy it into place: on macOS and Linux a prefix of its own, on Windows (MSYS2) /ucrt64 itself, in place
+# of MSYS2's FFmpeg, so Qt Multimedia's FFmpeg plugin uses this build too. A stage that already holds this build is left
 # as it is. Also installs, under <prefix>/share/montage-ffmpeg, FFmpeg's licence files, its configure line and the
 # source tarball, which packaging copies into the licences folder and the release's sources.
 #
@@ -21,11 +21,13 @@
 #
 # Needs the external libraries below (Homebrew: x264 x265 libvpx svt-av1 dav1d opus lame openjpeg srt librist gnutls
 # nasm; MSYS2 UCRT64: x264 x265 libvpx svt-av1 dav1d opus lame openjpeg2 srt librist gnutls nasm amf-headers
-# ffnvcodec-headers libvpl), and git, CMake and Ninja for OpenAPV and VVenC.
+# ffnvcodec-headers libvpl; Ubuntu: libx264-dev libx265-dev libvpx-dev libsvtav1enc-dev libdav1d-dev libopus-dev
+# libmp3lame-dev libopenjp2-7-dev libsrt-gnutls-dev librist-dev libgnutls28-dev nasm), and git, CMake and Ninja for
+# OpenAPV and VVenC.
 #
 # The build is GPL-2.0-or-later (--enable-gpl, for x264 and x265) and never --enable-nonfree. Encoders Montage does
 # not offer for Dolby and DTS formats are left out. Its TLS (HTTPS, and the DTLS that the whip muxer, FFmpeg's own
-# WHIP sender, needs) is GnuTLS (LGPL-2.1-or-later) on both systems, in place of the system's own (macOS's Secure
+# WHIP sender, needs) is GnuTLS (LGPL-2.1-or-later) on every system, in place of the system's own (macOS's Secure
 # Transport has no DTLS, and whether MinGW's headers give Schannel's is not certain); never OpenSSL.
 set -euo pipefail
 

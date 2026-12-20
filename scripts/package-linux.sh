@@ -7,6 +7,11 @@
 #   MONTAGE_APPIMAGE_RUNTIME=<file> scripts/package-linux.sh [build-dir]
 #                                          -> also dist/Montage-<version>-linux-<arch>.AppImage
 #
+# The AppImage runtime is the ELF program an AppImage starts with (CI fetches AppImageKit's, at a pinned release, and
+# checks its SHA-256: .github/workflows/package.yml); the folder follows it as a SquashFS image, compressed with
+# MONTAGE_APPIMAGE_COMPRESSION (gzip unless set: the one every runtime reads). Before packing, the folder's desktop
+# entry, the .montage file type and the icons are checked.
+#
 # Needs patchelf, and mksquashfs (squashfs-tools) for the AppImage. Everything Montage loads is put in the folder (Qt
 # and its plug-ins, FFmpeg, OpenColorIO, ONNX Runtime...) except what must be the system's own: the C library and
 # the C++ runtime, the libraries tied to its drivers, display server, fonts and sound server, and D-Bus (is_system
@@ -137,7 +142,8 @@ fi
 # plug-in's Qt libraries are those of the Qt it came with, not a Qt the system also has.
 avcodec=$(cache_value pkgcfg_lib_FFMPEG_avcodec)
 FFPREFIX=$(dirname "$(dirname "$avcodec")")
-export LD_LIBRARY_PATH="$QT_LIBS:$FFPREFIX/lib${ORT_DIR:+:$ORT_DIR}"
+# (FFmpeg's first: the FFmpeg Montage was built against, whatever FFmpeg Qt's own folder carries)
+export LD_LIBRARY_PATH="$FFPREFIX/lib:$QT_LIBS${ORT_DIR:+:$ORT_DIR}"
 for _ in 1 2 3 4 5 6 7 8; do
   new=0
   while read -r name path; do
@@ -184,6 +190,23 @@ chmod +x "$OUT/AppRun"
 cp "$USR/share/applications/$ID.desktop" "$OUT/"
 cp "$USR/share/icons/hicolor/256x256/apps/$ID.png" "$OUT/$ID.png"
 ln -s "$ID.png" "$OUT/.DirIcon"
+
+# What the desktop sees of Montage: the entry starts it, offers it for .montage projects (and the media it opens), and
+# names an icon there is at every size; the file type gives .montage projects their name. A desktop entry that does
+# not pass desktop-file-validate, where it is installed, is refused too.
+desktop="$OUT/$ID.desktop"
+grep -qx "Exec=montage %F" "$desktop" || { echo "$desktop does not start montage with the files given" >&2; exit 1; }
+grep -qx "Icon=$ID" "$desktop" || { echo "$desktop does not name the icon $ID" >&2; exit 1; }
+grep -q "^MimeType=.*application/x-montage-project;" "$desktop" || { echo "$desktop does not open .montage projects" >&2; exit 1; }
+if command -v desktop-file-validate > /dev/null; then desktop-file-validate "$desktop"; fi
+mime="$USR/share/mime/packages/$ID.xml"
+grep -q '<mime-type type="application/x-montage-project">' "$mime" && grep -q '<glob pattern="\*.montage"/>' "$mime" ||
+  { echo "$mime does not describe .montage projects" >&2; exit 1; }
+for size in 16 24 32 48 64 128 256 512; do
+  icon="$USR/share/icons/hicolor/${size}x${size}/apps/$ID.png"
+  [ "$(head -c 8 "$icon" 2> /dev/null | od -An -tx1 | tr -d ' \n')" = 89504e470d0a1a0a ] ||
+    { echo "No $size x $size icon (a PNG) at $icon" >&2; exit 1; }
+done
 
 # The licences folder.
 LIC="$USR/share/montage/licenses"
@@ -354,8 +377,12 @@ echo "Wrote $TAR ($(du -h "$TAR" | cut -f1))"
 
 if [ -n "${MONTAGE_APPIMAGE_RUNTIME:-}" ]; then
   command -v mksquashfs > /dev/null || { echo "mksquashfs not found (squashfs-tools)" >&2; exit 1; }
+  # (an AppImage runtime: an ELF program for this processor, marked as a type 2 AppImage's at byte 8)
+  is_elf "$MONTAGE_APPIMAGE_RUNTIME" || { echo "$MONTAGE_APPIMAGE_RUNTIME is not an ELF program" >&2; exit 1; }
+  [ "$(dd if="$MONTAGE_APPIMAGE_RUNTIME" bs=1 skip=8 count=3 2> /dev/null | od -An -tx1 | tr -d ' \n')" = 414902 ] ||
+    { echo "$MONTAGE_APPIMAGE_RUNTIME is not a type 2 AppImage runtime" >&2; exit 1; }
   fs="$(mktemp -u).squashfs"
-  mksquashfs "$OUT" "$fs" -all-root -noappend -comp zstd -quiet
+  mksquashfs "$OUT" "$fs" -all-root -noappend -comp "${MONTAGE_APPIMAGE_COMPRESSION:-gzip}" -quiet
   cat "$MONTAGE_APPIMAGE_RUNTIME" "$fs" > "$APPIMAGE"
   chmod +x "$APPIMAGE"
   rm -f "$fs"
