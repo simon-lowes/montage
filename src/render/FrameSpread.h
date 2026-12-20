@@ -28,8 +28,11 @@ public:
 
     // Frame f, waited for; frames are taken in order, from `from` on (an empty picture where its making threw).
     Image take(FrameTime f);
-    // The device frame f was made on (-1 before it was).
+    // The device frame f was made on (-1 before it was, and once it is long taken: kept for the last kDevicesKept
+    // frames taken and those made since), and how many frames' devices are kept.
     int deviceOf(FrameTime f) const;
+    size_t devicesKept() const;
+    static constexpr FrameTime kDevicesKept = 64;
 
 private:
     void work(int device);

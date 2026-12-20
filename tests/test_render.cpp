@@ -39609,6 +39609,22 @@ colorspaces:
         QVERIFY(single >= 12 * 40 - 1);
         QVERIFY2(pair > 0 && pair < single * 0.75, qPrintable(QString("%1 ms on two, %2 on one").arg(pair).arg(single)));
     }
+    // Which device made each frame is kept for the last frames taken, not for every frame of a long export (nightly
+    // 20 Dec, GPU and export minors): 20,000 frames over two devices keep a few dozen, and the last frames' devices are
+    // still told.
+    void frameSpreadKeepsLittle() {
+        FrameSpread spread(0, 20000, 2, [](FrameTime) { return Image(2, 2); });
+        size_t most = 0;
+        for (FrameTime f = 0; f < 20000; ++f) {
+            QCOMPARE(spread.take(f).width, 2);
+            most = std::max(most, spread.devicesKept());
+        }
+        qInfo("at most %zu frames' devices kept", most);
+        QVERIFY2(most <= size_t(FrameSpread::kDevicesKept) + 16, qPrintable(QString::number(most)));
+        for (FrameTime f = 20000 - FrameSpread::kDevicesKept; f < 20000; ++f) QVERIFY(spread.deviceOf(f) == 0 || spread.deviceOf(f) == 1);
+        QCOMPARE(spread.deviceOf(0), -1);
+    }
+
     // The video depth network on the GPU (render/VideoDepthGpu.h) against ONNX Runtime on the processor, part by part
     // on the same inputs: a stand-in model (the graphs, weights drawn at random) on pictures of 3 x 4 and 2 x 5 patches
     // (the fourth feature map halved to 2 x 2 and 1 x 3), each output within 1e-3 of its range (largest less smallest)

@@ -56,7 +56,11 @@ Image FrameSpread::take(FrameTime f) {
         made_.erase(made_.begin(), made_.lower_bound(f));
         changed_.notify_all();
     }
-    changed_.wait(lock, [&] { return made_.count(f) > 0 || f < from_ || f >= to_ || (f < next_ && madeOn_.count(f) && !made_.count(f)); });
+    // (which device made each frame is kept for the last few taken, not every frame of a long export)
+    madeOn_.erase(madeOn_.begin(), madeOn_.lower_bound(taken_ - kDevicesKept));
+    changed_.wait(lock, [&] {
+        return made_.count(f) > 0 || f < from_ || f >= to_ || f < taken_ - kDevicesKept || (f < next_ && madeOn_.count(f) && !made_.count(f));
+    });
     const auto it = made_.find(f);
     if (it == made_.end()) return {};
     Image img = std::move(it->second);
@@ -65,6 +69,11 @@ Image FrameSpread::take(FrameTime f) {
     lock.unlock();
     changed_.notify_all();
     return img;
+}
+
+size_t FrameSpread::devicesKept() const {
+    std::lock_guard lock(mutex_);
+    return madeOn_.size();
 }
 
 int FrameSpread::deviceOf(FrameTime f) const {
