@@ -2,9 +2,10 @@
 // latency. It is an output interface like NDI's (render/ReferenceOutput.h): the frames playback renders are encoded
 // (HEVC 10-bit or H.264 8-bit, on NVENC where there is one, else x265 or x264, tuned for zero latency, a key frame
 // every second), with the sound mixed to stereo (AAC), in an MPEG transport stream sent over SRT (AES-256 with a
-// passphrase; Montage listening for a viewer to call, or calling a relay that viewers watch) or UDP. Each picture
-// carries its timecode burnt in and, as SEI user data, the sequence frame it shows. Viewers watch in Montage (its
-// review viewer below), VLC or ffplay; a Montage viewer sends markers back over a TCP side channel that asks for the
+// passphrase; Montage listening for a viewer to call, or calling a relay that viewers watch) or UDP, or offered to
+// subscribers over Media over QUIC (render/Moq.h). Each picture carries its timecode burnt in and, as SEI user data,
+// the sequence frame it shows. Viewers watch in Montage (its review viewer below, or Capture for Media over QUIC),
+// VLC or ffplay; a Montage viewer sends markers back over a TCP side channel that asks for the
 // same passphrase, and they land on the sequence as review notes do. No relay, service or account of Montage's own.
 // The same review goes to web browsers over WebRTC from an https:// address (render/WebRtcReview.h).
 #pragma once
@@ -23,8 +24,11 @@ namespace montage::output {
 
 struct StreamSettings {
     // Where it goes: "srt://0.0.0.0:9000" (listening: any of this computer's addresses) or "srt://relay:8890?streamid=…"
-    // (calling a server), or "udp://239.1.1.1:5000" (a local network, not encrypted). Or "https://0.0.0.0:8443": the
-    // review page web browsers open, and its WebRTC stream (render/WebRtcReview.h).
+    // (calling a server), or "udp://239.1.1.1:5000" (a local network, not encrypted). Or "moqt://0.0.0.0:4443/montage/review":
+    // Media over QUIC (render/Moq.h), Montage a server subscribers come to for the track the path names (namespace
+    // "montage", track "review"), over TLS with certificateFile and keyFile (none: one made for this computer, its
+    // fingerprint in the stats), each second's group starting with a key frame. Or "https://0.0.0.0:8443": the review
+    // page web browsers open, and its WebRTC stream (render/WebRtcReview.h).
     std::string address = "srt://0.0.0.0:9000";
     bool listen = true;          // SRT: wait for a viewer to call (one at a time); else call the address
     std::string passphrase;      // SRT's key (10 to 79 characters), asked of viewers and of the marker channel
@@ -36,8 +40,8 @@ struct StreamSettings {
     int latencyMs = 120;         // SRT's buffer against loss and jitter
     bool burnTimecode = true;
     int markersPort = 0;         // the marker channel's TCP port: 0 the stream's port + 1, -1 none
-    // Browsers only:
-    std::string certificateFile, keyFile;  // PEM, for https ("" both: a certificate made for this computer)
+    // Browsers and Media over QUIC only:
+    std::string certificateFile, keyFile;  // PEM, for https or moqt ("" both: a certificate made for this computer)
     std::vector<std::string> iceServers;   // "stun:host:3478", "turn:user:password@host:3478", "turns:…" (none by default)
     // A TURN relay the user runs (RFC 8656: "turn:host:3478", "turns:host:5349"), with its user name and password;
     // viewers' pages are given it with the passphrase. With relayOnly every viewer's media goes through it, never
@@ -132,6 +136,7 @@ struct ReviewStats {
     double kbps = 0;           // the last few seconds' rate to each viewer (a browser review: the most any one is sent)
     std::string encoder;       // "libx265", "hevc_nvenc" (a browser review: those in use, "libx264, libsvtav1")
     std::string error;         // the last connection's ("" none)
+    std::string certificateFingerprint;  // a Media over QUIC stream's: its certificate's SHA-256, for viewers to name
     int markersPort = -1;      // listening for markers on it (-1 none)
     int markers = 0;           // received since opened
     std::vector<int> rungViewers;  // a browser review's viewers on each rung, full size first

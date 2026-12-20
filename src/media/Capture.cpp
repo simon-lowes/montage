@@ -20,6 +20,7 @@
 #include "render/ColorSpace.h"
 #include "render/BroadcastMxf.h"
 #include "render/DeckLinkInput.h"
+#include "render/Moq.h"
 #include "render/St2110Receive.h"
 #include "JpegXs.h"
 #include "WhipEndpoint.h"
@@ -348,6 +349,10 @@ struct Input {
     } whipIo;
     AVIOContext* whipSdp = nullptr;
     AVIOContext* whipPackets = nullptr;
+    // A Media over QUIC track (render/Moq.h): its subscriber, and the transport stream it carries read through it
+    // by custom I/O. The subscriber outlives the reader.
+    std::unique_ptr<moq::Subscriber> moq;
+    AVIOContext* moqIo = nullptr;
     bool live() const {
 #ifdef MONTAGE_WITH_OMT
         if (omt) return true;
@@ -360,7 +365,7 @@ struct Input {
         avcodec_free_context(&audio);
         for (Extra& e : extras) avcodec_free_context(&e.dec);
         if (fmt) avformat_close_input(&fmt);
-        for (AVIOContext** io : {&whipSdp, &whipPackets})
+        for (AVIOContext** io : {&whipSdp, &whipPackets, &moqIo})
             if (*io) {
                 av_freep(&(*io)->buffer);
                 avio_context_free(io);
@@ -646,6 +651,56 @@ bool openWhipReader(Recorder::State* s, int index, bool wantVideo, Input& in, co
     return true;
 }
 
+// (a Media over QUIC track's bytes, waited for until the recording stops: -1 from the subscriber is the track's end)
+int moqRead(void* opaque, uint8_t* buf, int size) {
+    auto* in = static_cast<Input*>(opaque);
+    for (;;) {
+        if (interrupted(&in->irq)) return AVERROR_EXIT;
+        const int n = in->moq->read(buf, size, 100);
+        if (n > 0) return n;
+        if (n < 0) return AVERROR_EOF;
+    }
+}
+
+// Subscribes to a Media over QUIC track, moqt://host:port/namespace/track (options fingerprint, the SHA-256 of a
+// publisher's certificate of its own making, unless the address gives it; passphrase, the publisher's when it asks
+// for one; and wait, the seconds to wait for the publisher's answer, 10 unless given), and opens FFmpeg's transport
+// stream reader on what comes.
+bool openMoq(Recorder::State* s, int index, const CaptureSource& src, Input& in, std::string* error) {
+    moq::SubscriberSettings ms;
+    ms.url = src.url;
+    if (const auto it = src.options.find("fingerprint"); it != src.options.end()) ms.fingerprint = it->second;
+    if (const auto it = src.options.find("passphrase"); it != src.options.end()) ms.passphrase = it->second;
+    if (const auto it = src.options.find("wait"); it != src.options.end() && std::atof(it->second.c_str()) > 0)
+        ms.timeoutMs = int(std::atof(it->second.c_str()) * 1000);
+    in.moq = std::make_unique<moq::Subscriber>();
+    if (!in.moq->start(ms, error)) return false;
+    in.irq = {s, index};
+    constexpr int kBuffer = 188 * 7 * 16;
+    auto* buf = static_cast<unsigned char*>(av_malloc(kBuffer));
+    if (buf) in.moqIo = avio_alloc_context(buf, kBuffer, 0, &in, moqRead, nullptr, nullptr);
+    if (!in.moqIo) {
+        av_free(buf);
+        if (error) *error = "Out of memory";
+        return false;
+    }
+    in.fmt = avformat_alloc_context();
+    in.fmt->interrupt_callback = {interrupted, &in.irq};
+    in.fmt->pb = in.moqIo;
+    AVDictionary* opts = nullptr;
+    av_dict_set(&opts, "probesize", "1000000", 0);
+    av_dict_set(&opts, "analyzeduration", "1000000", 0);
+    s->deadline[index] = msFromNow(s->settings.openTimeout);
+    const int err = avformat_open_input(&in.fmt, "", av_find_input_format("mpegts"), &opts);
+    av_dict_free(&opts);
+    if (err < 0) {
+        in.fmt = nullptr;
+        if (error) *error = s->stopping ? "Stopped" : "Cannot read the track from " + src.url + ": " + avError(err);
+        return false;
+    }
+    return true;
+}
+
 bool openInput(Recorder::State* s, int index, const CaptureSource& src, bool wantVideo, bool wantAudio, Input& in, std::string* error) {
     if (isSt2110(src)) return openSt2110(s, src, wantVideo, wantAudio, in, error);
     if (isDeckLink(src)) return openDeckLink(s, src, wantVideo, wantAudio, in, error);
@@ -659,8 +714,10 @@ bool openInput(Recorder::State* s, int index, const CaptureSource& src, bool wan
 #endif
     const bool whipFeed = src.device.empty() && (whip::isSource(src.url) || whip::isPlayerSource(src.url));
     if (whipFeed && !openWhip(s, index, src, wantVideo, in, error)) return false;
+    const bool moqFeed = src.device.empty() && moq::isAddress(src.url);
+    if (moqFeed && !openMoq(s, index, src, in, error)) return false;
     const AVInputFormat* ifmt = nullptr;
-    if (!whipFeed && !src.device.empty()) {
+    if (!whipFeed && !moqFeed && !src.device.empty()) {
 #ifdef MONTAGE_WITH_AVDEVICE
         ifmt = av_find_input_format(src.device.c_str());
 #endif
@@ -669,7 +726,7 @@ bool openInput(Recorder::State* s, int index, const CaptureSource& src, bool wan
             return false;
         }
     }
-    if (!whipFeed) {
+    if (!whipFeed && !moqFeed) {
         AVDictionary* opts = nullptr;
         for (const auto& [k, v] : src.options) av_dict_set(&opts, k.c_str(), v.c_str(), 0);
         // (a stream starts sooner when its format is found from a little of it)

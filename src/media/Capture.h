@@ -4,7 +4,10 @@
 // over WebRTC by a browser, a phone or an encoder to Montage as a WHIP endpoint (media/WhipEndpoint.h:
 // whip://host:port/path, its options token=, the bearer token a sender gives, and wait=, the seconds a sender is
 // waited for, else until stopped), a program played from a WHEP server (whep://host:port/path, over HTTPS; its
-// options token=, fingerprint=, the server certificate's SHA-256 when it is its own, and wait=), or a capture
+// options token=, fingerprint=, the server certificate's SHA-256 when it is its own, and wait=), a track subscribed to
+// over Media over QUIC (render/Moq.h: moqt://host:port/namespace/track, an MPEG transport stream as Montage's review
+// stream offers it; its options fingerprint=, unless the address has it, passphrase= and wait=, the seconds to wait
+// for the publisher's answer), or a capture
 // device FFmpeg reaches (V4L2 and ALSA or PulseAudio on Linux, AVFoundation on macOS, DirectShow on Windows; built with
 // libavdevice), recorded to ProRes, DNxHR or JPEG XS (MXF) with its sound (up to 16 channels, 24-bit) and timecode (the
 // feed's own SMPTE 12-M timecode, one given, or the time of day). QuickTime files are written in fragments half a

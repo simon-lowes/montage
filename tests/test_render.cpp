@@ -242,6 +242,7 @@
 #include "render/VideoPacking.h"
 #include "core/Cea708.h"
 #include "render/DeckLinkInput.h"
+#include "render/Moq.h"
 #include "render/ReferenceOutput.h"
 #include "render/Nmos.h"
 #include "render/St2110.h"
@@ -27832,6 +27833,310 @@ colorspaces:
         QVERIFY2(none.start(cs, &why), why.c_str());
         QTRY_VERIFY_WITH_TIMEOUT(!none.recording(), 30000);
         QVERIFY2(QString::fromStdString(none.status().error).contains("No DeckLink input"), none.status().error.c_str());
+    }
+
+    void moqPublishAndPlay() {
+        using namespace montage::output;
+        // The draft's variable-length integers: its example encodings both ways (each the shortest form), and one cut
+        // short.
+        const std::vector<std::pair<std::vector<uint8_t>, uint64_t>> examples{
+            {{0x25}, 37},
+            {{0xbb, 0xbd}, 15293},
+            {{0xed, 0x7f, 0x3e, 0x7d}, 226442877},
+            {{0xfa, 0xa1, 0xa0, 0xe4, 0x03, 0xd8}, 2893212287960ull},
+            {{0xfc, 0x89, 0x98, 0xab, 0xc6, 0x6b, 0xc0}, 151288809941952ull},
+            {{0xfe, 0xfa, 0x31, 0x8f, 0xa8, 0xe3, 0xca, 0x11}, 70423237261249041ull},
+            {std::vector<uint8_t>(9, 0xff), ~uint64_t(0)}};
+        for (const auto& [bytes, value] : examples) {
+            std::vector<uint8_t> out;
+            moq::putVarint(out, value);
+            QCOMPARE(out, bytes);
+            uint64_t v = 0;
+            size_t used = 0;
+            QVERIFY(moq::getVarint(bytes.data(), bytes.size(), v, used));
+            QCOMPARE(v, value);
+            QCOMPARE(used, bytes.size());
+            QVERIFY(!moq::getVarint(bytes.data(), bytes.size() - 1, v, used) || bytes.size() == 1);
+        }
+        {
+            const uint8_t longer[] = {0x80, 0x25};  // (a longer form than needed is read the same)
+            uint64_t v = 0;
+            size_t used = 0;
+            QVERIFY(moq::getVarint(longer, 2, v, used) && v == 37 && used == 2);
+        }
+        // Addresses.
+        moq::Address a;
+        std::string why;
+        QVERIFY2(moq::parseAddress("moqt://127.0.0.1:4443/montage/review", a, &why), why.c_str());
+        QVERIFY(a.host == "127.0.0.1" && a.port == 4443 && a.trackNamespace == std::vector<std::string>{"montage"} && a.track == "review");
+        QCOMPARE(a.path, std::string("/montage/review"));
+        QVERIFY2(moq::parseAddress("MOQT://[::1]/a/b%2Fc/t?x=1&fingerprint=AB:cd", a, &why), why.c_str());
+        QVERIFY(a.host == "::1" && a.port == 443 && a.trackNamespace == (std::vector<std::string>{"a", "b/c"}) && a.track == "t");
+        QCOMPARE(a.path, std::string("/a/b%2Fc/t"));
+        QCOMPARE(a.fingerprint, std::string("AB:cd"));
+        QVERIFY(!moq::parseAddress("moqt://127.0.0.1:4443/review", a, &why));
+        QVERIFY(QString::fromStdString(why).contains("namespace"));
+        QVERIFY(!moq::parseAddress("moqt://127.0.0.1:99999/a/b", a, &why));
+        QVERIFY(!moq::parseAddress("https://127.0.0.1/a/b", a, &why));
+        StreamSettings check;
+        check.address = "moqt://0.0.0.0:4443/montage";
+        QVERIFY(!checkStreamSettings(check).empty());
+        // (anyone who reaches the port can ask: a passphrase is needed)
+        check.address = "moqt://0.0.0.0:4443/montage/review";
+        check.passphrase = "short";
+        if (moq::available()) QVERIFY(QString::fromStdString(checkStreamSettings(check)).contains("passphrase"));
+
+        if (!moq::available(&why)) {
+            // (a build without it, Windows's for now: a moqt address refused, saying why)
+            check.passphrase = "review over QUIC";
+            QVERIFY2(QString::fromStdString(checkStreamSettings(check)).contains("no Media over QUIC"), checkStreamSettings(check).c_str());
+            moq::Publisher none;
+            QVERIFY(!none.start({}, &why) && QString::fromStdString(why).contains("no Media over QUIC"));
+            return;
+        }
+        StreamBackend probe;
+        if (!probe.available(&why)) QSKIP(why.c_str());
+
+        // The stream: Media over QUIC from a certificate of its own (its SHA-256 given to the subscribers), H.264 with
+        // each picture's frame number in it, a key frame (a group) every second.
+        QTemporaryDir dir;
+        std::string cert, key;
+        QVERIFY2(makeReviewCertificate({"localhost", "127.0.0.1"}, cert, key, &why), why.c_str());
+        const QString certFile = dir.filePath("moq.pem"), keyFile = dir.filePath("moq.key");
+        for (const auto& [file, text] : {std::pair{certFile, cert}, std::pair{keyFile, key}}) {
+            QFile f(file);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(QByteArray::fromStdString(text));
+        }
+        const std::string fingerprint = QSslCertificate(QByteArray::fromStdString(cert), QSsl::Pem).digest(QCryptographicHash::Sha256).toHex().toStdString();
+        int port = 0;
+        {
+            QUdpSocket u;
+            QVERIFY(u.bind(QHostAddress::LocalHost, 0));
+            port = u.localPort();
+        }
+        const std::string url = "moqt://127.0.0.1:" + std::to_string(port) + "/montage/review";
+        Project p = makeDefaultProject();
+        Sequence& s = *p.active();
+        s.width = 320, s.height = 180, s.fps = {25, 1}, s.sampleRate = 48000, s.colorSpace = "rec709";
+        auto stream = std::make_shared<StreamBackend>();
+        StreamSettings moqt;
+        moqt.address = url;
+        moqt.codec = "h264";
+        moqt.hardware = false;
+        moqt.bitrateKbps = 3000;
+        moqt.frameCode = true;
+        moqt.markersPort = -1;
+        moqt.certificateFile = certFile.toStdString();
+        moqt.keyFile = keyFile.toStdString();
+        const std::string passphrase = "review over QUIC";
+        moqt.passphrase = passphrase;
+        QCOMPARE(checkStreamSettings(moqt), std::string());
+        stream->setSettings(moqt);
+        stream->setSequence(s.id);
+        const Mode mode{"stream", 320, 180, {25, 1}, false, 0};
+        Config cfg;
+        cfg.depth = 10;
+        cfg.audioChannels = 2;
+        Scheduler sched(stream);
+        QVERIFY2(sched.start(stream->devices()[0], mode, s, cfg, &why), why.c_str());
+        sched.setAudioSource([](int64_t start, int frames, int channels, float* out) {
+            for (int i = 0; i < frames; ++i)
+                for (int c = 0; c < channels; ++c) out[size_t(i) * size_t(channels) + size_t(c)] = 0.25f * float(std::sin(2 * M_PI * 1000 * double(start + i) / 48000));
+        });
+        QCOMPARE(stream->stats().certificateFingerprint, fingerprint);
+        QCOMPARE(stream->receivers(), 0);
+        auto ramp = [] {
+            auto img = std::make_shared<Image>(320, 180);
+            for (int y = 0; y < 180; ++y)
+                for (int x = 0; x < 320; ++x) {
+                    float* px = img->at(x, y);
+                    px[0] = px[1] = px[2] = 0.2f + 0.6f * float(x) / 319.0f;
+                    px[3] = 1;
+                }
+            return std::shared_ptr<const Image>(img);
+        }();
+        // (played in real time from frame 100 by a player of its own, as playback does)
+        std::atomic<bool> stopPlayer{false};
+        QElapsedTimer playing;
+        playing.start();
+        auto playhead = [&] { return FrameTime(100 + playing.elapsed() * 25 / 1000); };
+        std::thread player([&] {
+            while (!stopPlayer) {
+                const FrameTime t = playhead();
+                sched.setPosition(t, 1);
+                for (FrameTime f = t; f < t + 8; ++f)
+                    if (sched.wants(f)) sched.submit(f, ramp);
+                QThread::msleep(5);
+            }
+        });
+        auto stopAll = qScopeGuard([&] {
+            stopPlayer = true;
+            player.join();
+            sched.stop();
+        });
+
+        // A certificate other than the one named, one no authority vouches for, no passphrase or another one, and a
+        // track the server does not have are refused, each with why.
+        {
+            moq::Subscriber refused;
+            QVERIFY(!refused.start({url, std::string(64, '0'), 5000, passphrase}, &why));
+            QVERIFY2(QString::fromStdString(why).contains("fingerprint"), why.c_str());
+            QVERIFY(!refused.start({url, "", 5000, passphrase}, &why));
+            QVERIFY2(QString::fromStdString(why).contains("authority"), why.c_str());
+            QVERIFY(!refused.start({url, fingerprint, 5000, ""}, &why));
+            QVERIFY2(QString::fromStdString(why).contains("passphrase"), why.c_str());
+            QVERIFY(!refused.start({url, fingerprint, 5000, "review over QUIK"}, &why));
+            QVERIFY2(QString::fromStdString(why).contains("passphrase"), why.c_str());
+            QVERIFY(!refused.start({"moqt://127.0.0.1:" + std::to_string(port) + "/montage/other", fingerprint, 5000, passphrase}, &why));
+            QVERIFY2(QString::fromStdString(why).contains("no such track"), why.c_str());
+        }
+
+        // A subscriber joining as it plays starts at a group's start: the transport stream's tables first (the
+        // programme table, after the service description when that is due too).
+        {
+            moq::Subscriber sub;
+            QVERIFY2(sub.start({url + "?fingerprint=" + fingerprint, "", 5000, passphrase}, &why), why.c_str());  // (the link names it)
+            QCOMPARE(sub.status().server, std::string("Montage"));
+            std::vector<uint8_t> first;
+            QElapsedTimer waited;
+            waited.start();
+            while (first.size() < 188 * 4 && waited.elapsed() < 10000) {
+                uint8_t buf[4096];
+                const int n = sub.read(buf, int(sizeof buf), 100);
+                if (n < 0) break;
+                first.insert(first.end(), buf, buf + n);
+            }
+            QVERIFY2(first.size() >= 188 * 4, sub.status().error.c_str());
+            std::vector<int> pids;
+            for (size_t at = 0; at < 188 * 4; at += 188) {
+                QCOMPARE(int(first[at]), 0x47);
+                pids.push_back(((first[at + 1] & 0x1f) << 8) | first[at + 2]);
+            }
+            QVERIFY2(pids[0] == 0 || (pids[0] == 0x11 && pids[1] == 0), qPrintable(QStringLiteral("PIDs %1 %2").arg(pids[0]).arg(pids[1])));
+        }
+
+        // Capture plays it: each picture's frame number read from it, against the playhead when it came.
+        CaptureSettings cs;
+        cs.video.url = url;
+        cs.video.options = {{"fingerprint", fingerprint}, {"passphrase", passphrase}, {"wait", "10"}};
+        cs.path = dir.filePath("moq.mov").toStdString();
+        cs.codec = "prores_proxy";
+        std::mutex m;
+        std::vector<std::pair<int64_t, int64_t>> seen;  // (frame code, playhead)
+        int unread = 0, width = 0;
+        cs.onPicture = [&](const AVFrame* f, int, int) {
+            const AVPixFmtDescriptor* d = av_pix_fmt_desc_get(AVPixelFormat(f->format));
+            if (!d || (d->flags & AV_PIX_FMT_FLAG_RGB)) return;
+            const int depth = d->comp[0].depth;
+            const int64_t at = playhead();
+            const int64_t code = frameCodeValue(f->width, f->height, [&](int x, int y) {
+                const double v = depth > 8 ? reinterpret_cast<const uint16_t*>(f->data[0] + y * f->linesize[0])[x] / double(1 << (depth - 8)) : f->data[0][y * f->linesize[0] + x];
+                return (v - 16) / 219;
+            });
+            std::lock_guard lock(m);
+            width = f->width;
+            if (code < 0) ++unread;
+            else seen.emplace_back(code, at);
+        };
+        Recorder rec;
+        QVERIFY2(rec.start(cs, &why), why.c_str());
+        auto stopRecording = qScopeGuard([&] { rec.stop(); });
+        QElapsedTimer waited;
+        waited.start();
+        auto count = [&] {
+            std::lock_guard lock(m);
+            return seen.size();
+        };
+        while (count() < 25 && waited.elapsed() < 30000) QThread::msleep(50);
+        QVERIFY2(count() >= 25, rec.status().error.c_str());
+        QCOMPARE(stream->receivers(), 1);
+        // Four seconds of it.
+        {
+            std::lock_guard lock(m);
+            seen.clear();
+            unread = 0;
+        }
+        QThread::msleep(4000);
+        std::vector<std::pair<int64_t, int64_t>> got;
+        int notRead = 0;
+        {
+            std::lock_guard lock(m);
+            got = seen;
+            notRead = unread;
+        }
+        rec.stop();
+        QVERIFY(rec.wait(20));
+        stopRecording.dismiss();
+        QCOMPARE(width, 320);
+        QVERIFY2(got.size() >= 90, std::to_string(got.size()).c_str());
+        QVERIFY2(notRead <= int(got.size()) / 50, std::to_string(notRead).c_str());
+        // (each picture a frame the server sent: numbers rising, none from before the playhead began or after it)
+        std::vector<int64_t> lags;
+        int64_t last = 0;
+        int backwards = 0;
+        std::set<int64_t> distinct;
+        for (const auto& [code, at] : got) {
+            QVERIFY2(code >= 100 && code <= at, qPrintable(QString("frame %1 at playhead %2").arg(code).arg(at)));
+            backwards += code < last;
+            last = std::max(last, code);
+            lags.push_back(at - code);
+            distinct.insert(code);
+        }
+        QCOMPARE(backwards, 0);
+        // (nearly every frame of those four seconds came: at most one in twenty-five missed)
+        const int64_t span = *distinct.rbegin() - *distinct.begin() + 1;
+        const CaptureStatus cst = rec.status();
+        const ReviewStats rst = stream->stats();
+        const Scheduler::Stats sst = sched.stats();
+        QVERIFY2(int64_t(distinct.size()) * 25 >= span * 24,
+                 qPrintable(QString("%1 of %2 frames (%3 pictures not read); recorded %4 (%5 repeated, %6 dropped); server sent %7 (%8 skipped); ")
+                                .arg(distinct.size()).arg(span).arg(notRead).arg(cst.frames).arg(cst.repeated).arg(cst.dropped).arg(rst.encoded).arg(rst.skipped) +
+                            QString("scheduler sent %1 (%2 late, %3 passed over, %4 jumps)").arg(sst.sent).arg(sst.late).arg(sst.passed).arg(sst.jumped)));
+        std::sort(lags.begin(), lags.end());
+        const int64_t median = lags[lags.size() / 2], most = lags[lags.size() * 95 / 100];
+        qInfo("Media over QUIC: %zu pictures (%d not read), %zu frames of %lld; behind the playhead by %lld frames (median), %lld (95%%), "
+              "%lld (worst)",
+              got.size(), notRead, distinct.size(), (long long)span, (long long)median, (long long)most, (long long)lags.back());
+        QVERIFY2(median < 12, std::to_string(median).c_str());  // (half a second at 25 fps)
+        QVERIFY2(most < 25, std::to_string(most).c_str());      // (a second)
+        MediaItem item;
+        QVERIFY2(probeMedia(cs.path, item, &why), why.c_str());
+        QVERIFY(item.hasVideo && item.hasAudio);
+        // Leaving ends the subscription at the server.
+        waited.restart();
+        while (stream->receivers() > 0 && waited.elapsed() < 5000) QThread::msleep(20);
+        QCOMPARE(stream->receivers(), 0);
+
+        // File › Watch Remote Review watches it too: the link (naming the certificate) and the passphrase.
+        {
+            ReviewReceiver viewer;
+            QVERIFY2(viewer.start(url + "?fingerprint=" + fingerprint, passphrase, 120, false, &why), why.c_str());
+            QTRY_VERIFY2_WITH_TIMEOUT(viewer.status().pictures >= 25, viewer.status().error.c_str(), 15000);
+            QVERIFY(viewer.status().connected);
+            QVERIFY2(QString::fromStdString(viewer.status().video).startsWith("h264 320x180"), viewer.status().video.c_str());
+            QCOMPARE(stream->receivers(), 1);
+            ReviewReceiver::Picture pic;
+            QVERIFY(viewer.latest(pic));
+            QCOMPARE(pic.width, 320);
+            viewer.stop();
+        }
+        QTRY_COMPARE_WITH_TIMEOUT(stream->receivers(), 0, 5000);
+
+        // When the stream stops, a subscriber is told the track ended (and reads to its end).
+        moq::Subscriber ending;
+        QVERIFY2(ending.start({url, fingerprint, 5000, passphrase}, &why), why.c_str());
+        stopAll.dismiss();
+        stopPlayer = true;
+        player.join();
+        sched.stop();
+        QTRY_VERIFY_WITH_TIMEOUT(ending.status().ended, 5000);
+        uint8_t buf[4096];
+        waited.restart();
+        int n = 0;
+        while ((n = ending.read(buf, int(sizeof buf), 100)) >= 0 && waited.elapsed() < 5000) {}
+        QCOMPARE(n, -1);
+        QVERIFY(ending.status().objects > 0);
     }
 
     void faceShapeWarpAndIris() {

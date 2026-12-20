@@ -1,10 +1,13 @@
 #include "render/RemoteReview.h"
 
+#include "render/Moq.h"
 #include "render/TurnRelay.h"
+#include "render/WebRtcReview.h"
 
 #include <QByteArray>
 #include <QCryptographicHash>
 #include <QEventLoop>
+#include <QFile>
 #include <QHostAddress>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -13,8 +16,10 @@
 #include <QNetworkProxy>
 #include <QPasswordDigestor>
 #include <QRandomGenerator>
+#include <QSslCertificate>
 #include <QTcpServer>
 #include <QTcpSocket>
+#include <QTemporaryDir>
 #include <QThread>
 #include <QTimer>
 #include <algorithm>
@@ -182,7 +187,16 @@ std::string checkStreamSettings(const StreamSettings& s) {
         if (s.maxViewers < 1 || s.maxViewers > 64) return "1 to 64 viewers at once";
         return {};
     }
-    if (scheme != "srt" && scheme != "udp") return "Streams go out over SRT (srt://) or UDP (udp://), or to browsers from https://";
+    if (scheme == "moqt") {
+        std::string why;
+        moq::Address a;
+        if (!moq::available(&why) || !moq::parseAddress(s.address, a, &why)) return why;
+        if (s.certificateFile.empty() != s.keyFile.empty()) return "A certificate needs its private key (and a key its certificate)";
+        // (any number of viewers can reach the port: each gives the passphrase to subscribe)
+        if (s.passphrase.size() < 10) return "Media over QUIC needs a passphrase of 10 characters or more";
+    } else if (scheme != "srt" && scheme != "udp") {
+        return "Streams go out over SRT (srt://), UDP (udp://) or Media over QUIC (moqt://), or to browsers from https://";
+    }
     if (scheme == "srt" && (s.passphrase.size() < 10 || s.passphrase.size() > 79))
         return "SRT needs a passphrase of 10 to 79 characters";
     if (markersPortFor(s) >= 0 && s.passphrase.size() < 10) return "Markers from reviewers need a passphrase of 10 characters or more";
@@ -662,6 +676,12 @@ struct StreamBackend::Impl {
     int audioChannels = 0, audioRate = 48000;
     std::string url;
     bool srt = true;
+    // Media over QUIC (moqt://): the server subscribers come to (each key frame starts a group of the track, the
+    // transport stream's tables and the key frame first), the certificate made for it when none was given, and its
+    // fingerprint for viewers to name.
+    std::unique_ptr<moq::Publisher> moq;
+    std::unique_ptr<QTemporaryDir> moqKeys;
+    std::string moqFingerprint;
     Id sequence = 0;
     std::unique_ptr<MarkerServer> markers;
     std::vector<RemoteMarker> received;
@@ -803,12 +823,105 @@ struct StreamBackend::Impl {
         vcodec = nullptr;
     }
 
+    // The Media over QUIC server, on the address's port, offering its track (the namespace and name its path gives).
+    bool startMoq(std::string* error) {
+        moq::Address a;
+        if (!moq::parseAddress(settings.address, a, error)) return false;
+        moq::PublisherSettings ps;
+        ps.host = a.host;
+        ps.port = a.port;
+        ps.trackNamespace = a.trackNamespace;
+        ps.track = a.track;
+        ps.certificateFile = settings.certificateFile;
+        ps.keyFile = settings.keyFile;
+        ps.passphrase = settings.passphrase;  // (each viewer gives it to subscribe)
+        std::string pem;
+        if (ps.certificateFile.empty()) {
+            // (a certificate made for this computer, kept while the stream goes out: viewers name its fingerprint)
+            std::string key, why;
+            moqKeys = std::make_unique<QTemporaryDir>();
+            if (!moqKeys->isValid() || !makeReviewCertificate(reviewCertificateHosts(), pem, key, &why)) {
+                if (error) *error = why.empty() ? "Cannot make a certificate for the stream" : why;
+                moqKeys.reset();
+                return false;
+            }
+            ps.certificateFile = moqKeys->filePath("moq.pem").toStdString();
+            ps.keyFile = moqKeys->filePath("moq.key").toStdString();
+            for (const auto& [file, text] : {std::pair{ps.certificateFile, pem}, std::pair{ps.keyFile, key}}) {
+                QFile f(QString::fromStdString(file));
+                if (!f.open(QIODevice::WriteOnly) || f.write(text.data(), qint64(text.size())) != qint64(text.size())) {
+                    if (error) *error = "Cannot keep the stream's certificate";
+                    moqKeys.reset();
+                    return false;
+                }
+                f.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+            }
+        } else {
+            QFile f(QString::fromStdString(ps.certificateFile));
+            if (f.open(QIODevice::ReadOnly)) pem = f.readAll().toStdString();
+        }
+        const QSslCertificate made(QByteArray::fromStdString(pem), QSsl::Pem);
+        moqFingerprint = made.isNull() ? std::string() : made.digest(QCryptographicHash::Sha256).toHex().toStdString();
+        moq = std::make_unique<moq::Publisher>();
+        if (!moq->start(ps, error)) {
+            moq.reset();
+            moqKeys.reset();
+            return false;
+        }
+        return true;
+    }
+
+    void stopMoq() {
+        if (moq) moq->stop();
+        moq.reset();
+        moqKeys.reset();
+        moqFingerprint.clear();
+    }
+
+#if LIBAVFORMAT_VERSION_MAJOR < 61
+    static int moqWrite(void* opaque, uint8_t* buf, int size) {
+#else
+    static int moqWrite(void* opaque, const uint8_t* buf, int size) {
+#endif
+        static_cast<moq::Publisher*>(opaque)->publish(buf, size_t(size));
+        return size;
+    }
+
+    // (a Media over QUIC stream's own I/O, its buffer with it)
+    void closeIo(AVIOContext** io) {
+        if (!*io) return;
+        if (moq) {
+            avio_flush(*io);
+            av_freep(&(*io)->buffer);
+            avio_context_free(io);
+        } else {
+            avio_closep(io);
+        }
+    }
+
     void connectLoop() {
         for (;;) {
             {
                 std::unique_lock lock(m);
                 cv.wait(lock, [&] { return closing || needConnect; });
                 if (closing) return;
+            }
+            if (moq) {
+                // The transport stream's bytes go to the subscribers as objects, each flush of the muxer's one (whole
+                // transport packets: the buffer holds a whole number of them).
+                constexpr int kBuffer = 188 * 7 * 64;
+                auto* buf = static_cast<unsigned char*>(av_malloc(kBuffer));
+                AVIOContext* io = buf ? avio_alloc_context(buf, kBuffer, 1, moq.get(), nullptr, moqWrite, nullptr) : nullptr;
+                if (!io) av_free(buf);
+                std::lock_guard lock(m);
+                if (closing) {
+                    closeIo(&io);
+                    return;
+                }
+                pendingIo = io;
+                needConnect = false;
+                if (!io) connectError = "Out of memory";
+                continue;
             }
             AVDictionary* opts = nullptr;
             if (srt) srtOptions(&opts, settings.listen, settings.passphrase, settings.latencyMs);
@@ -837,7 +950,7 @@ struct StreamBackend::Impl {
     bool startMux(AVIOContext* io) {
         AVFormatContext* oc = nullptr;
         if (avformat_alloc_output_context2(&oc, nullptr, "mpegts", nullptr) < 0 || !oc) {
-            avio_closep(&io);
+            closeIo(&io);
             return false;
         }
         oc->pb = io;
@@ -853,12 +966,13 @@ struct StreamBackend::Impl {
         }
         av_dict_set(&oc->metadata, "service_name", "Montage review", 0);
         AVDictionary* opts = nullptr;
-        av_dict_set(&opts, "mpegts_flags", "resend_headers", 0);
+        // (over Media over QUIC the tables before each key frame too: a subscriber joins at a group's start)
+        av_dict_set(&opts, "mpegts_flags", moq ? "resend_headers+pat_pmt_at_frames" : "resend_headers", 0);
         const int r = avformat_write_header(oc, &opts);
         av_dict_free(&opts);
         if (r < 0) {
             avformat_free_context(oc);
-            avio_closep(&io);
+            closeIo(&io);
             std::lock_guard lock(m);
             connectError = "Cannot start the stream: " + averr(r);
             return false;
@@ -878,7 +992,7 @@ struct StreamBackend::Impl {
             AVIOContext* io = mux->pb;
             avformat_free_context(mux);
             mux = nullptr;
-            avio_closep(&io);
+            closeIo(&io);
         }
         std::lock_guard lock(m);
         connected = false;
@@ -904,6 +1018,11 @@ struct StreamBackend::Impl {
             if (stream == 1 && !keyed) {  // (sound starts with the first picture)
                 av_packet_unref(pkt);
                 continue;
+            }
+            if (moq && stream == 0 && (pkt->flags & AV_PKT_FLAG_KEY)) {
+                // (what went before, out in the group before; the tables and this key frame start the next)
+                avio_flush(mux->pb);
+                moq->startGroup();
             }
             pkt->stream_index = stream;
             av_packet_rescale_ts(pkt, enc->time_base, mux->streams[stream]->time_base);
@@ -1025,7 +1144,7 @@ bool StreamBackend::available(std::string* why) {
     void* it = nullptr;
     bool srt = false;
     while (const char* name = avio_enum_protocols(&it, 1)) srt |= std::strcmp(name, "srt") == 0;
-    if (!srt) {
+    if (!srt && !moq::available()) {  // (UDP alone is not enough to offer)
         if (why) *why = "This FFmpeg was built without SRT (libsrt)";
         return false;
     }
@@ -1083,12 +1202,14 @@ bool StreamBackend::open(const Device&, const Mode& mode, const Signal& signal, 
     parseStreamAddress(d.settings.address, scheme, host, port);
     d.srt = scheme == "srt";
     d.url = d.settings.address;
+    if (scheme == "moqt" && !d.startMoq(error)) return false;
     d.mode = mode;
     d.signal = signal;
     d.audioChannels = audioChannels;
     d.audioRate = audioRate > 0 ? audioRate : 48000;
     if (!d.openEncoders(error)) {
         d.freeEncoders();
+        d.stopMoq();
         return false;
     }
     d.markerPort = markersPortFor(d.settings);
@@ -1105,6 +1226,7 @@ bool StreamBackend::open(const Device&, const Mode& mode, const Signal& signal, 
         if (!d.markers->start(at.isNull() ? QHostAddress(QHostAddress::Any) : at, d.markerPort, error)) {
             d.markers.reset();
             d.freeEncoders();
+            d.stopMoq();
             return false;
         }
     }
@@ -1176,9 +1298,10 @@ void StreamBackend::close() {
     d.stopMux(false);
     {
         std::lock_guard lock(d.m);
-        if (d.pendingIo) avio_closep(&d.pendingIo);
+        d.closeIo(&d.pendingIo);
     }
     d.freeEncoders();
+    d.stopMoq();
 }
 
 void StreamBackend::wake() {
@@ -1189,6 +1312,7 @@ void StreamBackend::wake() {
 
 int StreamBackend::receivers() {
     std::lock_guard lock(d_->m);
+    if (d_->moq) return d_->open && d_->connected ? d_->moq->stats().subscribers : 0;
     return d_->open && d_->connected ? 1 : 0;
 }
 
@@ -1197,6 +1321,12 @@ StreamBackend::Stats StreamBackend::stats() const {
     Stats s;
     s.connected = d_->open && d_->connected;
     s.viewers = s.connected ? 1 : 0;
+    if (d_->moq) {
+        // (each subscriber a viewer)
+        s.viewers = s.connected ? d_->moq->stats().subscribers : 0;
+        s.connected = s.viewers > 0;
+        s.certificateFingerprint = d_->moqFingerprint;
+    }
     s.encoded = d_->encoded;
     s.skipped = d_->skipped;
     size_t total = 0;
@@ -1239,6 +1369,17 @@ struct ReviewReceiver::Impl {
         return d->stopping ? 1 : 0;
     }
 
+    moq::Subscriber* quicReading = nullptr;  // the Media over QUIC track being watched (the watching thread's)
+    static int quicRead(void* opaque, uint8_t* buf, int size) {
+        auto* d = static_cast<Impl*>(opaque);
+        for (;;) {
+            if (interrupted(d)) return AVERROR_EXIT;
+            const int n = d->quicReading->read(buf, size, 100);
+            if (n > 0) return n;
+            if (n < 0) return AVERROR_EOF;
+        }
+    }
+
     void fail(const std::string& why) {
         std::lock_guard lock(m);
         status.connected = false;
@@ -1263,6 +1404,7 @@ struct ReviewReceiver::Impl {
         std::string scheme, host;
         int port = 0;
         parseStreamAddress(address, scheme, host, port);
+        const bool overQuic = moq::isAddress(address);
         AVFormatContext* ic = avformat_alloc_context();
         ic->interrupt_callback = {&Impl::interrupted, this};
         AVDictionary* opts = nullptr;
@@ -1272,9 +1414,49 @@ struct ReviewReceiver::Impl {
         }
         av_dict_set_int(&opts, "probesize", 2000000, 0);
         av_dict_set_int(&opts, "analyzeduration", 2000000, 0);
-        int r = avformat_open_input(&ic, address.c_str(), nullptr, &opts);
+        // Media over QUIC: subscribed to here (the address naming the certificate's fingerprint, ?fingerprint=…, and
+        // the passphrase given to subscribe), FFmpeg's transport stream reader reading what comes.
+        moq::Subscriber quicTrack;
+        AVIOContext* quicIo = nullptr;
+        const AVInputFormat* format = nullptr;
+        if (overQuic) {
+            moq::SubscriberSettings ms;
+            ms.url = address;
+            ms.passphrase = passphrase;
+            ms.timeoutMs = 5000;
+            std::string why;
+            if (!quicTrack.start(ms, &why)) {
+                avformat_free_context(ic);
+                av_dict_free(&opts);
+                fail("Cannot connect: " + why);
+                return;
+            }
+            constexpr int kBuffer = 188 * 7 * 16;
+            auto* buf = static_cast<unsigned char*>(av_malloc(kBuffer));
+            quicIo = buf ? avio_alloc_context(buf, kBuffer, 0, this, nullptr, nullptr, nullptr) : nullptr;
+            if (!quicIo) {
+                av_free(buf);
+                avformat_free_context(ic);
+                av_dict_free(&opts);
+                fail("Out of memory");
+                return;
+            }
+            quicReading = &quicTrack;
+            quicIo->opaque = this;
+            quicIo->read_packet = &Impl::quicRead;
+            ic->pb = quicIo;
+            format = av_find_input_format("mpegts");
+        }
+        auto freeQuicIo = [&] {
+            if (!quicIo) return;
+            av_freep(&quicIo->buffer);
+            avio_context_free(&quicIo);
+            quicReading = nullptr;
+        };
+        int r = avformat_open_input(&ic, overQuic ? "" : address.c_str(), format, &opts);
         av_dict_free(&opts);
         if (r < 0) {
+            freeQuicIo();
             fail(passphrase.empty() || scheme != "srt" ? "Cannot connect: " + averr(r)
                                                       : "Cannot connect (is Montage streaming there, with this passphrase?): " + averr(r));
             return;
@@ -1284,6 +1466,7 @@ struct ReviewReceiver::Impl {
         if (vi < 0) {
             fail("The stream has no picture");
             avformat_close_input(&ic);
+            freeQuicIo();
             return;
         }
         const int ai = av_find_best_stream(ic, AVMEDIA_TYPE_AUDIO, -1, -1, nullptr, 0);
@@ -1303,6 +1486,7 @@ struct ReviewReceiver::Impl {
         if (!vdec) {
             fail("Cannot decode the stream's picture");
             avformat_close_input(&ic);
+            freeQuicIo();
             return;
         }
         SwrContext* swr = nullptr;
@@ -1352,6 +1536,7 @@ struct ReviewReceiver::Impl {
         avcodec_free_context(&vdec);
         avcodec_free_context(&adec);
         avformat_close_input(&ic);
+            freeQuicIo();
         fail(why);
     }
 
@@ -1404,8 +1589,11 @@ bool ReviewReceiver::start(const std::string& address, const std::string& passph
     stop();
     std::string scheme, host;
     int port = 0;
-    if (!parseStreamAddress(address, scheme, host, port) || (scheme != "srt" && scheme != "udp")) {
-        if (error) *error = "The address is srt://host:port (or udp://host:port)";
+    if (moq::isAddress(address)) {
+        moq::Address at;
+        if (!moq::available(error) || !moq::parseAddress(address, at, error)) return false;
+    } else if (!parseStreamAddress(address, scheme, host, port) || (scheme != "srt" && scheme != "udp")) {
+        if (error) *error = "The address is srt://host:port (or udp://host:port, or moqt://host:port/namespace/track)";
         return false;
     }
     if (scheme == "srt" && !passphrase.empty() && (passphrase.size() < 10 || passphrase.size() > 79)) {
