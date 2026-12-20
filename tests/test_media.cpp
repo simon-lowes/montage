@@ -65711,6 +65711,195 @@ private slots:
         QVERIFY(r.value("isError").toBool());
     }
 
+    // A nested sequence's depth follows its clips' pictures, not their frames: a keyed clip's holes show the depth of
+    // the clip beneath, a clip blended Lighten gives its depth only where it is the lighter, and a transition inside
+    // mixes its two clips' depths as it mixes their pictures (a dissolve by its progress, a wipe where each shows).
+    void nestedDepthByAlpha() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        qputenv("MONTAGE_DEPTH_CACHE", (dir.path() + "/depth").toUtf8());
+        const auto cacheOff = qScopeGuard([] { qunsetenv("MONTAGE_DEPTH_CACHE"); });
+        ModelStandIns standIns;  // (the still model: flat, where no clip's analysis reaches)
+        standIns.depth = [](const Image&) {
+            auto d = std::make_shared<DepthMap>();
+            d->width = 4, d->height = 4;
+            d->values.assign(16, 0.5f);
+            return std::shared_ptr<const DepthMap>(d);
+        };
+        setModelStandInsForTesting(standIns);
+        const auto standInsOff = qScopeGuard([] { setModelStandInsForTesting({}); });
+        // Each frame's depth made from its brightness, in the model's place.
+        const VideoDepthEstimate fromBrightness = [](int count, const std::function<bool(int, Image&)>& frameAt,
+                                                     const std::function<bool(int, const DepthMap&)>& sink, float& lo, float& hi) {
+            for (int i = 0; i < count; ++i) {
+                Image img;
+                if (!frameAt(i, img)) return false;
+                DepthMap d;
+                d.width = img.width, d.height = img.height;
+                for (int y = 0; y < img.height; ++y)
+                    for (int x = 0; x < img.width; ++x) {
+                        const float* px = img.at(x, y);
+                        d.values.push_back(0.2126f * px[0] + 0.7152f * px[1] + 0.0722f * px[2]);
+                    }
+                if (!sink(i, d)) return false;
+            }
+            lo = 0.05f, hi = 0.95f;
+            return true;
+        };
+        std::string err;
+        Project p = makeDefaultProject();
+        p.active()->width = 96, p.active()->height = 54;
+        const Id main = p.active()->id;
+        const Rational fps = p.active()->fps;
+        // A still grey picture f(u, v), 30 frames of it as a lossless video (16-bit RGB), imported and analysed.
+        auto video = [&](const QString& name, const std::function<float(double, double)>& f) -> Id {
+            QImage q(96, 54, QImage::Format_RGBA64);
+            for (int y = 0; y < 54; ++y)
+                for (int x = 0; x < 96; ++x) {
+                    const float g = std::clamp(f((x + 0.5) / 96, (y + 0.5) / 54), 0.0f, 1.0f);
+                    q.setPixelColor(x, y, QColor::fromRgbF(g, g, g, 1.0f));
+                }
+            const QString png = dir.filePath(name + ".png");
+            if (!q.save(png)) return 0;
+            MediaItem still;
+            if (!probeMedia(png.toStdString(), still)) return 0;
+            still.id = p.newId();
+            p.media.push_back(still);
+            Sequence& q2 = p.sequences.emplace_back(makeSequence(p, name.toStdString(), 96, 54, fps, 1, 0));
+            const Id qid = q2.id;
+            if (!edit::placeMedia(p, q2, still.id, 0, 0, 30, {TrackKind::Video, 0}, {}, false).ok) return 0;
+            ExportSettings st;
+            st.path = dir.filePath(name + ".mkv").toStdString();
+            st.videoCodec = "ffv1";
+            st.pixFmt = "gbrp16le";
+            st.audioCodec = "none";
+            st.in = 0, st.out = 30;
+            if (!exportSequence(p, *p.findSequence(qid), st, nullptr, nullptr, &err)) return 0;
+            MediaItem m;
+            if (!probeMedia(st.path, m)) return 0;
+            m.id = p.newId();
+            p.media.push_back(m);
+            if (!analyzeVideoDepth(m.path, 0, 30, fromBrightness, 70, &err)) return 0;
+            return m.id;
+        };
+        auto leftGrey = [](double u, double v) { return float(0.15 + 0.7 * u + 0.1 * std::sin(5 * v)); };
+        auto rightGrey = [](double u, double v) { return float(0.85 - 0.7 * v + 0.1 * std::cos(4 * u)); };
+        const Id left = video("left", leftGrey), right = video("right", rightGrey);
+        QVERIFY2(left && right, err.c_str());
+        Sequence& inner = p.sequences.emplace_back(makeSequence(p, "inner", 96, 54, fps, 2, 0));
+        const Id innerId = inner.id;
+        MediaItem nestedMedia;
+        nestedMedia.id = p.newId();
+        nestedMedia.kind = MediaKind::Sequence;
+        nestedMedia.sequenceId = innerId;
+        nestedMedia.hasVideo = true;
+        nestedMedia.width = 96, nestedMedia.height = 54;
+        p.media.push_back(nestedMedia);
+        auto seq = [&]() -> Sequence& { return *p.findSequence(main); };
+        auto in = [&]() -> Sequence& { return *p.findSequence(innerId); };
+        // `media` alone in the main sequence (or with `how` done to it), shown through the Depth Map effect, at frame `at`.
+        auto depthOf = [&](Id media, int at, const std::function<void(Clip&)>& how = {}) {
+            for (Track& t : seq().videoTracks) t.clips.clear(), t.transitions.clear();
+            auto r = edit::placeMedia(p, seq(), media, 0, 0, 30, {TrackKind::Video, 0}, {}, false);
+            if (!r.ok) return Image();
+            Clip* c = edit::clipById(seq(), r.created[0]);
+            if (how) how(*c);
+            c->effects.push_back(makeEffect(p, "depth_map"));
+            RenderOptions o;
+            o.gpu = false;
+            return renderProgramFrame(p, seq(), at, o);
+        };
+        auto picture = [&](Id media, int at) {
+            for (Track& t : seq().videoTracks) t.clips.clear(), t.transitions.clear();
+            if (!edit::placeMedia(p, seq(), media, 0, 0, 30, {TrackKind::Video, 0}, {}, false).ok) return Image();
+            RenderOptions o;
+            o.gpu = false;
+            return renderProgramFrame(p, seq(), at, o);
+        };
+        const Image under = depthOf(left, 15), over = depthOf(right, 15);
+        QVERIFY(!under.empty() && !over.empty());
+        // The nested depth, against what it should be where `want` says (`want` < 0: not checked there): mean and worst
+        // over the pixels checked, a pixel in from the edges.
+        auto check = [&](const Image& got, const std::function<double(int, int)>& want, const char* what, int least) {
+            QCOMPARE(got.width, 96);
+            double mean = 0, worst = 0;
+            int n = 0;
+            for (int y = 2; y < 52; ++y)
+                for (int x = 2; x < 94; ++x) {
+                    const double w = want(x, y);
+                    if (w < 0) continue;
+                    const double d = std::fabs(double(got.at(x, y)[1]) - w);
+                    mean += d, worst = std::max(worst, d), ++n;
+                }
+            mean /= std::max(1, n);
+            qInfo("%s: %d pixels, %.4f on average, %.4f at worst", what, n, mean, worst);
+            QVERIFY2(n >= least, qPrintable(QString("%1: %2 pixels").arg(what).arg(n)));
+            QVERIFY2(mean < 0.01 && worst < 0.05, qPrintable(QString("%1: %2 on average, %3 at worst").arg(what).arg(mean).arg(worst)));
+        };
+        auto G = [](const Image& im, int x, int y) { return double(im.at(x, y)[1]); };
+        auto U = [](int x) { return (x + 0.5) / 96; };
+        auto V = [](int y) { return (y + 0.5) / 54; };
+
+        // Keyed: `right` over `left`, its darks keyed out (below half grey): where it is kept, its depth; where keyed
+        // out, `left`'s beneath (by its frame alone, it would be `right`'s everywhere).
+        for (Track& t : in().videoTracks) t.clips.clear(), t.transitions.clear();
+        QVERIFY(edit::placeMedia(p, in(), left, 0, 0, 30, {TrackKind::Video, 0}, {}, false).ok);
+        auto top = edit::placeMedia(p, in(), right, 0, 0, 30, {TrackKind::Video, 1}, {}, false);
+        QVERIFY(top.ok);
+        {
+            Effect key = makeEffect(p, "luma_key");
+            key.params["threshold"] = Param(0.5);
+            key.params["softness"] = Param(0.02);
+            edit::clipById(in(), top.created[0])->effects.push_back(key);
+        }
+        const Image keyed = depthOf(nestedMedia.id, 15);
+        check(keyed, [&](int x, int y) {
+            const double g = rightGrey(U(x), V(y));
+            return g > 0.56 ? G(over, x, y) : g < 0.44 ? G(under, x, y) : -1.0;
+        }, "keyed", 1500);
+        int beneath = 0;  // (and the keyed-out part is a real share of the frame)
+        for (int y = 2; y < 52; ++y)
+            for (int x = 2; x < 94; ++x) beneath += rightGrey(U(x), V(y)) < 0.44;
+        QVERIFY2(beneath > 1000, qPrintable(QString::number(beneath)));
+
+        // Lighten: `right` blended Lighten over `left`: its depth where it is the lighter, `left`'s where it is not.
+        edit::clipById(in(), top.created[0])->effects.clear();
+        edit::clipById(in(), top.created[0])->blendMode = "lighten";
+        const Image lighter = depthOf(nestedMedia.id, 15);
+        check(lighter, [&](int x, int y) {
+            const double r = rightGrey(U(x), V(y)), l = leftGrey(U(x), V(y));
+            return r > l + 0.04 ? G(over, x, y) : r < l - 0.04 ? G(under, x, y) : -1.0;
+        }, "lighten", 1500);
+
+        // A transition inside: `left` (frames 0 to 15) into `right` (15 to 30, from its own frame 5), over ten frames
+        // centred on the cut (10 to 20).
+        for (Track& t : in().videoTracks) t.clips.clear(), t.transitions.clear();
+        QVERIFY(edit::placeMedia(p, in(), left, 0, 0, 15, {TrackKind::Video, 0}, {}, false).ok);
+        auto b = edit::placeMedia(p, in(), right, 15, 5, 20, {TrackKind::Video, 0}, {}, false);
+        QVERIFY(b.ok);
+        QVERIFY(edit::addTransition(p, in(), b.created[0], edit::Edge::In, "cross_dissolve", 10).ok);
+        QCOMPARE(in().videoTracks[0].transitions.size(), size_t(1));
+        // A dissolve: at frame 13, 3.5 of its 10 frames in, the depths mixed 0.65 to 0.35.
+        const Image dissolved = depthOf(nestedMedia.id, 13);
+        check(dissolved, [&](int x, int y) { return 0.65 * G(under, x, y) + 0.35 * G(over, x, y); }, "dissolve", 4000);
+        // A wipe: half way, where the picture is `left`'s, its depth; where `right`'s, that.
+        Transition& tr = in().videoTracks[0].transitions[0];
+        tr.type = "wipe";
+        tr.params = makeEffect("wipe", p.newId());
+        tr.params.params["softness"] = Param(0.0);
+        const Image wiped = depthOf(nestedMedia.id, 15);
+        const Image wipedPicture = picture(nestedMedia.id, 15), leftPicture = picture(left, 15), rightPicture = picture(right, 15);
+        int leftSide = 0, rightSide = 0;
+        check(wiped, [&](int x, int y) {
+            const double w = G(wipedPicture, x, y), l = G(leftPicture, x, y), r = G(rightPicture, x, y);
+            if (std::fabs(l - r) < 0.05) return -1.0;
+            if (std::fabs(w - l) < 0.002) return ++leftSide, G(under, x, y);
+            if (std::fabs(w - r) < 0.002) return ++rightSide, G(over, x, y);
+            return -1.0;
+        }, "wipe", 3000);
+        QVERIFY2(leftSide > 1000 && rightSide > 1000, qPrintable(QString("%1 %2").arg(leftSide).arg(rightSide)));
+    }
+
     void followFocusOnABall() {
         if (!videoDepthAvailable() || !videoDepthModel().installed()) QSKIP("Set MONTAGE_VIDEO_DEPTH_MODEL to Video Depth Anything Small");
         qputenv("MONTAGE_DEPTH_CACHE", path("depth-cache").c_str());
