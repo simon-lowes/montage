@@ -28187,6 +28187,56 @@ print(path)
         QVERIFY(backClip && findGradeNode(backClip->grade, matte) && findGradeNode(backClip->grade, matte)->media == key.id);
     }
 
+    void consolidateKeepsCompositeGradeMattes() {
+        // Phase 26 #13 (nightly): a picture only a matte node reads, inside a grade node of a clip's compositing graph,
+        // is used too: collected with the project and copied whole, the matte reading it there. Before, only the
+        // clip's own grade (its versions, its tracks' versions) and colour groups' grades were looked in, so it was
+        // left out and the matte read nothing.
+        QTemporaryDir dir;
+        QImage img(32, 18, QImage::Format_RGB32);
+        img.fill(qRgb(200, 200, 200));
+        const QString file = dir.path() + "/inside.png";
+        QVERIFY(img.save(file));
+        Project p = makeDefaultProject();
+        MediaItem inside = probeOrFail(p, file.toStdString());
+        p.media.push_back(inside);
+        Sequence& s = *p.active();
+        s.width = 32, s.height = 18;
+        QVERIFY(edit::overwrite(p, s, {TrackKind::Video, 0}, makeGeneratorClip(p, "color", 20)).ok);
+        Clip& c = s.videoTracks[0].clips[0];
+        // The clip into a grade node whose graph is a corrector keyed by the matte, to the output.
+        CompositeNode in;
+        in.key = 1, in.id = p.newId(), in.kind = "input", in.source = "clip";
+        CompositeNode grade;
+        grade.key = 2, grade.id = p.newId(), grade.kind = "grade";
+        GradeNode corrector, matte;
+        corrector.key = 1, corrector.kind = "corrector";
+        matte.key = 2, matte.kind = "matte", matte.media = inside.id;
+        grade.grade.nodes = {corrector, matte};
+        grade.grade.links = {{0, 1, 0}, {2, 1, 1, true}, {1, 0, 0}};
+        c.composite.nodes = {in, grade};
+        c.composite.links = {{1, 2, 0}, {2, 0, 0}};
+        const Id clip = c.id;
+        const std::vector<Id> used = usedMedia(p, {s.id});
+        QVERIFY(std::find(used.begin(), used.end(), inside.id) != used.end());
+        ConsolidateOptions o;
+        o.folder = (dir.path() + "/collected").toStdString();
+        o.sequences = {s.id};
+        o.trim = true;
+        ConsolidateResult res;
+        std::string err;
+        QVERIFY2(consolidateProject(p, o, &res, {}, nullptr, &err), err.c_str());
+        Project back;
+        QVERIFY(loadProject(res.projectPath, back));
+        const MediaItem* kept = back.findMedia(inside.id);
+        QVERIFY(kept && QFile::exists(QString::fromStdString(kept->path)));
+        QVERIFY(QString::fromStdString(kept->path).contains("/collected/Media/"));
+        const Clip* backClip = edit::clipById(*back.active(), clip);
+        QVERIFY(backClip && backClip->composite.nodes.size() == 2);
+        const GradeNode* backMatte = findGradeNode(backClip->composite.nodes[1].grade, 2);
+        QVERIFY(backMatte && backMatte->kind == "matte" && backMatte->media == inside.id);
+    }
+
     void projectManager() {
         // A: four seconds of a changing ramp (ProRes, 96 x 54 at 25 fps); B: a sound nothing uses; C: a still.
         Project gen = makeDefaultProject();
