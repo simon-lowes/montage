@@ -46249,6 +46249,78 @@ private slots:
         QVERIFY(svg.size() < (size_t(260) << 20));
     }
 
+    void pdfRepeatedObjectStreamsAndStencilColours() {
+        // Nightly 20 Dec #7. One object stream defined 2,000 times over (the same "6 0 obj", each inflating to 8 MB): each
+        // definition was inflated and read through again (16 GB of work from 16 MB of file); now each stream is read
+        // once, the file in seconds. One 4000 x 4000 stencil drawn in 3,000 colours: it was made into a picture again
+        // for each colour (48 billion pixels set); now it is made once and drawn in each colour by its palette, the
+        // file in seconds, each colour's picture the stencil in that colour (the first and the last looked at).
+        auto flate = [](const std::string& text) { return qCompress(QByteArray::fromStdString(text), 9).mid(4).toStdString(); };
+        auto streamOf = [](const std::string& dict, const std::string& data) {
+            return "<< " + dict + " /Length " + std::to_string(data.size()) + " >>\nstream\n" + data + "\nendstream";
+        };
+        auto pdfOf = [](const std::vector<std::pair<int, std::string>>& objects) {
+            std::string pdf = "%PDF-1.7\n";
+            for (const auto& [n, text] : objects) pdf += std::to_string(n) + " 0 obj\n" + text + "\nendobj\n";
+            return pdf + "trailer\n<< /Root 1 0 R >>\n%%EOF\n";
+        };
+        auto pageWith = [&](const std::string& content, const std::string& resources) {
+            return std::vector<std::pair<int, std::string>>{
+                {1, "<< /Type /Catalog /Pages 2 0 R >>"},
+                {2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>"},
+                {3, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] /Contents 4 0 R /Resources << " + resources + " >> >>"},
+                {4, streamOf("", content)}};
+        };
+        std::string svg, err;
+        QElapsedTimer t;
+
+        std::string array = "[";
+        while (array.size() < (size_t(8) << 20)) array += "0 0 0 0 0 0 0 0 ";
+        array += "]";
+        const std::string head = "1000 0 ";
+        const std::string packed = flate(head + array);
+        auto objects = pageWith("0 0 1 rg 10 10 50 50 re f\n", "");
+        for (int i = 0; i < 2000; ++i)
+            objects.push_back({6, streamOf("/Type /ObjStm /N 1 /First " + std::to_string(head.size()) + " /Filter /FlateDecode", packed)});
+        writeBytes(path("repeated-objstm.pdf"), pdfOf(objects));
+        t.start();
+        QVERIFY2(pdfToSvg(path("repeated-objstm.pdf"), svg, &err), err.c_str());
+        QVERIFY2(t.elapsed() < 60000, qPrintable(QString::number(t.elapsed())));
+        QVERIFY(svg.find("#0000ff") != std::string::npos);
+
+        const int side = 4000, colours = 3000;
+        std::string draws;
+        auto rgOf = [](int i) { return std::to_string((i % 256) / 255.0) + " " + std::to_string((i / 256) / 255.0) + " 0.5 rg "; };
+        for (int i = 0; i < colours; ++i) draws += rgOf(i) + "q 10 0 0 10 " + std::to_string(i % 190) + " 0 cm /S Do Q\n";
+        auto stencil = pageWith(draws, "/XObject << /S 5 0 R >>");
+        const std::string bits = flate(std::string(size_t(side / 8) * size_t(side), '\xaa'));
+        stencil.push_back({5, streamOf("/Type /XObject /Subtype /Image /Width " + std::to_string(side) + " /Height " + std::to_string(side) +
+                                           " /ImageMask true /BitsPerComponent 1 /Filter /FlateDecode",
+                                       bits)});
+        writeBytes(path("stencil-colours.pdf"), pdfOf(stencil));
+        t.start();
+        QVERIFY2(pdfToSvg(path("stencil-colours.pdf"), svg, &err), err.c_str());
+        QVERIFY2(t.elapsed() < 60000, qPrintable(QString::number(t.elapsed())));
+        std::vector<std::string> uris;
+        const std::string mark = "xlink:href=\"data:image/png;base64,";
+        for (size_t at = svg.find(mark); at != std::string::npos; at = svg.find(mark, at + 1)) {
+            const size_t from = at + mark.size(), to = svg.find('"', from);
+            uris.push_back(svg.substr(from, to - from));
+        }
+        QCOMPARE(int(uris.size()), colours);
+        for (const int i : {0, colours - 1}) {
+            const QImage img = QImage::fromData(QByteArray::fromBase64(QByteArray::fromStdString(uris[size_t(i)]))).convertToFormat(QImage::Format_ARGB32);
+            QCOMPARE(img.size(), QSize(side, side));
+            // (bits 1 0 1 0 ...: the colour, then clear)
+            const QRgb on = img.pixel(0, side - 1), off = img.pixel(1, 0);
+            // (each component as the page gives it, in six decimals, at 255 a unit)
+            const int r = int(std::stod(std::to_string((i % 256) / 255.0)) * 255), g = int(std::stod(std::to_string((i / 256) / 255.0)) * 255);
+            QVERIFY2(qAlpha(on) == 255 && qRed(on) == r && qGreen(on) == g && qBlue(on) == int(0.5 * 255),
+                     qPrintable(QString("colour %1: %2").arg(i).arg(on, 8, 16)));
+            QCOMPARE(qAlpha(off), 0);
+        }
+    }
+
     void layeredVectorImport() {
         if (!vectorSupport()) QSKIP("Built without ThorVG");
         QVERIFY(QFontDatabase::addApplicationFont(QStringLiteral(MONTAGE_TEST_DATA_DIR "/fonts/Oswald-wght.ttf")) >= 0);

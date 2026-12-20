@@ -373,7 +373,16 @@ public:
             const PObj tr = lx.next();
             if (tr["Root"].is(PObj::Ref)) rootRef_ = tr["Root"];
         }
-        // Objects in object streams (an object defined in the file itself over one in a stream before it).
+        // Objects in object streams (an object defined in the file itself over one in a stream before it). Each stream
+        // once, whatever number of times the file defines it (the last definition, read where it stands last): a stream
+        // defined again and again would otherwise be inflated and read through again for each.
+        {
+            std::set<size_t> seen;
+            std::vector<size_t> once;
+            for (auto it = objStreams.rbegin(); it != objStreams.rend(); ++it)
+                if (seen.insert(*it).second) once.push_back(*it);
+            objStreams.assign(once.rbegin(), once.rend());
+        }
         for (size_t s : objStreams) {
             const PObj stm = objects_[int(s)];
             const std::string body = decoded(stm);
@@ -985,10 +994,13 @@ private:
     // An image XObject as a data URI (empty if it is not drawn).
     std::string imageUri(const PObj& x) {
         std::string filter;
-        const std::string bytes = doc_.decoded(x, &filter);
         const int w = int(doc_.resolve(x["Width"]).n), h = int(doc_.resolve(x["Height"]).n);
-        if (w <= 0 || h <= 0 || bytes.empty() || w > 30000 || h > 30000) return {};
+        if (w <= 0 || h <= 0 || w > 30000 || h > 30000) return {};
         if (int64_t(w) * h > kMaxImagePixels) return {};  // (an image is made in memory before it is written out)
+        // (its pixels counted before its data is inflated or a picture made of it: a page makes so many and no more)
+        if (!afford(int64_t(w) * h)) return {};
+        const std::string bytes = doc_.decoded(x, &filter);
+        if (bytes.empty()) return {};
         const PObj smask = doc_.resolve(x["SMask"]);
         QImage img;
         std::string uri;
@@ -1043,7 +1055,8 @@ private:
                     }
             } else return {};
         } else return {};  // (a filter not read here)
-        if (!img.isNull() && smask.is(PObj::Dict)) {
+        if (!img.isNull() && smask.is(PObj::Dict) && afford(int64_t(std::clamp(doc_.resolve(smask["Width"]).n, 0.0, 30000.0)) *
+                                                             int64_t(std::clamp(doc_.resolve(smask["Height"]).n, 0.0, 30000.0)))) {
             std::string mf;
             const std::string alpha = doc_.decoded(smask, &mf);
             const int mw = int(doc_.resolve(smask["Width"]).n), mh = int(doc_.resolve(smask["Height"]).n);
@@ -1073,15 +1086,80 @@ private:
     // An image drawn: each image (a stencil's in each colour) made into a URI once however often it is drawn, and no more
     // than kMaxImageUriBytes of them on a page (an image drawn thousands of times would otherwise be written out each
     // time: gigabytes of SVG from one megabyte of picture).
+    // Each is made only while the page can still take it (its URI checked against what is left before it is kept, and
+    // nothing made once the page holds all it may), and the pixels the page's images are made from are counted before
+    // each is made: kMaxPagePixels in all. A stencil (one colour through a mask of bits) is made into a picture once,
+    // a palette of two colours, and drawn in another colour by changing its palette's second colour in the PNG's bytes,
+    // not by making the picture again (one large stencil in 10,000 colours made it 10,000 times).
     std::map<std::pair<const void*, std::string>, std::string> imageUris_;
     size_t imageUriBytes_ = 0;
     static constexpr size_t kMaxImageUriBytes = size_t(256) << 20;
+    int64_t pixelsMade_ = 0;
+    static constexpr int64_t kMaxPagePixels = int64_t(1) << 30;
+    bool afford(int64_t pixels) {
+        if (pixels > kMaxPagePixels - pixelsMade_) return false;
+        pixelsMade_ += pixels;
+        return true;
+    }
+    std::map<const void*, QByteArray> stencilPngs_;  // (each stencil's PNG, in the colour it was first drawn in)
+    // A stencil's PNG: bit 1 the colour, 0 clear (as the picture made pixel by pixel had it), 1 bit a pixel.
+    QByteArray stencilPng(const PObj& x, const Color& c) {
+        const int w = int(doc_.resolve(x["Width"]).n), h = int(doc_.resolve(x["Height"]).n);
+        if (w <= 0 || h <= 0 || w > 30000 || h > 30000 || int64_t(w) * h > kMaxImagePixels || !afford(int64_t(w) * h)) return {};
+        std::string filter;
+        const std::string bytes = doc_.decoded(x, &filter);
+        const size_t row = size_t((w + 7) / 8);
+        if (!filter.empty() || bytes.size() < row * size_t(h)) return {};  // (a filter not read here; or without its bytes)
+        QImage img(w, h, QImage::Format_Mono);
+        if (img.isNull()) return {};
+        img.setColorTable({qRgba(0, 0, 0, 0), qRgba(int(c.r * 255), int(c.g * 255), int(c.b * 255), 255)});
+        for (int y = 0; y < h; ++y) std::memcpy(img.scanLine(y), bytes.data() + size_t(y) * row, row);
+        QByteArray png;
+        QBuffer buf(&png);
+        buf.open(QIODevice::WriteOnly);
+        img.save(&buf, "PNG");
+        return png;
+    }
+    // The PNG's palette's second colour made `c` (its chunk's CRC with it); false if it has no such palette.
+    static bool recolour(QByteArray& png, const Color& c) {
+        for (qsizetype at = 8; at + 12 <= png.size();) {
+            const uint32_t len = uint32_t(uint8_t(png[at])) << 24 | uint32_t(uint8_t(png[at + 1])) << 16 | uint32_t(uint8_t(png[at + 2])) << 8 |
+                                 uint8_t(png[at + 3]);
+            if (len > uint32_t(png.size() - at - 12)) return false;
+            if (png.mid(at + 4, 4) == "PLTE") {
+                if (len < 6) return false;
+                png[at + 8 + 3] = char(int(c.r * 255)), png[at + 8 + 4] = char(int(c.g * 255)), png[at + 8 + 5] = char(int(c.b * 255));
+                const uint32_t crc = montage::crc32(png.constData() + at + 4, size_t(len) + 4);
+                for (int k = 0; k < 4; ++k) png[at + 8 + qsizetype(len) + k] = char((crc >> (24 - 8 * k)) & 0xff);
+                return true;
+            }
+            at += 12 + qsizetype(len);
+        }
+        return false;
+    }
+    std::string stencilUri(const PObj& x) {
+        const Color c = gs_.fill;
+        auto it = stencilPngs_.find(x.stream.get());
+        if (it == stencilPngs_.end()) {
+            it = stencilPngs_.emplace(x.stream.get(), stencilPng(x, c)).first;
+            return it->second.isEmpty() ? std::string() : "data:image/png;base64," + it->second.toBase64().toStdString();
+        }
+        QByteArray png = it->second;
+        if (png.isEmpty() || !recolour(png, c)) return {};
+        return "data:image/png;base64," + png.toBase64().toStdString();
+    }
     void image(const PObj& x) {
         if (!x.stream) return;  // (an image is a stream)
         const bool stencil = doc_.resolve(x["ImageMask"]).n != 0;
         const std::pair<const void*, std::string> key{x.stream.get(), stencil ? hexColor(gs_.fill) : std::string()};
         auto it = imageUris_.find(key);
-        if (it == imageUris_.end()) it = imageUris_.emplace(key, imageUri(x)).first;
+        if (it == imageUris_.end()) {
+            std::string made;
+            if (imageUriBytes_ < kMaxImageUriBytes)
+                made = stencil && !doc_.resolve(x["SMask"]).is(PObj::Dict) ? stencilUri(x) : imageUri(x);
+            if (made.size() > kMaxImageUriBytes - imageUriBytes_) made.clear();  // (never drawn now: not kept)
+            it = imageUris_.emplace(key, std::move(made)).first;
+        }
         const std::string& uri = it->second;
         if (uri.empty() || uri.size() > kMaxImageUriBytes - imageUriBytes_) return;
         imageUriBytes_ += uri.size();
