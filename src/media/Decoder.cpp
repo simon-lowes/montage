@@ -3504,9 +3504,13 @@ AudioBufferPtr decodeAmbisonic(const std::string& path, int sampleRate, std::str
     av_channel_layout_uninit(&layout);
     const bool fuma = normalisation == "fuma", n3d = normalisation == "n3d";
     const int nch = ambisonicChannels(std::clamp(std::min(maxOrder, ambisonicOrderForChannels(n)), 1, fuma ? 3 : kMaxAmbisonicOrder));
-    std::vector<int> map;
-    // (a box with head-locked stereo maps only the field's channels: the pair after them is not part of it)
-    if (fuma || readSpatialAudioBox(uninterpretedPath(path), &map) <= 0 || int(map.size()) > n || int(map.size()) < nch) map.clear();
+    std::vector<int> map, locked;
+    // (a box with head-locked stereo maps only the field's channels: the pair after them is not part of it, and is
+    // given after the field's channels)
+    if (fuma || readSpatialAudioBox(uninterpretedPath(path), &map, nullptr, nullptr, &locked) <= 0 || int(map.size()) > n ||
+        int(map.size()) < nch)
+        map.clear(), locked.clear();
+    if (locked.size() != 2 || locked[0] < 0 || locked[0] >= n || locked[1] < 0 || locked[1] >= n) locked.clear();
     // Each ACN component's channel and gain: Furse-Malham's channels (W X Y Z R S T U V K L M N O P Q, each harmonic
     // scaled to a peak of one, W 3 dB below that) put in ACN order and scaled to SN3D (W by √2, each other harmonic by
     // its SN3D peak); N3D's scaled by 1 / √(2l + 1) for order l.
@@ -3521,13 +3525,16 @@ AudioBufferPtr decodeAmbisonic(const std::string& path, int sampleRate, std::str
         if (fuma) gain[size_t(k)] = float(fumaGain[k]);
         if (n3d) gain[size_t(k)] = float(1 / std::sqrt(2 * std::floor(std::sqrt(double(k)) + 1e-9) + 1));
     }
+    // (the head-locked pair as it is, after the field)
+    for (int ch : locked) channel.push_back(ch), gain.push_back(1.0f);
+    const int out = int(channel.size());
     auto buf = std::make_shared<AudioBuffer>();
     buf->sampleRate = sampleRate;
-    buf->channels = nch;
+    buf->channels = out;
     const size_t frames = raw.size() / size_t(n);
-    buf->samples.resize(frames * size_t(nch));
+    buf->samples.resize(frames * size_t(out));
     for (size_t i = 0; i < frames; ++i)
-        for (int k = 0; k < nch; ++k) buf->samples[i * size_t(nch) + size_t(k)] = raw[i * size_t(n) + size_t(channel[size_t(k)])] * gain[size_t(k)];
+        for (int k = 0; k < out; ++k) buf->samples[i * size_t(out) + size_t(k)] = raw[i * size_t(n) + size_t(channel[size_t(k)])] * gain[size_t(k)];
     return buf;
 }
 

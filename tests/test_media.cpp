@@ -14493,50 +14493,54 @@ private slots:
     // Nightly 13 Dec #11: a first-order field with head-locked stereo after it (six channels, the SA3D box's top bit
     // set, as 360 video uploads carry it). Before, the box was refused (its flag and its two channels more), so the
     // file was no sound field; now it is read as its field, the pair named apart, and the field decodes from the first
-    // four channels.
+    // four channels. Phase 26 #13 (nightly): the pair is decoded after the field and played as it is, whichever way the
+    // field is turned: in the stereo picture of the field (binaural or stereo) and on a speaker layout's front left and
+    // right. Before, it was not heard at all.
     void spatialAudioHeadLockedStereo() {
         const int rate = 48000, frames = 24000, nch = 6;
-        const float level[nch] = {0.4f, 0.2f, 0.1f, 0.05f, 0.3f, 0.3f};
-        const std::string wav = path("locked-field.wav"), mov = path("locked-field.mov");
-        {
-            std::string data;
-            for (int i = 0; i < frames; ++i)
-                for (int c = 0; c < nch; ++c) {
-                    const int16_t q = int16_t(std::lround(level[c] * std::sin(2 * M_PI * 500 * i / double(rate)) * 32767));
-                    data.append(reinterpret_cast<const char*>(&q), 2);
-                }
-            auto u32 = [](uint32_t v) { return std::string(reinterpret_cast<const char*>(&v), 4); };
-            auto u16 = [](uint16_t v) { return std::string(reinterpret_cast<const char*>(&v), 2); };
-            const std::string fmt = u16(1) + u16(nch) + u32(rate) + u32(rate * 2 * nch) + u16(2 * nch) + u16(16);
-            const std::string chunks = "fmt " + u32(16) + fmt + "data" + u32(uint32_t(data.size())) + data;
-            QFile f(QString::fromStdString(wav));
-            QVERIFY(f.open(QIODevice::WriteOnly));
-            f.write(QByteArray::fromStdString("RIFF" + u32(uint32_t(4 + chunks.size())) + "WAVE" + chunks));
-        }
-        {
-            // (the same samples in a QuickTime movie, as they are)
+        // Six channels of a 500 Hz tone, channel c at level(c), in a QuickTime movie (the samples as they are).
+        auto movie = [&](const std::string& name, const std::function<float(int)>& level) {
+            const std::string wav = path((name + ".wav").c_str()), mov = path((name + ".mov").c_str());
+            {
+                std::string data;
+                for (int i = 0; i < frames; ++i)
+                    for (int c = 0; c < nch; ++c) {
+                        const int16_t q = int16_t(std::lround(level(c) * std::sin(2 * M_PI * 500 * i / double(rate)) * 32767));
+                        data.append(reinterpret_cast<const char*>(&q), 2);
+                    }
+                auto u32 = [](uint32_t v) { return std::string(reinterpret_cast<const char*>(&v), 4); };
+                auto u16 = [](uint16_t v) { return std::string(reinterpret_cast<const char*>(&v), 2); };
+                const std::string fmt = u16(1) + u16(nch) + u32(rate) + u32(rate * 2 * nch) + u16(2 * nch) + u16(16);
+                const std::string chunks = "fmt " + u32(16) + fmt + "data" + u32(uint32_t(data.size())) + data;
+                QFile f(QString::fromStdString(wav));
+                if (!f.open(QIODevice::WriteOnly)) return std::string();
+                f.write(QByteArray::fromStdString("RIFF" + u32(uint32_t(4 + chunks.size())) + "WAVE" + chunks));
+            }
             AVFormatContext* in = nullptr;
-            QVERIFY(avformat_open_input(&in, wav.c_str(), nullptr, nullptr) == 0);
-            QVERIFY(avformat_find_stream_info(in, nullptr) >= 0);
+            if (avformat_open_input(&in, wav.c_str(), nullptr, nullptr) != 0) return std::string();
+            avformat_find_stream_info(in, nullptr);
             AVFormatContext* outc = nullptr;
-            QVERIFY(avformat_alloc_output_context2(&outc, nullptr, "mov", mov.c_str()) >= 0);
+            avformat_alloc_output_context2(&outc, nullptr, "mov", mov.c_str());
             AVStream* os = avformat_new_stream(outc, nullptr);
             avcodec_parameters_copy(os->codecpar, in->streams[0]->codecpar);
             os->codecpar->codec_tag = 0;
             os->time_base = in->streams[0]->time_base;
-            QVERIFY(avio_open(&outc->pb, mov.c_str(), AVIO_FLAG_WRITE) >= 0);
-            QVERIFY(avformat_write_header(outc, nullptr) >= 0);
+            bool ok = avio_open(&outc->pb, mov.c_str(), AVIO_FLAG_WRITE) >= 0 && avformat_write_header(outc, nullptr) >= 0;
             AVPacket* pkt = av_packet_alloc();
-            while (av_read_frame(in, pkt) >= 0) {
+            while (ok && av_read_frame(in, pkt) >= 0) {
                 av_packet_rescale_ts(pkt, in->streams[0]->time_base, outc->streams[0]->time_base);
                 av_interleaved_write_frame(outc, pkt);
             }
             av_packet_free(&pkt);
-            av_write_trailer(outc);
+            if (ok) av_write_trailer(outc);
             avio_closep(&outc->pb);
             avformat_free_context(outc);
             avformat_close_input(&in);
-        }
+            return ok ? mov : std::string();
+        };
+        const float level[nch] = {0.4f, 0.2f, 0.1f, 0.05f, 0.3f, 0.3f};
+        const std::string mov = movie("locked-field", [&](int c) { return level[c]; });
+        QVERIFY(!mov.empty());
         std::string err;
         QVERIFY(writeSpatialAudioBox(mov, 1, &err));  // (six channels are no first-order field: nothing added)
         bool present = true;
@@ -14552,14 +14556,56 @@ private slots:
         QVERIFY(probeMedia(mov, probed));
         QCOMPARE(probed.channels, 6);
         QCOMPARE(probed.ambisonic, 1);
+        // The field's four channels, then the pair.
         AudioBufferPtr b = decodeAmbisonic(mov, rate, &err);
-        QVERIFY2(b && b->channels == 4, err.c_str());
-        for (int c = 0; c < 4; ++c) {
+        QVERIFY2(b && b->channels == 6, err.c_str());
+        for (int c = 0; c < 6; ++c) {
             double e = 0;
-            for (int64_t i = 4000; i < 20000; ++i) e += double(b->samples[size_t(i) * 4 + size_t(c)]) * b->samples[size_t(i) * 4 + size_t(c)];
+            for (int64_t i = 4000; i < 20000; ++i) e += double(b->samples[size_t(i) * 6 + size_t(c)]) * b->samples[size_t(i) * 6 + size_t(c)];
             const double rms = std::sqrt(e / 16000), want = level[c] / std::sqrt(2.0);
             QVERIFY2(std::fabs(rms - want) < 0.02 * want + 2e-3, qPrintable(QString("channel %1: %2 for %3").arg(c).arg(rms).arg(want)));
         }
+
+        // A silent field and the pair's left channel only: heard on the left whichever way the field is turned, and
+        // only on the left, binaurally, as stereo, and on 5.1's left speaker.
+        const std::string leftOnly = movie("locked-left", [](int c) { return c == 4 ? 0.3f : 0.0f; });
+        QVERIFY(!leftOnly.empty());
+        QVERIFY2(writeSpatialAudioBox(leftOnly, 1, &err, true), err.c_str());
+        Project p = makeDefaultProject();
+        Sequence& s = *p.active();
+        s.fps = Rational{25, 1};
+        MediaItem m = probeOrFail(p, leftOnly);
+        QCOMPARE(m.ambisonic, 1);
+        p.media.push_back(m);
+        QVERIFY(edit::placeMedia(p, s, m.id, 0, 0, 12, {TrackKind::Video, 0}, {TrackKind::Audio, 0}, false).ok);
+        Clip& ac = s.audioTracks[0].clips.at(0);
+        ac.effects.push_back(makeEffect(p, "ambisonics"));
+        auto rmsOf = [](const std::vector<float>& v, int channels, int ch) {
+            double e = 0;
+            const size_t n = v.size() / size_t(channels);
+            for (size_t i = n / 4; i < n * 3 / 4; ++i) e += double(v[i * size_t(channels) + size_t(ch)]) * v[i * size_t(channels) + size_t(ch)];
+            return std::sqrt(e / double(n / 2));
+        };
+        const double want = 0.3 / std::sqrt(2.0);
+        for (const double decode : {0.0, 1.0})
+            for (const double yaw : {0.0, 90.0, 180.0}) {
+                ac.effects.back().params["decode"] = decode;
+                ac.effects.back().params["yaw"] = yaw;
+                AudioMixer mixer;
+                std::vector<float> out(size_t(14400) * 2, 0.0f);
+                mixer.mix(p, s, 2400, 14400, out.data());
+                const double l = rmsOf(out, 2, 0), r = rmsOf(out, 2, 1);
+                QVERIFY2(std::fabs(l - want) < 0.05 * want && r < 0.01 * want,
+                         qPrintable(QString("decode %1 yaw %2: L %3 R %4 for %5").arg(decode).arg(yaw).arg(l).arg(r).arg(want)));
+            }
+        s.audioLayout = "5.1";
+        ac.effects.back().params["yaw"] = 90.0;
+        AudioMixer mixer;
+        std::vector<float> six(size_t(14400) * 6, 0.0f);
+        mixer.mixLayout(p, s, 2400, 14400, six.data());
+        QVERIFY2(std::fabs(rmsOf(six, 6, 0) - want) < 0.05 * want, qPrintable(QString("L %1 for %2").arg(rmsOf(six, 6, 0)).arg(want)));
+        for (int ch = 1; ch < 6; ++ch)
+            QVERIFY2(rmsOf(six, 6, ch) < 0.01 * want, qPrintable(QString("speaker %1: %2").arg(ch).arg(rmsOf(six, 6, ch))));
     }
 
     void ambisonicAudio() {

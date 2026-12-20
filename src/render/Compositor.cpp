@@ -5977,6 +5977,11 @@ bool AudioMixer::mixTrackClips(const Project& p, const Sequence& seq, const Trac
                 n = fb->frames();
                 stride = size_t(fb->channels);
             }
+            // Head-locked stereo after the field (media/Decoder.h decodeAmbisonic): played as it is, neither turned nor
+            // heard round the head; added to the clip's stereo picture of the field, or to the front left and right
+            // speakers. (An ambisonic mix has no place for sound that does not turn with the listener: it is not kept.)
+            const bool pair = !nested && stride == size_t(nch) + 2;
+            std::vector<float> locked(pair ? size_t(frames) * 2 : 0, 0.0f);
             const Effect* amb = nullptr;
             for (const Effect& e : c.effects)
                 if (e.enabled && e.type == "ambisonics") amb = &e;
@@ -6006,6 +6011,9 @@ bool AudioMixer::mixTrackClips(const Project& p, const Sequence& seq, const Trac
                         const int64_t j = s - cs;
                         if (j < 0 || j >= stretched->frames()) continue;
                         for (int k = 0; k < nch; ++k) d[k] = stretched->samples[size_t(j) * stride + size_t(k)];
+                        if (pair)
+                            for (int k = 0; k < 2; ++k)
+                                locked[size_t(s - base) * 2 + size_t(k)] = stretched->samples[size_t(j) * stride + size_t(nch + k)];
                     } else {
                         const double rel = pos - double(origin);
                         if (rel < 0 || rel > double(n - 1)) continue;  // (the last sample itself included)
@@ -6013,6 +6021,8 @@ bool AudioMixer::mixTrackClips(const Project& p, const Sequence& seq, const Trac
                         const float f = float(rel - double(i));
                         const float *x0 = src + i * stride, *x1 = int64_t(i) + 1 < n ? x0 + stride : x0;
                         for (int k = 0; k < nch; ++k) d[k] = x0[k] + (x1[k] - x0[k]) * f;
+                        if (pair)
+                            for (int k = nch; k < nch + 2; ++k) locked[size_t(s - base) * 2 + size_t(k - nch)] = x0[k] + (x1[k] - x0[k]) * f;
                     }
                     ambisonicRotate(rot, d);
                     if (!bleeps.empty()) {
@@ -6021,6 +6031,7 @@ bool AudioMixer::mixTrackClips(const Project& p, const Sequence& seq, const Trac
                         if (const float g = bleepAt(pos, tone); g > 0) {
                             for (int k = 0; k < nch; ++k) d[k] *= 1 - g;
                             d[0] += tone * g;
+                            if (pair) locked[size_t(s - base) * 2] *= 1 - g, locked[size_t(s - base) * 2 + 1] *= 1 - g;
                         }
                     }
                 }
@@ -6047,6 +6058,9 @@ bool AudioMixer::mixTrackClips(const Project& p, const Sequence& seq, const Trac
                             d[sp] = v;
                         }
                     }
+                if (pair && w >= 2)  // (L and R are every layout's first two speakers)
+                    for (int i = 0; i < frames; ++i)
+                        field[size_t(i) * w] += locked[size_t(i) * 2], field[size_t(i) * w + 1] += locked[size_t(i) * 2 + 1];
             } else {
                 if (!amb || amb->p("decode", 0, 0) < 0.5) {
                     binauralFor(binaural_[c.id], order, sr).process(turned.data(), frames, clipBuf.data());
@@ -6054,6 +6068,8 @@ bool AudioMixer::mixTrackClips(const Project& p, const Sequence& seq, const Trac
                     for (int i = 0; i < frames; ++i)
                         foaDecodeStereo(&turned[size_t(i) * size_t(nch)], clipBuf[size_t(i) * 2], clipBuf[size_t(i) * 2 + 1]);
                 }
+                if (pair)
+                    for (int i = 0; i < frames; ++i) clipBuf[size_t(i) * 2] += locked[size_t(i) * 2], clipBuf[size_t(i) * 2 + 1] += locked[size_t(i) * 2 + 1];
                 field.clear();
             }
         } else if (nested) {
