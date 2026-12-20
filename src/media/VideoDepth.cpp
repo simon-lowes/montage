@@ -32,6 +32,7 @@
 #include "ImageSequence.h"
 #include "SuperScale.h"
 #include "core/Zip.h"
+#include "core/Folders.h"
 #include "render/GpuCompositor.h"
 #include "render/VideoDepthGpu.h"
 
@@ -682,7 +683,7 @@ bool estimateVideoDepth(int count, const std::function<bool(int, Image&)>& frame
 
 std::string videoDepthCacheDirectory() {
     if (const QString chosen = prefs::text(QStringLiteral("media/depthCache")); !chosen.isEmpty()) return chosen.toStdString();
-    return (QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + "/depth").toStdString();
+    return (cacheFolder() + "/depth").toStdString();
 }
 
 namespace {

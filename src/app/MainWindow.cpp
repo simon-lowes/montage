@@ -117,6 +117,7 @@ extern "C" {
 #include "audio/SpeechCleanup.h"
 #include "audio/TapeRepair.h"
 #include "core/Surround.h"
+#include "core/Folders.h"
 #include "core/ColorGroups.h"
 #include "core/GradeVersions.h"
 #include "core/GradeGraph.h"
@@ -3995,8 +3996,9 @@ void MainWindow::newProject() {
 void MainWindow::openDialog() {
     if (!maybeSave()) return;
     QSettings s = appSettings();
-    QString path = QFileDialog::getOpenFileName(this, tr("Open Project"), s.value("lastProjectDir").toString(),
-                                                tr("Montage projects (*.montage);;All files (*)"));
+    QString folder = s.value("lastProjectDir").toString();
+    if (folder.isEmpty() && QFileInfo(projectsFolder()).isDir()) folder = projectsFolder();  // (none opened or saved yet)
+    QString path = QFileDialog::getOpenFileName(this, tr("Open Project"), folder, tr("Montage projects (*.montage);;All files (*)"));
     if (!path.isEmpty()) openProject(path);
 }
 
@@ -4088,8 +4090,12 @@ bool MainWindow::save() {
 
 bool MainWindow::saveAs() {
     QSettings s = appSettings();
-    QString path = QFileDialog::getSaveFileName(this, tr("Save Project"), s.value("lastProjectDir").toString() + "/Untitled.montage",
-                                                tr("Montage projects (*.montage)"));
+    QString folder = s.value("lastProjectDir").toString();
+    if (folder.isEmpty()) {  // (the first project saved: the projects folder, made for it)
+        folder = projectsFolder();
+        QDir().mkpath(folder);
+    }
+    QString path = QFileDialog::getSaveFileName(this, tr("Save Project"), folder + "/Untitled.montage", tr("Montage projects (*.montage)"));
     if (path.isEmpty()) return false;
     if (!path.endsWith(".montage")) path += ".montage";
     QString err;

@@ -66,6 +66,7 @@
 #include "MediaBinModel.h"
 #include "StoryboardView.h"
 #include "core/Storyboard.h"
+#include "core/Folders.h"
 #include "ModelPacks.h"
 #include "ShotSearchPanel.h"
 #include "SmartBinDialog.h"
@@ -1913,7 +1914,7 @@ int MediaBinWidget::attachProxiesFrom(const std::vector<Id>& ids, const QString&
 
 void MediaBinWidget::createProxies(const std::vector<Id>& ids, const ProxyOptions& options) {
     const bool beside = appSettings().value(QStringLiteral("proxy/where"), "cache").toString() == QLatin1String("beside");
-    const QString cache = QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + "/proxies";
+    const QString cache = cacheFolder() + "/proxies";
     struct Job {
         Id id;
         std::string src, dst;

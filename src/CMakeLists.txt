@@ -86,6 +86,7 @@ add_library(montage_engine STATIC
   core/GraphicsTemplate.h core/GraphicsTemplate.cpp
   core/MidiMaps.h core/MidiMaps.cpp
   core/Preferences.h core/Preferences.cpp
+  core/Folders.h core/Folders.cpp
   core/ProposedEdit.h core/ProposedEdit.cpp
   core/Recipe.h core/Recipe.cpp
   core/IdeaGenerator.h core/IdeaGenerator.cpp
