@@ -59,6 +59,35 @@ bool samePath(const QString& a, const QString& b) {
     return QDir::cleanPath(fa.absoluteFilePath()) == QDir::cleanPath(fb.absoluteFilePath());
 }
 
+// The "-N" a version written in the same second as another has after the time in its name ("<project> 2026-12-01
+// 10-05-00-2.montage"), 0 for none.
+int sameSecondNumber(const QFileInfo& fi) {
+    static const QRegularExpression suffix(QStringLiteral(" \\d{4}-\\d{2}-\\d{2} \\d{2}-\\d{2}-\\d{2}-(\\d{1,9})$"));
+    const QRegularExpressionMatch m = suffix.match(fi.completeBaseName());
+    return m.hasMatch() ? m.captured(1).toInt() : 0;
+}
+
+// When a version was kept: as its index says, else (an auto-save from before the index) the time in its name, else
+// the file's own.
+QDateTime versionTime(const QFileInfo& fi, const QJsonObject* entry) {
+    QDateTime t;
+    if (entry) t = QDateTime::fromString(entry->value("time").toString(), Qt::ISODateWithMs);
+    if (!t.isValid()) {
+        QString base = fi.completeBaseName();
+        if (const int n = sameSecondNumber(fi)) base.chop(QString::number(n).size() + 1);
+        t = QDateTime::fromString(base.right(19), QStringLiteral("yyyy-MM-dd HH-mm-ss"));
+    }
+    return t.isValid() ? t : fi.lastModified();
+}
+
+// Newest first: by time, then (two kept in the same second) the higher "-N" as the later.
+bool newerVersion(const QDateTime& ta, const QFileInfo& a, const QDateTime& tb, const QFileInfo& b) {
+    if (ta != tb) return ta > tb;
+    const int na = sameSecondNumber(a), nb = sameSecondNumber(b);
+    if (na != nb) return na > nb;
+    return a.absoluteFilePath() > b.absoluteFilePath();
+}
+
 QString projectNameFor(const EditorState* state) {
     if (!state->filePath().isEmpty()) return QFileInfo(state->filePath()).completeBaseName();
     const std::string& name = state->project().name;
@@ -237,29 +266,42 @@ QList<RecoveryManager::Version> RecoveryManager::versions(const QString& project
             v.file = fi.absoluteFilePath();
             v.kind = QStringLiteral("auto");
             const auto it = index.find(fi.fileName());
-            if (it != index.end()) {
-                v.kind = it->second.value("kind").toString(v.kind);
-                v.name = it->second.value("name").toString();
-                v.time = QDateTime::fromString(it->second.value("time").toString(), Qt::ISODateWithMs);
-                v.projectPath = it->second.value("project").toString();
+            const QJsonObject* entry = it != index.end() ? &it->second : nullptr;
+            if (entry) {
+                v.kind = entry->value("kind").toString(v.kind);
+                v.name = entry->value("name").toString();
+                v.projectPath = entry->value("project").toString();
             }
-            if (!v.time.isValid()) {
-                // An auto-save from before the index: its time is in its name ("<project> 2026-12-01 10-05-00.montage").
-                const QString stamp = fi.completeBaseName().right(19);
-                v.time = QDateTime::fromString(stamp, QStringLiteral("yyyy-MM-dd HH-mm-ss"));
-                if (!v.time.isValid()) v.time = fi.lastModified();
-            }
-            // Another project file of the same name keeps its versions in the same recovery folder: not this one's.
-            if (!own && !projectPath.isEmpty() && !v.projectPath.isEmpty() && !samePath(projectPath, v.projectPath)) continue;
+            v.time = versionTime(fi, entry);
+            // Other projects of the same name keep their versions in the same recovery folder (another project file,
+            // or another untitled project): not this one's.
+            if (!own && !ownsVersion(entry, projectPath)) continue;
             out.push_back(v);
         }
     };
     if (!projectPath.isEmpty()) readDir(besideDir(projectPath), true);
     readDir(snapshotDir(projectName), false);
-    std::sort(out.begin(), out.end(), [](const Version& a, const Version& b) {
-        return a.time != b.time ? a.time > b.time : a.file > b.file;
-    });
+    std::sort(out.begin(), out.end(), [](const Version& a, const Version& b) { return newerVersion(a.time, QFileInfo(a.file), b.time, QFileInfo(b.file)); });
     return out;
+}
+
+QString RecoveryManager::untitledKey() const {
+    // (one for each project opened or made: kept while it stays open, saved or not)
+    if (untitledKey_.isEmpty() || untitledGeneration_ != state_->projectGeneration()) {
+        untitledKey_ = QUuid::createUuid().toString(QUuid::WithoutBraces);
+        untitledGeneration_ = state_->projectGeneration();
+    }
+    return untitledKey_;
+}
+
+bool RecoveryManager::ownsVersion(const QJsonObject* entry, const QString& projectPath) const {
+    // An auto-save from before the index names no project: a saved project's of that name, as it always was.
+    if (!entry) return !projectPath.isEmpty();
+    // A project file's: that file's only. One kept while a project was untitled: that project's only, while it is open.
+    const QString path = entry->value("project").toString();
+    if (!path.isEmpty()) return samePath(projectPath, path);
+    const QString key = entry->value("untitled").toString();
+    return !key.isEmpty() && key == untitledKey();
 }
 
 QString RecoveryManager::besideDir(const QString& projectPath) {
@@ -320,13 +362,16 @@ QString RecoveryManager::writeVersion(const QString& kind, const QString& name, 
             continue;
         }
         std::map<QString, QJsonObject> index = readIndex(dir);
-        index[QFileInfo(file).fileName()] = QJsonObject{{"file", QFileInfo(file).fileName()},
-                                                        {"kind", kind},
-                                                        {"name", name},
-                                                        {"time", now.toString(Qt::ISODateWithMs)},
-                                                        {"project", projectPath}};
+        QJsonObject entry{{"file", QFileInfo(file).fileName()},
+                          {"kind", kind},
+                          {"name", name},
+                          {"time", now.toString(Qt::ISODateWithMs)},
+                          {"project", projectPath}};
+        // (an untitled project's, told apart from other untitled projects' of the same name)
+        if (projectPath.isEmpty()) entry["untitled"] = untitledKey();
+        index[QFileInfo(file).fileName()] = entry;
         writeIndex(dir, index);
-        prune(dir);
+        prune(dir, beside && dir == dirs.first());
         if (beside) {
             // Kept beside it (the reason forgotten), or here in its place (the reason kept, for the history to say).
             fallbackPath_ = dir == dirs.first() ? QString() : projectPath;
@@ -338,17 +383,30 @@ QString RecoveryManager::writeVersion(const QString& kind, const QString& name, 
     return {};
 }
 
-void RecoveryManager::prune(const QString& dir) {
-    // The newest N of each kind the app makes by itself; named versions are kept until the editor removes them.
+void RecoveryManager::prune(const QString& dir, bool own) {
+    // The newest N of each kind the app makes by itself, of the open project's own versions; named versions are kept
+    // until the editor removes them. In the recovery folder, other projects of the same name keep theirs: another
+    // project file's are pruned when it keeps one, and those of untitled projects no longer open (no project's to list)
+    // the newest N of each kind of them all.
     const std::map<QString, QJsonObject> index = readIndex(dir);
-    std::map<QString, QList<QFileInfo>> byKind;
-    for (const QFileInfo& fi : QDir(dir).entryInfoList({"*.montage"}, QDir::Files, QDir::Name | QDir::Reversed)) {
+    const QString projectPath = state_->filePath();
+    struct Kept {
+        QFileInfo fi;
+        QDateTime time;
+    };
+    std::map<std::pair<bool, QString>, std::vector<Kept>> groups;  // (the open project's, kind)
+    for (const QFileInfo& fi : QDir(dir).entryInfoList({"*.montage"}, QDir::Files)) {
         const auto it = index.find(fi.fileName());
-        byKind[it == index.end() ? QStringLiteral("auto") : it->second.value("kind").toString()].push_back(fi);
+        const QJsonObject* entry = it != index.end() ? &it->second : nullptr;
+        const QString kind = entry ? entry->value("kind").toString(QStringLiteral("auto")) : QStringLiteral("auto");
+        const bool ours = own || ownsVersion(entry, projectPath);
+        if (!ours && entry && !entry->value("project").toString().isEmpty()) continue;  // (another project file's)
+        groups[{ours, kind}].push_back({fi, versionTime(fi, entry)});
     }
-    for (auto& [kind, files] : byKind) {
-        if (kind == QLatin1String("named")) continue;
-        for (int i = maxSnapshots_; i < files.size(); ++i) QFile::remove(files[i].absoluteFilePath());
+    for (auto& [group, files] : groups) {
+        if (group.second == QLatin1String("named")) continue;
+        std::sort(files.begin(), files.end(), [](const Kept& a, const Kept& b) { return newerVersion(a.time, a.fi, b.time, b.fi); });
+        for (size_t i = size_t(std::max(0, maxSnapshots_)); i < files.size(); ++i) QFile::remove(files[i].fi.absoluteFilePath());
     }
     writeIndex(dir, index);
 }
@@ -358,7 +416,10 @@ bool RecoveryManager::renameVersion(const QString& file, const QString& name) {
     std::map<QString, QJsonObject> index = readIndex(fi.absolutePath());
     QJsonObject& o = index[fi.fileName()];
     if (o.isEmpty()) {
-        o = QJsonObject{{"file", fi.fileName()}, {"kind", "auto"}, {"time", fi.lastModified().toString(Qt::ISODateWithMs)}};
+        // (a file the index does not name, listed as the open project's: so it stays)
+        o = QJsonObject{{"file", fi.fileName()}, {"kind", "auto"}, {"time", versionTime(fi, nullptr).toString(Qt::ISODateWithMs)},
+                        {"project", state_->filePath()}};
+        if (state_->filePath().isEmpty()) o["untitled"] = untitledKey();
     }
     if (!name.trimmed().isEmpty()) {
         o["name"] = name.trimmed();

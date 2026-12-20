@@ -10737,6 +10737,108 @@ private slots:
         state()->newProject();
     }
 
+    void projectHistoryKeepsEachProjectsOwn() {
+        // Nightly 20 Dec #16 and its minor. The versions in this computer's recovery folder are told apart by project:
+        // two untitled projects of one name, an untitled project and a saved one of its name, and two project files of
+        // one name in different folders each list (and so can restore) only their own; and keeping the newest N of a
+        // kind counts each project's own, a version kept in the same second as another ("-2") the newer of the two.
+        auto* rm = win_->findChild<RecoveryManager*>();
+        QVERIFY(rm);
+        auto rename = [this](const QString& name) {
+            return state()->edit("Rename", [name](Project&, Sequence& s) {
+                s.name = name.toStdString();
+                return true;
+            });
+        };
+        auto named = [this](const char* name) {
+            return state()->edit("Name", [name](Project& p, Sequence&) {
+                p.name = name;
+                return true;
+            });
+        };
+        // An untitled project keeps a version; another untitled project of the same name lists none of it, and keeps
+        // its own.
+        state()->newProject();
+        QVERIFY(named("nc-shared"));
+        QVERIFY(!rm->saveVersion("named", "First untitled").isEmpty());
+        QCOMPARE(rm->versions().size(), qsizetype(1));
+        state()->newProject();
+        QVERIFY(named("nc-shared"));
+        QVERIFY2(rm->versions().isEmpty(), qPrintable(rm->versions().value(0).name));
+        QVERIFY(rename("Second"));
+        QVERIFY(!rm->saveVersion("named", "Second untitled").isEmpty());
+        QCOMPARE(rm->versions().size(), qsizetype(1));
+        QCOMPARE(rm->versions().first().name, QString("Second untitled"));
+        // Saved under that name: its save, and what it kept while untitled; not the other untitled project's.
+        const QString shared = dir_.filePath("nc-shared");
+        QVERIFY(QDir().mkpath(shared));
+        QVERIFY(rename("Saved"));
+        QVERIFY(state()->save(shared + "/nc-shared.montage"));
+        auto listed = rm->versions();
+        QCOMPARE(listed.size(), qsizetype(2));
+        QCOMPARE(listed[0].kind, QString("saved"));
+        QCOMPARE(listed[1].name, QString("Second untitled"));
+        // Its auto-save is not listed for a new untitled project of its name either.
+        rm->setSnapshotInterval(0);
+        QVERIFY(rename("Autosaved"));
+        rm->saveNow();
+        QCOMPARE(rm->versions().size(), qsizetype(3));
+        state()->newProject();
+        QVERIFY(named("nc-shared"));
+        QVERIFY(rm->versions().isEmpty());
+
+        // Two project files of one name in different folders: the auto-saves of the second do not push out the
+        // first's.
+        rm->setMaxSnapshots(2);
+        auto autoSaves = [&](int n, const QString& tag) {
+            for (int i = 0; i < n; ++i) {
+                if (!rename(tag + QString::number(i))) return false;
+                rm->saveNow();
+            }
+            return true;
+        };
+        const QString a = dir_.filePath("nc-a"), b = dir_.filePath("nc-b");
+        QVERIFY(QDir().mkpath(a) && QDir().mkpath(b));
+        state()->newProject();
+        QVERIFY(state()->save(a + "/nc-twin.montage"));
+        QVERIFY(autoSaves(2, "A"));
+        state()->newProject();
+        QVERIFY(state()->save(b + "/nc-twin.montage"));
+        QVERIFY(autoSaves(3, "B"));
+        const QString snaps = rm->snapshotDir("nc-twin");
+        QCOMPARE(QDir(snaps).entryList({"*.montage"}, QDir::Files).size(), qsizetype(4));  // the newest two of each
+        auto autos = [rm] {
+            QList<RecoveryManager::Version> out;
+            for (const auto& v : rm->versions())
+                if (v.kind == QLatin1String("auto")) out << v;
+            return out;
+        };
+        QCOMPARE(autos().size(), qsizetype(2));
+        QVERIFY(win_->openProject(a + "/nc-twin.montage"));
+        QCOMPARE(autos().size(), qsizetype(2));
+        for (const auto& v : autos()) QCOMPARE(v.projectPath, a + "/nc-twin.montage");
+
+        // Auto-saves from before the index, three kept in one second: "-10" the newest of them, then "-2", then the
+        // first; keeping the newest five of the project's auto-saves takes out the first.
+        for (const char* n : {"", "-2", "-10"}) {
+            QFile f(snaps + QStringLiteral("/nc-twin 2020-01-01 10-00-00%1.montage").arg(QLatin1String(n)));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+        }
+        auto old = autos();
+        QCOMPARE(old.size(), qsizetype(5));
+        QVERIFY(old[2].file.endsWith("10-00-00-10.montage") && old[3].file.endsWith("10-00-00-2.montage") && old[4].file.endsWith("10-00-00.montage"));
+        rm->setMaxSnapshots(5);
+        QVERIFY(autoSaves(1, "A again "));
+        old = autos();
+        QCOMPARE(old.size(), qsizetype(5));
+        QVERIFY2(old[3].file.endsWith("10-00-00-10.montage") && old[4].file.endsWith("10-00-00-2.montage"), qPrintable(old[4].file));
+        QVERIFY(!QFileInfo::exists(snaps + "/nc-twin 2020-01-01 10-00-00.montage"));
+        QCOMPARE(QDir(snaps).entryList({"*.montage"}, QDir::Files).size(), qsizetype(7));  // B's two untouched
+        rm->setMaxSnapshots(20);
+        rm->setSnapshotInterval(5 * 60 * 1000);
+        state()->newProject();
+    }
+
     void speechModelDownload() {
         // A local "mirror" with a model, a file that is not a model, and nothing else.
         QTemporaryDir mirror, models;

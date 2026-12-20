@@ -21,6 +21,7 @@
 #pragma once
 
 #include <QDateTime>
+#include <QJsonObject>
 #include <QLockFile>
 #include <QObject>
 #include <QStringList>
@@ -104,7 +105,13 @@ private:
     void writeSessionInfo();
     void takeSnapshot();
     QString writeVersion(const QString& kind, const QString& name, QString* error);
-    void prune(const QString& dir);
+    // `own`: the folder beside the project, every version in it the project's.
+    void prune(const QString& dir, bool own);
+    // The open project's own key while it is open, for versions kept while it is untitled (an untitled project's are
+    // its own only).
+    QString untitledKey() const;
+    // Whether a version (its index entry, null when the index names none) is the open project's (at `projectPath`).
+    bool ownsVersion(const QJsonObject* entry, const QString& projectPath) const;
 
     EditorState* state_;
     QString base_;
@@ -118,6 +125,8 @@ private:
     bool versionOnSave_ = true;
     uint64_t generation_ = 0;  // the project open when the file state last changed (EditorState::projectGeneration)
     QString fallbackPath_, fallback_;  // the project file whose versions last could not be kept beside it, and why
+    mutable QString untitledKey_;
+    mutable uint64_t untitledGeneration_ = 0;
 };
 
 }  // namespace montage
