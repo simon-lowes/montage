@@ -19550,7 +19550,8 @@ const auto seq = [this] { return state()->sequence(); };
             QVERIFY(!dlg.select("Sequence/Lift"));  // filtered out
             QVERIFY(dlg.setSelectedKey(QKeySequence(Qt::Key_F7)));
             QCOMPARE(marker->shortcut(), QKeySequence(Qt::Key_F7));
-            QVERIFY(dlg.setSelectedKey(QKeySequence(Qt::Key_Q)));
+            QVERIFY(!dlg.setSelectedKey(QKeySequence(Qt::Key_Q)));  // (refused: Take It Over moves it)
+            QVERIFY(dlg.setSelectedKey(QKeySequence(Qt::Key_Q), true));
             QVERIFY(trim->shortcut().isEmpty());
         }
         // The shortcut works: Q now adds a marker (with the Program monitor the one in use).
@@ -40367,6 +40368,90 @@ print("added " + ui["name"])
                  qPrintable(QStringLiteral("%1 of %2").arg(tally[Kind::ClipListRowsChanged]).arg(moved)));
         index->setHidden(indexHidden);
         timeline()->zoomToFit();
+    }
+
+    void shortcutConflictsShown() {
+        // Keys are known by where they work: the window's commands and the keys the window keeps for itself (1 to 9 cut
+        // to a multicam angle), and the keys a panel keeps while it has the keyboard (Delete removes keyframes in the
+        // Keyframes panel). Montage's own layout and every preset leave no key on two things in the window.
+        QWidget* w = win_.get();
+        for (const QString& preset : keymap::presets()) {
+            QVERIFY(keymap::applyPreset(w, preset));
+            for (QAction* a : keymap::actions(w))
+                for (const QKeySequence& k : a->shortcuts())
+                    for (const keymap::KeyUse& u : keymap::uses(w, k, a))
+                        QVERIFY2(!u.conflicts(), qPrintable(QStringLiteral("%1: %2 is on %3 and %4").arg(preset, k.toString(), keymap::idOf(a), u.name)));
+        }
+        keymap::resetAll(w);
+        QAction* marker = keymap::find(w, "Sequence/Add Marker");
+        QAction* trim = keymap::find(w, "Sequence/Ripple Trim Previous Edit to Playhead");
+        QAction* free = nullptr;  // a command with no key of its own
+        for (QAction* a : keymap::actions(w))
+            if (!free && keymap::idOf(a).startsWith(QLatin1String("Clip/")) && a->shortcuts().isEmpty()) free = a;
+        QVERIFY(marker && trim && free);
+        keymap::Dialog dlg(w);
+        auto* tree = dlg.findChild<QTreeWidget*>(QStringLiteral("keymapTree"));
+        auto* edit = dlg.findChild<QKeySequenceEdit*>(QStringLiteral("keymapEdit"));
+        auto* take = dlg.findChild<QPushButton*>(QStringLiteral("keymapTakeOver"));
+        QVERIFY(tree && edit && take);
+        // The fixed keys are listed by where they work, and cannot be picked to change.
+        auto fixedRow = [tree](const QString& group, const QString& name) -> QTreeWidgetItem* {
+            for (int i = 0; i < tree->topLevelItemCount(); ++i)
+                if (tree->topLevelItem(i)->text(0).startsWith(group))
+                    for (int j = 0; j < tree->topLevelItem(i)->childCount(); ++j)
+                        if (tree->topLevelItem(i)->child(j)->text(0) == name) return tree->topLevelItem(i)->child(j);
+            return nullptr;
+        };
+        QTreeWidgetItem* angle = fixedRow(QStringLiteral("Window (fixed keys)"), QStringLiteral("Cut to multicam angle 1"));
+        QVERIFY(angle);
+        QCOMPARE(angle->text(1), QStringLiteral("1"));
+        QVERIFY(!(angle->flags() & Qt::ItemIsSelectable));
+        QVERIFY(fixedRow(QStringLiteral("Keyframes panel (fixed keys)"), QStringLiteral("Add a key at the playhead")));
+        // Q for Add Marker: the conflict is said as the key is typed, the key is refused, and both commands keep theirs.
+        QVERIFY(dlg.select("Sequence/Add Marker"));
+        edit->setKeySequence(QKeySequence(Qt::Key_Q));
+        QVERIFY2(dlg.status().contains(QStringLiteral("“Ripple Trim Previous Edit to Playhead”")), qPrintable(dlg.status()));
+        QVERIFY(take->isEnabled());
+        QVERIFY(!dlg.setSelectedKey(QKeySequence(Qt::Key_Q)));
+        QCOMPARE(marker->shortcut(), QKeySequence(Qt::Key_M));
+        QCOMPARE(trim->shortcut(), QKeySequence(Qt::Key_Q));
+        QVERIFY(!keymap::assign(w, "Sequence/Add Marker", QKeySequence(Qt::Key_Q), false));
+        // Take It Over, asked for, moves it: the other command is said to have lost it.
+        take->click();
+        QCOMPARE(marker->shortcut(), QKeySequence(Qt::Key_Q));
+        QVERIFY(trim->shortcut().isEmpty());
+        QVERIFY2(dlg.status().contains(QStringLiteral("Ripple Trim Previous Edit to Playhead")), qPrintable(dlg.status()));
+        QVERIFY(!take->isEnabled());
+        // 1 is kept for cutting to angle 1: refused, and it cannot be taken over, in the dialog or otherwise.
+        QVERIFY(dlg.select("Sequence/Add Marker"));
+        edit->setKeySequence(QKeySequence(Qt::Key_1));
+        QVERIFY2(dlg.status().contains(QStringLiteral("Cut to multicam angle 1")), qPrintable(dlg.status()));
+        QVERIFY(!take->isEnabled());
+        QVERIFY(!dlg.setSelectedKey(QKeySequence(Qt::Key_1), true));
+        QVERIFY(!keymap::assign(w, "Sequence/Add Marker", QKeySequence(Qt::Key_1), true));
+        QCOMPARE(marker->shortcut(), QKeySequence(Qt::Key_Q));
+        // Alt+1 picks a multicam bank only until a command is given it: allowed, and said.
+        QVERIFY(dlg.select(keymap::idOf(free)));
+        edit->setKeySequence(QKeySequence(Qt::ALT | Qt::Key_1));
+        QVERIFY2(dlg.status().contains(QStringLiteral("Multicam bank 1")), qPrintable(dlg.status()));
+        QVERIFY(dlg.setSelectedKey(QKeySequence(Qt::ALT | Qt::Key_1)));
+        QCOMPARE(free->shortcut(), QKeySequence(Qt::ALT | Qt::Key_1));
+        // Insert is free in the window but the Keyframes panel's own: given, with what it does there said, and shown in
+        // the command's row.
+        edit->setKeySequence(QKeySequence(Qt::Key_Insert));
+        QVERIFY2(dlg.status().contains(QStringLiteral("Keyframes panel")), qPrintable(dlg.status()));
+        QVERIFY(take->isEnabled() == false);
+        QVERIFY(dlg.setSelectedKey(QKeySequence(Qt::Key_Insert)));
+        QCOMPARE(free->shortcut(), QKeySequence(Qt::Key_Insert));
+        QVERIFY(tree->currentItem() && tree->currentItem()->text(3).contains(QStringLiteral("Keyframes panel: Add a key at the playhead")));
+        // A command's row says when its key conflicts (a key set outside the dialog, as an old saved layout could).
+        free->setShortcut(QKeySequence(Qt::Key_M));
+        marker->setShortcut(QKeySequence(Qt::Key_M));
+        keymap::Dialog again(w);
+        QVERIFY(again.select("Sequence/Add Marker"));
+        auto* againTree = again.findChild<QTreeWidget*>(QStringLiteral("keymapTree"));
+        QVERIFY2(againTree->currentItem()->text(3).startsWith(QStringLiteral("Conflicts with ")), qPrintable(againTree->currentItem()->text(3)));
+        keymap::resetAll(w);
     }
 };
 

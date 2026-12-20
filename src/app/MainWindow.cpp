@@ -1041,11 +1041,15 @@ void MainWindow::buildPanels() {
     std::vector<QPointer<QShortcut>> banks;  // (guarded: focus moves while the window's children are being deleted)
     for (int i = 0; i < 9; ++i) {
         auto* sw = new QShortcut(QKeySequence(Qt::Key_1 + i), this);
+        sw->setProperty("keymapName", tr("Cut to multicam angle %1").arg(i + 1));  // (named in Keyboard Shortcuts' fixed keys)
         connect(sw, &QShortcut::activated, this, [this, i] { multicam_->switchKey(i, false); });
         auto* cut = new QShortcut(QKeySequence(Qt::SHIFT | (Qt::Key_1 + i)), this);
+        cut->setProperty("keymapName", tr("Cut to multicam angle %1 at the playhead").arg(i + 1));
         connect(cut, &QShortcut::activated, this, [this, i] { multicam_->switchKey(i, true); });
         auto* bank = new QShortcut(QKeySequence(Qt::ALT | (Qt::Key_1 + i)), this);
         bank->setObjectName(QStringLiteral("multicamBank%1").arg(i + 1));
+        bank->setProperty("keymapName", tr("Multicam bank %1").arg(i + 1));
+        bank->setProperty("keymapYields", true);  // (off where a command has the key: below)
         connect(bank, &QShortcut::activated, this, [this, i] { multicam_->setBank(i); });
         banks.push_back(bank);
     }
@@ -1069,6 +1073,8 @@ void MainWindow::buildPanels() {
             const std::pair<int, int> move = entry.second;
             auto* sc = new QShortcut(QKeySequence(Qt::KeypadModifier | key), this);
             sc->setObjectName(QStringLiteral("printerLight%1").arg(QChar(char(key))));
+            sc->setProperty("keymapName", key == Qt::Key_Plus || key == Qt::Key_Minus ? tr("Printer lights, all three (Colour workspace)")
+                                                                                      : tr("Printer lights (Colour workspace), else a multicam angle"));
             connect(sc, &QShortcut::activated, this, [this, key, move] {
                 if (workspace_ == QLatin1String("Colour")) printerLight(move.first, move.second);
                 else if (key == Qt::Key_Minus) timeline_->zoomOut();
