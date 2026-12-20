@@ -405,6 +405,21 @@ if(MONTAGE_WITH_THORVG)
     ${TVG}/loaders/raw/*.cpp ${TVG}/loaders/svg/*.cpp ${TVG}/loaders/sfnt/*.cpp
     ${TVG}/loaders/png/*.cpp ${TVG}/loaders/jpg/*.cpp ${TVG}/loaders/lottie/*.cpp)
   list(FILTER MONTAGE_THORVG_SOURCES EXCLUDE REGEX "/renderer/gpu_engine/")
+  # ThorVG's renderer/tvgInitializer.cpp ends by defining the program's global operator new and delete (and new[] and
+  # delete[]) as its own malloc and free: linked into Montage, every new anywhere in the program was ThorVG's, while the
+  # sized deletes it does not define stayed the C++ library's (an allocation and its release from two different
+  # allocators, which AddressSanitizer stops on). Its allocator is std::malloc, as the C++ library's new is, so Montage
+  # compiles a copy of that file without them, and ThorVG's objects are made by the program's operator new like the rest.
+  list(FILTER MONTAGE_THORVG_SOURCES EXCLUDE REGEX "/renderer/tvgInitializer\\.cpp$")
+  file(READ ${TVG}/renderer/tvgInitializer.cpp MONTAGE_THORVG_INITIALIZER)
+  string(FIND "${MONTAGE_THORVG_INITIALIZER}" "void* operator new(std::size_t size)" MONTAGE_THORVG_NEW)
+  if(MONTAGE_THORVG_NEW LESS 0)
+    message(FATAL_ERROR "ThorVG's renderer/tvgInitializer.cpp no longer defines operator new where Montage expects: check it")
+  endif()
+  string(SUBSTRING "${MONTAGE_THORVG_INITIALIZER}" 0 ${MONTAGE_THORVG_NEW} MONTAGE_THORVG_INITIALIZER)
+  file(WRITE ${CMAKE_BINARY_DIR}/thorvg/tvgInitializer.cpp.in "${MONTAGE_THORVG_INITIALIZER}")
+  configure_file(${CMAKE_BINARY_DIR}/thorvg/tvgInitializer.cpp.in ${CMAKE_BINARY_DIR}/thorvg/tvgInitializer.cpp COPYONLY)
+  list(APPEND MONTAGE_THORVG_SOURCES ${CMAKE_BINARY_DIR}/thorvg/tvgInitializer.cpp)
   file(WRITE ${CMAKE_BINARY_DIR}/thorvg/config.h
     "#define THORVG_VERSION_STRING \"1.1.2\"\n"
     "#define THORVG_THREAD_SUPPORT 1\n"
