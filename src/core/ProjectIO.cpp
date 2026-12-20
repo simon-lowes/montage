@@ -1,4 +1,5 @@
 #include "ProjectIO.h"
+#include "ProjectCompat.h"
 #include "TrackGroups.h"
 #include "Automation.h"
 #include "ColorGroups.h"
@@ -1485,6 +1486,7 @@ std::string projectToJson(const Project& p, const std::string& projectPath) {
     QDir base = projectPath.empty() ? QDir() : QFileInfo(qs(projectPath)).absoluteDir();
     QJsonObject root{{"format", "montage-project"},
                      {"version", kProjectFormatVersion},
+                     {"level", kProjectLevel},  // (core/ProjectCompat.h: what it may hold)
                      {"name", qs(p.name)},
                      {"activeSequence", double(p.activeSequence)},
                      {"nextId", double(p.nextId)},
@@ -1697,10 +1699,8 @@ bool projectFromJson(const std::string& json, Project& out, std::string* error, 
         if (error) *error = "Not a Montage project";
         return false;
     }
-    if (root.value("version").toInt() > kProjectFormatVersion) {
-        if (error) *error = "Project was saved by a newer version of Montage";
-        return false;
-    }
+    // (A newer Montage's project is read too, as far as this build knows it: core/ProjectCompat.h. saveProject will not
+    // write over it.)
     QDir base = projectPath.empty() ? QDir() : QFileInfo(qs(projectPath)).absoluteDir();
     Project p;
     p.name = ss(root.value("name"));
@@ -1986,6 +1986,11 @@ bool projectFromJson(const std::string& json, Project& out, std::string* error, 
 }
 
 bool saveProject(const Project& p, const std::string& path, std::string* error) {
+    // A newer Montage's project is not replaced: what this build does not know of it would be lost.
+    if (projectFileIsNewer(path)) {
+        if (error) *error = "This project was saved by a newer version of Montage: save it under another name";
+        return false;
+    }
     QSaveFile f(qs(path));
     if (!f.open(QIODevice::WriteOnly)) {
         if (error) *error = f.errorString().toStdString();

@@ -81,6 +81,7 @@ add_library(montage_engine STATIC
   core/Multicam.h core/Multicam.cpp
   core/History.h core/History.cpp
   core/ProjectIO.h core/ProjectIO.cpp
+  core/ProjectCompat.h core/ProjectCompat.cpp
   core/ProjectLock.h core/ProjectLock.cpp
   core/Production.h core/Production.cpp
   core/GraphicsTemplate.h core/GraphicsTemplate.cpp

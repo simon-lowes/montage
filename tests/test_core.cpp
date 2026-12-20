@@ -1,5 +1,6 @@
 // Engine tests: keyframes, timecode, edit operations, undo, project I/O.
 #include <QtTest>
+#include "core/ProjectCompat.h"
 #include <QElapsedTimer>
 #include <QThread>
 #include <QFileInfo>
@@ -4103,6 +4104,99 @@ private slots:
             for (const MediaItem& m : old.media) QVERIFY(!m.analysis);
             QVERIFY(!QString::fromStdString(projectToJson(old)).contains("\"analysis\""));
         }
+    }
+
+    void newerProjectOpensReadOnly() {
+        // A project this build writes says its level, and is not taken for a newer one.
+        QTemporaryDir dir;
+        Project p = makeDefaultProject();
+        Clip c = makeGeneratorClip(p, "color", 30);
+        QVERIFY(edit::overwrite(p, *p.active(), {TrackKind::Video, 0}, c).ok);
+        const std::string ours = projectToJson(p);
+        QVERIFY(QString::fromStdString(ours).contains(QStringLiteral("\"level\": %1").arg(kProjectLevel)));
+        QVERIFY(!projectOrigin(ours).newer);
+        // Nor is one written before levels were (an old phase's fixture).
+        Project old;
+        QVERIFY(loadProject(std::string(MONTAGE_TEST_DATA_DIR) + "/projects/five-band-eq.montage", old));
+        QFile oldFile(QString(MONTAGE_TEST_DATA_DIR) + "/projects/five-band-eq.montage");
+        QVERIFY(oldFile.open(QIODevice::ReadOnly));
+        const ProjectOrigin was = projectOrigin(oldFile.readAll().toStdString());
+        QVERIFY(was.project && !was.newer && was.level == 0);
+
+        // The same project as a newer Montage would write it: a level past this one, a setting of the project, of a
+        // sequence and of a clip this build does not know, and a kind of thing it has never heard of.
+        QJsonObject root = QJsonDocument::fromJson(QByteArray::fromStdString(ours)).object();
+        root["level"] = kProjectLevel + 1;
+        root["futureLibrary"] = QJsonObject{{"items", 3}};
+        QJsonArray seqs = root["sequences"].toArray();
+        QJsonObject seq = seqs[0].toObject();
+        seq["depthGrid"] = 12;
+        QJsonArray video = seq["video"].toArray();
+        QJsonObject track = video[0].toObject();
+        QJsonArray clips = track["clips"].toArray();
+        QJsonObject clip = clips[0].toObject();
+        clip["lightField"] = QJsonObject{{"views", 9}};
+        clips[0] = clip;
+        track["clips"] = clips;
+        video[0] = track;
+        seq["video"] = video;
+        seqs[0] = seq;
+        root["sequences"] = seqs;
+        const QByteArray newer = QJsonDocument(root).toJson(QJsonDocument::Indented);
+        const QString path = dir.filePath("newer.montage");
+        {
+            QFile f(path);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(newer);
+        }
+        // It opens, holding what this build knows of it: the clip plays as before.
+        Project read;
+        std::string why;
+        QVERIFY2(loadProject(path.toStdString(), read, &why), why.c_str());
+        QCOMPARE(read.active()->videoTracks[0].clips.size(), size_t(1));
+        QCOMPARE(read.active()->videoTracks[0].clips[0].generator.type, std::string("color"));
+        // It is known to be newer, and what this build would lose of it is named, each where it is.
+        QVERIFY(projectFileIsNewer(path.toStdString()));
+        const ProjectOrigin o = projectOrigin(newer.toStdString(), path.toStdString());
+        QVERIFY(o.project && o.newer);
+        QCOMPARE(o.level, kProjectLevel + 1);
+        const std::vector<std::string> lost = {"clips › lightField", "futureLibrary", "sequences › depthGrid"};
+        QCOMPARE(o.unknown, lost);
+        // It is not written over (nothing in it is lost), and the file stays as it was.
+        QVERIFY(!saveProject(read, path.toStdString(), &why));
+        QVERIFY2(QString::fromStdString(why).contains(QStringLiteral("newer version")), why.c_str());
+        {
+            QFile f(path);
+            QVERIFY(f.open(QIODevice::ReadOnly));
+            QCOMPARE(f.readAll(), newer);
+        }
+        // Saved under another name it is this build's own: not newer, and editable.
+        const QString copy = dir.filePath("copy.montage");
+        QVERIFY(saveProject(read, copy.toStdString()));
+        QVERIFY(!projectFileIsNewer(copy.toStdString()));
+        QVERIFY(saveProject(read, copy.toStdString()));
+        // A later format version is newer too, written compactly as well as indented, and with no level at all.
+        QJsonObject v2 = QJsonDocument::fromJson(QByteArray::fromStdString(ours)).object();
+        v2["version"] = kProjectFormatVersion + 1;
+        v2.remove("level");
+        const QString compact = dir.filePath("v2.montage");
+        {
+            QFile f(compact);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(QJsonDocument(v2).toJson(QJsonDocument::Compact));
+        }
+        QVERIFY(projectFileIsNewer(compact.toStdString()));
+        QVERIFY(projectOrigin(QJsonDocument(v2).toJson().toStdString()).newer);
+        QVERIFY(!saveProject(read, compact.toStdString()));
+        // Something that is not a project at all is not a newer one (and is written over as before).
+        const QString other = dir.filePath("other.montage");
+        {
+            QFile f(other);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("not a project");
+        }
+        QVERIFY(!projectFileIsNewer(other.toStdString()) && !projectFileIsNewer(dir.filePath("none.montage").toStdString()));
+        QVERIFY(saveProject(read, other.toStdString()));
     }
 
     void storedAnalysisForCopiesAndRelinks() {
