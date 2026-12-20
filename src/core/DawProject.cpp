@@ -764,6 +764,25 @@ bool readDawProject(const std::string& path, DawSession& out, std::string* error
                 continue;
             }
             const QString to = QDir(unpacked).filePath(inside);
+            // (Nor through a link: a media folder, or a folder in it, that is a link to elsewhere, or a link where the
+            // file would go, would have the file written wherever it points. Each part of the path is looked at as it
+            // is on disk before anything is made; an existing file is still read, as it is beside the session.)
+            bool linked = false;
+            {
+                QString at = unpacked;
+                const QStringList parts = inside.split('/');
+                for (qsizetype i = -1; i < parts.size() && !linked; ++i) {
+                    if (i >= 0) at += '/' + parts[i];
+                    const QFileInfo fi(at);
+                    linked = fi.isSymLink() || fi.isShortcut() || fi.isJunction();
+                    if (!linked && !fi.exists()) break;  // (nothing further along is there yet)
+                }
+            }
+            if (!QFileInfo::exists(to) && linked) {
+                out.warnings.push_back("Not unpacked: \"" + d.path + "\" would be written through a link out of the session's media folder");
+                d.path = QFileInfo(base.filePath(QFileInfo(file).fileName())).absoluteFilePath().toStdString();  // (offline)
+                continue;
+            }
             if (!QFileInfo::exists(to)) {
                 std::string bytes;
                 QDir().mkpath(QFileInfo(to).absolutePath());
@@ -803,46 +822,78 @@ struct TrackPlan {
     std::vector<PlannedFade> fades;
 };
 
+// The points of a lane (in time order) that set its values over [from, to]: those inside, and the nearest on each side
+// (each of them where several share that time), their times less `shift`.
+std::vector<DawPoint> laneOver(const std::vector<DawPoint>& lane, double from, double to, double shift) {
+    const auto early = [](const DawPoint& p, double t) { return p.t < t; };
+    const auto late = [](double t, const DawPoint& p) { return t < p.t; };
+    auto lo = std::lower_bound(lane.begin(), lane.end(), from, early);
+    if (lo != lane.begin()) lo = std::lower_bound(lane.begin(), lo, std::prev(lo)->t, early);
+    auto hi = std::upper_bound(lo, lane.end(), to, late);
+    if (hi != lane.end()) hi = std::upper_bound(hi, lane.end(), hi->t, late);
+    std::vector<DawPoint> out(lo, hi);
+    for (DawPoint& p : out) p.t -= shift;
+    return out;
+}
+
 // A clip that holds another inside it on its track (the other on top, as a DAW plays it) split in two around it: its
 // first part runs into the inner clip (over the inner one's fade in, a crossfade), its second from the inner clip's
 // fade out on. Montage's clips on a track follow one another, so the outer one would otherwise be cut where the inner
 // one starts, and the inner one meet it in the middle of their overlap. Returns how many it split.
+// Each track's clips are gone through once in time order, each part made put in its place in that order (the second
+// part starts after the clip it came from, so it is come to in turn and split again around the next clip inside it);
+// each part keeps only the points of the outer clip's gain and pan that it plays. A crafted session (thousands of
+// clips inside one, or all overlapping) is bounded: at most 100,000 splits and 2^26 clips looked at.
 int splitContained(DawSession& session) {
+    constexpr int kMostSplits = 100000;
+    constexpr size_t kMostLooks = size_t(1) << 26;
     int splits = 0;
-    for (bool again = true; again && splits < 100000;) {
-        again = false;
-        std::vector<size_t> order(session.clips.size());
-        for (size_t i = 0; i < order.size(); ++i) order[i] = i;
-        std::stable_sort(order.begin(), order.end(), [&](size_t a, size_t b) {
-            const DawClip &x = session.clips[a], &y = session.clips[b];
-            return x.track != y.track ? x.track < y.track : x.time < y.time;
-        });
-        for (size_t k = 0; k + 1 < order.size() && !again; ++k) {
-            const DawClip& outer = session.clips[order[k]];
-            for (size_t m = k + 1; m < order.size() && session.clips[order[m]].track == outer.track; ++m) {
-                const DawClip& inner = session.clips[order[m]];
+    size_t looks = 0;
+    bool bounded = false;
+    // (by time, then as the session gives them: a part made later comes after a clip that starts with it)
+    std::map<int, std::set<std::pair<double, size_t>>> tracks;
+    for (size_t i = 0; i < session.clips.size(); ++i) tracks[session.clips[i].track].insert({session.clips[i].time, i});
+    for (auto& [track, order] : tracks) {
+        for (auto k = order.begin(); k != order.end() && !bounded; ++k) {
+            const size_t oi = k->second;
+            for (auto m = std::next(k); m != order.end(); ++m) {
+                if (++looks > kMostLooks || splits >= kMostSplits) {
+                    bounded = true;
+                    break;
+                }
+                const DawClip& outer = session.clips[oi];
+                const DawClip& inner = session.clips[m->second];
                 const double outerEnd = outer.time + outer.duration, innerEnd = inner.time + inner.duration;
                 if (inner.time >= outerEnd) break;
                 if (inner.time <= outer.time + 1e-9 || innerEnd >= outerEnd - 1e-9) continue;
-                DawClip first = outer, second = outer;
-                first.duration = std::min(inner.time + inner.fadeIn, innerEnd) - outer.time;
-                first.fadeOut = inner.fadeIn;
-                const double from = std::max(innerEnd - inner.fadeOut, first.time + first.duration);
-                const double shift = from - outer.time;
+                DawClip& o = session.clips[oi];
+                std::vector<DawPoint> gain = std::move(o.gain), pan = std::move(o.pan);
+                for (std::vector<DawPoint>* lane : {&gain, &pan})
+                    if (!std::is_sorted(lane->begin(), lane->end(), [](const DawPoint& a, const DawPoint& b) { return a.t < b.t; }))
+                        std::stable_sort(lane->begin(), lane->end(), [](const DawPoint& a, const DawPoint& b) { return a.t < b.t; });
+                DawClip second = o;  // (its lanes taken out: a copy of the rest)
+                const double innerFadeIn = inner.fadeIn, innerFadeOut = inner.fadeOut, innerTime = inner.time;
+                o.duration = std::min(innerTime + innerFadeIn, innerEnd) - o.time;
+                o.fadeOut = innerFadeIn;
+                const double from = std::max(innerEnd - innerFadeOut, o.time + o.duration);
+                const double shift = from - o.time;
                 second.time = from;
                 second.duration = outerEnd - from;
-                second.source = outer.source + shift * outer.speed;
-                second.fadeIn = inner.fadeOut;
-                for (std::vector<DawPoint>* lane : {&second.gain, &second.pan})
-                    for (DawPoint& pt : *lane) pt.t -= shift;
-                session.clips[order[k]] = first;
-                session.clips.push_back(second);
+                second.source = o.source + shift * o.speed;
+                second.fadeIn = innerFadeOut;
+                o.gain = laneOver(gain, 0, o.duration, 0), o.pan = laneOver(pan, 0, o.duration, 0);
+                second.gain = laneOver(gain, shift, shift + second.duration, shift);
+                second.pan = laneOver(pan, shift, shift + second.duration, shift);
+                const size_t index = session.clips.size();
+                session.clips.push_back(std::move(second));
+                order.insert({from, index});
                 ++splits;
-                again = true;
-                break;
+                break;  // (nothing else of this part lies inside it: the next clip it held is in the second part)
             }
         }
     }
+    if (bounded)
+        session.warnings.push_back("The session has more clips inside one another than are split apart: the rest are left overlapping");
     return splits;
 }
 
@@ -943,8 +994,8 @@ ImportResult importDawProject(Project& p, const std::string& path, Rational fps,
     TimelineBuilder b(p, QFileInfo(qs(path)).completeBaseName().toStdString(), fps, probe);
     const double F = fps.valid() ? fps.toDouble() : 25.0;
     session.rate = F;
-    std::vector<std::string> warnings = session.warnings;
     splitContained(session);
+    std::vector<std::string> warnings = session.warnings;  // (the reader's, and any of the splitting's)
     for (size_t ti = 0; ti < session.tracks.size(); ++ti) {
         const DawTrack& dt = session.tracks[ti];
         Track& t = b.track(TrackKind::Audio, int(ti));
@@ -1056,6 +1107,8 @@ DawUpdateResult updateFromDawSession(Project& p, Sequence& s, const DawSession& 
     for (size_t r = 0; r < session.clips.size(); ++r) session.clips[r].clip = matchOf[r] >= 0 ? written.clips[size_t(matchOf[r])].clip : 0;
     // (a clip inside another: the outer one in two around it, both halves from the clip it was)
     splitContained(session);
+    res.warnings.insert(res.warnings.end(), session.warnings.begin() + std::ptrdiff_t(std::min(res.warnings.size(), session.warnings.size())),
+                        session.warnings.end());
 
     // Tracks: the session's, each's fader, pan, mute and automation where they differ from what was written; new ones
     // with the session's name and colour.

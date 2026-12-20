@@ -17323,6 +17323,95 @@ private slots:
         }
     }
 
+    // Nightly 20 Dec #6: many clips inside one. Splitting the outer clip around each sorted and scanned every clip again
+    // after every split (thousands of clips inside one hung), and both parts kept the outer clip's whole gain and pan
+    // lanes (100,000 points and 10,000 inner clips made gigabytes). Now each track is gone through once, and each part
+    // keeps only the points it plays (and one either side). A two-minute music clip with a gain point every two frames
+    // and 300 hits inside it: 601 music parts and the hits, none overlapping, each part's gain at its frames the lane's
+    // own values, each part holding about its own share of the points. Then 30,000 hits inside one clip take seconds.
+    void dawSessionManyClipsInsideOne() {
+        Project p = makeDefaultProject();
+        Sequence& s = *p.active();
+        s.fps = {25, 1};
+        s.sampleRate = 48000;
+        auto addMedia = [&](const char* name) {
+            MediaItem m;
+            m.id = p.newId();
+            m.kind = MediaKind::Audio;
+            m.name = name;
+            m.path = std::string("/nonexistent/") + name;
+            m.duration = 100000;
+            m.hasAudio = true;
+            m.channels = 2;
+            m.sampleRate = 48000;
+            p.media.push_back(m);
+            return p.media.back();
+        };
+        const MediaItem music = addMedia("music.wav"), fx = addMedia("fx.wav");
+        while (s.audioTracks.size() < 1) edit::addTrack(p, s, TrackKind::Audio);
+        s.audioTracks.resize(1);
+        const Id sid = s.id;
+        const Project start = p;
+        // The session: the music, 0 to `seconds`, its gain a point every two frames (-3 to 3 dB, in sevens); hits of 0.08 s
+        // with 0.02 s fades every `every` seconds from half a second on.
+        auto session = [&](Project& pr, double seconds, int hits, double every, bool lane) {
+            DawSession d = dawSessionOf(pr, *pr.findSequence(sid));
+            DawClip m;
+            m.track = 0, m.path = music.path, m.name = "music.wav", m.time = 0, m.duration = seconds;
+            if (lane)
+                for (int j = 0; j * 2 <= int(seconds * 25); ++j) m.gain.push_back({j * 2 / 25.0, double(j % 7 - 3), false});
+            d.clips.push_back(m);
+            for (int i = 0; i < hits; ++i) {
+                DawClip h;
+                h.track = 0, h.path = fx.path, h.name = "fx.wav", h.time = 0.5 + i * every, h.duration = 0.08, h.fadeIn = h.fadeOut = 0.02;
+                d.clips.push_back(h);
+            }
+            for (DawClip& c : d.clips) c.clip = 0;
+            return d;
+        };
+        {
+            const DawSession d = session(p, 121, 300, 0.4, true);
+            const DawUpdateResult r = updateFromDawSession(p, *p.findSequence(sid), d);
+            QVERIFY2(r.ok, r.error.c_str());
+            const Track& t = p.findSequence(sid)->audioTracks[0];
+            int parts = 0, hitsFound = 0;
+            size_t keys = 0;
+            for (size_t i = 0; i < t.clips.size(); ++i) {
+                const Clip& c = t.clips[i];
+                if (i + 1 < t.clips.size()) QVERIFY(c.start + c.duration <= t.clips[i + 1].start);
+                if (p.findMedia(c.mediaId)->path == fx.path) {
+                    ++hitsFound;
+                    continue;
+                }
+                ++parts;
+                const Param& g = c.audio.params.at("gain_db");
+                keys += g.keys.size();
+                QVERIFY2(g.keys.size() <= size_t(c.duration) / 2 + 6, qPrintable(QString("%1 keys in %2 frames").arg(g.keys.size()).arg(c.duration)));
+                // (at each of its frames on a point: that point's value)
+                for (FrameTime f = 0; f < c.duration; ++f) {
+                    const FrameTime at = c.start + f;
+                    if (at % 2) continue;
+                    QVERIFY2(std::fabs(c.audio.pAt("gain_db", double(f)) - double((at / 2) % 7 - 3)) < 1e-6,
+                             qPrintable(QString("part at %1, frame %2: %3").arg(c.start).arg(f).arg(c.audio.pAt("gain_db", double(f)))));
+                }
+            }
+            QCOMPARE(hitsFound, 300);
+            QCOMPARE(parts, 301);
+            QVERIFY2(keys < size_t(121 * 25 / 2) + 6 * 301, qPrintable(QString::number(keys)));
+        }
+        // 30,000 hits inside one clip (no lane): split in seconds, each hit between two parts.
+        p = start;
+        {
+            const DawSession d = session(p, 6100, 30000, 0.2, false);
+            QElapsedTimer clock;
+            clock.start();
+            const DawUpdateResult r = updateFromDawSession(p, *p.findSequence(sid), d);
+            QVERIFY2(r.ok, r.error.c_str());
+            QVERIFY2(clock.elapsed() < 60000, qPrintable(QString::number(clock.elapsed())));
+            QCOMPARE(p.findSequence(sid)->audioTracks[0].clips.size(), size_t(60001));
+        }
+    }
+
     // Nightly 18 Dec #1 and #6: a crafted DAW session. Its embedded files are unpacked only inside the session's media
     // folder: a name that climbs out with "..", or is a whole path of its own, is refused with a warning and nothing is
     // written outside (the file the climbing name points at is not there afterwards). A well-formed embedded file still
@@ -17471,6 +17560,77 @@ private slots:
         QVERIFY2(r.ok, r.error.c_str());
         for (const Track& t : p.findSequence(r.sequence)->audioTracks)
             for (const Clip& c : t.clips) QVERIFY(c.start >= 0 && c.start + c.duration <= 10 * 25);
+    }
+
+    // Nightly 20 Dec (of 18 Dec #1): the session's media folder, or a folder in it, a link to elsewhere (left there,
+    // or made by someone else): an embedded file not yet unpacked is not written through it, said in a warning, its clip
+    // offline beside the session; one already there is read as before.
+    void dawSessionLinkedMediaFolder() {
+#ifndef Q_OS_UNIX
+        QSKIP("Links made here with symlink(2)");
+#else
+        QTemporaryDir dir;
+        QVERIFY(QDir().mkpath(dir.filePath("session")) && QDir().mkpath(dir.filePath("elsewhere")) && QDir().mkpath(dir.filePath("other")));
+        const QString xml = R"(<?xml version="1.0" encoding="UTF-8"?>
+<Project version="1.0">
+  <Transport><Tempo value="120" unit="bpm"/></Transport>
+  <Structure><Track id="t1" name="One" contentType="audio"><Channel id="c1" audioChannels="2"/></Track></Structure>
+  <Arrangement>
+    <Lanes timeUnit="seconds">
+      <Lanes track="t1">
+        <Clips>
+          <Clip time="0" duration="1" name="new"><Audio duration="1"><File path="audio/new.wav"/></Audio></Clip>
+          <Clip time="2" duration="1" name="there"><Audio duration="1"><File path="audio/there.wav"/></Audio></Clip>
+        </Clips>
+      </Lanes>
+    </Lanes>
+  </Arrangement>
+</Project>)";
+        const std::string path = dir.filePath("session/linked.dawproject").toStdString();
+        {
+            ZipWriter z;
+            z.add("project.xml", xml.toStdString());
+            z.add("audio/new.wav", std::string(64, 'a'));
+            z.add("audio/there.wav", std::string(64, 'b'));
+            QFile f(QString::fromStdString(path));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            const std::string bytes = z.finish();
+            QCOMPARE(f.write(bytes.data(), qint64(bytes.size())), qint64(bytes.size()));
+        }
+        // The media folder itself a link; then a real media folder whose "audio" is one.
+        for (const bool whole : {true, false}) {
+            const QString target = whole ? dir.filePath("elsewhere") : dir.filePath("other");
+            QVERIFY(QDir().mkpath(target + (whole ? "/audio" : "")));
+            {
+                QFile there(target + (whole ? "/audio/there.wav" : "/there.wav"));
+                QVERIFY(there.open(QIODevice::WriteOnly));
+                there.write("kept");
+            }
+            const QString media = dir.filePath("session/linked Media");
+            if (QFileInfo(media).isSymLink()) QVERIFY(QFile::remove(media));  // (the link, not what it points at)
+            if (whole) {
+                QVERIFY(QFile::link(target, media));
+            } else {
+                QVERIFY(QDir().mkpath(media));
+                QVERIFY(QFile::link(target, media + "/audio"));
+            }
+            DawSession session;
+            std::string err;
+            QVERIFY2(readDawProject(path, session, &err), err.c_str());
+            std::string report;
+            for (const std::string& w : session.warnings) report += w + "\n";
+            QVERIFY2(!QFileInfo::exists(target + (whole ? "/audio/new.wav" : "/new.wav")), report.c_str());
+            QVERIFY2(std::any_of(session.warnings.begin(), session.warnings.end(),
+                                 [](const std::string& w) { return w.find("new.wav") != std::string::npos && w.find("through a link") != std::string::npos; }),
+                     report.c_str());
+            QCOMPARE(session.clips.size(), size_t(2));
+            QCOMPARE(QFileInfo(QString::fromStdString(session.clips[0].path)).absolutePath(), dir.filePath("session"));
+            // (the file already there read through the link, unchanged)
+            QFile there(QString::fromStdString(session.clips[1].path));
+            QVERIFY2(there.open(QIODevice::ReadOnly), session.clips[1].path.c_str());
+            QCOMPARE(there.readAll(), QByteArray("kept"));
+        }
+#endif
     }
 
     void fcpxml115CarriedThrough() {
