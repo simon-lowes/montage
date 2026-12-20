@@ -16701,7 +16701,9 @@ colorspaces:
         QVERIFY(QDir(dir.path()).entryList(QDir::Dirs | QDir::NoDotAndDotDot).isEmpty());
         st.stereo4kOutsideDci = true;
         QVERIFY2(exportDcp(p, s, st, dir.path().toStdString(), &r, {}, &err), err.c_str());
-        QVERIFY(r.stereo && r.width == 3996 && r.height == 2160 && r.cinemaProfile && r.frames == 24);
+        // (each eye a 4K picture in the DCI 4K profile's coding, but the package not said to be in DCI's profile, which
+        // has no 4K 3D: nightly 20 Dec)
+        QVERIFY(r.stereo && r.width == 3996 && r.height == 2160 && !r.cinemaProfile && r.frames == 24);
         QVERIFY2(QString::fromStdString(r.name).startsWith("Deep_FTR-3D_F_EN-XX_XX_51_4K_"), r.name.c_str());
         const std::vector<std::string> issues = verifyDcp(r.folder);
         QVERIFY2(issues.empty(), issues.empty() ? "" : issues.front().c_str());

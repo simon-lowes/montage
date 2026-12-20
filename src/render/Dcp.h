@@ -94,7 +94,9 @@ struct DcpResult {
     int channels = 6;           // the main sound's soundfield (5.1 or 7.1; in 16 channels with an immersive track)
     bool immersive = false;     // an IAB track: its bed channels and objects
     int iabBedChannels = 0, iabObjects = 0;
-    bool cinemaProfile = true;  // encoded in the DCI profile (false: FFmpeg without OpenJPEG; most servers will refuse it)
+    // In the DCI profile (false: coded by FFmpeg without OpenJPEG, or 4K 3D, which DCI does not define: each eye coded as
+    // a 4K picture, but the package outside the profile; most servers will refuse either).
+    bool cinemaProfile = true;
     bool stereo = false, encrypted = false, signedPackage = false;
     bool interop = false;       // an Interop package
     int subtitleCount = 0;      // subtitles (or closed captions) in the track, burned in or not

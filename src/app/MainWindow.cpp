@@ -8702,6 +8702,10 @@ QString MainWindow::dcpMade(const QJsonObject& made, QStringList* problems) {
     if (problems) *problems = found;
     if (!found.isEmpty())
         state_->message(tr("DCP %1 made, but the check found: %2").arg(QString::fromStdString(result.name), found.join("; ")), 12000);
+    else if (!result.cinemaProfile && result.stereo && result.width > 2048)
+        state_->message(tr("DCP %1 made in 4K 3D, outside DCI (which defines 3D at 2K): many cinema servers refuse it")
+                            .arg(QString::fromStdString(result.name)),
+                        12000);
     else if (!result.cinemaProfile)
         state_->message(tr("DCP %1 made, but this FFmpeg has no OpenJPEG, so the pictures are not in the DCI profile most cinema servers need")
                             .arg(QString::fromStdString(result.name)),

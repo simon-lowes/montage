@@ -658,7 +658,7 @@ bool exportDcp(const Project& p, const Sequence& s, const DcpSettings& requested
             result->fps = fps;
             result->width = cw, result->height = ch;
             result->stereo = stereo;
-            result->cinemaProfile = true;
+            result->cinemaProfile = !(stereo && fourK);  // (4K 3D: outside DCI)
         }
         return true;
     }
@@ -1277,7 +1277,7 @@ bool exportDcp(const Project& p, const Sequence& s, const DcpSettings& requested
         result->immersive = settings.immersive;
         result->iabBedChannels = iabBed;
         result->iabObjects = iabObjects;
-        result->cinemaProfile = cinema;
+        result->cinemaProfile = cinema && !(stereo && fourK);  // (4K 3D: outside DCI, asked for as such)
         result->stereo = stereo;
         result->interop = interop;
         result->encrypted = settings.encrypt;
