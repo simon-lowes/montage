@@ -58259,6 +58259,8 @@ private slots:
     // Nightly 13 Dec #12: every language's checkpoint is read through the English graph, on the understanding that each
     // holds the same weights at the same offsets; only its checksum was checked. Now each external weight the graph
     // reads must lie inside one stored entry of the checkpoint's ZIP, or the checkpoint is refused before it is loaded.
+    // Nightly 20 Dec #21: and be the tensor of its name, where the checkpoint's index (data.pkl) puts it: same-sized
+    // tensors swapped between storages were let through.
     void banditCheckpointLayoutChecked() {
         auto varint = [](std::string& out, uint64_t v) {
             while (v >= 0x80) out += char(0x80 | (v & 0x7f)), v >>= 7;
@@ -58270,22 +58272,41 @@ private slots:
             varint(out, value.size());
             return out + value;
         };
-        // A model whose graph reads each (offset, length) from the checkpoint.
-        auto model = [&](const std::vector<std::pair<uint64_t, uint64_t>>& weights) {
+        // A model whose graph reads each named weight's (offset, length) from the checkpoint.
+        auto model = [&](const std::vector<std::tuple<std::string, uint64_t, uint64_t>>& weights) {
             std::string graph;
-            for (const auto& [offset, length] : weights) {
+            for (const auto& [name, offset, length] : weights) {
                 auto entry = [&](const std::string& k, const std::string& v) { return field(13, field(1, k) + field(2, v)); };
-                const std::string tensor = field(8, "w") + entry("location", "checkpoint.ckpt") + entry("offset", std::to_string(offset)) +
+                const std::string tensor = field(8, name) + entry("location", "checkpoint.ckpt") + entry("offset", std::to_string(offset)) +
                                            entry("length", std::to_string(length));
                 graph += field(5, tensor);
             }
             return field(7, graph);
         };
+        // A checkpoint's index as PyTorch pickles one: each name's tensor (its storage's type and key, and its first
+        // element there), the state dictionary on its own or inside a Lightning checkpoint's.
+        auto le = [](std::string& out, uint64_t v, int n) {
+            for (int i = 0; i < n; ++i) out += char((v >> (8 * i)) & 0xff);
+        };
+        auto str = [&](const std::string& t) {
+            std::string out = "X";
+            le(out, t.size(), 4);
+            return out + t;
+        };
+        auto index = [&](const std::vector<std::tuple<std::string, std::string, std::string, uint32_t>>& named, bool lightning) {
+            std::string dict("}q\x00(", 4);
+            for (const auto& [name, type, key, offset] : named) {
+                std::string offsetOp = "J";
+                le(offsetOp, offset, 4);
+                dict += str(name) + "ctorch._utils\n_rebuild_tensor_v2\n" + "((" + str("storage") + "ctorch\n" + type + "\n" + str(key) +
+                        str("cpu") + "K\x01tQ" + offsetOp + "K\x01\x85K\x01\x85\x89" "ccollections\nOrderedDict\n)Rtq\x01R";
+            }
+            dict += "u";
+            if (lightning) dict = std::string("}(") + str("epoch") + "K\x03" + str("state_dict") + dict + str("hyper_parameters") + "}u";
+            return std::string("\x80\x02", 2) + dict + ".";
+        };
         // A ZIP of entries (name, bytes, stored or not) as PyTorch writes one; where each entry's bytes begin.
-        auto zip = [](const QString& file, const std::vector<std::tuple<std::string, std::string, bool>>& entries) {
-            auto le = [](std::string& out, uint64_t v, int n) {
-                for (int i = 0; i < n; ++i) out += char((v >> (8 * i)) & 0xff);
-            };
+        auto zip = [&](const QString& file, const std::vector<std::tuple<std::string, std::string, bool>>& entries) {
             std::string body, dir;
             std::vector<uint64_t> starts;
             for (const auto& [name, bytes, stored] : entries) {
@@ -58311,19 +58332,54 @@ private slots:
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
         const QString ckpt = dir.filePath("checkpoint.ckpt");
-        const std::vector<uint64_t> at = zip(ckpt, {{"archive/data.pkl", std::string(40, 'p'), true},
+        const std::string named = index({{"w0", "FloatStorage", "0", 0}, {"w1", "FloatStorage", "1", 16}, {"w2", "FloatStorage", "2", 0},
+                                         {"d", "DoubleStorage", "1", 4}, {"a", "FloatStorage", "3", 0}, {"b", "FloatStorage", "4", 0}},
+                                        false);
+        const std::vector<uint64_t> at = zip(ckpt, {{"archive/data.pkl", named, true},
                                                     {"archive/data/0", std::string(256, 'a'), true},
                                                     {"archive/data/1", std::string(128, 'b'), true},
-                                                    {"archive/data/2", std::string(64, 'c'), false}});
-        QCOMPARE(at.size(), size_t(4));
+                                                    {"archive/data/2", std::string(64, 'c'), false},
+                                                    {"archive/data/3", std::string(64, 'd'), true},
+                                                    {"archive/data/4", std::string(64, 'e'), true}});
+        QCOMPARE(at.size(), size_t(6));
         std::string why;
-        // Each weight within an entry's bytes (one filling the whole of one): it fits.
-        QVERIFY2(checkpointFitsGraph(model({{at[1], 256}, {at[2] + 64, 64}}), ckpt.toStdString(), &why), why.c_str());
+        // Each weight where its name's tensor is (one filling the whole of its entry, one part way in, in floats and in
+        // doubles): it fits.
+        QVERIFY2(checkpointFitsGraph(model({{"w0", at[1], 256}, {"w1", at[2] + 64, 64}, {"d", at[2] + 32, 64}, {"a", at[4], 64}}),
+                                     ckpt.toStdString(), &why),
+                 why.c_str());
+        // Two tensors of the same size swapped between their storages, each inside a stored entry: refused, both of them.
+        QVERIFY(!checkpointFitsGraph(model({{"a", at[5], 64}, {"b", at[4], 64}}), ckpt.toStdString(), &why));
+        QVERIFY2(why.find("2 of 2") != std::string::npos, why.c_str());
+        // Part way into the right storage but not at the tensor's first element, or a name the checkpoint has not: refused.
+        QVERIFY(!checkpointFitsGraph(model({{"w1", at[2] + 60, 64}}), ckpt.toStdString(), &why));
+        QVERIFY(!checkpointFitsGraph(model({{"d", at[2] + 16, 64}}), ckpt.toStdString(), &why));
+        QVERIFY(!checkpointFitsGraph(model({{"w0", at[1], 256}, {"none", at[1], 16}}), ckpt.toStdString(), &why));
+        QVERIFY2(why.find("1 of 2") != std::string::npos, why.c_str());
         // One running past its entry's end, one in a compressed entry, one between entries: refused, saying how many.
-        QVERIFY(!checkpointFitsGraph(model({{at[1], 257}, {at[2], 16}}), ckpt.toStdString(), &why));
+        QVERIFY(!checkpointFitsGraph(model({{"w0", at[1], 257}, {"w1", at[2] + 64, 64}}), ckpt.toStdString(), &why));
         QVERIFY2(why.find("1 of 2") != std::string::npos && why.find("checkpoint.ckpt") != std::string::npos, why.c_str());
-        QVERIFY(!checkpointFitsGraph(model({{at[3], 16}}), ckpt.toStdString(), &why));
-        QVERIFY(!checkpointFitsGraph(model({{at[2] - 10, 16}}), ckpt.toStdString(), &why));
+        QVERIFY(!checkpointFitsGraph(model({{"w2", at[3], 16}}), ckpt.toStdString(), &why));
+        QVERIFY(!checkpointFitsGraph(model({{"w1", at[2] - 10, 16}}), ckpt.toStdString(), &why));
+        // A Lightning checkpoint: its state dictionary inside.
+        {
+            const std::vector<uint64_t> l = zip(ckpt, {{"ckpt/data.pkl", index({{"m.w", "FloatStorage", "7", 2}}, true), true},
+                                                       {"ckpt/data/7", std::string(32, 'a'), true}});
+            QVERIFY2(checkpointFitsGraph(model({{"m.w", l[1] + 8, 24}}), ckpt.toStdString(), &why), why.c_str());
+            QVERIFY(!checkpointFitsGraph(model({{"m.w", l[1], 24}}), ckpt.toStdString(), &why));
+        }
+        // An index that cannot be read (cut short, an unknown code, more objects than any checkpoint's), or none: refused.
+        for (const std::string& bad : {named.substr(0, named.size() / 2), std::string("\x80\x02\xff.", 4),
+                                       std::string("\x80\x02", 2) + std::string(2000000, ']') + "."}) {
+            const std::vector<uint64_t> b = zip(ckpt, {{"archive/data.pkl", bad, true}, {"archive/data/0", std::string(256, 'a'), true}});
+            QVERIFY(!checkpointFitsGraph(model({{"w0", b[1], 256}}), ckpt.toStdString(), &why));
+            QVERIFY2(why.find("index") != std::string::npos, why.c_str());
+        }
+        {
+            const std::vector<uint64_t> b = zip(ckpt, {{"archive/data/0", std::string(256, 'a'), true}});
+            QVERIFY(!checkpointFitsGraph(model({{"w0", b[0], 256}}), ckpt.toStdString(), &why));
+            QVERIFY2(why.find("index") != std::string::npos, why.c_str());
+        }
         // Not a ZIP, a ZIP cut short, or a graph that cannot be read: refused too.
         const QString text = dir.filePath("text.ckpt");
         {
@@ -58331,20 +58387,40 @@ private slots:
             QVERIFY(f.open(QIODevice::WriteOnly));
             f.write(QByteArray(4096, 'x'));
         }
-        QVERIFY(!checkpointFitsGraph(model({{0, 16}}), text.toStdString(), &why) && why.find("ZIP") != std::string::npos);
+        QVERIFY(!checkpointFitsGraph(model({{"w0", 0, 16}}), text.toStdString(), &why) && why.find("ZIP") != std::string::npos);
+        QCOMPARE(zip(ckpt, {{"archive/data.pkl", named, true}, {"archive/data/0", std::string(256, 'a'), true}}).size(), size_t(2));
         {
             QFile f(ckpt);
             QVERIFY(f.open(QIODevice::ReadWrite));
             QVERIFY(f.resize(f.size() - 30));
         }
-        QVERIFY(!checkpointFitsGraph(model({{at[1], 16}}), ckpt.toStdString(), &why));
+        QVERIFY(!checkpointFitsGraph(model({{"w0", at[1], 16}}), ckpt.toStdString(), &why));
         QVERIFY(!checkpointFitsGraph(std::string("\xff\xff\xff", 3), ckpt.toStdString(), &why));
         // The graph Montage brings, with a checkpoint laid out otherwise: refused.
-        const std::vector<uint64_t> small = zip(ckpt, {{"archive/data/0", std::string(1024, 'a'), true}});
-        QCOMPARE(small.size(), size_t(1));
+        const std::vector<uint64_t> small = zip(ckpt, {{"archive/data.pkl", named, true}, {"archive/data/0", std::string(1024, 'a'), true}});
+        QCOMPARE(small.size(), size_t(2));
         const std::string english(reinterpret_cast<const char*>(kBanditEngGraph), kBanditEngGraphSize);
         QVERIFY(!checkpointFitsGraph(english, ckpt.toStdString(), &why));
         QVERIFY2(why.find("would be read from the wrong place") != std::string::npos, why.c_str());
+        // A real checkpoint, where one is installed (the speakers' graph and its authors' file, laid out by the same
+        // rule): it fits, and two of its same-sized tensors swapped in the graph do not.
+        if (stemModel(kSpeakerStems).installed()) {
+            QFile graph(QStringLiteral(MONTAGE_TEST_DATA_DIR "/../../src/media/convtasnet-libri2mix-16k.onnx"));
+            QVERIFY(graph.open(QIODevice::ReadOnly));
+            const std::string speakers = graph.readAll().toStdString();
+            const std::string bin = stemModel(kSpeakerStems).directory() + "/pytorch_model.bin";
+            QVERIFY2(checkpointFitsGraph(speakers, bin, &why), why.c_str());
+            // (the names of two tensors of one length traded where the weights name them, TensorProto.name: equal
+            // lengths, so the rest stands)
+            const std::string first = "masker.TCN.0.res_conv.weight", second = "masker.TCN.1.res_conv.weight";
+            const std::string tag = std::string("\x42") + char(first.size());
+            std::string traded = speakers;
+            const size_t i = traded.find(tag + first), j = traded.find(tag + second);
+            QVERIFY(i != std::string::npos && j != std::string::npos && first.size() == second.size());
+            traded.replace(i + 2, first.size(), second), traded.replace(j + 2, second.size(), first);
+            QVERIFY(!checkpointFitsGraph(traded, bin, &why));
+            QVERIFY2(why.find("2 of 345") != std::string::npos, why.c_str());
+        }
     }
 
     void speakerSeparationChunks() {

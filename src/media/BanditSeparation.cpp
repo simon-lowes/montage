@@ -8,10 +8,12 @@
 #include <chrono>
 #include <complex>
 #include <condition_variable>
+#include <cstring>
 #include <functional>
 #include <map>
 #include <mutex>
 #include <thread>
+#include <unordered_map>
 
 #include "audio/RoomResponse.h"
 
@@ -196,9 +198,16 @@ std::string onnxWithExternalData(const std::string& model, const std::string& lo
 
 namespace {
 
-// A ZIP's stored (uncompressed) entries' data, as [start, end) byte ranges in the file; false if the file is not a
-// ZIP that can be read so. Only the directories and the local headers are read.
-bool storedEntries(QFile& f, std::vector<std::pair<uint64_t, uint64_t>>& out, std::string& why) {
+// A ZIP's stored (uncompressed) entry: its data's [start, end) in the file, and its name.
+struct StoredEntry {
+    uint64_t start = 0, end = 0;
+    std::string name;
+    bool operator<(const StoredEntry& o) const { return start < o.start || (start == o.start && end < o.end); }
+};
+
+// A ZIP's stored (uncompressed) entries, in the order of their data in the file; false if the file is not a ZIP that
+// can be read so. Only the directories and the local headers are read.
+bool storedEntries(QFile& f, std::vector<StoredEntry>& out, std::string& why) {
     out.clear();
     const qint64 size = f.size();
     auto le = [](const uchar* p, int n) {
@@ -242,6 +251,7 @@ bool storedEntries(QFile& f, std::vector<std::pair<uint64_t, uint64_t>>& out, st
     for (uint64_t k = 0; k < count; ++k) {
         if (i + 46 > dirLen || le(d + i, 4) != 0x02014b50) return why = "a damaged ZIP directory", false;
         const uint64_t method = le(d + i + 10, 2), nameLen = le(d + i + 28, 2), extraLen = le(d + i + 30, 2), commentLen = le(d + i + 32, 2);
+        const std::string name(dir.constData() + i + 46, size_t(std::min<uint64_t>(nameLen, dirLen - i - 46)));
         uint64_t stored = le(d + i + 20, 4), plain = le(d + i + 24, 4), local = le(d + i + 42, 4);
         if (i + 46 + nameLen + extraLen + commentLen > dirLen) return why = "a damaged ZIP directory", false;
         // (ZIP64 sizes and place: in its extra field, those whose 32-bit field is all ones, in this order)
@@ -262,9 +272,336 @@ bool storedEntries(QFile& f, std::vector<std::pair<uint64_t, uint64_t>>& out, st
         const uchar* h = reinterpret_cast<const uchar*>(head.constData());
         const uint64_t start = local + 30 + le(h + 26, 2) + le(h + 28, 2);
         if (start > uint64_t(size) || stored > uint64_t(size) - start) return why = "a ZIP entry out of bounds", false;
-        out.push_back({start, start + stored});
+        out.push_back({start, start + stored, name});
     }
     std::sort(out.begin(), out.end());
+    return true;
+}
+
+// A PyTorch checkpoint's index (its data.pkl) as far as finding its tensors needs: a pickle run on a stack of objects
+// held in one list (so a crafted nesting costs no recursion), nothing in it called. Each tensor named in the state
+// dictionary (the "state_dict" entry's where there is one, as a Lightning checkpoint has, else the whole) gives its
+// storage's key, its first element there and the size of one element.
+struct CheckpointTensor {
+    std::string key;
+    uint64_t offset = 0;
+    int itemSize = 0;
+};
+
+bool checkpointTensors(const QByteArray& pickle, std::map<std::string, CheckpointTensor>& out, std::string& why) {
+    out.clear();
+    struct Object {
+        enum Kind { None, Bool, Int, Float, Str, Bytes, Tuple, List, Dict, Set, Global, Call, Persistent } kind = None;
+        int64_t i = 0;
+        bool big = false;  // (an Int too wide for 64 bits)
+        std::string s, module;  // Str or Bytes; a Global's name and module
+        std::vector<size_t> items;  // a Tuple's, List's or Set's; a Call's callable and arguments; a Persistent's id
+        std::vector<std::pair<size_t, size_t>> entries;  // a Dict's, or a Call's set on it (an OrderedDict)
+    };
+    constexpr size_t kMostObjects = size_t(1) << 20;  // (a checkpoint's index holds some ten thousand)
+    std::vector<Object> objects;
+    std::vector<size_t> stack, marks;
+    std::unordered_map<uint64_t, size_t> memo;
+    const auto* p = reinterpret_cast<const uchar*>(pickle.constData());
+    const size_t n = size_t(pickle.size());
+    size_t at = 0;
+    bool ok = true;
+    auto make = [&](Object o) {
+        if (objects.size() >= kMostObjects) return ok = false, size_t(0);
+        objects.push_back(std::move(o));
+        return objects.size() - 1;
+    };
+    auto push = [&](Object o) {
+        const size_t i = make(std::move(o));
+        if (ok) stack.push_back(i);
+    };
+    auto take = [&](size_t count, uint64_t& v) {
+        if (count > n - at) return ok = false;
+        v = 0;
+        for (size_t k = 0; k < count && k < 8; ++k) v |= uint64_t(p[at + k]) << (8 * k);
+        at += count;
+        return true;
+    };
+    auto bytes = [&](uint64_t count, std::string& s) {
+        if (count > n - at) return ok = false;
+        s.assign(reinterpret_cast<const char*>(p + at), size_t(count));
+        at += size_t(count);
+        return true;
+    };
+    auto line = [&](std::string& s) {
+        const void* e = std::memchr(p + at, '\n', n - at);
+        if (!e) return ok = false;
+        const size_t len = size_t(static_cast<const uchar*>(e) - (p + at));
+        s.assign(reinterpret_cast<const char*>(p + at), len);
+        at += len + 1;
+        return true;
+    };
+    auto pop = [&](size_t& v) {
+        if (stack.empty() || (!marks.empty() && stack.size() <= marks.back())) return ok = false;
+        v = stack.back();
+        stack.pop_back();
+        return true;
+    };
+    auto popMark = [&](std::vector<size_t>& items) {
+        if (marks.empty() || marks.back() > stack.size()) return ok = false;
+        items.assign(stack.begin() + std::ptrdiff_t(marks.back()), stack.end());
+        stack.resize(marks.back());
+        marks.pop_back();
+        return true;
+    };
+    auto integer = [&](int64_t v) {
+        Object o;
+        o.kind = Object::Int, o.i = v;
+        push(std::move(o));
+    };
+    auto text = [&](Object::Kind kind, std::string s) {
+        Object o;
+        o.kind = kind, o.s = std::move(s);
+        push(std::move(o));
+    };
+    auto sequence = [&](Object::Kind kind, std::vector<size_t> items) {
+        Object o;
+        o.kind = kind, o.items = std::move(items);
+        push(std::move(o));
+    };
+    auto setItems = [&](const std::vector<size_t>& kv) {
+        size_t target;
+        if (kv.size() % 2 || !pop(target)) return ok = false;
+        stack.push_back(target);
+        if (objects[target].kind != Object::Dict && objects[target].kind != Object::Call) return ok = false;
+        for (size_t k = 0; k < kv.size(); k += 2) objects[target].entries.push_back({kv[k], kv[k + 1]});
+        return true;
+    };
+    auto addItems = [&](const std::vector<size_t>& items) {
+        size_t target;
+        if (!pop(target)) return ok = false;
+        stack.push_back(target);
+        const auto kind = objects[target].kind;
+        if (kind != Object::List && kind != Object::Set && kind != Object::Call) return ok = false;
+        objects[target].items.insert(objects[target].items.end(), items.begin(), items.end());
+        return true;
+    };
+    auto call = [&](size_t callable, size_t args) {
+        Object o;
+        o.kind = Object::Call, o.items = {callable, args};
+        push(std::move(o));
+    };
+    auto put = [&](uint64_t index) {
+        if (stack.empty()) return ok = false;
+        memo[index] = stack.back();
+        return true;
+    };
+    auto get = [&](uint64_t index) {
+        const auto it = memo.find(index);
+        if (it == memo.end()) return ok = false;
+        stack.push_back(it->second);
+        return true;
+    };
+    bool stopped = false;
+    while (ok && !stopped) {
+        if (at >= n || stack.size() > kMostObjects || marks.size() > kMostObjects || memo.size() > kMostObjects) {
+            ok = false;
+            break;
+        }
+        const uchar op = p[at++];
+        uint64_t v = 0;
+        std::string s;
+        std::vector<size_t> items;
+        size_t a = 0, b = 0;
+        switch (op) {
+        case 0x80: take(1, v); break;  // PROTO
+        case 0x95: take(8, v); break;  // FRAME
+        case '.': stopped = true; break;  // STOP
+        case '(': marks.push_back(stack.size()); break;  // MARK
+        case '0': pop(a); break;  // POP
+        case '1': popMark(items); break;  // POP_MARK
+        case '2': if (stack.empty()) ok = false; else stack.push_back(stack.back()); break;  // DUP
+        case 'N': push({}); break;  // NONE
+        case 0x88: case 0x89: integer(op == 0x88); if (ok) objects.back().kind = Object::Bool; break;  // NEWTRUE, NEWFALSE
+        case 'J': if (take(4, v)) integer(int32_t(uint32_t(v))); break;  // BININT
+        case 'K': if (take(1, v)) integer(int64_t(v)); break;  // BININT1
+        case 'M': if (take(2, v)) integer(int64_t(v)); break;  // BININT2
+        case 0x8a: case 0x8b: {  // LONG1, LONG4: little-endian two's complement
+            uint64_t len = 0;
+            if (!take(op == 0x8a ? 1 : 4, len) || len > n - at) {
+                ok = false;
+                break;
+            }
+            int64_t value = 0;
+            bool big = len > 8;
+            if (!big && len) {
+                uint64_t u = 0;
+                for (size_t k = 0; k < len; ++k) u |= uint64_t(p[at + k]) << (8 * k);
+                if (len < 8 && (p[at + len - 1] & 0x80)) u |= ~uint64_t(0) << (8 * len);
+                value = int64_t(u);
+            }
+            at += size_t(len);
+            integer(value);
+            if (ok) objects.back().big = big;
+            break;
+        }
+        case 'I': case 'L': {  // INT, LONG (text)
+            if (!line(s)) break;
+            if (s == "01" || s == "00") {
+                integer(s == "01");
+                if (ok) objects.back().kind = Object::Bool;
+                break;
+            }
+            if (!s.empty() && s.back() == 'L') s.pop_back();
+            bool good = false;
+            const qlonglong value = QByteArray::fromStdString(s).toLongLong(&good);
+            integer(good ? value : 0);
+            if (ok) objects.back().big = !good;
+            break;
+        }
+        case 'F': if (line(s)) push({Object::Float}); break;  // FLOAT (text)
+        case 'G': if (take(8, v)) push({Object::Float}); break;  // BINFLOAT
+        case 'S': if (line(s)) text(Object::Bytes, s); break;  // STRING (text, quoted)
+        case 'V': if (line(s)) text(Object::Str, s); break;  // UNICODE (text, raw-unicode-escape)
+        case 'T': if (take(4, v) && bytes(v, s)) text(Object::Bytes, s); break;  // BINSTRING
+        case 'U': if (take(1, v) && bytes(v, s)) text(Object::Bytes, s); break;  // SHORT_BINSTRING
+        case 'B': if (take(4, v) && bytes(v, s)) text(Object::Bytes, s); break;  // BINBYTES
+        case 'C': if (take(1, v) && bytes(v, s)) text(Object::Bytes, s); break;  // SHORT_BINBYTES
+        case 0x8e: case 0x96: if (take(8, v) && bytes(v, s)) text(Object::Bytes, s); break;  // BINBYTES8, BYTEARRAY8
+        case 'X': if (take(4, v) && bytes(v, s)) text(Object::Str, s); break;  // BINUNICODE
+        case 0x8c: if (take(1, v) && bytes(v, s)) text(Object::Str, s); break;  // SHORT_BINUNICODE
+        case 0x8d: if (take(8, v) && bytes(v, s)) text(Object::Str, s); break;  // BINUNICODE8
+        case ']': sequence(Object::List, {}); break;  // EMPTY_LIST
+        case ')': sequence(Object::Tuple, {}); break;  // EMPTY_TUPLE
+        case '}': push({Object::Dict}); break;  // EMPTY_DICT
+        case 0x8f: sequence(Object::Set, {}); break;  // EMPTY_SET
+        case 'l': if (popMark(items)) sequence(Object::List, items); break;  // LIST
+        case 't': if (popMark(items)) sequence(Object::Tuple, items); break;  // TUPLE
+        case 0x91: if (popMark(items)) sequence(Object::Set, items); break;  // FROZENSET
+        case 0x85: case 0x86: case 0x87: {  // TUPLE1, TUPLE2, TUPLE3
+            items.resize(size_t(op - 0x84));
+            for (size_t k = items.size(); k-- > 0 && ok;) pop(items[k]);
+            if (ok) sequence(Object::Tuple, items);
+            break;
+        }
+        case 'd': {  // DICT
+            if (!popMark(items) || items.size() % 2) {
+                ok = false;
+                break;
+            }
+            push({Object::Dict});
+            for (size_t k = 0; ok && k < items.size(); k += 2) objects.back().entries.push_back({items[k], items[k + 1]});
+            break;
+        }
+        case 'a': if (pop(a)) addItems({a}); break;  // APPEND
+        case 'e': case 0x90: if (popMark(items)) addItems(items); break;  // APPENDS, ADDITEMS
+        case 's': if (pop(b) && pop(a)) setItems({a, b}); break;  // SETITEM
+        case 'u': if (popMark(items)) setItems(items); break;  // SETITEMS
+        case 'c': {  // GLOBAL: module and name, a line each
+            Object o;
+            o.kind = Object::Global;
+            if (line(o.module) && line(o.s)) push(std::move(o));
+            break;
+        }
+        case 0x93: {  // STACK_GLOBAL
+            if (!pop(b) || !pop(a) || objects[a].kind != Object::Str || objects[b].kind != Object::Str) {
+                ok = false;
+                break;
+            }
+            Object o;
+            o.kind = Object::Global, o.module = objects[a].s, o.s = objects[b].s;
+            push(std::move(o));
+            break;
+        }
+        case 'R': case 0x81: if (pop(b) && pop(a)) call(a, b); break;  // REDUCE, NEWOBJ (class, arguments)
+        case 0x92: if (pop(b) && pop(b) && pop(a)) call(a, b); break;  // NEWOBJ_EX (class, arguments, keywords)
+        case 'b': pop(a); if (ok && stack.empty()) ok = false; break;  // BUILD: the state, not followed
+        case 'i': {  // INST: module and name, then the arguments since the mark
+            Object g;
+            g.kind = Object::Global;
+            if (!line(g.module) || !line(g.s) || !popMark(items)) break;
+            const size_t callable = make(std::move(g));
+            Object args;
+            args.kind = Object::Tuple, args.items = items;
+            const size_t arguments = make(std::move(args));
+            if (ok) call(callable, arguments);
+            break;
+        }
+        case 'o': {  // OBJ: the class and its arguments since the mark
+            if (!popMark(items) || items.empty()) {
+                ok = false;
+                break;
+            }
+            Object args;
+            args.kind = Object::Tuple, args.items.assign(items.begin() + 1, items.end());
+            const size_t arguments = make(std::move(args));
+            if (ok) call(items[0], arguments);
+            break;
+        }
+        case 'P': {  // PERSID (text)
+            if (!line(s)) break;
+            Object id;
+            id.kind = Object::Str, id.s = s;
+            const size_t i = make(std::move(id));
+            Object o;
+            o.kind = Object::Persistent, o.items = {i};
+            if (ok) push(std::move(o));
+            break;
+        }
+        case 'Q': {  // BINPERSID
+            if (!pop(a)) break;
+            Object o;
+            o.kind = Object::Persistent, o.items = {a};
+            push(std::move(o));
+            break;
+        }
+        case 'p': if (line(s)) put(uint64_t(QByteArray::fromStdString(s).toULongLong())); break;  // PUT
+        case 'q': if (take(1, v)) put(v); break;  // BINPUT
+        case 'r': if (take(4, v)) put(v); break;  // LONG_BINPUT
+        case 0x94: put(memo.size()); break;  // MEMOIZE
+        case 'g': if (line(s)) get(uint64_t(QByteArray::fromStdString(s).toULongLong())); break;  // GET
+        case 'h': if (take(1, v)) get(v); break;  // BINGET
+        case 'j': if (take(4, v)) get(v); break;  // LONG_BINGET
+        default: ok = false;  // (extension codes, out-of-band buffers: not in a checkpoint)
+        }
+    }
+    if (!ok || stack.empty()) return why = "its index of tensors cannot be read", false;
+    // The state dictionary: the "state_dict" entry's (a Lightning checkpoint), or the whole (a module's own).
+    auto isStr = [&](size_t i, const char* t) { return objects[i].kind == Object::Str && objects[i].s == t; };
+    size_t top = stack.back();
+    for (const auto& [k, value] : objects[top].entries)
+        if (isStr(k, "state_dict")) top = value;
+    auto isGlobal = [&](size_t i, const char* module, const char* name) {
+        return objects[i].kind == Object::Global && objects[i].module == module && objects[i].s == name;
+    };
+    static const std::map<std::string, int> kItemSize = {
+        {"FloatStorage", 4}, {"DoubleStorage", 8}, {"HalfStorage", 2}, {"BFloat16Storage", 2}, {"LongStorage", 8},
+        {"IntStorage", 4}, {"ShortStorage", 2}, {"CharStorage", 1}, {"ByteStorage", 1}, {"BoolStorage", 1},
+        {"ComplexFloatStorage", 8}, {"ComplexDoubleStorage", 16}};
+    for (const auto& [k, value] : objects[top].entries) {
+        if (objects[k].kind != Object::Str) continue;
+        size_t t = value;
+        // (a parameter: the tensor it wraps)
+        if (objects[t].kind == Object::Call && objects[t].items.size() >= 2 &&
+            (isGlobal(objects[t].items[0], "torch._utils", "_rebuild_parameter") ||
+             isGlobal(objects[t].items[0], "torch._utils", "_rebuild_parameter_with_state"))) {
+            const Object& args = objects[objects[t].items[1]];
+            if (args.kind != Object::Tuple || args.items.empty()) continue;
+            t = args.items[0];
+        }
+        // _rebuild_tensor_v2(storage, storage_offset, size, stride, ...), its storage the persistent id
+        // ("storage", storage type, key, location, number of elements).
+        if (objects[t].kind != Object::Call || objects[t].items.size() < 2 ||
+            !(isGlobal(objects[t].items[0], "torch._utils", "_rebuild_tensor_v2") ||
+              isGlobal(objects[t].items[0], "torch._utils", "_rebuild_tensor")))
+            continue;
+        const Object& args = objects[objects[t].items[1]];
+        if (args.kind != Object::Tuple || args.items.size() < 2 || objects[args.items[0]].kind != Object::Persistent ||
+            objects[args.items[1]].kind != Object::Int || objects[args.items[1]].big || objects[args.items[1]].i < 0)
+            continue;
+        const Object& id = objects[objects[args.items[0]].items[0]];
+        if (id.kind != Object::Tuple || id.items.size() < 3 || !isStr(id.items[0], "storage") ||
+            objects[id.items[1]].kind != Object::Global || objects[id.items[2]].kind != Object::Str)
+            continue;
+        const auto size = kItemSize.find(objects[id.items[1]].s);
+        if (size == kItemSize.end()) continue;
+        out[objects[k].s] = {objects[id.items[2]].s, uint64_t(objects[args.items[1]].i), size->second};
+    }
     return true;
 }
 
@@ -275,8 +612,13 @@ bool checkpointFitsGraph(const std::string& model, const std::string& checkpoint
         if (error) *error = why;
         return false;
     };
-    // Every external tensor's offset and length (ModelProto.graph > GraphProto.initializer > TensorProto.external_data).
-    std::vector<std::pair<uint64_t, uint64_t>> tensors;
+    // Every external tensor's name, offset and length (ModelProto.graph > GraphProto.initializer > TensorProto: its
+    // name and external_data).
+    struct Weight {
+        std::string name;
+        uint64_t offset = 0, length = 0;
+    };
+    std::vector<Weight> tensors;
     auto entry = [&](std::string& e, std::map<std::string, std::string>& kv) {
         std::string key, value, scratch;
         if (!rewriteFields(e, scratch, 1, [&](std::string& k) { key = k; return true; })) return false;
@@ -286,14 +628,15 @@ bool checkpointFitsGraph(const std::string& model, const std::string& checkpoint
     };
     auto tensor = [&](std::string& t) {
         std::map<std::string, std::string> kv;
-        std::string scratch;
+        std::string scratch, name;
         if (!rewriteFields(t, scratch, 13, [&](std::string& e) { return entry(e, kv); })) return false;
         if (kv.empty()) return true;
+        if (!rewriteFields(t, scratch, 8, [&](std::string& v) { name = v; return true; })) return false;
         bool okOffset = false, okLength = false;
         const uint64_t offset = QString::fromStdString(kv["offset"]).toULongLong(&okOffset);
         const uint64_t length = QString::fromStdString(kv["length"]).toULongLong(&okLength);
         if (!okOffset || !okLength) return false;
-        tensors.push_back({offset, length});
+        tensors.push_back({name, offset, length});
         return true;
     };
     auto graph = [&](std::string& g) {
@@ -304,16 +647,36 @@ bool checkpointFitsGraph(const std::string& model, const std::string& checkpoint
     if (!rewriteFields(model, scratch, 7, graph) || tensors.empty()) return fail("The separation model's graph cannot be read");
     QFile f(QString::fromStdString(checkpoint));
     if (!f.open(QIODevice::ReadOnly)) return fail("Cannot read " + checkpoint);
-    std::vector<std::pair<uint64_t, uint64_t>> entries;
+    std::vector<StoredEntry> entries;
     std::string why;
     if (!storedEntries(f, entries, why)) return fail("The separation model's checkpoint is not as expected: " + why);
-    // Each tensor's bytes inside one stored entry's: a checkpoint laid out otherwise would be read from the wrong places.
+    // Its index (data.pkl, stored as PyTorch writes it): which stored entry holds each named tensor, and where in it.
+    const auto pkl = std::find_if(entries.begin(), entries.end(), [](const StoredEntry& e) {
+        return e.name == "data.pkl" || (e.name.size() > 9 && e.name.compare(e.name.size() - 9, 9, "/data.pkl") == 0);
+    });
+    constexpr uint64_t kMostIndex = uint64_t(1) << 26;
+    QByteArray index;
+    if (pkl == entries.end() || pkl->end - pkl->start > kMostIndex || !f.seek(qint64(pkl->start)) ||
+        (index = f.read(qint64(pkl->end - pkl->start))).size() != qint64(pkl->end - pkl->start))
+        return fail("The separation model's checkpoint is not as expected: it has no index of tensors that can be read");
+    const std::string prefix = pkl->name.substr(0, pkl->name.size() - 8) + "data/";
+    std::map<std::string, CheckpointTensor> named;
+    if (!checkpointTensors(index, named, why)) return fail("The separation model's checkpoint is not as expected: " + why);
+    std::map<std::string, const StoredEntry*> byName;
+    for (const StoredEntry& e : entries) byName[e.name] = &e;
+    // Each tensor's bytes where the checkpoint keeps that tensor: the start of its storage's entry and its first
+    // element there. (Inside some entry is not enough: same-sized tensors swapped between storages would be read as
+    // each other.)
     size_t misplaced = 0;
-    for (const auto& [offset, length] : tensors) {
-        auto it = std::upper_bound(entries.begin(), entries.end(), std::make_pair(offset, ~uint64_t(0)));
-        const bool inside = it != entries.begin() && std::prev(it)->first <= offset && offset <= std::prev(it)->second &&
-                            length <= std::prev(it)->second - offset;
-        if (!inside) ++misplaced;
+    for (const Weight& w : tensors) {
+        const auto t = named.find(w.name);
+        const auto e = t == named.end() ? byName.end() : byName.find(prefix + t->second.key);
+        bool there = e != byName.end() && t->second.offset <= (e->second->end - e->second->start) / uint64_t(t->second.itemSize);
+        if (there) {
+            const uint64_t start = e->second->start + t->second.offset * uint64_t(t->second.itemSize);
+            there = w.offset == start && w.length <= e->second->end - start;
+        }
+        if (!there) ++misplaced;
     }
     if (misplaced)
         return fail("The separation model's checkpoint " + QFileInfo(QString::fromStdString(checkpoint)).fileName().toStdString() +

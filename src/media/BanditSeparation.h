@@ -33,10 +33,11 @@ const ModelPack& dmeModel(const std::string& language = "eng");
 // An ONNX model's bytes with every external tensor's location (the file its weights are read from) set to `location`,
 // the rest unchanged; empty if `model` cannot be read as an ONNX model. `changed` counts the tensors renamed.
 std::string onnxWithExternalData(const std::string& model, const std::string& location, int* changed = nullptr);
-// Whether each of the graph's external tensors (its offset and length) lies inside one stored entry's bytes in the
-// checkpoint, a ZIP as PyTorch writes it. The one graph serves every language's checkpoint on the understanding that
+// Whether each of the graph's external tensors (its name, offset and length) is where the checkpoint, a ZIP as
+// PyTorch writes it, keeps the tensor of that name: at its first element in its storage's stored entry, as the
+// checkpoint's index (data.pkl) says. The one graph serves every language's checkpoint on the understanding that
 // they are laid out alike; one that is not would give weights read from the wrong places, so it is refused before
-// loading, with `error` saying so. Only the ZIP's directory and entry headers are read.
+// loading, with `error` saying so. Only the ZIP's directory, entry headers and index are read.
 bool checkpointFitsGraph(const std::string& model, const std::string& checkpoint, std::string* error = nullptr);
 
 class BanditSplitter {
