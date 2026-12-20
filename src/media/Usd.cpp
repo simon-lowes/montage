@@ -1831,7 +1831,8 @@ std::string defaultRead(const std::string& path) {
     if (!std::filesystem::is_regular_file(p, ec) || std::filesystem::file_size(p, ec) > uintmax_t(kMaxFile) || ec) return {};
     QFile f(QString::fromStdString(path));
     if (!f.open(QIODevice::ReadOnly)) return {};
-    const QByteArray b = f.read(kMaxFile + 1);
+    // As much as the file holds: QIODevice::read sizes its buffer to what it is asked for, not to what is there.
+    const QByteArray b = f.read(std::min(f.size(), kMaxFile) + 1);
     return b.size() > kMaxFile ? std::string() : b.toStdString();
 }
 

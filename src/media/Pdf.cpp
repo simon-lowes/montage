@@ -112,7 +112,7 @@ public:
                 if (std::isxdigit(uint8_t(s_[p_]))) hex += s_[p_];
                 ++p_;
             }
-            ++p_;
+            if (p_ < s_.size()) ++p_;  // the closing '>' (a string left open ends with the file)
             if (hex.size() % 2) hex += '0';
             for (size_t i = 0; i < hex.size(); i += 2) o.s += char(std::stoi(hex.substr(i, 2), nullptr, 16));
             return o;
@@ -152,7 +152,9 @@ public:
             const size_t start = p_;
             while (p_ < s_.size() && (std::isdigit(uint8_t(s_[p_])) || s_[p_] == '+' || s_[p_] == '-' || s_[p_] == '.')) ++p_;
             o.t = PObj::Num;
-            o.n = std::atof(s_.substr(start, p_ - start).c_str());
+            // (Held within the integers a PDF can have, as its limits say, so that every count, size and number read
+            // from one is an int: a larger number, or too many digits for a double, is damage, not a value to cast.)
+            o.n = std::clamp(std::atof(s_.substr(start, p_ - start).c_str()), -2147483647.0, 2147483647.0);
             // "N G R" (outside an array): a reference.
             const bool integer = s_.substr(start, p_ - start).find('.') == std::string::npos;
             if (integer) {
@@ -376,13 +378,13 @@ public:
             const PObj stm = objects_[int(s)];
             const std::string body = decoded(stm);
             const int n = stm["N"].is(PObj::Num) ? int(stm["N"].n) : 0;
-            const size_t first = stm["First"].is(PObj::Num) ? size_t(stm["First"].n) : 0;
+            const size_t first = stm["First"].is(PObj::Num) ? size_t(std::max(0.0, stm["First"].n)) : 0;
             Lexer head(body);
             std::vector<std::pair<int, size_t>> where;
             for (int i = 0; i < n && i < 100000; ++i) {
                 const PObj a = head.next(), b = head.next();
                 if (!a.is(PObj::Num) || !b.is(PObj::Num)) break;
-                where.push_back({int(a.n), size_t(b.n)});
+                where.push_back({int(a.n), size_t(std::max(0.0, b.n))});
             }
             // (each object read from its own bytes, up to the next object taken: offsets that go back or past the
             // stream are not taken, as objects or as the end of the one before, so no byte is read for more than one)

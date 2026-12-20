@@ -278,8 +278,21 @@ QByteArray readWhole(const QString& path) {
     if (!std::filesystem::is_regular_file(p, ec) || std::filesystem::file_size(p, ec) > uintmax_t(kMaxModelFile) || ec) return {};
     QFile f(path);
     if (!f.open(QIODevice::ReadOnly)) return {};
-    QByteArray bytes = f.read(kMaxModelFile + 1);
+    // As much as the file holds: QIODevice::read sizes its buffer to what it is asked for, not to what is there.
+    QByteArray bytes = f.read(std::min(f.size(), kMaxModelFile) + 1);
     return bytes.size() > kMaxModelFile ? QByteArray() : bytes;
+}
+
+// cgltf makes a buffer the size the model gives it before reading into it: a size no model file could have, or a
+// buffer in the model's own text (a data: URI) larger than that text holds, is refused before it is made.
+bool buffersCanBeMade(const cgltf_data* data) {
+    for (cgltf_size i = 0; i < data->buffers_count; ++i) {
+        const cgltf_buffer& b = data->buffers[i];
+        if (b.size > cgltf_size(kMaxModelFile)) return false;
+        if (b.uri && std::strncmp(b.uri, "data:", 5) == 0)
+            if (const char* comma = std::strchr(b.uri, ','); comma && b.size > (std::strlen(comma + 1) + 3) / 4 * 3) return false;
+    }
+    return true;
 }
 
 // Normals for a primitive without them: flat, each triangle its own corners.
@@ -401,6 +414,7 @@ bool loadGltf(const std::string& path, const QByteArray& bytes, Model& out, std:
     };
     if (cgltf_parse(&options, bytes.constData(), cgltf_size(bytes.size()), &data) != cgltf_result_success)
         return fail(path + " is not a glTF model Montage can read");
+    if (!buffersCanBeMade(data)) return fail("The buffers of " + path + " cannot be read");
     std::map<const void*, size_t> sizes;
     buffersRead = &sizes;
     const cgltf_result loaded = cgltf_load_buffers(&options, data, path.c_str());
@@ -877,6 +891,7 @@ bool loadGltfSplats(const std::string& path, SplatCloud& out, std::string* error
     options.file.release = releaseFile;
     if (cgltf_parse(&options, bytes.constData(), cgltf_size(bytes.size()), &data) != cgltf_result_success)
         return fail(path + " is not a glTF file Montage can read");
+    if (!buffersCanBeMade(data)) return fail("The buffers of " + path + " cannot be read");
     std::map<const void*, size_t> sizes;
     buffersRead = &sizes;
     const cgltf_result loaded = cgltf_load_buffers(&options, data, path.c_str());

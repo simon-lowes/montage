@@ -2445,7 +2445,8 @@ struct FcpxReader {
                 b->sequence().markers.push_back(mk);
             }
     }
-    static int lane(const QDomElement& e) { return e.attribute("lane", "0").toInt(); }
+    // (as far as tracks go, TimelineBuilder::kMaxTracks: never a number whose negative an int cannot hold)
+    static int lane(const QDomElement& e) { return std::clamp(e.attribute("lane", "0").toInt(), -TimelineBuilder::kMaxTracks, TimelineBuilder::kMaxTracks); }
 };
 
 ImportResult importFcpx(Project& p, const QDomDocument& doc, const MediaProber& probe) {

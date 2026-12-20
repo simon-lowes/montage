@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <vector>
 #include <cmath>
+#include <exception>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -214,9 +215,19 @@ double round3(double v) { return std::round(v * 1000) / 1000; }
 
 bool parseFdl(const std::string& json, FdlDocument& out, std::string* error) {
 #ifdef MONTAGE_WITH_FDL
-    Doc d = parseDoc(json, true, error);
-    if (!d) return false;
-    out = documentOf(d.get());
+    // The FDL library is reached through its C interface, yet parts of it throw for some documents (its schema check,
+    // for a number where it wants a whole one): a document that does not read, not an exception out of Montage.
+    try {
+        Doc d = parseDoc(json, true, error);
+        if (!d) return false;
+        out = documentOf(d.get());
+    } catch (const std::exception& e) {
+        if (error) *error = std::string("Not an FDL: ") + e.what();
+        return false;
+    } catch (...) {
+        if (error) *error = "Not an FDL";
+        return false;
+    }
     // (sizes Montage can make pictures of: the format sets no limit)
     auto tooBig = [](int64_t w, int64_t h) { return w > kMaxSize || h > kMaxSize; };
     for (const FdlContext& c : out.contexts)

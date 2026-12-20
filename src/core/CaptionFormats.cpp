@@ -905,10 +905,12 @@ bool parseAss(const std::string& text, Rational fps, std::vector<Caption>& out, 
         }
         fields << rest.mid(from);
         if (fields.size() != format.size()) continue;
-        const double a = assSeconds(fields[format.indexOf(QStringLiteral("start"))]);
-        const double b = assSeconds(fields[format.indexOf(QStringLiteral("end"))]);
-        const int ti = format.indexOf(QStringLiteral("text"));
-        if (a < 0 || b <= a || ti < 0) continue;
+        // (a Format line without a start, end or text field: no event can be read)
+        const int si = format.indexOf(QStringLiteral("start")), ei = format.indexOf(QStringLiteral("end")), ti = format.indexOf(QStringLiteral("text"));
+        if (si < 0 || ei < 0 || ti < 0) continue;
+        const double a = assSeconds(fields[si]);
+        const double b = assSeconds(fields[ei]);
+        if (a < 0 || b <= a) continue;
         QString t = fields[ti];
         // Its place: the style's, or an alignment tag in the text.
         int keypad = 2;

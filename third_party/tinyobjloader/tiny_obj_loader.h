@@ -1003,8 +1003,9 @@ static bool tryParseDouble(const char *s, const char *s_end, double *result) {
     while (end_not_reached && IS_DIGIT(*curr)) {
       // To avoid annoying MSVC's min/max macro definiton,
       // Use hardcoded int max value
+      // Montage: room for the digit added below (2147483647 / 10 let 214748364 become 2147483640 + 8, past an int).
       if (exponent >
-          (2147483647 / 10)) {  // 2147483647 = std::numeric_limits<int>::max()
+          ((2147483647 - 9) / 10)) {  // 2147483647 = std::numeric_limits<int>::max()
         // Integer overflow
         goto fail;
       }

@@ -925,7 +925,8 @@ char32_t extendedChar(uint8_t a, uint8_t b) {
 
 // The frame a timecode names at 29.97 fps ("01:00:00;00" drop frame, "01:00:00:00" not).
 bool sccFrame(const QString& tc, int64_t& out) {
-    static const QRegularExpression re(QStringLiteral("^(\\d+):(\\d+):(\\d+)([:;.,])(\\d+)$"));
+    // (a few digits a field, as a timecode has: no frame count past what 64 bits hold)
+    static const QRegularExpression re(QStringLiteral("^(\\d{1,4}):(\\d{1,4}):(\\d{1,4})([:;.,])(\\d{1,4})$"));
     const auto m = re.match(tc.trimmed());
     if (!m.hasMatch()) return false;
     const int64_t h = m.captured(1).toLongLong(), mi = m.captured(2).toLongLong(), se = m.captured(3).toLongLong();

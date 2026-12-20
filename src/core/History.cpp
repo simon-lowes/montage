@@ -123,7 +123,9 @@ bool parseTimecode(const std::string& textIn, Rational fps, FrameTime& out) {
             allDigits = false;
     if (allDigits) {
         try {
-            out = std::stoll(text);
+            const long long frames = std::stoll(text);
+            if (frames > 1000000000000000LL || frames < -1000000000000000LL) return false;  // (beyond any sequence, as above)
+            out = frames;
             return true;
         } catch (...) {
             return false;

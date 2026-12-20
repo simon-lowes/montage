@@ -5,6 +5,7 @@
 #include <QString>
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 #include <map>
 #include <set>
@@ -18,6 +19,11 @@
 namespace montage {
 
 namespace {
+
+// The most pixels a picture, a layer or a mask is read with (8 bytes each as RGBA): larger is refused, not allocated.
+constexpr int64_t kMaxPixels = int64_t(1) << 27;
+// The farthest a layer's or a mask's edge lies from the picture's corner; a rectangle beyond it is damage.
+constexpr int64_t kMaxEdge = int64_t(1) << 29;
 
 // Big-endian reading over the file's bytes; reads past the end leave `bad` set and return zeros.
 struct Reader {
@@ -114,6 +120,9 @@ bool parse(const std::vector<uint8_t>& bytes, Parsed& out, std::string* error) {
                 PsdLayer& l = rec.layer;
                 l.index = i;
                 l.top = r.s32(), l.left = r.s32(), l.bottom = r.s32(), l.right = r.s32();
+                if (std::max({std::abs(int64_t(l.top)), std::abs(int64_t(l.left)), std::abs(int64_t(l.bottom)),
+                              std::abs(int64_t(l.right))}) > kMaxEdge)
+                    return fail(error, "A layer of the Photoshop file lies too far outside the picture");
                 const int nch = r.u16();
                 for (int c = 0; c < nch; ++c) {
                     Channel ch;
@@ -135,6 +144,9 @@ bool parse(const std::vector<uint8_t>& bytes, Parsed& out, std::string* error) {
                 const size_t maskEnd = r.pos + maskLength;
                 if (maskLength >= 18) {
                     rec.maskTop = r.s32(), rec.maskLeft = r.s32(), rec.maskBottom = r.s32(), rec.maskRight = r.s32();
+                    if (std::max({std::abs(int64_t(rec.maskTop)), std::abs(int64_t(rec.maskLeft)), std::abs(int64_t(rec.maskBottom)),
+                                  std::abs(int64_t(rec.maskRight))}) > kMaxEdge)
+                        return fail(error, "A layer mask of the Photoshop file lies too far outside the picture");
                     rec.maskDefault = r.u8();
                     const uint8_t maskFlags = r.u8();
                     rec.maskOn = !(maskFlags & 0x02) && rec.maskRight > rec.maskLeft && rec.maskBottom > rec.maskTop;
@@ -155,7 +167,7 @@ bool parse(const std::vector<uint8_t>& bytes, Parsed& out, std::string* error) {
                     if (key == "luni" && length >= 4) {
                         const uint32_t chars = r.u32();
                         QString name;
-                        for (uint32_t k = 0; k < chars && r.pos + 2 <= end; ++k) name += QChar(r.u16());
+                        for (uint32_t k = 0; k < chars && r.pos + 2 <= end && r.need(2); ++k) name += QChar(r.u16());  // (not past the file)
                         while (name.endsWith(QChar(0))) name.chop(1);
                         l.name = name.toStdString();
                     } else if ((key == "lsct" || key == "lsdk") && length >= 4) {
@@ -215,9 +227,11 @@ bool loadFile(const std::string& path, std::vector<uint8_t>& bytes, std::string*
 // One channel's samples (w x h, big-endian 8 or 16 bits as 16-bit values) from its compression word onwards.
 bool decodeChannel(const std::vector<uint8_t>& bytes, size_t offset, size_t size, int w, int h, int depth, bool psb,
                    std::vector<uint16_t>& out, std::string* error) {
+    out.clear();
+    if (w <= 0 || h <= 0) return true;
+    if (int64_t(w) * h > kMaxPixels) return fail(error, "A layer of the Photoshop file is too large (over 134 million pixels)");
     const size_t bps = size_t(depth / 8), rowBytes = size_t(w) * bps, total = rowBytes * size_t(h);
     out.assign(size_t(w) * size_t(h), 0);
-    if (w <= 0 || h <= 0) return true;
     Reader r{bytes.data(), std::min(bytes.size(), offset + size)};
     r.pos = offset;
     const int compression = r.u16();
@@ -298,6 +312,7 @@ bool readPsdPixels(const std::string& path, int layer, PsdInfo& info, std::vecto
     if (!loadFile(path, bytes, error) || !parse(bytes, parsed, error)) return false;
     info = parsed.info;
     const int W = info.width, H = info.height;
+    if (int64_t(W) * H > kMaxPixels) return fail(error, "The Photoshop picture is too large (over 134 million pixels)");
     const int colours = info.mode == 1 ? 1 : info.mode == 4 ? 4 : 3;
     rgba.assign(size_t(W) * size_t(H) * 4, 0);
     if (layer < 0) {

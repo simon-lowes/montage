@@ -205,6 +205,35 @@ if(MONTAGE_WITH_BMX)
   if(NOT MONTAGE_BMX_JXS_NEW STREQUAL MONTAGE_BMX_JXS_TEXT)
     file(WRITE ${MONTAGE_BMX_JXS} "${MONTAGE_BMX_JXS_NEW}")
   endif()
+  # Faults fuzzing found in bmx and libMXF with damaged files (tests/data/fuzz/broadcast_mxf), mended here before
+  # anything is compiled, once each (a mend's text carries "Montage:", which marks it made):
+  # - libMXF reads an array item's element count and length from the file and indexes by them without a look at the
+  #   item's length, so a damaged file read past the item: both ways it indexes (an element by its number, and its
+  #   iterator) check first;
+  # - bmx's EssenceReader made its frame metadata reader first, so one it then refused (an exception from its
+  #   constructor) kept it: it is made last.
+  function(montage_mend_bmx file old new)
+    file(READ ${bmx_SOURCE_DIR}/${file} text)
+    string(FIND "${text}" "${new}" made)
+    if(made LESS 0)
+      string(FIND "${text}" "${old}" at)
+      if(at LESS 0)
+        message(FATAL_ERROR "bmx's ${file} no longer reads as Montage expects (MONTAGE_BMX_MENDS): check it")
+      endif()
+      string(REPLACE "${old}" "${new}" text "${text}")
+      file(WRITE ${bmx_SOURCE_DIR}/${file} "${text}")
+    endif()
+  endfunction()
+  set(MONTAGE_BMX_MENDS deps/libMXF/mxf/mxf_header_metadata.c)
+  montage_mend_bmx(${MONTAGE_BMX_MENDS} "    CHK_ORET(index < count);\n"
+    "    CHK_ORET(index < count);\n    CHK_ORET(8 + ((uint64_t)index + 1) * elementLen <= item->length); /* Montage: within the item */\n")
+  montage_mend_bmx(${MONTAGE_BMX_MENDS} "    mxf_get_array_header(item->value, &arrayIter->numElements, &arrayIter->elementLength);\n"
+    "    mxf_get_array_header(item->value, &arrayIter->numElements, &arrayIter->elementLength);\n    CHK_ORET((uint64_t)arrayIter->numElements * arrayIter->elementLength <= item->length - 8); /* Montage: within the item */\n")
+  set(MONTAGE_BMX_MENDS src/mxf_reader/EssenceReader.cpp)
+  montage_mend_bmx(${MONTAGE_BMX_MENDS} "    mFrameMetadataReader = new FrameMetadataReader(file_reader);\n    mReadStartPosition = 0;\n"
+    "    mFrameMetadataReader = 0;  // Montage: made last, below\n    mReadStartPosition = 0;\n")
+  montage_mend_bmx(${MONTAGE_BMX_MENDS} "    // set read limits\n    mReadStartPosition = 0;\n"
+    "    mFrameMetadataReader = new FrameMetadataReader(file_reader);  // Montage: made last, as nothing after it throws\n\n    // set read limits\n    mReadStartPosition = 0;\n")
   if(MINGW)
     # libMXF's Windows memory-mapped file guards its copies with MSVC's __try / __except, which GCC lacks.
     target_compile_options(MXF PRIVATE -include ${CMAKE_SOURCE_DIR}/third_party/bmx/mingw-seh.h)

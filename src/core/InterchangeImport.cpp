@@ -38,6 +38,14 @@ TimelineBuilder::TimelineBuilder(Project& p, const std::string& name, Rational f
 }
 
 Track& TimelineBuilder::track(TrackKind kind, int index) {
+    // (a file's own number: lane 2147483647 would otherwise be that many tracks, and lane -5 no track at all)
+    if (index < 0 || index >= kMaxTracks) {
+        if (!trackClamped_)
+            warn("Track " + std::to_string(index < 0 ? index : index + 1) + " is not one of the " + std::to_string(kMaxTracks) +
+                 " tracks an imported timeline can have: what is on it is on the " + (index < 0 ? "first" : "last") + " track");
+        trackClamped_ = true;
+        index = std::clamp(index, 0, kMaxTracks - 1);
+    }
     auto& list = kind == TrackKind::Video ? seq_.videoTracks : seq_.audioTracks;
     while (int(list.size()) <= index)
         list.push_back(makeTrack(p_, kind, (kind == TrackKind::Video ? "V" : "A") + std::to_string(list.size() + 1)));

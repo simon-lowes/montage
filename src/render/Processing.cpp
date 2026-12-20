@@ -50,6 +50,8 @@
 #include <QFileInfo>
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
+#include <limits>
 #include <filesystem>
 #include <fstream>
 #include <functional>
@@ -2885,8 +2887,16 @@ std::shared_ptr<const Lut3D> loadCubeLut(const std::string& path, std::string* e
         } else if (first == "DOMAIN_MAX") {
             ls >> lut->domainMax[0] >> lut->domainMax[1] >> lut->domainMax[2];
         } else if (std::isdigit(static_cast<unsigned char>(first[0])) || first[0] == '-' || first[0] == '.') {
-            float r = std::stof(first), g = 0, b = 0;
+            // (a number a float holds, whole: "1e99", "-" or "nan" make the file malformed, not a throw or a NaN)
+            char* end = nullptr;
+            const double rd = std::strtod(first.c_str(), &end);
+            float r = float(rd), g = 0, b = 0;
             ls >> g >> b;
+            if (*end || !std::isfinite(rd) || std::fabs(rd) > double(std::numeric_limits<float>::max()) || !std::isfinite(g) ||
+                !std::isfinite(b)) {
+                if (error) *error = "Malformed .cube LUT";
+                return nullptr;
+            }
             lut->data.push_back(r);
             lut->data.push_back(g);
             lut->data.push_back(b);

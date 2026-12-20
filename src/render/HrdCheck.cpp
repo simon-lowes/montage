@@ -183,7 +183,7 @@ bool hevcHrd(nal::Reader& r, bool commonInf, int maxSub, hrd::Params& nalP, hrd:
         if (withinCvs) r.ue();
         else lowDelay = r.flag();
         int count = 1;
-        if (!lowDelay) count = int(r.ue()) + 1;
+        if (!lowDelay) count = r.ue(31) + 1;  // cpb_cnt_minus1
         if (count > 32) return false;
         hrd::Params n, v;
         if (nalPresent) hevcSubLayerHrd(r, count, subPic, n, rateScale, sizeScale);
@@ -209,7 +209,7 @@ int hevcStRps(nal::Reader& r, int idx, int count, const std::vector<int>& deltas
     if (idx != 0) inter = r.flag();
     if (inter) {
         int delta = 1;
-        if (idx == count) delta = int(r.ue()) + 1;
+        if (idx == count) delta = r.ue(std::max(0, idx - 1)) + 1;  // delta_idx_minus1
         r.flag();
         r.ue();
         const int ref = idx - delta;
@@ -571,10 +571,10 @@ Sps parseH264Sps(const uint8_t* d, size_t n) {
             for (int i = 0; i < (s.chromaFormat != 3 ? 8 : 12); ++i)
                 if (r.flag()) skipScalingList(r, i < 6 ? 16 : 64);
     }
-    s.log2MaxFrameNum = int(r.ue()) + 4;
+    s.log2MaxFrameNum = r.ue(12) + 4;
     s.pocType = int(r.ue());
     if (s.pocType == 0) {
-        s.log2MaxPocLsb = int(r.ue()) + 4;
+        s.log2MaxPocLsb = r.ue(12) + 4;
     } else if (s.pocType == 1) {
         s.deltaPicOrderAlwaysZero = r.flag();
         r.se(), r.se();
@@ -626,13 +626,13 @@ Pps parseH264Pps(const uint8_t* d, size_t n, const std::map<int, Sps>& sps) {
     p.spsId = int(r.ue());
     p.cabac = r.flag();
     p.bottomFieldPicOrder = r.flag();
-    p.numSliceGroups = int(r.ue()) + 1;
+    p.numSliceGroups = r.ue(7) + 1;
     if (p.numSliceGroups > 1) {
         p.valid = false;  // (slice groups: Baseline's FMO, not read further)
         return p;
     }
-    p.numRefIdxL0 = int(r.ue()) + 1;
-    p.numRefIdxL1 = int(r.ue()) + 1;
+    p.numRefIdxL0 = r.ue(31) + 1;
+    p.numRefIdxL1 = r.ue(31) + 1;
     p.weightedPred = r.flag();
     p.weightedBipred = int(r.u(2));
     r.se(), r.se(), r.se();
@@ -660,7 +660,7 @@ Sps parseHevcSps(const uint8_t* d, size_t n) {
     r.ue(), r.ue();
     if (r.flag()) r.ue(), r.ue(), r.ue(), r.ue();
     r.ue(), r.ue();
-    const int log2MaxPocLsb = int(r.ue()) + 4;
+    const int log2MaxPocLsb = r.ue(12) + 4;
     s.log2MaxPocLsb = log2MaxPocLsb;
     const bool ordering = r.flag();
     for (int i = ordering ? 0 : s.maxSubLayersMinus1; i <= s.maxSubLayersMinus1; ++i) r.ue(), r.ue(), r.ue();
