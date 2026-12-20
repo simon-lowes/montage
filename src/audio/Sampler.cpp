@@ -682,12 +682,13 @@ void Engine::handle(const Event& e, int64_t now) {
     }
     // A key let go before its note's beat: the note's end waits with it (an end that waited already is not put off
     // again, and only a note pressed before it is waited for: pressed again before the beat, the second note is not
-    // this end's). With no room left to wait, the note waiting is dropped rather than left to sound for ever.
+    // this end's). With no room left to wait, the note waiting is dropped rather than left to sound for ever, and the
+    // key let go as well: a note of it that found no room to wait sounded at once, and this may be its end.
     for (auto it = held_.rbegin(); it != held_.rend() && !e.held; ++it)
         if (it->on && it->key == e.key && (!e.id || it->id == e.id) && it->order < e.order) {
             if (held_.size() >= held_.capacity()) {
                 held_.erase(std::next(it).base());
-                return;
+                break;
             }
             Event w = e;
             w.at = it->at;

@@ -2382,6 +2382,26 @@ private slots:
         for (uint64_t i = 1; i < id; ++i) e.noteOff(61, -1, i);
         for (int i = 0; i < 8; ++i, at += 512) block(at);
         QCOMPARE(e.activeVoices(), 0);
+
+        // Nightly 20 Dec: the list full, the key played live finds no room to wait and sounds at once; let go, it ends
+        // (its end used to drop a note waiting and leave the one sounding for ever).
+        e.reset();
+        id = 0;
+        at = 0;
+        for (int n : {3000, 1096}) {
+            for (int i = 0; i < n; ++i) e.noteOn(61, 127, 100, 0, ++id);
+            block(at), at += 512;
+        }
+        e.noteOn(61, 127, -1);
+        block(at), at += 512;
+        QCOMPARE(e.activeVoices(), 1);
+        e.noteOff(61, -1);
+        for (int i = 0; i < 8; ++i, at += 512) block(at);
+        QCOMPARE(e.activeVoices(), 0);
+        for (; at < 30000; at += 512) block(at);
+        for (uint64_t i = 1; i <= id; ++i) e.noteOff(61, -1, i);
+        for (int i = 0; i < 8; ++i, at += 512) block(at);
+        QCOMPARE(e.activeVoices(), 0);
     }
 
     void samplerStreamsLongSounds() {
