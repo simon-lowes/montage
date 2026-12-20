@@ -17,7 +17,8 @@
  * Test Invert also renders with OpenGL (the same formula in a shader) and has OpenGL on-screen controls: a green
  * square from canonical (100, 100) to (200, 200); Test Dissolve renders with OpenGL too. With MONTAGE_TEST_OFX_CL defined
  * as well, Test Invert also renders with OpenCL (OpenCL Buffers render) when the host asks it to; asked to fail
- * (test_fault.h, call "clrender"), it refuses that render with kOfxStatGPURenderFailed.
+ * (test_fault.h, call "clrender"), it refuses that render with kOfxStatGPURenderFailed; asked to with call "clkeep",
+ * it keeps its source picture past the render and gives it back at the start of its next OpenCL render.
  * With MONTAGE_TEST_OFX_CRASH defined it instead crashes while describing itself, for the scanner's blocklist.
  * With MONTAGE_TEST_OFX_SECOND defined it is a second binary of the same plug-ins under ids of their own
  * ("org.montage.test.second.invert" and so on), whose load action misbehaves on request (test_fault.h, call "load"),
@@ -1004,6 +1005,9 @@ typedef int32_t (*ClEnqueueReadBuffer)(void*, void*, uint32_t, size_t, size_t, v
 typedef int32_t (*ClEnqueueWriteBuffer)(void*, void*, uint32_t, size_t, size_t, const void*, uint32_t, const void*, void**);
 
 static OfxStatus renderInvertCl(OfxImageEffectHandle effect, OfxPropertySetHandle in) {
+    /* (with fault "clkeep" it keeps its source picture past the render, and gives it back in the next one) */
+    static OfxPropertySetHandle kept = NULL;
+    if (kept) gEffect->clipReleaseImage(kept), kept = NULL;
     const char* path = getenv("MONTAGE_OPENCL_LIBRARY");
     void* lib = dlopen(path && *path ? path : "libOpenCL.so.1", RTLD_NOW | RTLD_LOCAL);
     if (!lib) return kOfxStatGPURenderFailed;
@@ -1038,7 +1042,8 @@ static OfxStatus renderInvertCl(OfxImageEffectHandle effect, OfxPropertySetHandl
         free(srcCopy);
         free(outCopy);
     }
-    if (srcImg) gEffect->clipReleaseImage(srcImg);
+    if (srcImg && montage_test_fault_fails("clkeep")) kept = srcImg;
+    else if (srcImg) gEffect->clipReleaseImage(srcImg);
     if (outImg) gEffect->clipReleaseImage(outImg);
     dlclose(lib);
     return st;

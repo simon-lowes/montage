@@ -301,6 +301,7 @@ struct ImageObj {
     std::vector<uint8_t> b;
     cl::Session* cl = nullptr;  // an OpenCL render's: the picture is in `buffer` on the GPU (cl_mem)
     void* buffer = nullptr;
+    Instance* clOf = nullptr;  // ...made for this instance's OpenCL render, and not given back yet
 };
 
 struct EffectObj {
@@ -356,6 +357,9 @@ struct Instance {
     bool glAttached = false;    // kOfxActionOpenGLContextAttached has been sent
     bool glRefused = false;     // it failed kOfxActionOpenGLContextAttached: rendered on the CPU
     cl::Session* cl = nullptr;  // rendering with OpenCL now: its pictures are given as buffers on this queue's device
+    // The pictures given in that render and not given back yet: the session ends with the render, so one the plug-in
+    // keeps past it is let go then (its buffer released, nothing written back) and is only freed when it is released.
+    mutable std::vector<ImageObj*> clImages;
     gl::Target target;          // the OpenGL render's output
     std::vector<unsigned> textures;  // input textures it has not freed yet
     // Inputs given as the GPU compositor's textures, by clip name (a filter's Source, a transition's two sides), and
@@ -784,6 +788,8 @@ ImageObj* makeImage(const Instance& inst, const Image& from, bool isOutput, int 
         img->buffer = inst.cl->buffer(size_t(h) * size_t(rowBytes), data);
         if (!img->buffer) throw std::bad_alloc();  // (the device has no room: the plug-in is told so)
         img->cl = inst.cl;
+        img->clOf = const_cast<Instance*>(&inst);
+        inst.clImages.push_back(img);
         data = img->buffer;
         if (!isOutput) img->f = {}, img->b = {};  // (read from the GPU only)
     }
@@ -847,6 +853,7 @@ OfxStatus clipReleaseImage(OfxPropertySetHandle h) {
     void* self = nullptr;
     if (propGetPointer(h, "montage.image", 0, &self) != kOfxStatOK || !self) return kOfxStatErrBadHandle;
     ImageObj* img = static_cast<ImageObj*>(self);
+    if (Instance* of = img->clOf) of->clImages.erase(std::remove(of->clImages.begin(), of->clImages.end(), img), of->clImages.end());
     void* out = nullptr;
     propGetPointer(h, "montage.output", 0, &out);
     if (img->buffer) {
@@ -1889,9 +1896,19 @@ struct PoolEntry {
     uint64_t lastUse = 0;
 };
 std::mutex gPoolMutex;
+// (At exit each free instance is destroyed as a plug-in expects of its host before it is unloaded, its own instance data
+// let go: this pool is made after the plug-ins it holds instances of are loaded, so it goes before they do. One on
+// Montage's OpenGL context is left, the thread that would detach it being gone by then.)
+struct InstancePool {
+    std::vector<PoolEntry> entries;
+    ~InstancePool() {
+        for (PoolEntry& e : entries)
+            if (e.inst && !e.busy && !e.inst->glAttached) destroyInstance(std::move(e.inst));
+    }
+};
 std::vector<PoolEntry>& instancePool() {
-    static std::vector<PoolEntry> pool;
-    return pool;
+    static InstancePool pool;
+    return pool.entries;
 }
 constexpr size_t kIdleInstances = 16;
 
@@ -2444,6 +2461,21 @@ OfxStatus sendRender(Instance& inst, double t, bool gl) {
 std::atomic<bool> gUseGpu{true};
 std::atomic<bool> gUseOpenGl{true}, gUseOpenCl{true};  // (each of the two, under gUseGpu)
 std::atomic<int> gOpenClRenders{0};
+// OpenCL renders that gave no picture one after another, by plug-in: as with the compositor's textures, one can fail
+// for a moment, but after three in a row the plug-in renders on the CPU only, rather than uploading its pictures for a
+// render it refuses on every frame. Switching OpenCL rendering on again (Preferences) gives every plug-in another go.
+std::mutex gOpenClMissesMutex;
+std::map<std::string, int> gOpenClMisses;
+bool openClRefused(const PluginDesc& d) {
+    std::lock_guard<std::mutex> lock(gOpenClMissesMutex);
+    auto it = gOpenClMisses.find(d.id);
+    return it != gOpenClMisses.end() && it->second >= kTextureMissesInARow;
+}
+void noteOpenCl(const PluginDesc& d, bool rendered) {
+    std::lock_guard<std::mutex> lock(gOpenClMissesMutex);
+    if (rendered) gOpenClMisses.erase(d.id);
+    else ++gOpenClMisses[d.id];
+}
 
 // Who renders each one-at-a-time plug-in now, and which one each thread waits for: a wait that would close a loop
 // (this thread holds a plug-in another render waits for while waiting for the one it holds, as two of them stacked in
@@ -2716,7 +2748,7 @@ bool runRender(const PluginDesc& d, Loaded* l, Instance* inst, const Job& job, I
         // (From the compositor's textures: they are read back as the plug-in asks for them, and after a few such
         // renders in a row it is not given them again.)
         if (job.outTexture && !inMemory) noteTextureMiss(d, "it did not render them with OpenGL");
-        if (d.openCL && gUseGpu && gUseOpenCl && cl::available()) {
+        if (d.openCL && gUseGpu && gUseOpenCl && !openClRefused(d) && cl::available()) {
             // OpenCL Buffers render: its pictures in buffers on the GPU, its output read back as it gives it back.
             // Anything short of a picture (kOfxStatGPURenderFailed, a device short of memory) renders on the CPU.
             cl::Session session;
@@ -2726,11 +2758,23 @@ bool runRender(const PluginDesc& d, Loaded* l, Instance* inst, const Job& job, I
                 inst->cl = &session;
                 struct Off {
                     Instance* inst;
-                    ~Off() { inst->cl = nullptr; }
+                    ~Off() {
+                        // (pictures the plug-in kept past the render: their buffers go with the session, and a kept
+                        // output no longer writes into this render's picture)
+                        for (ImageObj* img : inst->clImages) {
+                            if (img->buffer) inst->cl->release(img->buffer);
+                            img->buffer = nullptr, img->cl = nullptr, img->clOf = nullptr;
+                            img->props.setPointer(kOfxImagePropData, nullptr);
+                            img->props.setPointer("montage.output", nullptr);
+                        }
+                        inst->clImages.clear();
+                        inst->cl = nullptr;
+                    }
                 } off{inst};
                 st = sendRender(*inst, job.t, false);
                 rendered = ok(st) && inst->wrote && out.px.size() == size_t(job.width) * size_t(job.height) * 4;
                 if (rendered) ++gOpenClRenders;
+                noteOpenCl(d, rendered);
             }
         }
     }
@@ -3105,7 +3149,11 @@ bool initializeGpu(std::string* why) { return gl::initialize(why); }
 bool gpuAvailable(std::string* why) { return gl::available(why); }
 void setGpuRendering(bool on) { gUseGpu = on; }
 void setOpenGlRendering(bool on) { gUseOpenGl = on; }
-void setOpenClRendering(bool on) { gUseOpenCl = on; }
+void setOpenClRendering(bool on) {
+    gUseOpenCl = on;
+    std::lock_guard<std::mutex> lock(gOpenClMissesMutex);
+    gOpenClMisses.clear();
+}
 bool openClAvailable(std::string* why) { return cl::available(why); }
 int openClRenders() { return gOpenClRenders.load(); }
 bool gpuRendering() { return gUseGpu && gl::available(); }

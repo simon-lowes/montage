@@ -50736,6 +50736,44 @@ private slots:
         QVERIFY(why.find("No budget is recorded") != std::string::npos);
     }
 
+    // Nightly 20 Dec #20: a budget measured again as it was recorded. Its rate: 23.976, 29.97 and 59.94 as the
+    // fractions they are (so the measurement compares, where the thousandth's 29.970 was "not comparable"), whole rates
+    // whole, others to the thousandth. Its frame count: the budget's, not the command line's (a run's setup is shared
+    // among its frames, so another count makes "setup" look slower or faster than it is).
+    void budgetMeasuredAgainAsRecorded() {
+        budget::Options cli;
+        cli.frames = 12;
+        cli.gpu = true;
+        cli.folder = "/elsewhere";
+        for (const Rational r : {Rational{24000, 1001}, Rational{30000, 1001}, Rational{60000, 1001}, Rational{25, 1}, Rational{50, 1},
+                                 Rational{12500, 1000}}) {
+            budget::Budget b;
+            b.width = 1920, b.height = 1080, b.fps = r.toDouble(), b.source = "prores", b.output = "hevc10";
+            budget::Run render;
+            render.kind = "render", render.frames = 30, render.frameMs = 50, render.realTimeMs = 1000 / b.fps;
+            b.runs = {render};
+            const budget::Options o = budget::workloadOf(b, cli);
+            QVERIFY2(o.fps.num * int64_t(r.den) == int64_t(r.num) * o.fps.den, qPrintable(QStringLiteral("%1/%2 came back %3/%4").arg(r.num).arg(r.den).arg(o.fps.num).arg(o.fps.den)));
+            QCOMPARE(o.fps.toDouble(), b.fps);
+            QCOMPARE(o.frames, 30);
+            QVERIFY(o.render && !o.playback && o.gpu && o.folder == "/elsewhere");
+            QVERIFY(o.width == 1920 && o.height == 1080 && o.source == "prores" && o.output == "hevc10");
+            // (and its measurement compares: the same size and rate, the same run)
+            budget::Budget again = b;
+            again.fps = o.fps.toDouble();
+            QVERIFY(budget::check(b, {again}).comparable);
+        }
+        // A budget whose runs say no count keeps the command line's; a playback's count where there is no render.
+        budget::Budget b;
+        b.width = 3840, b.height = 2160, b.fps = 25;
+        budget::Run play;
+        play.kind = "playback";
+        b.runs = {play};
+        QCOMPARE(budget::workloadOf(b, cli).frames, 12);
+        b.runs[0].frames = 9;
+        QCOMPARE(budget::workloadOf(b, cli).frames, 9);
+    }
+
     // The gate on this computer: the 4K workload (a clip of bars under grain, graded, a title over it) played and
     // rendered, measured by stage and recorded as this computer's budget. Measured again it is within the budget; with
     // its encoding, or its decoding, made slower on purpose, it fails, naming that stage.
