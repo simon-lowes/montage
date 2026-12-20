@@ -23,6 +23,7 @@
 #include <QVBoxLayout>
 
 #include "Language.h"
+#include "ModelManager.h"
 #include "core/Preferences.h"
 #include "core/ProposedEdit.h"
 #include "media/Inference.h"
@@ -60,6 +61,7 @@ PreferencesDialog::PreferencesDialog(QWidget* parent) : QDialog(parent) {
         auto* item = new QListWidgetItem(shown(page.toLatin1().constData()), pages_);
         item->setData(Qt::UserRole, page);
         auto* scroll = new QScrollArea(stack_);
+        scroll->setAccessibleName(item->text());  // (the page, for a screen reader)
         scroll->setWidgetResizable(true);
         scroll->setFrameShape(QFrame::NoFrame);
         auto* inner = new QWidget(scroll);
@@ -162,6 +164,13 @@ PreferencesDialog::PreferencesDialog(QWidget* parent) : QDialog(parent) {
             proposal::clearDismissed();
             showDismissed();
         });
+    }
+    // Every model Montage can download, with its size, licence and source, downloaded, stopped or removed here.
+    {
+        QGridLayout* grid = grids[size_t(std::max(0, int(prefs::pages().indexOf(QStringLiteral("Models")))))];
+        auto* manager = new ModelManager(grid->parentWidget());
+        manager->setObjectName(QStringLiteral("modelManager"));
+        grid->addWidget(manager, grid->rowCount(), 0, 1, grid->columnCount() > 0 ? grid->columnCount() : 3);
     }
     for (QGridLayout* grid : grids) grid->setRowStretch(grid->rowCount(), 1);
 

@@ -18,6 +18,7 @@
 #include "LiveLink.h"
 #include "MainWindow.h"
 #include "PlaybackController.h"
+#include "PreferencesDialog.h"
 #include "ProposalBar.h"
 #include "Settings.h"
 #include "SimpleMode.h"
@@ -123,6 +124,7 @@ void MainWindow::showStartWindow() {
     connect(w, &StartWindow::openSample, this, [this] { openSampleProject(); });
     connect(w, &StartWindow::openOther, this, [this] { openDialog(); });
     connect(w, &StartWindow::newEmpty, this, [this] { newProject(); });
+    connect(w, &StartWindow::manageModels, this, [this] { PreferencesDialog::open(this)->showPage(QStringLiteral("Models")); });
     simple_->askIn(w);  // (the first time: Simple or Full)
     w->show();
     w->raise();

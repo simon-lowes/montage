@@ -243,6 +243,7 @@
 #include "media/SpeechEnhance.h"
 #include "media/Translator.h"
 #include "ModelPacks.h"
+#include "ModelManager.h"
 #include "MixerPanel.h"
 #include "MonitoringPanel.h"
 #include "CueSheetPanel.h"
@@ -336,6 +337,7 @@
 #include "StillEdit.h"
 #include "PreferencesDialog.h"
 #include "core/Preferences.h"
+#include "core/Folders.h"
 #include <QShortcut>
 #include <QToolBar>
 #include "ProjectHistoryDialog.h"
@@ -22342,6 +22344,262 @@ const auto seq = [this] { return state()->sequence(); };
         QVERIFY(ok && offer.allInstalled());
     }
 
+    void modelManagerDownloadsAndChecks() {
+        // The catalog: every model once, each with its size, licence and pinned files with checksums; and every file
+        // scripts/fetch-models.sh fetches (every set of it) is one of the catalog's, by the same address and checksum.
+        const std::vector<CatalogModel> catalog = modelCatalog();
+        QVERIFY(catalog.size() > 30);
+        QSet<QString> ids, files;
+        const QRegularExpression sha(QStringLiteral("^[0-9a-f]{64}$"));
+        for (const CatalogModel& m : catalog) {
+            const QString id = QString::fromStdString(m.pack.id);
+            QVERIFY2(!ids.contains(id), qPrintable(id));
+            ids << id;
+            QVERIFY2(!m.name.isEmpty() && !m.what.isEmpty() && !m.group.isEmpty(), qPrintable(id));
+            QVERIFY2(!m.pack.licence.empty(), qPrintable(id));
+            QVERIFY2(!licenceText(m.pack.licence).isEmpty(), qPrintable(id));
+            QVERIFY2(!m.pack.files.empty() && m.pack.bytes() > 0, qPrintable(id));
+            QVERIFY2(!modelSource(m.pack).isEmpty(), qPrintable(id));
+            for (const ModelFile& f : m.pack.files) {
+                QVERIFY2(f.bytes > 0, qPrintable(id + " " + QString::fromStdString(f.name)));
+                QVERIFY2(sha.match(QString::fromStdString(f.sha256)).hasMatch(), qPrintable(id + " " + QString::fromStdString(f.name)));
+                QVERIFY2(QString::fromStdString(f.url).startsWith("https://"), qPrintable(id + " " + QString::fromStdString(f.url)));
+                files << QString::fromStdString(f.url) + ' ' + QString::fromStdString(f.sha256);
+            }
+        }
+        QCOMPARE(licenceText("MIT AND Apache-2.0"), QStringLiteral("MIT License and Apache License 2.0"));
+        const QString bash = QStandardPaths::findExecutable(QStringLiteral("bash"));
+#ifndef Q_OS_WIN
+        QVERIFY(!bash.isEmpty());
+#endif
+        if (!bash.isEmpty()) {
+            QProcess fetch;
+            fetch.start(bash, {QStringLiteral(MONTAGE_SOURCE_DIR "/scripts/fetch-models.sh"), QStringLiteral("--list")});
+            QVERIFY(fetch.waitForFinished(60000));
+            QCOMPARE(fetch.exitCode(), 0);
+            const QStringList lines = QString::fromUtf8(fetch.readAllStandardOutput()).split('\n', Qt::SkipEmptyParts);
+            QVERIFY(lines.size() > 100);
+            for (const QString& line : lines) {
+                const QStringList f = line.split('\t');
+                QCOMPARE(f.size(), 4);
+                QVERIFY2(files.contains(f[2] + ' ' + f[3]), qPrintable(QStringLiteral("not in the model manager: ") + line));
+            }
+        }
+
+        // A stand-in for the models' server: files by name, answering a range with the rest of the file (206), or
+        // not (the whole file again); the first answer for a file can be cut off part way, or held open.
+        struct Server {
+            QTcpServer tcp;
+            QHash<QByteArray, QByteArray> files;
+            QHash<QByteArray, int> cutAt, holdAt;  // (once each)
+            bool ranges = true;
+            QList<QByteArray> asked;  // "<name> <range>"
+            QList<QPointer<QTcpSocket>> held;
+        } server;
+        QVERIFY(server.tcp.listen(QHostAddress::LocalHost));
+        QObject::connect(&server.tcp, &QTcpServer::newConnection, &server.tcp, [&server] {
+            QTcpSocket* s = server.tcp.nextPendingConnection();
+            QObject::connect(s, &QTcpSocket::disconnected, s, &QObject::deleteLater);
+            QObject::connect(s, &QTcpSocket::readyRead, s, [&server, s] {
+                const QByteArray head = s->peek(1 << 16);
+                if (!head.contains("\r\n\r\n")) return;
+                s->readAll();
+                const QList<QByteArray> lines = head.split('\n');
+                const QByteArray name = lines[0].split(' ').value(1).mid(1);
+                QByteArray range;
+                for (const QByteArray& l : lines)
+                    if (l.toLower().startsWith("range:")) range = l.mid(6).trimmed();
+                server.asked << name + ' ' + range;
+                if (!server.files.contains(name)) {
+                    s->write("HTTP/1.1 404 Not Found\r\nContent-Length: 9\r\nConnection: close\r\n\r\nnot found");
+                    s->disconnectFromHost();
+                    return;
+                }
+                const QByteArray body = server.files[name];
+                qint64 from = 0;
+                if (server.ranges && range.startsWith("bytes=")) from = range.mid(6, range.indexOf('-') - 6).toLongLong();
+                QByteArray reply;
+                if (from > 0)
+                    reply = "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes " + QByteArray::number(from) + '-' +
+                            QByteArray::number(body.size() - 1) + '/' + QByteArray::number(body.size()) + "\r\n";
+                else
+                    reply = "HTTP/1.1 200 OK\r\n";
+                const QByteArray rest = body.mid(from);
+                reply += "Content-Length: " + QByteArray::number(rest.size()) + "\r\nConnection: close\r\n\r\n";
+                if (const int cut = server.cutAt.take(name); cut > 0) {
+                    s->write(reply + rest.left(cut));
+                    s->flush();
+                    s->disconnectFromHost();  // (cut off: fewer bytes than it said)
+                    return;
+                }
+                if (const int hold = server.holdAt.take(name); hold > 0) {
+                    s->write(reply + rest.left(hold));
+                    server.held << s;  // (left open, the rest never sent)
+                    return;
+                }
+                s->write(reply + rest);
+                s->disconnectFromHost();
+            });
+        });
+        const QByteArray base = "http://127.0.0.1:" + QByteArray::number(server.tcp.serverPort());
+
+        // Models in Montage's own models folder (a test one), fetched from the stand-in.
+        QTemporaryDir folder, own;
+        QVERIFY(prefs::set("models/folder", folder.path()));
+        auto putBack = qScopeGuard([] { prefs::restore("models/folder"); });
+        std::vector<QByteArray> urlEnvs;
+        auto model = [&](const char* id, const QByteArray& bytes, const QByteArray& expect, bool runnable = true) {
+            CatalogModel m;
+            m.pack.id = std::string("test-") + id;
+            m.pack.title = std::string(id) + " model";
+            m.pack.licence = "MIT";
+            m.pack.urlEnv = std::string("MONTAGE_TEST_MANAGER_") + id + "_URL";
+            urlEnvs.push_back(QByteArray::fromStdString(m.pack.urlEnv));
+            m.pack.files = {{std::string(id) + ".bin", "https://example.invalid/" + std::string(id) + ".bin",
+                             QCryptographicHash::hash(expect, QCryptographicHash::Sha256).toHex().toStdString(), int64_t(expect.size())}};
+            server.files[QByteArray(id) + ".bin"] = bytes;
+            qputenv(m.pack.urlEnv.c_str(), base);
+            m.name = QString::fromLatin1(id) + " model";
+            m.what = QStringLiteral("For testing.");
+            m.group = QStringLiteral("Testing");
+            m.runnable = runnable;
+            return m;
+        };
+        auto unsetUrls = qScopeGuard([&] {
+            for (const QByteArray& e : urlEnvs) qunsetenv(e.constData());
+            qunsetenv("MONTAGE_TEST_MANAGER_mine_DIR");
+        });
+        QByteArray big(300000, 0), other(20000, 0);
+        for (int i = 0; i < big.size(); ++i) big[i] = char(i * 7 + i / 251);
+        for (int i = 0; i < other.size(); ++i) other[i] = char(i * 13 + 5);
+        std::vector<CatalogModel> models = {model("big", big, big), model("other", other, other),
+                                            model("damaged", QByteArray(5000, 'd'), QByteArray(5000, 'x')),
+                                            model("unrunnable", QByteArray(10, 'u'), QByteArray(10, 'u'), false),
+                                            model("mine", QByteArray(10, 'm'), QByteArray(10, 'm'))};
+        // (one of the user's own: its folder named by its environment variable)
+        models[4].pack.directoryEnv = "MONTAGE_TEST_MANAGER_mine_DIR";
+        qputenv("MONTAGE_TEST_MANAGER_mine_DIR", QFile::encodeName(own.path() + "/mine"));
+        ModelManager manager(models);
+        QCOMPARE(manager.list()->topLevelItemCount(), 1);
+        QCOMPARE(manager.list()->topLevelItem(0)->childCount(), 5);
+        QTreeWidgetItem* row = manager.list()->topLevelItem(0)->child(0);
+        QCOMPARE(row->text(0), QStringLiteral("big model"));
+        QVERIFY(row->text(2).contains("kB") || row->text(2).contains("KB"));
+        QCOMPARE(row->text(3), QStringLiteral("MIT License"));
+        QCOMPARE(row->text(4), QStringLiteral("example.invalid/big.bin"));
+        QCOMPARE(manager.stateOf("test-big"), QStringLiteral("Not downloaded"));
+        QCOMPARE(manager.stateOf("test-unrunnable"), QStringLiteral("Not downloaded (this build cannot run it)"));
+        bool finished = false, ok = false;
+        connect(&manager, &ModelManager::downloadsFinished, this, [&](bool success) { finished = true, ok = success; });
+        auto download = [&](const QStringList& ids) {
+            finished = false;
+            if (!manager.download(ids)) return false;
+            [&] { QTRY_VERIFY_WITH_TIMEOUT(finished, 30000); }();
+            return finished;
+        };
+        const QString bigPart = QString::fromStdString(models[0].pack.path(models[0].pack.files[0])) + ".part";
+        QVERIFY(QString::fromStdString(models[0].pack.directory()).startsWith(folder.path() + "/models/"));
+
+        // Cut off part way: what came is kept, and said so; the next download asks for the rest only, and the file is
+        // whole and checked.
+        server.cutAt["big.bin"] = 120000;
+        QVERIFY(download({"test-big"}));
+        QVERIFY(!ok);
+        QVERIFY2(manager.status().contains("kept"), qPrintable(manager.status()));
+        QCOMPARE(QFileInfo(bigPart).size(), qint64(120000));
+        QVERIFY2(manager.stateOf("test-big").startsWith("Partly downloaded: "), qPrintable(manager.stateOf("test-big")));
+        server.asked.clear();
+        QVERIFY(download({"test-big"}));
+        QVERIFY2(ok, qPrintable(manager.status()));
+        QCOMPARE(server.asked, QList<QByteArray>{"big.bin bytes=120000-"});
+        QVERIFY(models[0].pack.installed() && !QFileInfo::exists(bigPart));
+        QVERIFY(modelFileVerified(models[0].pack.path(models[0].pack.files[0]), models[0].pack.files[0]));
+        QCOMPARE(manager.stateOf("test-big"), QStringLiteral("On this computer"));
+        // Asked again: nothing to fetch.
+        server.asked.clear();
+        QVERIFY(download({"test-big"}));
+        QVERIFY(ok && server.asked.isEmpty());
+
+        // A server that sends the whole file whatever is asked: the part is begun again, not added to.
+        server.ranges = false;
+        const QString otherPart = QString::fromStdString(models[1].pack.path(models[1].pack.files[0])) + ".part";
+        QDir().mkpath(QFileInfo(otherPart).path());
+        {
+            QFile f(otherPart);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(other.left(7000));
+        }
+        manager.refresh();  // (the part was written behind its back)
+        QVERIFY2(manager.stateOf("test-other").startsWith("Partly downloaded: "), qPrintable(manager.stateOf("test-other")));
+        server.asked.clear();
+        QVERIFY(download({"test-other"}));
+        QVERIFY2(ok, qPrintable(manager.status()));
+        QCOMPARE(server.asked, QList<QByteArray>{"other.bin bytes=7000-"});
+        QVERIFY(modelFileVerified(models[1].pack.path(models[1].pack.files[0]), models[1].pack.files[0]));
+        server.ranges = true;
+
+        // A damaged file: not kept, and said so.
+        QVERIFY(download({"test-damaged"}));
+        QVERIFY(!ok);
+        QVERIFY2(manager.status().contains("damaged"), qPrintable(manager.status()));
+        QVERIFY(!models[2].pack.installed());
+        QVERIFY(!QFileInfo::exists(QString::fromStdString(models[2].pack.path(models[2].pack.files[0])) + ".part"));
+        QCOMPARE(manager.stateOf("test-damaged"), QStringLiteral("Not downloaded"));
+
+        // One this build cannot run is never fetched.
+        server.asked.clear();
+        QVERIFY(!manager.download({"test-unrunnable"}));
+        QVERIFY(manager.status().contains("cannot run"));
+        QVERIFY(server.asked.isEmpty());
+
+        // Removed: its files and folder go; one in a folder of the user's own is left, and why said.
+        const QString bigFolder = QString::fromStdString(models[0].pack.directory());
+        QVERIFY(manager.remove("test-big"));
+        QVERIFY(!QFileInfo::exists(bigFolder) && !models[0].pack.installed());
+        QCOMPARE(manager.stateOf("test-big"), QStringLiteral("Not downloaded"));
+        QVERIFY(download({"test-mine"}));
+        QVERIFY(ok && models[4].pack.installed());
+        QVERIFY2(manager.stateOf("test-mine").startsWith("On this computer, in "), qPrintable(manager.stateOf("test-mine")));
+        QVERIFY(!manager.remove("test-mine"));
+        QVERIFY(manager.status().contains("folder of your own"));
+        QVERIFY(models[4].pack.installed());
+
+        // Stopped while downloading: what came is kept, it cannot be removed meanwhile, and it carries on later.
+        server.holdAt["big.bin"] = 50000;
+        finished = false;
+        QVERIFY(manager.download({"test-big"}));
+        QVERIFY(manager.busy());
+        QTRY_COMPARE_WITH_TIMEOUT(QFileInfo(bigPart).size(), qint64(50000), 30000);
+        QVERIFY(!manager.remove("test-big"));
+        QVERIFY(manager.status().contains("stop it first"));
+        QVERIFY(!manager.download({"test-other"}));  // (one download at a time)
+        manager.stop();
+        QTRY_VERIFY_WITH_TIMEOUT(finished, 30000);
+        QVERIFY(!ok && !manager.busy());
+        QVERIFY2(manager.status().startsWith("Stopped"), qPrintable(manager.status()));
+        QCOMPARE(QFileInfo(bigPart).size(), qint64(50000));
+        for (QTcpSocket* s : server.held)
+            if (s) s->disconnectFromHost();
+
+        // Offline (nothing listening): said plainly, the part kept, and the rest asked for not tried.
+        server.tcp.close();
+        QVERIFY(download({"test-big", "test-damaged"}));
+        QVERIFY(!ok);
+        QVERIFY2(manager.status().contains("offline"), qPrintable(manager.status()));
+        QVERIFY2(!manager.status().contains("damaged model"), qPrintable(manager.status()));
+        QCOMPARE(QFileInfo(bigPart).size(), qint64(50000));
+        QVERIFY(manager.stateOf("test-big").startsWith("Partly downloaded: "));
+        // Back online: it carries on from the part.
+        QVERIFY(server.tcp.listen(QHostAddress::LocalHost));
+        for (const QByteArray& e : urlEnvs) qputenv(e.constData(), "http://127.0.0.1:" + QByteArray::number(server.tcp.serverPort()));
+        server.asked.clear();
+        QVERIFY(download({"test-big"}));
+        QVERIFY2(ok, qPrintable(manager.status()));
+        QCOMPARE(server.asked, QList<QByteArray>{"big.bin bytes=50000-"});
+        QVERIFY(modelFileVerified(models[0].pack.path(models[0].pack.files[0]), models[0].pack.files[0]));
+        QVERIFY(manager.remove("test-big") && manager.remove("test-other"));
+    }
+
     // The starter pack's menu: its music and sounds copied out (checked) and added to the project once, its titles given
     // as styles.
     void starterPackMenu() {
@@ -30778,6 +31036,72 @@ print("added " .. ui.name)
         QCOMPARE(state()->project().sequences.size(), sequences);
         QCOMPARE(state()->sequence()->width, 1080);
         state()->newProject();
+    }
+
+    void firstRunShownOnce() {
+        // The first time the start window shows, it says where projects, what Montage can make again and models are
+        // kept (each changed there, as a setting), and opens the model manager; after that, never again.
+        appSettings().remove("welcome");
+        appSettings().setValue("simple/asked", true);
+        QTemporaryDir folders;
+        auto back = qScopeGuard([&] {
+            appSettings().remove("welcome");
+            appSettings().remove("simple/asked");
+            for (const char* key : {"projects/folder", "cache/folder", "models/folder"}) prefs::restore(key);
+        });
+        auto shownStart = [&]() -> StartWindow* {
+            for (StartWindow* w : win_->findChildren<StartWindow*>())
+                if (w->isVisible()) return w;
+            return nullptr;
+        };
+        win_->showStartWindowAtStart();
+        QPointer<StartWindow> sw;
+        QTRY_VERIFY(sw = shownStart());
+        QVERIFY(sw->firstRun() && sw->firstRun()->isVisible());
+        for (const char* button : {"firstRunProjects", "firstRunCache", "firstRunModels", "firstRunManageModels"})
+            QVERIFY2(sw->firstRun()->findChild<QPushButton*>(button), button);
+        QCOMPARE(sw->folderShown("projects/folder"), projectsFolder());
+        QCOMPARE(sw->folderShown("cache/folder"), cacheFolder());
+        QCOMPARE(sw->folderShown("models/folder"), QString::fromStdString(modelsDirectory()));
+        QVERIFY(projectsFolder().endsWith("/Montage"));
+        // Changed there: the settings, shown again.
+        for (const char* key : {"projects/folder", "cache/folder", "models/folder"}) {
+            const QString chosen = folders.path() + '/' + QString::fromLatin1(key).section('/', 0, 0);
+            QVERIFY(sw->setFolder(key, chosen));
+            QCOMPARE(prefs::text(key), chosen);
+            QCOMPARE(sw->folderShown(key), chosen);
+        }
+        QCOMPARE(projectsFolder(), folders.path() + "/projects");
+        QCOMPARE(cacheFolder(), folders.path() + "/cache");
+        QCOMPARE(QString::fromStdString(modelsDirectory()), folders.path() + "/models");
+        QCOMPARE(sw->findChild<QLabel*>("firstRunProjectsFolder")->text(), QDir::toNativeSeparators(folders.path() + "/projects"));
+        // Manage Models…: Preferences, at the model manager on its Models page.
+        sw->findChild<QPushButton*>("firstRunManageModels")->click();
+        auto* prefsWindow = win_->findChild<PreferencesDialog*>(QString(), Qt::FindDirectChildrenOnly);
+        QVERIFY(prefsWindow && prefsWindow->isVisible());
+        QCOMPARE(prefsWindow->currentPage(), QStringLiteral("Models"));
+        auto* manager = prefsWindow->findChild<ModelManager*>("modelManager");
+        QVERIFY(manager && manager->isVisible());
+        QCOMPARE(manager->models().size(), modelCatalog().size());
+        // (a model in the models folder, now the empty one chosen: one no environment variable points elsewhere)
+        const auto inFolder = std::find_if(manager->models().begin(), manager->models().end(), [](const CatalogModel& m) {
+            return m.pack.directoryEnv.empty() || qgetenv(m.pack.directoryEnv.c_str()).isEmpty();
+        });
+        QVERIFY(inFolder != manager->models().end());
+        QVERIFY(manager->stateOf(QString::fromStdString(inFolder->pack.id)).startsWith("Not downloaded"));
+        prefsWindow->showPage(prefs::pages().first());
+        prefsWindow->hide();
+        // Closed: seen, so neither at the next start nor when opened again from Help.
+        sw->reject();
+        QTRY_VERIFY(sw.isNull() || !sw->isVisible());
+        QVERIFY(!StartWindow::showAtStart());
+        win_->showStartWindow();
+        QTRY_VERIFY(sw = shownStart());
+        QVERIFY(!sw->firstRun() && !sw->findChild<QWidget*>("firstRun"));
+        sw->reject();
+        QTRY_VERIFY(sw.isNull() || !sw->isVisible());
+        StartWindow later;
+        QVERIFY(!later.firstRun());
     }
 
     void startWindowOffersWaysToStart() {

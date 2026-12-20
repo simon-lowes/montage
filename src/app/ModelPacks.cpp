@@ -49,16 +49,16 @@ ModelPackDownload::~ModelPackDownload() {
         reply_->abort();
         reply_->deleteLater();
     }
-    if (file_ && file_->isOpen()) {
-        file_->close();
-        file_->remove();
-    }
+    // (what came is kept in the .part, for the next download to carry on from)
+    if (file_ && file_->isOpen()) file_->close();
 }
 
 void ModelPackDownload::start() {
     index_ = 0;
     done_ = 0;
     aborted_ = false;
+    retried_ = false;
+    offline_ = false;
     QMetaObject::invokeMethod(this, [this] { next(); }, Qt::QueuedConnection);
 }
 
@@ -69,6 +69,29 @@ void ModelPackDownload::abort() {
 
 void ModelPackDownload::fail(const QString& error) { emit finished(false, error); }
 
+bool unreachable(int networkError) {
+    switch (QNetworkReply::NetworkError(networkError)) {
+        case QNetworkReply::ConnectionRefusedError:
+        case QNetworkReply::HostNotFoundError:
+        case QNetworkReply::TimeoutError:
+        case QNetworkReply::TemporaryNetworkFailureError:
+        case QNetworkReply::NetworkSessionFailedError:
+        case QNetworkReply::UnknownNetworkError:
+        case QNetworkReply::ProxyConnectionRefusedError:
+        case QNetworkReply::ProxyNotFoundError:
+        case QNetworkReply::ProxyTimeoutError:
+            return true;
+        default:
+            return false;
+    }
+}
+
+QString offlineError(const QString& what, const QUrl& from) {
+    return QObject::tr("Montage could not reach %1 to download the %2: this computer seems to be offline. What was "
+                       "downloaded is kept, and the download carries on from there once you are connected and try again.")
+        .arg(from.host().isEmpty() ? from.toDisplayString() : from.host(), what);
+}
+
 void ModelPackDownload::next() {
     const auto& files = pack_.files;
     auto fileIn = [this](const ModelFile& f) { return QString::fromStdString(pack_.path(f)); };
@@ -76,6 +99,8 @@ void ModelPackDownload::next() {
     while (index_ < files.size() && QFileInfo(fileIn(files[index_])).size() == files[index_].bytes) {
         done_ += files[index_].bytes;
         ++index_;
+        retried_ = false;
+        offline_ = false;
     }
     if (index_ >= files.size()) {
         emit finished(true, {});
@@ -85,50 +110,136 @@ void ModelPackDownload::next() {
     const QString dir = QString::fromStdString(pack_.directory());
     delete file_;
     file_ = new QFile(fileIn(f) + ".part", this);
-    if (!QDir().mkpath(dir) || !file_->open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+    // An earlier download's part: carried on from where it stopped. One as long as the file is checked as it is (the
+    // download stopped before it was renamed); one longer, or whole but not the file, is thrown away.
+    qint64 have = QFileInfo(file_->fileName()).size();
+    if (have >= f.bytes && f.bytes > 0) {
+        const QString target = fileIn(f);
+        if (have == f.bytes && modelFileVerified(file_->fileName().toStdString(), f)) {
+            QFile::remove(target);
+            if (QFile::rename(file_->fileName(), target)) {
+                done_ += f.bytes;
+                ++index_;
+                retried_ = false;
+                offline_ = false;
+                next();
+                return;
+            }
+        }
+        QFile::remove(file_->fileName());
+        have = 0;
+    }
+    if (!QDir().mkpath(dir) || !file_->open(QIODevice::WriteOnly | QIODevice::Append)) {
         fail(tr("Cannot write to %1").arg(QDir::toNativeSeparators(dir)));
         return;
     }
-    QNetworkRequest req(QUrl(QString::fromStdString(pack_.url(f))));
+    offset_ = have;
+    resumedFrom_ = 0;
+    started_ = false;
+    const QUrl url(QString::fromStdString(pack_.url(f)));
+    QNetworkRequest req(url);
     req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
     req.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("Montage/" MONTAGE_VERSION));
+    // (a connection that stops sending is given up after half a minute, and the part kept)
+    req.setTransferTimeout(30000);
+    if (offset_ > 0) req.setRawHeader("Range", "bytes=" + QByteArray::number(offset_) + "-");
     reply_ = net_->get(req);
     connect(reply_, &QNetworkReply::readyRead, this, [this] {
-        if (reply_ && file_) file_->write(reply_->readAll());
+        if (!reply_ || !file_) return;
+        if (!started_) begin();
+        const QByteArray got = reply_->readAll();
+        if (!refused_) {
+            file_->write(got);
+            file_->flush();  // (on disk as it comes: what a crash or a lost connection leaves is there to carry on from)
+        }
     });
     connect(reply_, &QNetworkReply::downloadProgress, this,
-            [this](qint64 got, qint64) { emit progress(done_ + got, pack_.bytes()); });
-    connect(reply_, &QNetworkReply::finished, this, [this, fileIn] {
+            [this](qint64 got, qint64) { emit progress(done_ + offset_ + got, pack_.bytes()); });
+    connect(reply_, &QNetworkReply::finished, this, [this, fileIn, url] {
         QNetworkReply* r = reply_;
         reply_ = nullptr;
         r->deleteLater();
-        file_->write(r->readAll());
-        file_->close();
         const ModelFile& f = pack_.files[index_];
-        const QString part = file_->fileName(), target = fileIn(f);
         const QVariant status = r->attribute(QNetworkRequest::HttpStatusCodeAttribute);
+        if (!started_ && r->error() == QNetworkReply::NoError) begin();
+        const QByteArray rest = r->isOpen() ? r->readAll() : QByteArray();  // (closed once aborted)
+        if (started_ && !refused_) file_->write(rest);
+        file_->close();
+        const QString part = file_->fileName(), target = fileIn(f);
         QString err;
         if (aborted_ || r->error() == QNetworkReply::OperationCanceledError) {
-            QFile::remove(part);
-            emit finished(false, {});
+            emit finished(false, {});  // (the part kept, to carry on from)
             return;
         }
-        if (r->error() != QNetworkReply::NoError) err = tr("The download failed: %1").arg(r->errorString());
-        else if (status.isValid() && status.toInt() >= 400) err = tr("The download failed (HTTP %1)").arg(status.toInt());
-        else if (!modelFileVerified(part.toStdString(), f)) err = tr("The downloaded %1 is damaged (its checksum does not match)").arg(QString::fromStdString(f.name));
-        else {
+        // A range the server cannot give (the part is not a beginning of this file): asked for again from nothing, once.
+        if (status.isValid() && status.toInt() == 416 && !retried_) {
+            QFile::remove(part);
+            retried_ = true;
+            next();
+            return;
+        }
+        bool keepPart = false;
+        if (r->error() != QNetworkReply::NoError && unreachable(r->error())) {
+            err = offlineError(QString::fromStdString(pack_.title), url);
+            offline_ = true;
+            keepPart = true;
+        } else if (r->error() == QNetworkReply::RemoteHostClosedError) {
+            err = tr("The connection to %1 was lost. What was downloaded is kept, and the download carries on from there "
+                     "when you try again.")
+                      .arg(url.host().isEmpty() ? url.toDisplayString() : url.host());
+            keepPart = true;
+        } else if (status.isValid() && status.toInt() >= 400) {
+            err = tr("The download failed (HTTP %1)").arg(status.toInt());
+            keepPart = status.toInt() >= 500;  // (the server's trouble, not the part's)
+        } else if (r->error() != QNetworkReply::NoError) {
+            err = tr("The download failed: %1").arg(r->errorString());
+            keepPart = QFileInfo(part).size() < f.bytes;
+        } else if (QFileInfo(part).size() < f.bytes) {
+            err = tr("The download of %1 stopped early. What was downloaded is kept, and the download carries on from there "
+                     "when you try again.")
+                      .arg(QString::fromStdString(f.name));
+            keepPart = true;
+        } else if (!modelFileVerified(part.toStdString(), f)) {
+            err = tr("The downloaded %1 is damaged (its checksum does not match)").arg(QString::fromStdString(f.name));
+        } else {
             QFile::remove(target);
             if (!QFile::rename(part, target)) err = tr("Cannot save %1").arg(QDir::toNativeSeparators(target));
         }
         if (!err.isEmpty()) {
-            QFile::remove(part);
+            if (!keepPart) QFile::remove(part);
             fail(err);
             return;
         }
         done_ += f.bytes;
         ++index_;
+        retried_ = false;
+        offline_ = false;
         next();
     });
+}
+
+void ModelPackDownload::begin() {
+    started_ = true;
+    refused_ = false;
+    if (!reply_) return;
+    // (an error page is not the file: nothing of it is written, and the part is left as it was)
+    if (const QVariant status = reply_->attribute(QNetworkRequest::HttpStatusCodeAttribute); status.isValid() && status.toInt() >= 400) {
+        refused_ = true;
+        return;
+    }
+    if (offset_ == 0) return;
+    // The rest of the file, from where the part ends: carried on. Anything else (the whole file again, from a server
+    // that does not give ranges, or a file:// mirror): the part started again.
+    const QVariant status = reply_->attribute(QNetworkRequest::HttpStatusCodeAttribute);
+    const QByteArray range = reply_->rawHeader("Content-Range");
+    const QByteArray expect = "bytes " + QByteArray::number(offset_) + "-";
+    if (status.isValid() && status.toInt() == 206 && range.startsWith(expect)) {
+        resumedFrom_ = offset_;
+        return;
+    }
+    file_->resize(0);
+    file_->seek(0);
+    offset_ = 0;
 }
 
 bool ensureModelPack(QWidget* parent, const ModelPack& pack, const QString& title, const QString& why) {
