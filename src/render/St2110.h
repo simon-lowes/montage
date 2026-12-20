@@ -143,9 +143,14 @@ struct Raster {
     const uint16_t* row(int r) const { return samples.data() + size_t(r) * size_t(rowSamples()); }
     bool operator==(const Raster& o) const = default;
 };
-// An interlaced frame's field (1: its first, the rows 0, 2, 4...; 2: its second, the rows 1, 3, 5...) as a raster of
-// half its height, and a field woven back into its frame's rows.
+// An interlaced frame's field (1: the rows 0, 2, 4...; 2: the rows 1, 3, 5...) as a raster of half its height, and a
+// field woven back into its frame's rows.
 Raster fieldOf(const Raster& frame, int field);
+// Which rows of an interlaced frame `height` rows tall its field `field` holds (1: the first sent, the earlier in time,
+// ST 2110-20's F 0; 2: the second): 1 the rows 0, 2, 4..., 2 the rows 1, 3, 5.... A 525-line frame (486 active lines)
+// has its first field on its odd rows (lower field first), as the reference output weaves it; every other frame its
+// first on its even rows.
+int fieldRows(int height, int field);
 void weaveField(Raster& frame, const Raster& field, int which);
 // A pixel group: the fewest pixels whose samples fill whole bytes (RFC 4175 and ST 2110-20's table).
 struct Pgroup {
@@ -240,7 +245,7 @@ private:
     bool finish();
 };
 
-// One picture (a frame, or with `field` 1 or 2 an interlaced frame's field: its rows of that parity) as ST 2110-20
+// One picture (a frame, or with `field` 1 or 2 an interlaced frame's first or second field: the rows fieldRows names) as ST 2110-20
 // packets: `format` V210 or UYVY rows (the reference output's), `stride` bytes apart, cut into packets of at most
 // `maxPayload` bytes of pixels (whole pixel groups, a row range each), the last marked.
 bool packVideo(const uint8_t* data, size_t stride, output::PixelFormat format, int width, int height, int field, uint32_t timestamp,

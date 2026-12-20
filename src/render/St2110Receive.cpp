@@ -690,8 +690,10 @@ void Input::decodeCoded(Stream* st) {
         int64_t lost = c.lost;
         if (interlaced) {
             frame = Raster(pic.width, s.firstField.height + pic.height, s.firstField.sampling, s.firstField.depth);
-            weaveField(frame, s.firstField, 1);
-            weaveField(frame, rasterOf(pic), 2);
+            // (the first field's rows as fieldRows says: a 525-line frame's odd rows)
+            const int firstRows = fieldRows(frame.height, 1);
+            weaveField(frame, s.firstField, firstRows);
+            weaveField(frame, rasterOf(pic), 3 - firstRows);
             lost += s.firstLost;
             s.haveFirst = false;
         } else {

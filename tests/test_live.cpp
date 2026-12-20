@@ -802,6 +802,14 @@ private slots:
         QCOMPARE(v.value("media_type").toString(), QStringLiteral("video/v210"));
         QCOMPARE(v.value("grain_rate").toObject().value("denominator").toInt(), 1001);
         QCOMPARE(v.value("components").toArray().at(1).toObject().value("width").toInt(), 960);
+        QCOMPARE(v.value("interlace_mode").toString(), QStringLiteral("progressive"));
+        // (interlaced: its field order named, as MXL reads it)
+        auto scanOf = [](mxl::Scan s) {
+            const std::string def = mxl::videoFlowDefinition(mxl::newFlowId(), "Test", 720, 486, {30000, 1001}, "BT709", s);
+            return QJsonDocument::fromJson(QByteArray::fromStdString(def)).object().value("interlace_mode").toString();
+        };
+        QCOMPARE(scanOf(mxl::Scan::UpperFirst), QStringLiteral("interlaced_tff"));
+        QCOMPARE(scanOf(mxl::Scan::LowerFirst), QStringLiteral("interlaced_bff"));
         const QJsonObject a = QJsonDocument::fromJson(QByteArray::fromStdString(mxl::audioFlowDefinition(mxl::newFlowId(), "Test", 8))).object();
         QCOMPARE(a.value("channel_count").toInt(), 8);
         QCOMPARE(QUuid(a.value("id").toString()).isNull(), false);
@@ -927,6 +935,42 @@ private slots:
         std::vector<float> heard;
         QVERIFY2(sound.readSamples(sound.head(), 9600, 100, heard, &why), why.c_str());
         QVERIFY(heard == played);
+
+        // An interlaced mode (525 lines, its lower field first in time): a flow that says so, each frame two grains
+        // at 59.94 a second, its first the odd rows. Interlaced at a rate MXL does not take refused before a flow is made.
+        backend->close();
+        output::Mode sd{"720x486i59.94", 720, 486, {30000, 1001}, true, 0};
+        sd.lowerFirst = true;
+        output::Mode thirty = sd;
+        thirty.fps = {30, 1};
+        QVERIFY(!backend->open(device, thirty, signal, 0, 48000, &why));
+        QVERIFY2(QString::fromStdString(why).contains("29.97"), why.c_str());
+        QVERIFY2(backend->open(device, sd, signal, 0, 48000, &why), why.c_str());
+        const auto sdDefs = backend->sdp();
+        QVERIFY(sdDefs.count("video"));
+        QCOMPARE(QJsonDocument::fromJson(QByteArray::fromStdString(sdDefs.at("video"))).object().value("interlace_mode").toString(),
+                 QStringLiteral("interlaced_bff"));
+        mxl::Reader fields;
+        QVERIFY2(fields.open(domain, idOf(sdDefs.at("video")), &why), why.c_str());
+        QCOMPARE(fields.rate().num, 60000);
+        const size_t sdStride = output::rowBytes(output::PixelFormat::V210, 720);
+        std::vector<uint8_t> woven(sdStride * 486);
+        for (uint8_t& b : woven) b = uint8_t(rng());
+        output::VideoFrame sdFrame;
+        sdFrame.width = 720, sdFrame.height = 486, sdFrame.stride = sdStride, sdFrame.data = woven.data(), sdFrame.fps = {30000, 1001};
+        QVERIFY(backend->send(sdFrame, output::Audio{}));
+        const uint64_t secondField = fields.head();
+        QCOMPARE(secondField % 2, uint64_t(1));
+        for (int f = 0; f < 2; ++f) {
+            std::vector<uint8_t> got;
+            size_t gotRow = 0;
+            QVERIFY2(fields.readGrain(secondField - 1 + uint64_t(f), 100, got, &gotRow, &why), why.c_str());
+            QCOMPARE(gotRow, sdStride);
+            QVERIFY(got.size() >= sdStride * 243);
+            for (int y = 0; y < 243; ++y)
+                QVERIFY2(std::memcmp(got.data() + size_t(y) * gotRow, woven.data() + size_t(2 * y + (f == 0 ? 1 : 0)) * sdStride, sdStride) == 0,
+                         qPrintable(QStringLiteral("field %1 row %2").arg(f + 1).arg(y)));
+        }
     }
 
     // WHEP: Montage's own review server plays a sequence (H.264, each picture's frame number burnt in) while Capture

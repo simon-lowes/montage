@@ -24725,6 +24725,71 @@ colorspaces:
         st::setOutputOptions({});
     }
 
+    // 720 x 486 interlaced (525 lines, as the reference output makes it): its first field in time on the odd rows, sent
+    // first (F 0) with those rows; 576i and 480i keep theirs on the even rows. The first field's packets bring back the
+    // first field's picture, and a frame put back together is the frame sent.
+    void st2110LowerFieldFirst() {
+        using namespace montage::output;
+        namespace st = montage::st2110;
+        QCOMPARE(st::fieldRows(486, 1), 2);
+        QCOMPARE(st::fieldRows(486, 2), 1);
+        QCOMPARE(st::fieldRows(480, 1), 1);
+        QCOMPARE(st::fieldRows(576, 1), 1);
+        QCOMPARE(st::fieldRows(1080, 2), 2);
+        // Two whole frames, each a single colour (UYVY: ST 2110-20's 8-bit 4:2:2 pixel groups in the same order), woven
+        // as the reference output weaves them.
+        auto frameOf = [](int w, int h, uint8_t luma) {
+            std::vector<uint8_t> f(frameBytes(PixelFormat::Uyvy8, w, h));
+            for (size_t i = 0; i < f.size(); i += 4) f[i] = 128, f[i + 1] = luma, f[i + 2] = 128, f[i + 3] = luma;
+            return f;
+        };
+        for (const int h : {486, 480, 576}) {
+            const int w = 720;
+            const bool lowerFirst = h == 486;
+            const std::vector<uint8_t> early = frameOf(w, h, 235), late = frameOf(w, h, 16);
+            std::vector<uint8_t> woven(early.size());
+            interleaveFields(early.data(), late.data(), PixelFormat::Uyvy8, w, h, lowerFirst, woven.data());
+            st::RtpState rtp{96, 1, 0};
+            std::vector<std::vector<uint8_t>> packets;
+            auto keep = [&](const uint8_t* d, size_t n) {
+                packets.emplace_back(d, d + n);
+                return true;
+            };
+            const size_t stride = rowBytes(PixelFormat::Uyvy8, w);
+            QVERIFY(st::packVideo(woven.data(), stride, PixelFormat::Uyvy8, w, h, 1, 9000, rtp, keep));
+            const size_t firstField = packets.size();
+            QVERIFY(st::packVideo(woven.data(), stride, PixelFormat::Uyvy8, w, h, 2, 9000 + 1501, rtp, keep));
+            int rows[2] = {0, 0};
+            for (size_t i = 0; i < packets.size(); ++i) {
+                st::RtpPacket p;
+                QVERIFY(st::parseRtp(packets[i].data(), packets[i].size(), p));
+                const bool second = (p.payload[4] & 0x80) != 0;
+                const int row = (p.payload[4] & 0x7F) << 8 | p.payload[5], offset = (p.payload[6] & 0x7F) << 8 | p.payload[7];
+                const size_t length = size_t(p.payload[2]) << 8 | p.payload[3];
+                QCOMPARE(second, i >= firstField);
+                // (the row of the frame it carries: the field's, as the first field in time is woven)
+                const int frameRow = row * 2 + (second == lowerFirst ? 0 : 1);
+                QVERIFY2(frameRow < h, qPrintable(QStringLiteral("%1 lines: row %2").arg(h).arg(frameRow)));
+                QVERIFY2(std::memcmp(p.payload + 8, woven.data() + size_t(frameRow) * stride + size_t(offset) * 2, length) == 0,
+                         qPrintable(QStringLiteral("%1 lines: field %2 row %3").arg(h).arg(second ? 2 : 1).arg(row)));
+                // (the first field sent is the first in time: its picture's)
+                QCOMPARE(p.payload[8 + 1], second ? uint8_t(16) : uint8_t(235));
+                if (offset == 0) ++rows[second];
+            }
+            QCOMPARE(rows[0] + rows[1], h);
+            QCOMPARE(rows[0], lowerFirst ? h / 2 : (h + 1) / 2);
+            st::VideoAssembler as(w, h, PixelFormat::Uyvy8, true);
+            int done = 0;
+            for (const auto& d : packets) {
+                st::RtpPacket p;
+                QVERIFY(st::parseRtp(d.data(), d.size(), p));
+                done += as.add(p) ? 1 : 0;
+            }
+            QCOMPARE(done, 1);
+            QVERIFY2(as.frame() == woven, qPrintable(QStringLiteral("%1 lines put back together").arg(h)));
+        }
+    }
+
     // Receiving ST 2110: every sampling and depth back bit for bit, L16 and 125 µs packets, ST 2022-7's two paths merged
     // with packets lost on each, and frames put together with their own sound and time code.
     void st2110Receive() {

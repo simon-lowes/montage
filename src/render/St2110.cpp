@@ -605,20 +605,28 @@ bool parseRtp(const uint8_t* data, size_t size, RtpPacket& out) {
 
 // ---- ST 2110-20.
 
+int fieldRows(int height, int field) {
+    // (525 lines: the first field the lower, its lines below the second's, as the reference output weaves it)
+    const bool lowerFirst = height == 486;
+    return (field == 2) != lowerFirst ? 2 : 1;
+}
+
 namespace {
 
 // Bytes of pixels a packet carries: whole pixel groups, at most `maxPayload`.
 int packetData(const Pgroup& pg, int maxPayload) { return std::max(1, maxPayload / pg.bytes) * pg.bytes; }
 
-// The packets of a picture's rows (or a field's), each row's pixel groups from `line` (row number, out).
+// The packets of a picture's rows (or a field's: its rows as fieldRows says), each row's pixel groups from `line` (row
+// number, out).
 bool packRows(int width, int height, int field, const Pgroup& pg, uint32_t timestamp, RtpState& rtp, const PacketSink& send, int maxPayload,
               const std::function<void(int row, uint8_t* out)>& line) {
-    const int rows = field ? (height + (field == 1 ? 1 : 0)) / 2 : height;
+    const int parity = field ? fieldRows(height, field) : 0;  // (1 the even rows, 2 the odd)
+    const int rows = field ? (height + (parity == 1 ? 1 : 0)) / 2 : height;
     const size_t lineBytes = size_t(width / pg.pixels) * size_t(pg.bytes);
     const size_t chunk = size_t(packetData(pg, maxPayload));
     std::vector<uint8_t> bytes(lineBytes + 8), packet(12 + 2 + 6 + chunk);
     for (int r = 0; r < rows; ++r) {
-        line(field ? r * 2 + (field - 1) : r, bytes.data());
+        line(field ? r * 2 + (parity - 1) : r, bytes.data());
         for (size_t off = 0; off < lineBytes; off += chunk) {
             const size_t n = std::min(chunk, lineBytes - off);
             const bool last = r == rows - 1 && off + n == lineBytes;
@@ -705,7 +713,7 @@ bool VideoAssembler::add(const RtpPacket& p) {
     const bool fast422 = building_.sampling == Sampling::Ycc422 && building_.depth <= 10;
     for (const Srd& s : srds) {
         if (at + s.length > p.size) return false;
-        const int row = interlaced_ ? int(s.row) * 2 + (s.second ? 1 : 0) : int(s.row);
+        const int row = interlaced_ ? int(s.row) * 2 + (fieldRows(height_, s.second ? 2 : 1) - 1) : int(s.row);
         const int pixels = int(s.length) / pg_.bytes * pg_.pixels;
         if (row < height_ && int(s.offset) + pixels <= width_) {
             uint16_t* dst = building_.row(row) + size_t(s.offset) * perPixel;
@@ -1595,8 +1603,9 @@ bool Sender::sendJxs(const Raster& picture, const float* audio, int audioFrames,
         if (!jxs_) return false;
         std::string why;
         if (fields) {
-            if (!jxs_->encoder.encode(jxsPictureOf(fieldOf(picture, 1)), codestream_, &units_, &why) ||
-                !jxs_->encoder.encode(jxsPictureOf(fieldOf(picture, 2)), codestream2_, &units2_, &why))
+            // (the first field in time first: the odd rows of a 525-line frame)
+            if (!jxs_->encoder.encode(jxsPictureOf(fieldOf(picture, fieldRows(picture.height, 1))), codestream_, &units_, &why) ||
+                !jxs_->encoder.encode(jxsPictureOf(fieldOf(picture, fieldRows(picture.height, 2))), codestream2_, &units2_, &why))
                 return false;
         } else if (!jxs_->encoder.encode(jxsPictureOf(picture), codestream_, &units_, &why)) {
             return false;
