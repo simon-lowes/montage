@@ -1,4 +1,5 @@
 #include "EditorState.h"
+#include "core/ProjectCompat.h"
 
 #include "core/TrackGroups.h"
 #include "core/Expression.h"
@@ -226,6 +227,10 @@ bool samePath(const QString& a, const QString& b) {
 
 bool EditorState::refuseReadOnly() {
     if (!readOnly_) return false;
+    if (newer_) {
+        message(tr("A newer version of Montage saved this project: Save As to edit a copy in this version's format"), 5000);
+        return true;
+    }
     message(lockHolder_.isEmpty() ? tr("This project is open read-only (File › Edit Project to make changes)")
                                   : tr("Read-only: %1 is editing this project").arg(lockHolder_),
             5000);
@@ -1411,6 +1416,7 @@ void EditorState::followProject(Project p) {
         readOnly_ = false;
         lockHolder_.clear();
         lockFree_ = false;
+        newer_ = false;
         ++projectGeneration_;
         maskObjects_.clear();
         paintEffect_ = 0;
@@ -1515,6 +1521,8 @@ bool EditorState::save(const QString& path, QString* error) {
     if (!sameFile) {
         releaseLock();
         holdsLock_ = newLock;
+        newer_ = false;
+        newerLosses_.clear();
         if (readOnly_ || !lockHolder_.isEmpty()) {
             readOnly_ = false;
             lockHolder_.clear();
@@ -1545,6 +1553,9 @@ bool EditorState::open(const QString& path, QString* error, Access access) {
         return false;
     }
     checkStereoMedia(p);
+    // A newer Montage's project: read-only, its lock left alone (core/ProjectCompat.h).
+    const bool newer = projectFileIsNewer(path.toStdString());
+    if (newer) access = Access::ReadOnly;
     const bool sameFile = samePath(path, path_);
     LockResult lock = LockResult::Unavailable;
     LockOwner holder;
@@ -1563,7 +1574,14 @@ bool EditorState::open(const QString& path, QString* error, Access access) {
     holdsLock_ = lock == LockResult::Acquired;
     readOnly_ = access == Access::ReadOnly || lock == LockResult::HeldByOther;
     lockHolder_ = readOnly_ && !holder.host.empty() ? QString::fromStdString(holder.describe()) : QString();
-    lockFree_ = readOnly_ && lockHolder_.isEmpty();
+    lockFree_ = readOnly_ && lockHolder_.isEmpty() && !newer;
+    newer_ = newer;
+    newerLosses_.clear();
+    if (newer) {
+        QFile f(path);
+        if (f.open(QIODevice::ReadOnly))
+            for (const std::string& u : projectOrigin(f.readAll().toStdString(), path.toStdString()).unknown) newerLosses_ << QString::fromStdString(u);
+    }
     diskTime_ = QFileInfo(path).lastModified();
     lastRefresh_ = QDateTime::currentDateTimeUtc();
     if (gesture_) gesture_.reset();
@@ -1593,11 +1611,18 @@ bool EditorState::open(const QString& path, QString* error, Access access) {
     emit historyChanged();
     emit fileStateChanged();
     emit lockStateChanged();
+    if (newer_)
+        message(newerLosses_.isEmpty()
+                    ? tr("Opened read-only: a newer version of Montage saved this project. Save As keeps a copy in this version's format.")
+                    : tr("Opened read-only: a newer version of Montage saved this project, and saving it here would lose what this "
+                         "version does not know (%1). Save As keeps a copy without it.")
+                          .arg(newerLosses_.join(QStringLiteral(", "))),
+                15000);
     return true;
 }
 
 bool EditorState::canTakeEdit() const {
-    if (!readOnly_ || path_.isEmpty()) return false;
+    if (!readOnly_ || path_.isEmpty() || newer_) return false;
     const LockState s = projectLockStatus(path_.toStdString()).state;
     return s == LockState::Free || s == LockState::Stale || s == LockState::Mine;
 }
@@ -1605,6 +1630,10 @@ bool EditorState::canTakeEdit() const {
 bool EditorState::takeEdit(QString* error, bool discardChanges) {
     if (!readOnly_) return true;
     if (path_.isEmpty()) return false;
+    if (newer_) {
+        if (error) *error = tr("A newer version of Montage saved this project: Save As to edit a copy in this version's format");
+        return false;
+    }
     if (isModified() && !discardChanges) {
         if (error) *error = tr("Your changes here are not saved: Save As to keep them, or discard them to edit the saved project");
         return false;
@@ -1689,6 +1718,7 @@ void EditorState::checkSharedState(bool renewNow) {
     const QFileInfo fi(path_);
     if (!isModified() && fi.exists() && fi.lastModified() != diskTime_ && reloadFromDisk())
         message(tr("%1 was saved by %2: showing the latest").arg(fi.fileName(), lockHolder_.isEmpty() ? tr("its editor") : lockHolder_), 4000);
+    if (newer_) return;  // (not this version's to edit, whoever holds its lock)
     // Let go, or taken by someone else?
     const LockStatus st = projectLockStatus(path);
     const bool free = st.state != LockState::Theirs;
@@ -1709,6 +1739,7 @@ void EditorState::newProject(Project start) {
         readOnly_ = false;
         lockHolder_.clear();
         lockFree_ = false;
+        newer_ = false;
         emit lockStateChanged();
     }
     if (gesture_) gesture_.reset();

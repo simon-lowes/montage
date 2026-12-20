@@ -4063,7 +4063,8 @@ bool MainWindow::openProjectAs(const QString& path, OpenMode mode) {
     addRecent(path);
     appSettings().setValue("lastProjectDir", QFileInfo(path).absolutePath());
     timeline_->zoomToFit();
-    statusBar()->showMessage(tr("Opened %1").arg(path), 4000);
+    // (a newer Montage's project: the editor's notice that it is read-only, and why, stays)
+    if (!state_->fromNewerMontage()) statusBar()->showMessage(tr("Opened %1").arg(path), 4000);
     // Offline files are asked about, unless every one has its proxy here, with sound where the file has sound
     // (editing with the proxies alone).
     if (const std::vector<Id> offline = offlineMedia(state_->project()); !offline.empty()) {

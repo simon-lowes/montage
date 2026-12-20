@@ -287,6 +287,8 @@
 #include "CompareDialog.h"
 #include "MergeDialog.h"
 #include "Keymap.h"
+#include "EveryKindProject.h"
+#include <QKeySequenceEdit>
 #include "CommandFinder.h"
 #include "LoudnessReadout.h"
 #include "LiveTake.h"
@@ -388,6 +390,7 @@
 #include "core/Expression.h"
 #include "core/Multicam.h"
 #include "core/ProjectIO.h"
+#include "core/ProjectCompat.h"
 #include "core/TakeLanes.h"
 #include "core/TrackGroups.h"
 #include "media/Decoder.h"
@@ -39674,6 +39677,45 @@ print("added " + ui["name"])
         QTest::keyClick(win_.get(), Qt::Key_M, Qt::ControlModifier);
         QVERIFY(*exported);
         QTRY_VERIFY_WITH_TIMEOUT(QFileInfo(out).size() > 0, 60000);
+        state()->newProject();
+    }
+
+    void newerProjectOpensReadOnlyInTheEditor() {
+        // A project a newer Montage saved, holding something this build does not know, opens read-only with what saving
+        // it here would lose said; edits are refused and the file is left as it was; Save As makes this version's own
+        // copy, which can be edited.
+        const QString path = dir_.filePath(QStringLiteral("from-newer.montage"));
+        QVERIFY(saveProject(testing::everyKindProject(MONTAGE_TEST_DATA_DIR), path.toStdString()));
+        QFile f(path);
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        QJsonObject root = QJsonDocument::fromJson(f.readAll()).object();
+        f.close();
+        root[QStringLiteral("level")] = kProjectLevel + 1;
+        root[QStringLiteral("futureLibrary")] = QJsonArray{1, 2};
+        const QByteArray newer = QJsonDocument(root).toJson();
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write(newer);
+        f.close();
+        QVERIFY(win_->openProject(path));
+        QVERIFY(state()->readOnly() && state()->fromNewerMontage());
+        QCOMPARE(state()->newerLosses(), QStringList{QStringLiteral("futureLibrary")});
+        QVERIFY2(win_->statusBar()->currentMessage().contains(QStringLiteral("futureLibrary")), qPrintable(win_->statusBar()->currentMessage()));
+        QVERIFY(!state()->canTakeEdit());
+        QString why;
+        QVERIFY(!state()->takeEdit(&why));
+        QVERIFY2(why.contains(QStringLiteral("newer version")), qPrintable(why));
+        const Id first = state()->sequence()->videoTracks[0].clips[0].id;
+        QVERIFY(!state()->edit(QStringLiteral("Delete"), [first](Project& p, Sequence& q) { return edit::removeClips(p, q, {first}, false).ok; }));
+        QVERIFY2(win_->statusBar()->currentMessage().contains(QStringLiteral("Save As")), qPrintable(win_->statusBar()->currentMessage()));
+        QVERIFY(edit::clipById(*state()->sequence(), first));
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        QCOMPARE(f.readAll(), newer);
+        f.close();
+        const QString copy = dir_.filePath(QStringLiteral("from-newer-copy.montage"));
+        QVERIFY2(state()->save(copy, &why), qPrintable(why));
+        QVERIFY(!state()->readOnly() && !state()->fromNewerMontage());
+        QVERIFY(!projectFileIsNewer(copy.toStdString()));
+        QVERIFY(state()->edit(QStringLiteral("Delete"), [first](Project& p, Sequence& q) { return edit::removeClips(p, q, {first}, false).ok; }));
         state()->newProject();
     }
 };

@@ -253,6 +253,10 @@ public:
     // it reloads by itself when its editor saves, and once they let it go it can be taken to edit.
     bool readOnly() const { return readOnly_; }
     QString lockHolder() const { return lockHolder_; }  // who is editing a read-only project ("" once it is free)
+    // Opened read-only because a newer version of Montage saved it (core/ProjectCompat.h), and what this version would
+    // lose of it ("clips › depthLayers"), until Save As makes a copy of this version's own.
+    bool fromNewerMontage() const { return newer_; }
+    QStringList newerLosses() const { return newerLosses_; }
     bool holdsLock() const { return holdsLock_; }
     bool canTakeEdit() const;
     // Takes the lock of a read-only project whose editor has let it go, reloading it from disk first. Changes made
@@ -349,6 +353,8 @@ private:
     void releaseLock();        // lets go of the current project's lock, if held
     bool reloadFromDisk();     // a read-only project, read again (keeping what is shown)
     bool readOnly_ = false;
+    bool newer_ = false;
+    QStringList newerLosses_;
     bool holdsLock_ = false;
     bool lockFree_ = false;     // a read-only project's lock has been let go
     QString lockHolder_;
