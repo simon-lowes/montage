@@ -73,6 +73,14 @@ public:
     // Following: whether the frame shown comes from the colourist's stream (its media missing here), and that picture.
     bool showingStream() const { return showingStream_; }
     QImage streamPicture() const { return streamPicture_; }
+    // Following: the client's own edits kept in the colourist's project (counted as changes), where the colourist changed
+    // the same thing (the client's shown), and those that could not be kept (what they changed was removed), each named
+    // by the items it is in.
+    int ownChanges() const { return ownEdits_ ? merged_.kept : 0; }
+    QStringList ownOverriding() const;
+    QStringList ownDropped() const;
+    // Following: the client's own edits let go, the colourist's project taken as it is.
+    void takeColouristsProject();
     // The viewer state the hooks give, as sent (for testing).
     static QJsonObject viewerJson(const QString& text);
     // The Program monitor: following, Alt+click on it points there; drawn over it, the client's pointers (hosting) or
@@ -123,6 +131,10 @@ private:
     std::vector<Seen> pointers_;
     // Following.
     Project local_;  // the project as it was here, for its media
+    std::string base_;  // the colourist's project as last taken (JSON), the base the client's own edits are made on
+    bool ownEdits_ = false;  // the client has edited the project since following began (or last took the colourist's)
+    remote::MergedEdits merged_;  // the last merge (its json not kept)
+    std::vector<std::string> dropped_;  // the client's edits that could not be kept since then
     uint64_t revision_ = 0;
     std::string viewerShown_, compareShown_;
     int drift_ = 0;
@@ -151,6 +163,8 @@ private:
     QLabel* noteAt_;          // the frame the note being written is on
     int64_t noteFrame_ = -1;  // (pinned when it was begun; -1 none begun)
     QPushButton* send_;
+    QLabel* own_;            // the client's own edits kept
+    QPushButton* theirs_;    // takes the colourist's project as it is
     QLabel* status_;
     QPushButton* start_;
     QTimer* timer_;

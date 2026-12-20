@@ -37624,6 +37624,159 @@ print("added " + ui["name"])
         state()->newProject();
     }
 
+    void remoteGradingKeepsClientEdits() {
+        loadDemo();
+        std::string why;
+        if (!remote::gradingAvailable(&why)) QSKIP(why.c_str());
+        auto* controller = win_->findChild<RemoteGradeController*>("remoteGradeController");
+        auto* program = win_->findChild<PlaybackController*>("programPlayback");
+        QVERIFY(controller && program);
+        int port = 0;
+        for (int tries = 0; tries < 50 && !port; ++tries) {
+            const quint16 p = quint16(20000 + QRandomGenerator::global()->bounded(10000));
+            QUdpSocket a, b;
+            if (a.bind(QHostAddress::LocalHost, p) && b.bind(QHostAddress::LocalHost, p + 1)) port = p;
+        }
+        QVERIFY(port > 0);
+        const QString address = QStringLiteral("srt://127.0.0.1:%1").arg(port);
+        // The colourist's project (here the engine's host): the demo, Red graded.
+        QVERIFY(state()->save(dir_.filePath("keeps-client-edits.montage")));
+        Project theirs = state()->project();
+        theirs.name = "Colourist's";
+        Sequence* ts = theirs.findSequence(theirs.activeSequence);
+        QVERIFY(ts);
+        auto clipIn = [](Sequence& s, const char* name) -> Clip* {
+            for (Clip& c : s.videoTracks[0].clips)
+                if (c.name == name) return &c;
+            return nullptr;
+        };
+        Effect grade;
+        grade.id = theirs.newId();
+        grade.type = "colorCorrect";
+        grade.params["exposure"] = 0.4;
+        clipIn(*ts, "Red")->effects.push_back(grade);
+        const Id redId = clipIn(*ts, "Red")->id, blueId = clipIn(*ts, "Blue")->id;
+        remote::GradeSettings hs;
+        hs.address = address.toStdString();
+        hs.passphrase = output::generatePassphrase();
+        remote::GradeHost host;
+        QVERIFY(host.start(hs));
+        host.publish(theirs);
+        remote::ViewState view;
+        view.sequence = theirs.activeSequence;
+        view.playhead = 9;
+        host.setView(view);
+        QJsonObject st;
+        bool isError = false;
+        controller->runTool({{"action", "join"}, {"address", address}, {"passphrase", QString::fromStdString(hs.passphrase)}, {"name", "Client"}},
+                            st, isError);
+        QVERIFY2(!isError, qPrintable(QJsonDocument(st).toJson()));
+        QTRY_VERIFY_WITH_TIMEOUT(state()->project().name == "Colourist's" && program->position() == 9, 15000);
+        QCOMPARE(controller->ownChanges(), 0);
+
+        // The client's own edits while following: Blue renamed, Red's exposure tried lower, a marker of its own.
+        auto mine = [&](const char* name) -> const Clip* {
+            for (const Clip& c : state()->sequence()->videoTracks[0].clips)
+                if (c.name == name) return &c;
+            return nullptr;
+        };
+        QVERIFY(state()->edit("Client's edits", [&](Project&, Sequence& s) {
+            for (Clip& c : s.videoTracks[0].clips) {
+                if (c.id == blueId) c.name = "Client's blue";
+                if (c.id == redId) c.effects.back().params["exposure"] = 0.1;
+            }
+            s.markers.push_back(Marker{20, 0, "Client mark"});
+            return true;
+        }));
+        // The colourist goes on: a marker, Red's saturation, and the playhead moved on.
+        theirs.name = "Colourist's, later";
+        clipIn(*ts, "Red")->effects.back().params["saturation"] = 0.7;
+        ts->markers.push_back(Marker{50, 0, "Colourist mark"});
+        host.publish(theirs);
+        view.playhead = 33;
+        host.setView(view);
+        QTRY_VERIFY_WITH_TIMEOUT(state()->project().name == "Colourist's, later" && program->position() == 33, 10000);
+        // Both: the client's edits are kept with the colourist's, nothing overridden or lost.
+        QVERIFY(mine("Client's blue") && !mine("Blue"));
+        QCOMPARE(mine("Red")->effects.back().params.at("exposure").value, 0.1);
+        QCOMPARE(mine("Red")->effects.back().params.at("saturation").value, 0.7);
+        auto markerNames = [&] {
+            QStringList names;
+            for (const Marker& m : state()->sequence()->markers) names << QString::fromStdString(m.name);
+            return names;
+        };
+        QVERIFY2(markerNames().contains("Client mark") && markerNames().contains("Colourist mark"), qPrintable(markerNames().join(", ")));
+        QVERIFY(controller->ownChanges() >= 3);
+        QVERIFY(controller->ownOverriding().isEmpty() && controller->ownDropped().isEmpty());
+        QVERIFY2(controller->status().contains("of your own kept"), qPrintable(controller->status()));
+        // Kept through further changes of the colourist's that do not touch them, and the client edits on.
+        theirs.name = "Colourist's, third";
+        ts->width = 320;
+        host.publish(theirs);
+        QTRY_VERIFY_WITH_TIMEOUT(state()->project().name == "Colourist's, third", 10000);
+        QVERIFY(mine("Client's blue") && mine("Red")->effects.back().params.at("exposure").value == 0.1);
+
+        // The colourist changes Red's exposure too: the client's value shows, and the panel says the colourist changed it.
+        clipIn(*ts, "Red")->effects.back().params["exposure"] = 0.9;
+        theirs.name = "Colourist's, exposure";
+        host.publish(theirs);
+        QTRY_VERIFY_WITH_TIMEOUT(state()->project().name == "Colourist's, exposure", 10000);
+        QCOMPARE(mine("Red")->effects.back().params.at("exposure").value, 0.1);
+        QCOMPARE(controller->ownOverriding().size(), qsizetype(1));
+        QVERIFY2(controller->ownOverriding().first().contains("Red") && controller->ownOverriding().first().endsWith("exposure"),
+                 qPrintable(controller->ownOverriding().join("; ")));
+        win_->findChild<QAction*>("remoteGrade")->trigger();
+        auto* panel = win_->findChild<QDialog*>("remoteGradeDialog");
+        QVERIFY(panel);
+        auto* own = panel->findChild<QLabel*>("remoteGradeOwn");
+        auto* takeTheirs = panel->findChild<QPushButton*>("remoteGradeTakeTheirs");
+        QVERIFY(own && takeTheirs);
+        QTRY_VERIFY_WITH_TIMEOUT(own->text().contains("Also changed by the colourist"), 5000);
+        QVERIFY(takeTheirs->isEnabled());
+        controller->runTool({{"action", "status"}}, st, isError);
+        QVERIFY(!isError && st.value("own_changes").toInt() >= 3 && st.value("own_overriding").toArray().size() == 1);
+
+        // The colourist removes the clip the client renamed: that edit cannot be kept, and is said so; the rest stay.
+        ts->videoTracks[0].clips.erase(std::remove_if(ts->videoTracks[0].clips.begin(), ts->videoTracks[0].clips.end(),
+                                                      [&](const Clip& c) { return c.id == blueId; }),
+                                       ts->videoTracks[0].clips.end());
+        theirs.name = "Colourist's, Blue gone";
+        host.publish(theirs);
+        QTRY_VERIFY_WITH_TIMEOUT(state()->project().name == "Colourist's, Blue gone", 10000);
+        QVERIFY(!mine("Client's blue") && !mine("Blue"));
+        QCOMPARE(mine("Red")->effects.back().params.at("exposure").value, 0.1);
+        QVERIFY(markerNames().contains("Client mark"));
+        QCOMPARE(controller->ownDropped().size(), qsizetype(1));
+        QVERIFY2(controller->ownDropped().first().contains("Client's blue"), qPrintable(controller->ownDropped().join("; ")));
+        QTRY_VERIFY_WITH_TIMEOUT(own->text().contains("Could not be kept"), 5000);
+
+        // Taking the colourist's project: exactly theirs (with this Montage's media), the client's edits let go, and
+        // the colourist's next change taken as it comes.
+        takeTheirs->click();
+        Project expected = theirs;
+        Project local;
+        QVERIFY(loadProject(dir_.filePath("keeps-client-edits.montage").toStdString(), local));
+        remote::keepLocalMedia(local, expected);
+        auto withoutView = [](Project p) {
+            for (Sequence& s : p.sequences) s.playhead = 0;
+            return projectToJson(p);
+        };
+        QCOMPARE(withoutView(state()->project()), withoutView(expected));
+        QCOMPARE(controller->ownChanges(), 0);
+        QVERIFY(controller->ownDropped().isEmpty() && controller->ownOverriding().isEmpty());
+        QTRY_VERIFY_WITH_TIMEOUT(!takeTheirs->isEnabled() && own->text() == QStringLiteral("None"), 5000);
+        clipIn(*ts, "Red")->effects.back().params["exposure"] = 0.5;
+        theirs.name = "Colourist's, last";
+        host.publish(theirs);
+        QTRY_VERIFY_WITH_TIMEOUT(state()->project().name == "Colourist's, last", 10000);
+        QCOMPARE(mine("Red")->effects.back().params.at("exposure").value, 0.5);
+        QVERIFY(!markerNames().contains("Client mark"));
+        panel->close();
+        controller->runTool({{"action", "stop"}}, st, isError);
+        host.stop();
+        state()->newProject();
+    }
+
     void remoteReviewRoundTrip() {
         loadDemo();
         std::string why;

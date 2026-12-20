@@ -19,6 +19,7 @@
 
 #include "EditorState.h"
 #include "PlaybackController.h"
+#include "core/ProjectIO.h"
 #include "Settings.h"
 
 namespace montage {
@@ -112,6 +113,10 @@ bool RemoteGradeController::join(const remote::GradeSettings& settings, const QS
     stream_ = stream;
     saveSettings(settings, false, stream);
     local_ = state_->project();
+    base_.clear();
+    ownEdits_ = false;
+    merged_ = remote::MergedEdits();
+    dropped_.clear();
     revision_ = 0;
     followError_.clear();
     viewerShown_.clear();
@@ -203,6 +208,35 @@ void RemoteGradeController::followTick() {
     std::string why;
     if (client_.takeProject(got, &rev, &why)) {
         remote::keepLocalMedia(local_, got);
+        const std::string theirs = projectToJson(got);
+        // The client's own edits since the colourist's last project (an undo step made here) are kept: merged with the
+        // colourist's new project, not replaced by it. The playhead, the marks and the sequence in view follow the
+        // colourist, so they are not the client's edits.
+        ownEdits_ = ownEdits_ || state_->canUndo();
+        Project base;
+        if (ownEdits_ && !base_.empty() && projectFromJson(base_, base)) {
+            Project mine = state_->project();
+            mine.activeSequence = base.activeSequence;
+            for (Sequence& s : mine.sequences)
+                if (const Sequence* b = base.findSequence(s.id)) s.playhead = b->playhead;
+            remote::MergedEdits m;
+            Project merged;
+            std::string err;
+            if (remote::mergeClientEdits(base_, projectToJson(mine), theirs, m) && projectFromJson(m.json, merged, &err)) {
+                merged.activeSequence = got.activeSequence;
+                got = std::move(merged);
+                dropped_.insert(dropped_.end(), m.dropped.begin(), m.dropped.end());
+                m.json.clear();
+                merged_ = std::move(m);
+                ownEdits_ = merged_.kept > 0;
+            } else {
+                // (cannot happen with projects this Montage wrote; the colourist's taken as it is, and said so)
+                dropped_.push_back(tr("all of your own changes (they could not be merged: %1)").arg(qs(err)).toStdString());
+                merged_ = remote::MergedEdits();
+                ownEdits_ = false;
+            }
+        }
+        base_ = theirs;
         state_->followProject(std::move(got));
         projectDirty_ = false;
         revision_ = rev;
@@ -261,6 +295,31 @@ void RemoteGradeController::followTick() {
         }
     }
     if (was != showingStream_ || (showingStream_ && fresh)) emit pointersChanged();
+}
+
+QStringList RemoteGradeController::ownOverriding() const {
+    QStringList out;
+    if (ownEdits_)
+        for (const std::string& p : merged_.overridden) out << qs(p);
+    return out;
+}
+
+QStringList RemoteGradeController::ownDropped() const {
+    QStringList out;
+    for (const std::string& p : dropped_) out << qs(p);
+    return out;
+}
+
+void RemoteGradeController::takeColouristsProject() {
+    if (mode_ != Mode::Following) return;
+    Project theirs;
+    if (!base_.empty() && projectFromJson(base_, theirs)) {
+        if (const Project& now = state_->project(); now.findSequence(now.activeSequence)) theirs.activeSequence = now.activeSequence;
+        state_->followProject(std::move(theirs));
+    }
+    ownEdits_ = false;
+    merged_ = remote::MergedEdits();
+    dropped_.clear();
 }
 
 QJsonObject RemoteGradeController::viewerJson(const QString& text) { return QJsonDocument::fromJson(text.toUtf8()).object(); }
@@ -365,6 +424,12 @@ QString RemoteGradeController::status() const {
         QString text = tr("Following the colourist: %n change(s)", "", int(std::min<int64_t>(st.patches + st.snapshots, 1 << 30)));
         if (st.mismatches) text += tr(", caught up again %n time(s)", "", int(st.mismatches));
         if (showingStream_) text += tr("; this shot's media is missing here, so it shows the colourist's stream");
+        if (ownChanges() > 0) {
+            text += tr("; %n change(s) of your own kept", "", ownChanges());
+            if (!merged_.overridden.empty())
+                text += tr(" (%n the colourist also changed: yours shown)", "", int(merged_.overridden.size()));
+        }
+        if (!dropped_.empty()) text += tr("; %n of yours could not be kept (the colourist removed what they changed)", "", int(dropped_.size()));
         return text;
     }
     return tr("Off");
@@ -372,9 +437,9 @@ QString RemoteGradeController::status() const {
 
 QByteArray RemoteGradeController::toolJson() {
     return QByteArrayLiteral(R"json({"name":"montage_remote_grade","title":"Remote grading",
-"description":"Remote grading: another Montage with its own copy of the media (a client, or a second colourist) follows this one live. \"host\": this Montage sends every change to the project, the Program's playhead and play state, the viewer's exposure check and wipe, and the scope shown, over SRT encrypted with the passphrase (made when there is none; it is given back), to one client at a time; the client's notes come back as markers and its pointers show on the Program monitor. \"join\": this Montage follows the colourist at `address`, its project replaced by theirs (keeping its own media files; refused while this project has unsaved changes; the project is then untitled, so saving asks where), playing as they play; `stream` is their Remote Review stream, shown where a clip's media is missing here. \"note\": following, a note at the playhead. \"status\", \"stop\".",
+"description":"Remote grading: another Montage with its own copy of the media (a client, or a second colourist) follows this one live. \"host\": this Montage sends every change to the project, the Program's playhead and play state, the viewer's exposure check and wipe, and the scope shown, over SRT encrypted with the passphrase (made when there is none; it is given back), to one client at a time; the client's notes come back as markers and its pointers show on the Program monitor. \"join\": this Montage follows the colourist at `address`, its project replaced by theirs (keeping its own media files; refused while this project has unsaved changes; the project is then untitled, so saving asks where), playing as they play; `stream` is their Remote Review stream, shown where a clip's media is missing here. \"note\": following, a note at the playhead. Edits made here while following are kept, merged with each project the colourist sends (where both changed the same thing, the one made here shows; one to something the colourist removed is let go); status lists them (own_changes, own_overriding, own_dropped), and \"take_theirs\" lets them go, taking the colourist's project as it is. \"status\", \"stop\".",
 "inputSchema":{"type":"object","properties":{
-"action":{"type":"string","enum":["status","host","join","note","stop"]},
+"action":{"type":"string","enum":["status","host","join","note","take_theirs","stop"]},
 "address":{"type":"string","description":"host: srt://0.0.0.0:9100 (notes back on the next port); join: srt://colourist:9100"},
 "passphrase":{"type":"string","description":"10 to 79 characters"},
 "name":{"type":"string","description":"join: shown with your notes and pointers"},
@@ -408,9 +473,15 @@ QString RemoteGradeController::runTool(const QJsonObject& args, QJsonObject& str
             return tr("Notes are sent while following a colourist (join first)");
         }
         sendNote(args.value("text").toString());
+    } else if (action == "take_theirs") {
+        if (mode_ != Mode::Following) {
+            isError = true;
+            return tr("Only while following a colourist (join first)");
+        }
+        takeColouristsProject();
     } else if (action != "status") {
         isError = true;
-        return tr("action is status, host, join, note or stop");
+        return tr("action is status, host, join, note, take_theirs or stop");
     }
     structured["mode"] = mode_ == Mode::Hosting ? "hosting" : mode_ == Mode::Following ? "following" : "off";
     if (mode_ == Mode::Hosting) {
@@ -441,6 +512,9 @@ QString RemoteGradeController::runTool(const QJsonObject& args, QJsonObject& str
         structured["revision"] = double(st.revision);
         structured["mismatches"] = double(st.mismatches);
         structured["showing_stream"] = showingStream_;
+        structured["own_changes"] = ownChanges();
+        structured["own_overriding"] = QJsonArray::fromStringList(ownOverriding());
+        structured["own_dropped"] = QJsonArray::fromStringList(ownDropped());
     }
     return status();
 }
@@ -527,8 +601,23 @@ RemoteGradePanel::RemoteGradePanel(RemoteGradeController* controller, QWidget* p
     noteRow->addWidget(noteAt_);
     noteRow->addWidget(send_);
     joinForm->addRow(tr("Note:"), noteRow);
-    auto* joinHint = new QLabel(tr("Your project is replaced by the colourist's while you follow (your media files are kept). Alt+click the "
-                                   "Program monitor to point at something."),
+    own_ = new QLabel(joinPage);
+    own_->setObjectName(QStringLiteral("remoteGradeOwn"));
+    own_->setWordWrap(true);
+    own_->setTextFormat(Qt::PlainText);
+    theirs_ = new QPushButton(tr("Take the Colourist's"), joinPage);
+    theirs_->setObjectName(QStringLiteral("remoteGradeTakeTheirs"));
+    theirs_->setToolTip(tr("Let your own changes go and show the colourist's project as it is"));
+    connect(theirs_, &QPushButton::clicked, this, [this] {
+        controller_->takeColouristsProject();
+        refresh();
+    });
+    auto* ownRow = new QHBoxLayout;
+    ownRow->addWidget(own_, 1);
+    ownRow->addWidget(theirs_);
+    joinForm->addRow(tr("Your changes:"), ownRow);
+    auto* joinHint = new QLabel(tr("Your project is replaced by the colourist's while you follow (your media files are kept); changes you make "
+                                   "are kept with theirs as they go on. Alt+click the Program monitor to point at something."),
                                 joinPage);
     joinHint->setWordWrap(true);
     joinForm->addRow(joinHint);
@@ -590,6 +679,13 @@ void RemoteGradePanel::refresh() {
     for (QLineEdit* e : {hostAddress_, hostPassphrase_, joinAddress_, joinPassphrase_, name_, stream_}) e->setEnabled(m == RemoteGradeController::Mode::Off);
     note_->setEnabled(m == RemoteGradeController::Mode::Following);
     send_->setEnabled(m == RemoteGradeController::Mode::Following);
+    const int own = controller_->ownChanges();
+    const QStringList over = controller_->ownOverriding(), dropped = controller_->ownDropped();
+    QString ownText = own > 0 ? tr("%n kept with the colourist's", "", own) : tr("None");
+    if (!over.isEmpty()) ownText += QLatin1Char('\n') + tr("Also changed by the colourist (yours shown): %1").arg(over.join(QStringLiteral("; ")));
+    if (!dropped.isEmpty()) ownText += QLatin1Char('\n') + tr("Could not be kept: %1").arg(dropped.join(QStringLiteral("; ")));
+    own_->setText(ownText);
+    theirs_->setEnabled(m == RemoteGradeController::Mode::Following && (own > 0 || !dropped.isEmpty()));
     if (m != RemoteGradeController::Mode::Off || status_->text().isEmpty()) status_->setText(controller_->status());
 }
 

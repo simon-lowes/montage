@@ -132,6 +132,20 @@ bool applyJsonPatch(const std::string& doc, const std::string& patch, std::strin
 // SHA-256 of a JSON document as compact text (keys in order), in hex.
 std::string jsonHash(const std::string& json);
 
+// The client's own edits kept when the colourist's next project comes: a three-way merge of the project files' JSON,
+// `base` the colourist's project as last taken, `local` that with the client's edits, `theirs` the colourist's new one.
+// What only one side changed is taken from it; lists of things with ids (sequences, clips, effects, media) are merged
+// by id (an item the client added kept where it put it, one it removed left out, each item merged in turn), other
+// lists by their values. Where both changed the same value the client's is kept (`overridden`); a change to an item the
+// colourist has removed cannot be kept (`dropped`). Each is named by the items it is in ("Sequence 1 › Blue ›
+// colorCorrect › exposure").
+struct MergedEdits {
+    std::string json;  // `theirs` with the client's edits
+    int kept = 0;      // the client's changes in it
+    std::vector<std::string> overridden, dropped;
+};
+bool mergeClientEdits(const std::string& base, const std::string& local, const std::string& theirs, MergedEdits& out);
+
 // The client's own media in place of the colourist's: each media item it also has (by id, of the same kind, size and
 // length) keeps its files; the colourist's network-share paths are not kept.
 void keepLocalMedia(const Project& local, Project& received);
