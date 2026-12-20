@@ -114,6 +114,10 @@ bool isPlayerSource(const std::string& url);
 // The player a source names: the URL as the server's address, with the options "token", "fingerprint" and "ice" (ICE
 // servers apart by spaces). False with the reason when it cannot be one.
 bool playerSettingsFrom(const std::string& url, const std::map<std::string, std::string>& options, PlayerSettings& out, std::string* error);
+// The address of the session a WHEP server made (its answer's Location, read against the server's address `url`): only
+// at the same scheme, host and port as the server, where the token may go and the session is ended; "" elsewhere (a
+// Location pointing at another computer, or plain HTTP from an HTTPS server, is not followed with the token).
+std::string playerSessionAddress(const std::string& url, const std::string& location);
 
 class Player {
 public:

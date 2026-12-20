@@ -1046,6 +1046,21 @@ private slots:
         QVERIFY(!whip::playerSettingsFrom("whep://example.com:8443/whep", {{"token", "two words"}}, ps, &why));
         QVERIFY2(whip::playerSettingsFrom("whep+http://localhost:8080/live", {}, ps, &why), why.c_str());
         QCOMPARE(QString::fromStdString(ps.url), QStringLiteral("http://localhost:8080/live"));
+        // Nightly 20 Dec #9: the session's address (the answer's Location, which the token goes to when the player
+        // stops) only at the server's own scheme, host and port. Elsewhere, or plain HTTP from an HTTPS server, the
+        // Location is not followed (it used to be, with the token, to any host).
+        const std::string server = "https://example.com:8443/whep";
+        QCOMPARE(whip::playerSessionAddress(server, "/whep/abc"), std::string("https://example.com:8443/whep/abc"));
+        QCOMPARE(whip::playerSessionAddress(server, "abc"), std::string("https://example.com:8443/abc"));
+        QCOMPARE(whip::playerSessionAddress(server, "https://EXAMPLE.com:8443/s/1"), std::string("https://example.com:8443/s/1"));
+        QCOMPARE(whip::playerSessionAddress("https://example.com/whep", "https://example.com:443/s/1"), std::string("https://example.com:443/s/1"));
+        QCOMPARE(whip::playerSessionAddress(server, "https://other.example:8443/s/1"), std::string());
+        QCOMPARE(whip::playerSessionAddress(server, "http://example.com:8443/s/1"), std::string());
+        QCOMPARE(whip::playerSessionAddress(server, "https://example.com:9443/s/1"), std::string());
+        QCOMPARE(whip::playerSessionAddress(server, "//other.example:8443/s/1"), std::string());
+        QCOMPARE(whip::playerSessionAddress(server, "https://user@example.com:8443/s/1"), std::string());
+        QCOMPARE(whip::playerSessionAddress(server, ""), std::string());
+        QCOMPARE(whip::playerSessionAddress("http://localhost:8080/live", "/live/1"), std::string("http://localhost:8080/live/1"));
 
         if (!whip::available(&why)) QSKIP(why.c_str());
         BrowserReviewBackend probe;

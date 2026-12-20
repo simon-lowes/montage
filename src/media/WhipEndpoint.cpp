@@ -97,6 +97,17 @@ bool isPlayerSource(const std::string& url) {
     return starts("whep://") || starts("whep+http://");
 }
 
+std::string playerSessionAddress(const std::string& url, const std::string& location) {
+    const QUrl server(QString::fromStdString(url), QUrl::StrictMode);
+    if (location.empty() || !server.isValid()) return {};
+    const QUrl at = server.resolved(QUrl(QString::fromStdString(location)));
+    const auto port = [](const QUrl& u) { return u.port(u.scheme() == QLatin1String("https") ? 443 : 80); };
+    if (!at.isValid() || at.scheme().compare(server.scheme(), Qt::CaseInsensitive) != 0 ||
+        at.host().compare(server.host(), Qt::CaseInsensitive) != 0 || port(at) != port(server) || !at.userInfo().isEmpty())
+        return {};
+    return at.toString().toStdString();
+}
+
 bool playerSettingsFrom(const std::string& url, const std::map<std::string, std::string>& options, PlayerSettings& out, std::string* error) {
     auto fail = [&](const std::string& why) {
         if (error) *error = why;
@@ -1865,8 +1876,9 @@ bool Player::start(const PlayerSettings& settings, std::string* error) {
         const std::string said = answer.body.left(200).trimmed().toStdString();
         return fail("The WHEP server answered " + std::to_string(answer.status) + (said.empty() ? std::string() : ": " + said));
     }
-    const QByteArray location = answer.header("location");
-    if (!location.isEmpty()) d.resource = d.url.resolved(QUrl(QString::fromUtf8(location)));
+    // (the session's address only where the server is: the token is sent there when the session is ended)
+    if (const std::string at = playerSessionAddress(d.url.toString().toStdString(), answer.header("location").toStdString()); !at.empty())
+        d.resource = QUrl(QString::fromStdString(at));
     // Which codec each stream comes in: the answer's first for it (what was offered for it, of those Montage takes).
     try {
         const rtc::Description remote(answer.body.toStdString(), rtc::Description::Type::Answer);
