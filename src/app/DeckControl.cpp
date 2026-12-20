@@ -947,6 +947,7 @@ DeckDialog::DeckDialog(DeckController* deck, EditorState* state, QWidget* parent
     tabs->addTab(remotePage, tr("Montage as a Deck"));
 
     activity_ = new QPlainTextEdit(this);
+    activity_->setAccessibleName(tr("Deck activity"));
     activity_->setReadOnly(true);
     activity_->setMaximumBlockCount(500);
     activity_->setFixedHeight(90);

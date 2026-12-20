@@ -80,6 +80,7 @@
 #include <QUdpSocket>
 #include <QTreeView>
 #include <QHeaderView>
+#include <QButtonGroup>
 #include <QTextBlock>
 #include <QTextCursor>
 #include <QTreeWidget>
@@ -586,6 +587,111 @@ Project storyProject(Id* still = nullptr, Id* song = nullptr) {
     return p;
 }
 }  // namespace
+
+// The controls in `root` a person works with, shown and enabled (not the parts inside a spin box or combo box, nor a
+// view's own scroll bars).
+static QList<QWidget*> controlsIn(QWidget* root) {
+    QList<QWidget*> out;
+    for (QWidget* w : root->findChildren<QWidget*>()) {
+        if (!w->isVisible() || !w->isEnabled() || w->window() != root) continue;
+        const QWidget* parent = w->parentWidget();
+        if (parent && (qobject_cast<const QAbstractSpinBox*>(parent) || qobject_cast<const QComboBox*>(parent))) continue;
+        if (qobject_cast<QScrollBar*>(w) || qobject_cast<QHeaderView*>(w)) continue;  // (a view's headers: read through the view)
+        // (a widget whose focus goes to another, as a tab widget's to its tabs; a line edit's own buttons, a table's
+        // corner and a tab bar's arrows, which the keys of their owner do)
+        if (w->focusProxy() || (parent && (qobject_cast<const QLineEdit*>(parent) || qobject_cast<const QAbstractScrollArea*>(parent) ||
+                                           qobject_cast<const QTabBar*>(parent)) &&
+                                qobject_cast<QAbstractButton*>(w)))
+            continue;
+        // (a panel's float and close buttons and the tabs of panels stacked together: the Window menu, F6 and Ctrl+F6
+        // do what they do)
+        if (w->inherits("QDockWidgetTitleButton") || w->inherits("QMainWindowTabBar")) continue;
+        const bool control = qobject_cast<QAbstractButton*>(w) || qobject_cast<QAbstractSlider*>(w) || qobject_cast<QComboBox*>(w) ||
+                             qobject_cast<QAbstractSpinBox*>(w) || qobject_cast<QLineEdit*>(w) || qobject_cast<QAbstractItemView*>(w) ||
+                             qobject_cast<QTextEdit*>(w) || qobject_cast<QPlainTextEdit*>(w) || qobject_cast<QTabBar*>(w) ||
+                             qobject_cast<QKeySequenceEdit*>(w) || (w->focusPolicy() & Qt::TabFocus);
+        // (a toolbar's buttons run commands the menus and keys also reach)
+        if (control && !qobject_cast<QToolBar*>(w->parentWidget())) out << w;
+    }
+    return out;
+}
+
+// Where `w` is, for a message: its class and name and the nearest named widget around it.
+static QString describeWidget(const QWidget* w, const QWidget* root) {
+    QString in;
+    for (const QWidget* p = w->parentWidget(); p && p != root; p = p->parentWidget())
+        if (!p->objectName().isEmpty() || qobject_cast<const QDockWidget*>(p)) {
+            in = QString::fromLatin1(p->metaObject()->className()) + QLatin1Char(' ') + p->objectName();
+            break;
+        }
+    QString text;
+    if (const auto* b = qobject_cast<const QAbstractButton*>(w)) text = b->text();
+    return QStringLiteral("%1 '%2' \"%3\" in %4").arg(QString::fromLatin1(w->metaObject()->className()), w->objectName(), text, in);
+}
+
+// Walks `root` with Tab, as a person on the keyboard would, from its first control round to it again (leaving a
+// control that keeps Tab for itself, as a text editor does, with Ctrl+Tab); every control the walk did not reach, and
+// every control without a name or role for a screen reader, is added to `problems` as `where` says.
+static void walkControls(QWidget* root, const QString& where, QStringList& problems) {
+    const QList<QWidget*> controls = controlsIn(root);
+    if (controls.isEmpty()) return;
+    root->activateWindow();
+    QApplication::processEvents();
+    QWidget* first = root;
+    root->setFocus(Qt::TabFocusReason);
+    if (!QApplication::focusWidget() || QApplication::focusWidget()->window() != root) {
+        for (QWidget* c : controls)
+            if (c->focusPolicy() & Qt::TabFocus) {
+                c->setFocus(Qt::TabFocusReason);
+                break;
+            }
+    }
+    first = QApplication::focusWidget();
+    QSet<QWidget*> reached;
+    if (first) reached << first;
+    QWidget* now = first;
+    for (int step = 0; step < 4000 && now; ++step) {
+        QTest::keyClick(now, Qt::Key_Tab);
+        QWidget* next = QApplication::focusWidget();
+        if (next == now) {
+            QTest::keyClick(now, Qt::Key_Tab, Qt::ControlModifier);
+            next = QApplication::focusWidget();
+        }
+        if (next == now) {
+            problems << QStringLiteral("%1: Tab and Ctrl+Tab stay in %2").arg(where, describeWidget(now, root));
+            break;
+        }
+        if (!next || next->window() != root) {
+            problems << QStringLiteral("%1: Tab from %2 left the window (to %3)")
+                            .arg(where, describeWidget(now, root), next ? describeWidget(next, next->window()) + QStringLiteral(" of ") +
+                                                                            QString::fromLatin1(next->window()->metaObject()->className())
+                                                                        : QStringLiteral("nothing"));
+            break;
+        }
+        // (focus lands on a control's inner part, as a spin box's line edit: the control is reached)
+        for (QWidget* p = next; p && p != root; p = p->parentWidget()) reached << p;
+        if (next == first) break;
+        now = next;
+    }
+    for (QWidget* c : controls) {
+        bool got = reached.contains(c);
+        // (a stack of tabs is reached through its tab bar, a view's editor through the view)
+        for (QWidget* p = c->parentWidget(); !got && p && p != root; p = p->parentWidget()) got = reached.contains(p) && qobject_cast<QAbstractItemView*>(p);
+        // (of buttons where one is chosen, Tab reaches the chosen one and the arrow keys the others)
+        if (auto* b = qobject_cast<QAbstractButton*>(c); !got && b && b->isCheckable()) {
+            QList<QAbstractButton*> group;
+            if (b->group() && b->group()->exclusive()) group = b->group()->buttons();
+            else if (b->autoExclusive() && b->parentWidget()) group = b->parentWidget()->findChildren<QAbstractButton*>(Qt::FindDirectChildrenOnly);
+            for (QAbstractButton* other : group) got = got || (reached.contains(other) && (other->group() == b->group() || other->autoExclusive()));
+        }
+        if (!got) problems << QStringLiteral("%1: not reached by Tab: %2").arg(where, describeWidget(c, root));
+        QAccessibleInterface* iface = QAccessible::queryAccessibleInterface(c);
+        const QString name = iface ? iface->text(QAccessible::Name).trimmed() : QString();
+        const QAccessible::Role role = iface ? iface->role() : QAccessible::NoRole;
+        if (name.isEmpty() || role == QAccessible::NoRole || role == QAccessible::Client)
+            problems << QStringLiteral("%1: no name for a screen reader: %2").arg(where, describeWidget(c, root));
+    }
+}
 
 // The project as saved, with what undo does not take back left out: where each sequence's playhead is (undo leaves the
 // playhead where the editor is).
@@ -39615,6 +39721,32 @@ print("added " + ui["name"])
         QCOMPARE(rows[0].cells[0].text, QStringLiteral("Gap, V1, 00:00:00:00 to 00:00:10:00"));
         QCOMPARE(rows[0].cells[1].text, QStringLiteral("A001_C003, V1, 00:00:10:00 to 00:00:14:12, Cross Dissolve out"));
         QCOMPARE(rows[0].cells[2].text, QStringLiteral("A001_C004, V1, 00:00:14:12 to 00:00:16:12, Cross Dissolve in, disabled"));
+        // A generated clip with no name of its own is read by what makes it, a title by its words.
+        Clip words;
+        words.id = 3, words.start = 0, words.duration = 50;
+        words.generator.type = "title";
+        words.generator.strings["text"] = "Ask not\nwhat";
+        Clip bars;
+        bars.id = 4, bars.start = 50, bars.duration = 50;
+        bars.generator.type = "bars";
+        seq.videoTracks[0].clips = {words, bars};
+        seq.videoTracks[0].transitions.clear();
+        const auto named = access::timelineRows(seq, {V1});
+        QCOMPARE(named[0].cells[0].text, QStringLiteral("Title “Ask not what”, V1, 00:00:00:00 to 00:00:01:20"));
+        QVERIFY2(named[0].cells[1].text.contains(QStringLiteral(" Bars, V1, ")), qPrintable(named[0].cells[1].text));
+        // A track's row says what is set on it, as its header shows it.
+        int v1 = -1;
+        for (int row = 0; row < table->rowCount(); ++row)
+            if (shown[size_t(row)] == V1) v1 = row;
+        QVERIFY(v1 >= 0);
+        const QString v1Name = table->rowDescription(v1);
+        QVERIFY(state()->edit(QStringLiteral("Lock"), [](Project&, Sequence& q) {
+            q.videoTracks[0].locked = q.videoTracks[0].muted = true;
+            return true;
+        }));
+        QCOMPARE(table->rowDescription(v1), v1Name + QStringLiteral(", output off, locked"));
+        state()->undo();
+        QCOMPARE(table->rowDescription(v1), v1Name);
     }
 
     void timelineByKeyboard() {
@@ -40452,6 +40584,74 @@ print("added " + ui["name"])
         auto* againTree = again.findChild<QTreeWidget*>(QStringLiteral("keymapTree"));
         QVERIFY2(againTree->currentItem()->text(3).startsWith(QStringLiteral("Conflicts with ")), qPrintable(againTree->currentItem()->text(3)));
         keymap::resetAll(w);
+    }
+
+    void everyControlReachableAndNamed() {
+        // Every control in every panel of every workspace, and in every dialog the menus open, is reached from the
+        // keyboard by Tab and has a name and a role for a screen reader. The dialogs are those of the commands whose names
+        // end in "…" (Qt's own file, colour and message boxes apart), opened with a clip selected; a dialog kept open
+        // beside the work is walked too.
+        loadDemo();
+        QStringList problems;
+        for (const QString& workspace : MainWindow::builtInWorkspaces()) {
+            QVERIFY(win_->applyWorkspace(workspace));
+            QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+            QApplication::processEvents();
+            walkControls(win_.get(), workspace, problems);
+        }
+        QVERIFY(win_->applyWorkspace(QStringLiteral("Editing")));
+        int walked = 0;
+        QStringList skipped;
+        for (QAction* a : keymap::actions(win_.get())) {
+            const QString id = keymap::idOf(a);
+            if (!a->text().endsWith(QStringLiteral("…"))) continue;
+            loadDemo();
+            state()->setSelection({clipNamed(*state()->sequence(), "Blue")->id});
+            if (!a->isEnabled()) {
+                skipped << id;
+                continue;
+            }
+            const QSet<QWidget*> before = [] {
+                QSet<QWidget*> s;
+                for (QWidget* t : QApplication::topLevelWidgets())
+                    if (t->isVisible()) s << t;
+                return s;
+            }();
+            auto inspect = [&](QWidget* d) {
+                if (qobject_cast<QFileDialog*>(d) || qobject_cast<QColorDialog*>(d) || qobject_cast<QMessageBox*>(d) || qobject_cast<QInputDialog*>(d) ||
+                    qobject_cast<QProgressDialog*>(d))
+                    return;
+                walkControls(d, id, problems);
+                ++walked;
+            };
+            bool done = false;
+            QTimer poll;
+            connect(&poll, &QTimer::timeout, this, [&] {
+                QWidget* m = QApplication::activeModalWidget();
+                if (!m || done) return;
+                done = true;
+                inspect(m);
+                if (auto* d = qobject_cast<QDialog*>(m)) d->reject();
+                else m->close();
+                // (a dialog behind it, as a message after a dialog, is closed too)
+                QTimer::singleShot(0, this, [&done] { done = false; });
+            });
+            poll.start(30);
+            a->trigger();
+            poll.stop();
+            QApplication::processEvents();
+            for (QWidget* t : QApplication::topLevelWidgets())
+                if (t->isVisible() && !before.contains(t) && t != win_.get() && !qobject_cast<QMenu*>(t)) {
+                    inspect(t);
+                    t->close();
+                }
+            QApplication::processEvents();
+        }
+        QVERIFY2(walked > 40, qPrintable(QStringLiteral("%1 dialogs walked; not enabled: %2").arg(walked).arg(skipped.join(QStringLiteral(", ")))));
+        problems.removeDuplicates();
+        for (const QString& p : problems) qWarning("%s", qPrintable(p));
+        QVERIFY2(problems.isEmpty(), qPrintable(QStringLiteral("%1 problems:\n").arg(problems.size()) + problems.join(QLatin1Char('\n'))));
+        state()->newProject();
     }
 };
 

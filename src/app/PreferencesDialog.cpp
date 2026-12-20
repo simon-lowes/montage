@@ -1,4 +1,5 @@
 #include "PreferencesDialog.h"
+#include "Accessibility.h"
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -61,7 +62,8 @@ PreferencesDialog::PreferencesDialog(QWidget* parent) : QDialog(parent) {
         auto* item = new QListWidgetItem(shown(page.toLatin1().constData()), pages_);
         item->setData(Qt::UserRole, page);
         auto* scroll = new QScrollArea(stack_);
-        scroll->setAccessibleName(item->text());  // (the page, for a screen reader)
+        // (a pane named by its page, for a screen reader)
+        access::describe(scroll, {QAccessible::Pane, [name = item->text()] { return name; }, {}, {}});
         scroll->setWidgetResizable(true);
         scroll->setFrameShape(QFrame::NoFrame);
         auto* inner = new QWidget(scroll);

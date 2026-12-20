@@ -23,6 +23,9 @@
 #include <QPlainTextEdit>
 #include <QRegularExpression>
 #include <QScrollBar>
+#include <QDialogButtonBox>
+#include <QTabBar>
+#include <QToolBar>
 #include <QStatusBar>
 #include <QTextEdit>
 #include <QTimer>
@@ -105,7 +108,18 @@ QString transitionName(const Transition& t) {
 
 QString clipText(const Sequence& s, const Track& track, TrackRef ref, const Clip& c) {
     QStringList parts;
-    parts << (c.name.empty() ? QApplication::translate("Accessibility", "Untitled clip") : QString::fromStdString(c.name));
+    if (!c.name.empty()) {
+        parts << QString::fromStdString(c.name);
+    } else if (c.isGenerator()) {
+        // (an unnamed generated clip by what makes it, a title by its words)
+        const EffectInfo* info = findEffectInfo(c.generator.type);
+        QString what = info ? language::engine(info->displayName) : QString::fromStdString(c.generator.type);
+        if (const auto text = c.generator.strings.find("text"); text != c.generator.strings.end() && !text->second.empty())
+            what = QApplication::translate("Accessibility", "%1 “%2”").arg(what, QString::fromStdString(text->second).simplified());
+        parts << what;
+    } else {
+        parts << QApplication::translate("Accessibility", "Untitled clip");
+    }
     parts << trackName(s, ref);
     parts << QApplication::translate("Accessibility", "%1 to %2").arg(timecodeString(&s, c.start), timecodeString(&s, c.end()));
     for (const Transition& t : track.transitions) {
@@ -288,7 +302,16 @@ public:
     QString columnDescription(int) const override { return QString(); }
     QString rowDescription(int row) const override {
         const auto& r = rows();
-        return row >= 0 && row < int(r.size()) ? r[size_t(row)].name : QString();
+        if (row < 0 || row >= int(r.size())) return QString();
+        // (with what is set on the track: a screen reader says a locked or muted track as a sighted editor sees it)
+        QStringList parts{r[size_t(row)].name};
+        if (const Track* t = sequence() ? trackAt(*sequence(), r[size_t(row)].track) : nullptr) {
+            const bool video = r[size_t(row)].track.kind == TrackKind::Video;
+            if (t->muted) parts << (video ? QApplication::translate("Accessibility", "output off") : QApplication::translate("Accessibility", "muted"));
+            if (t->solo) parts << QApplication::translate("Accessibility", "solo");
+            if (t->locked) parts << QApplication::translate("Accessibility", "locked");
+        }
+        return parts.join(QStringLiteral(", "));
     }
     int selectedColumnCount() const override { return 0; }
     int selectedRowCount() const override { return 0; }
@@ -515,6 +538,47 @@ bool wantsName(const QWidget* w) {
     return true;
 }
 
+// A control made not to take the focus when clicked (so the keys go on working the viewer or the timeline) is still
+// reached by Tab: Tab focus only, which a click does not give. (Not a toolbar's buttons, which run commands the menus
+// and keys reach, nor the parts of a tab bar, a spin box or a combo box.)
+void reachByTab(QWidget* w) {
+    if (w->focusPolicy() != Qt::NoFocus) return;
+    if (!qobject_cast<QAbstractButton*>(w) && !qobject_cast<QComboBox*>(w) && !qobject_cast<QAbstractSlider*>(w) &&
+        !qobject_cast<QAbstractSpinBox*>(w) && !qobject_cast<QLineEdit*>(w))
+        return;
+    if (qobject_cast<QScrollBar*>(w) || w->inherits("QDockWidgetTitleButton")) return;
+    const QWidget* parent = w->parentWidget();
+    if (parent && (qobject_cast<const QToolBar*>(parent) || qobject_cast<const QTabBar*>(parent) || qobject_cast<const QAbstractSpinBox*>(parent) ||
+                   qobject_cast<const QComboBox*>(parent) || qobject_cast<const QLineEdit*>(parent) || qobject_cast<const QAbstractScrollArea*>(parent)))
+        return;
+    w->setFocusPolicy(Qt::TabFocus);
+}
+
+// Whether a widget keeps Tab for itself (a text box types it, a table moves to the next cell, a date to its next part):
+// Ctrl+Tab and Ctrl+Shift+Tab leave it.
+bool keepsTab(const QWidget* w) {
+    if (const auto* e = qobject_cast<const QPlainTextEdit*>(w)) return !e->tabChangesFocus();
+    if (const auto* e = qobject_cast<const QTextEdit*>(w)) return !e->tabChangesFocus();
+    if (const auto* v = qobject_cast<const QAbstractItemView*>(w)) return v->tabKeyNavigation();
+    return qobject_cast<const QAbstractSpinBox*>(w);
+}
+
+// The focus moved on from `w` as Tab (or Shift+Tab) would move it from a widget that does not keep Tab.
+bool leave(QWidget* w, bool forward) {
+    QWidget* window = w->window();
+    QWidget* n = w;
+    for (int guard = 0; guard < 10000; ++guard) {
+        n = forward ? n->nextInFocusChain() : n->previousInFocusChain();
+        if (!n || n == w) return false;
+        if (n->window() != window || w->isAncestorOf(n) || n->focusProxy() || !(n->focusPolicy() & Qt::TabFocus) || !n->isEnabled() ||
+            !n->isVisibleTo(window))
+            continue;
+        n->setFocus(forward ? Qt::TabFocusReason : Qt::BacktabFocusReason);
+        return true;
+    }
+    return false;
+}
+
 class Namer : public QObject {
 public:
     using QObject::QObject;
@@ -527,6 +591,13 @@ public:
                 return true;
             }
         }
+        if (e->type() == QEvent::KeyPress && o == QApplication::focusWidget()) {
+            auto* key = static_cast<QKeyEvent*>(e);
+            if ((key->key() == Qt::Key_Tab || key->key() == Qt::Key_Backtab) && (key->modifiers() & Qt::ControlModifier) &&
+                keepsTab(static_cast<QWidget*>(o)) &&
+                leave(static_cast<QWidget*>(o), key->key() == Qt::Key_Tab && !(key->modifiers() & Qt::ShiftModifier)))
+                return true;
+        }
         // (Again when shown: a widget polished before it was put in its panel may find its name there.)
         if ((e->type() == QEvent::Polish || e->type() == QEvent::Show) && o->isWidgetType()) {
             auto* w = static_cast<QWidget*>(o);
@@ -536,6 +607,12 @@ public:
                 !qobject_cast<QAbstractItemView*>(w) && !qobject_cast<QTextEdit*>(w) && !qobject_cast<QPlainTextEdit*>(w) &&
                 !qobject_cast<TimelineWidget*>(w) && !liveTexts().contains(w))
                 describe(w, {QAccessible::Pane, {}, {}, {}});
+            if (e->type() == QEvent::Polish) reachByTab(w);
+            // A button box sends the focus given it to its first button, and puts its buttons before itself in the tab
+            // order: Tab from its last button then reached the box, so the first button again, never the rest of the
+            // box nor what follows it in the window. Its buttons are reached by Tab on their own.
+            if (auto* box = qobject_cast<QDialogButtonBox*>(w->parentWidget() && qobject_cast<QAbstractButton*>(w) ? w->parentWidget() : w))
+                box->setFocusProxy(nullptr);
             if (wantsName(w))
                 if (const QString name = inferredName(w); !name.isEmpty()) w->setAccessibleName(name);
         }
