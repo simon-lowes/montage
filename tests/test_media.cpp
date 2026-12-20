@@ -4686,6 +4686,24 @@ private slots:
                     QVERIFY2(got == ref, qPrintable(QString("frame %1").arg(f)));
                     QVERIFY2(deltaLong.framesDecoded() - was <= 8, qPrintable(QString("frame %1: %2 decoded").arg(f).arg(deltaLong.framesDecoded() - was)));
                 }
+                // Phase 26 #13: stepping back a frame at a time decodes one frame each (the frame held less its own
+                // difference), where it decoded up to `step` from the nearest kept frame.
+                QVERIFY2(deltaLong.readMosaic(77, got, &err), err.c_str());
+                for (int f = 76; f >= 57; --f) {
+                    const int64_t was = deltaLong.framesDecoded();
+                    QVERIFY2(deltaLong.readMosaic(f, got, &err), err.c_str());
+                    QVERIFY(plainLong.readMosaic(f, ref, &err));
+                    QVERIFY2(got == ref, qPrintable(QString("frame %1").arg(f)));
+                    QVERIFY2(deltaLong.framesDecoded() - was <= 1, qPrintable(QString("back to frame %1: %2 decoded").arg(f).arg(deltaLong.framesDecoded() - was)));
+                }
+                // And on again, and back to the start.
+                for (int f : {58, 59, 0, 1, 99, 98}) {
+                    const int64_t was = deltaLong.framesDecoded();
+                    QVERIFY2(deltaLong.readMosaic(f, got, &err), err.c_str());
+                    QVERIFY(plainLong.readMosaic(f, ref, &err));
+                    QVERIFY2(got == ref, qPrintable(QString("frame %1").arg(f)));
+                    QVERIFY2(deltaLong.framesDecoded() - was <= 8, qPrintable(QString("frame %1: %2 decoded").arg(f).arg(deltaLong.framesDecoded() - was)));
+                }
             }
             // The sound decompressed: the sawtooth on the left, its inverse on the right.
             MlvReader r;

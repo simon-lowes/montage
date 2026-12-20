@@ -751,10 +751,41 @@ bool MlvReader::loadMosaic(int n, std::string* error) {
         // on from the last decoded, else again from the start. (In 16 bits the wrap and the offset come out as
         // 16-bit arithmetic and 0x8000, whatever the bit depth.)
         // Going back (or on past the next kept frame) starts from the nearest kept frame at or before n: frames are
-        // kept every `step` on the way, as many as 256 MB holds (at least 4), so a step back decodes at most `step`.
+        // kept every `step` on the way, as many as 256 MB holds (at least 4), so a long jump back decodes at most `step`.
+        // A step back decodes one frame: the difference wraps round in 16 bits, so the frame before is the frame held
+        // less the held frame's difference (and the offset). Going back k frames from the frame held decodes k, when
+        // that is fewer than from the nearest kept frame.
         const size_t frameBytes = size_t(info.width) * size_t(info.height) * sizeof(uint16_t);
         const int most = int(std::max<size_t>(4, (size_t(256) << 20) / std::max<size_t>(1, frameBytes)));
         const int step = std::max(8, int((frames.size() + size_t(most) - 1) / size_t(most)));
+        auto keep = [&](int k) {
+            if (k % step != 0 || std::any_of(deltaKeys_.begin(), deltaKeys_.end(), [&](const auto& kept) { return kept.first == k; })) return;
+            if (int(deltaKeys_.size()) >= most) deltaKeys_.erase(deltaKeys_.begin());  // (the first kept goes)
+            deltaKeys_.emplace_back(k, deltaFrame_);
+        };
+        if (deltaAt_ > n && deltaAt_ < int(frames.size()) && int(deltaFrame_.size()) == info.width * info.height) {
+            // (the frames there are between, back from the one held and on from the nearest kept at or before n)
+            auto present = [&](int from, int to) {  // frames in (from, to] that the file has
+                int c = 0;
+                for (int k = std::max(from, -1) + 1; k <= to; ++k) c += frames[size_t(k)].size > 0 ? 1 : 0;
+                return c;
+            };
+            int key = -1;
+            for (const auto& kept : deltaKeys_)
+                if (kept.first <= n) key = std::max(key, kept.first);
+            if (present(n, deltaAt_) <= present(key, n)) {
+                for (int k = deltaAt_; k > n; --k) {
+                    if (frames[size_t(k)].size <= 0) continue;
+                    if (!decodeFrame(k, mosaic_, error)) {
+                        deltaAt_ = -1;
+                        return false;
+                    }
+                    for (size_t i = 0; i < mosaic_.size(); ++i) deltaFrame_[i] = uint16_t(deltaFrame_[i] - mosaic_[i] - 0x8000);
+                    keep(k - 1);
+                }
+                deltaAt_ = n;
+            }
+        }
         if (deltaAt_ > n || deltaAt_ < 0 || n - deltaAt_ > step) {
             int from = -1;
             for (size_t j = 0; j < deltaKeys_.size(); ++j)
@@ -775,10 +806,7 @@ bool MlvReader::loadMosaic(int n, std::string* error) {
             }
             for (size_t i = 0; i < mosaic_.size(); ++i) deltaFrame_[i] = uint16_t(mosaic_[i] + deltaFrame_[i] + 0x8000);
             deltaAt_ = k;
-            if (k % step == 0 && std::none_of(deltaKeys_.begin(), deltaKeys_.end(), [&](const auto& kept) { return kept.first == k; })) {
-                if (int(deltaKeys_.size()) >= most) deltaKeys_.erase(deltaKeys_.begin());  // (the first kept goes)
-                deltaKeys_.emplace_back(k, deltaFrame_);
-            }
+            keep(k);
         }
         mosaic_ = deltaFrame_;
     } else if (!decodeFrame(n, mosaic_, error)) {
