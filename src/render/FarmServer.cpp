@@ -14,6 +14,8 @@
 #include <QTcpSocket>
 #include <QTimer>
 #include <QUrl>
+#include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <future>
 #include <map>
@@ -86,8 +88,13 @@ QString parentOf(const QString& key) {
 
 }  // namespace
 
+static std::atomic<int64_t> gSyncedChanges{0};
+
 class FarmServerCore {
 public:
+    // The most of one file's data a tree carries (a page carries more files only up to FarmServerOptions::treeData).
+    static constexpr int64_t kTreeData = 64 << 20;
+
     explicit FarmServerCore(const FarmServerOptions& o) : o_(o) {}
     ~FarmServerCore() {
         // (Taken out of the map first: a socket aborted says it disconnected, which would take it out meanwhile.)
@@ -155,6 +162,7 @@ private:
     struct Client {
         QByteArray buffer, nonce, id;
         bool in = false;
+        bool closing = false;  // refused: what it sends from now on is dropped unread
     };
     struct Last {
         qint64 seq = -1;
@@ -172,12 +180,36 @@ private:
     void accept() {
         while (QTcpSocket* s = server_->nextPendingConnection()) {
             s->setParent(nullptr);
+            // (Clients not let in yet, and all clients, counted: past either limit a connection is closed at once, so no
+            // one without the key holds more than a few kilobytes of the server's memory for a few seconds each.)
+            const qsizetype waiting = std::count_if(clients_.begin(), clients_.end(), [](const auto& c) { return !c.second.in; });
+            if (qsizetype(clients_.size()) >= o_.maxClients || waiting >= o_.maxWaiting) {
+                if (clockMs() - busySaid_ > 60000) {
+                    busySaid_ = clockMs();
+                    log("Turned away a client at " + s->peerAddress().toString().toStdString() + ": " + std::to_string(clients_.size()) +
+                        " connections already, " + std::to_string(waiting) + " of them not let in yet");
+                }
+                s->abort();
+                delete s;
+                continue;
+            }
             s->setSocketOption(QAbstractSocket::LowDelayOption, 1);
+            s->setReadBufferSize(8 + farmwire::kMaxHelloHeader);  // (until it is let in)
             Client& c = clients_[s];
             c.nonce = QByteArray::number(QRandomGenerator::system()->generate64(), 16) + QByteArray::number(QRandomGenerator::system()->generate64(), 16);
             s->write(farmwire::frame({{"hello", "montage-farm"}, {"version", farmwire::kVersion}, {"nonce", QString::fromLatin1(c.nonce)}}));
             QObject::connect(s, &QTcpSocket::readyRead, server_.get(), [this, s] { readFrom(s); });
             QObject::connect(s, &QTcpSocket::disconnected, server_.get(), [this, s] { drop(s); });
+            // A client that has not proved it holds the key in time is let go.
+            if (o_.helloMs > 0)
+                QTimer::singleShot(o_.helloMs, s, [this, s] {
+                    const auto it = clients_.find(s);
+                    if (it == clients_.end() || it->second.in) return;
+                    QObject::disconnect(s, nullptr, nullptr, nullptr);
+                    clients_.erase(it);
+                    s->abort();
+                    s->deleteLater();
+                });
         }
     }
     void drop(QTcpSocket* s) {
@@ -187,11 +219,17 @@ private:
         const auto it = clients_.find(s);
         if (it == clients_.end()) return;
         Client& c = it->second;
+        if (c.closing) {
+            s->readAll();
+            return;
+        }
         c.buffer += s->readAll();
         QJsonObject header;
         QByteArray payload;
         bool bad = false;
-        while (farmwire::takeFrame(c.buffer, &header, &payload, &bad)) {
+        // (Before it is let in, only a frame as short as an answer to the hello, with no payload, is read.)
+        while (farmwire::takeFrame(c.buffer, &header, &payload, &bad, c.in ? farmwire::kMaxHeader : farmwire::kMaxHelloHeader,
+                                   c.in ? farmwire::kMaxPayload : 0)) {
             if (!c.in) {
                 const QByteArray id = header.value("client").toString().toLatin1();
                 const QByteArray proof = header.value("proof").toString().toLatin1();
@@ -203,16 +241,21 @@ private:
                     log("Refused a client at " + s->peerAddress().toString().toStdString() + ": its key is not the farm's");
                     s->write(farmwire::frame({{"ok", false}, {"error", "the key is not the farm's"}}));
                     s->flush();
+                    c.closing = true;
+                    c.buffer.clear();
                     s->disconnectFromHost();
                     return;
                 }
                 if (header.value("version").toInt() > farmwire::kVersion) {
                     s->write(farmwire::frame({{"ok", false}, {"error", "this server is older than the client: update it"}}));
+                    c.closing = true;
+                    c.buffer.clear();
                     s->disconnectFromHost();
                     return;
                 }
                 c.in = true;
                 c.id = id;
+                s->setReadBufferSize(0);  // (a job's project may come next)
                 s->write(farmwire::frame({{"ok", true}, {"time", double(clockMs())}}));
                 continue;
             }
@@ -230,7 +273,10 @@ private:
             last.answer = change ? answer : QByteArray();
             s->write(answer);
         }
-        if (bad) {
+        if (bad || (!c.in && c.buffer.size() > 8 + farmwire::kMaxHelloHeader)) {
+            if (!c.in) log("Refused a client at " + s->peerAddress().toString().toStdString() + ": it sent more than a farm client sends before it is let in");
+            c.closing = true;
+            c.buffer.clear();
             s->write(farmwire::frame({{"ok", false}, {"error", "not a farm request"}}));
             s->disconnectFromHost();
         }
@@ -274,7 +320,10 @@ private:
     bool transaction(F&& f) {
         if (!exec("BEGIN IMMEDIATE")) return false;
         const bool ok = f();
-        if (ok && exec("COMMIT")) return true;
+        if (ok && exec("COMMIT")) {
+            if (!light_) ++gSyncedChanges;
+            return true;
+        }
         exec("ROLLBACK");
         return false;
     }
@@ -293,7 +342,7 @@ private:
         if (op != QLatin1String("time") && !cleanKey(r.value("key").toString(), &key, root)) return refuse("not a key of the farm's tree");
         *change = op == QLatin1String("write") || op == QLatin1String("create") || op == QLatin1String("remove") || op == QLatin1String("rename") ||
                   op == QLatin1String("removeAll") || op == QLatin1String("mkdir");
-        if (op == QLatin1String("time")) return answer(true, {{"time", double(now)}});
+        if (op == QLatin1String("time")) return answer(true, {{"time", double(now)}, {"started", double(started_)}});
         if (op == QLatin1String("read")) {
             Stmt q(db_, "SELECT data FROM entries WHERE path=? AND folder=0");
             q.text(1, key);
@@ -302,17 +351,27 @@ private:
         }
         if (op == QLatin1String("write") || op == QLatin1String("create")) {
             const bool create = op == QLatin1String("create");
+            // A node's heartbeat and a render's progress, written over every half second by each node, are not waited
+            // onto the disk (in the write-ahead log the database stays whole either way): a power cut can lose the last
+            // of them, which only makes them look older, as a stopped server does. Every other change is on the disk
+            // before it is answered.
+            light_ = !create && (key.startsWith(QLatin1String("nodes/")) ||
+                                 (key.startsWith(QLatin1String("jobs/")) && key.endsWith(QLatin1String("/status.json")) &&
+                                  QJsonDocument::fromJson(payload).object().value("state").toString() == QLatin1String("rendering")));
+            if (light_) exec("PRAGMA synchronous=NORMAL");
             const bool ok = transaction([&] {
                 const int k = kind(key);
                 if (k == 1 || (create && k >= 0) || !inFolder(key)) return false;
                 Stmt in(db_, "INSERT OR REPLACE INTO entries(path, parent, folder, data, modified) VALUES(?, ?, 0, ?, ?)");
                 return in.text(1, key).text(2, parentOf(key)).blob(3, payload).integer(4, now).run();
             });
+            if (light_) exec("PRAGMA synchronous=FULL"), light_ = false;
             return answer(ok);
         }
         if (op == QLatin1String("remove")) {
             Stmt q(db_, "DELETE FROM entries WHERE path=? AND folder=0");
             const bool ok = q.text(1, key).run() && sqlite3_changes(db_) > 0;
+            if (ok) ++gSyncedChanges;
             return answer(ok);
         }
         if (op == QLatin1String("exists")) return answer(key.isEmpty() || kind(key) >= 0);
@@ -334,8 +393,10 @@ private:
                 Stmt one(db_, "UPDATE entries SET path=?, parent=? WHERE path=?");
                 if (!one.text(1, to).text(2, parentOf(to)).text(3, key).run()) return false;
                 if (k == 0) return true;
+                // (substr counts characters, as SQLite reads the text: a name outside the Basic Multilingual Plane is one
+                // there, two of a QString's units.)
                 Stmt below(db_, "UPDATE entries SET path = ?1 || substr(path, ?2), parent = ?1 || substr(parent, ?2) WHERE path >= ?3 AND path < ?4");
-                return below.text(1, to).integer(2, key.size() + 1).text(3, key + '/').text(4, key + '0').run();
+                return below.text(1, to).integer(2, int64_t(key.toUcs4().size()) + 1).text(3, key + '/').text(4, key + '0').run();
             });
             return answer(ok);
         }
@@ -357,18 +418,43 @@ private:
             return answer(true, {{"names", names}});
         }
         if (op == QLatin1String("tree")) {
-            const int64_t limit = int64_t(r.value("limit").toDouble());
-            Stmt q(db_, key.isEmpty() ? "SELECT path, folder, modified, length(data), CASE WHEN folder=0 AND length(data) <= ?1 THEN data END "
-                                        "FROM entries ORDER BY path"
-                                      : "SELECT path, folder, modified, length(data), CASE WHEN folder=0 AND length(data) <= ?1 THEN data END "
-                                        "FROM entries WHERE path >= ?2 AND path < ?3 ORDER BY path");
+            const int64_t limit = std::clamp<int64_t>(int64_t(r.value("limit").toDouble()), 0, kTreeData);
+            // Files named in "leave" are listed without their data (a job's project, which a queue never reads). A client
+            // that pages (asking "page", then "after" the last path) gets the tree in answers of bounded size, each well
+            // within a frame's limits however large the farm.
+            QStringList leave;
+            for (const QJsonValue& v : r.value("leave").toArray())
+                if (const QString n = v.toString(); !n.isEmpty() && !n.contains('/') && leave.size() < 16) leave << n;
+            const bool page = r.value("page").toBool();
+            const QString after = r.value("after").toString();
+            QString sql = QStringLiteral("SELECT path, folder, modified, length(data), CASE WHEN folder=0 AND length(data) <= ?1");
+            for (qsizetype i = 0; i < leave.size(); ++i)
+                sql += QStringLiteral(" AND substr(path, -?%1) <> ?%2").arg(5 + 2 * i).arg(6 + 2 * i);
+            sql += QStringLiteral(" THEN data END FROM entries WHERE ");
+            sql += key.isEmpty() ? QStringLiteral("1") : QStringLiteral("path >= ?2 AND path < ?3");
+            if (page && !after.isEmpty()) sql += QStringLiteral(" AND path > ?4");
+            sql += QStringLiteral(" ORDER BY path");
+            const QByteArray sqlText = sql.toUtf8();
+            Stmt q(db_, sqlText.constData());
             q.integer(1, limit);
             if (!key.isEmpty()) q.text(2, key + '/').text(3, key + '0');
+            if (page && !after.isEmpty()) q.text(4, after);
+            for (qsizetype i = 0; i < leave.size(); ++i) {
+                const QString tail = '/' + leave[i];
+                q.integer(int(5 + 2 * i), int64_t(tail.toUcs4().size())).text(int(6 + 2 * i), tail);  // (SQLite counts characters)
+            }
             QJsonArray entries;
             QByteArray data;
+            QString last;
+            bool more = false;
             const qsizetype skip = key.isEmpty() ? 0 : key.size() + 1;
             while (q.row()) {
-                QJsonObject e{{"path", q.str(0).mid(skip)}, {"folder", q.num(1) != 0}, {"modified", double(q.num(2))}, {"size", double(q.num(3))}};
+                if (page && !entries.isEmpty() && (entries.size() >= o_.treeEntries || data.size() >= o_.treeData)) {
+                    more = true;
+                    break;
+                }
+                last = q.str(0);
+                QJsonObject e{{"path", last.mid(skip)}, {"folder", q.num(1) != 0}, {"modified", double(q.num(2))}, {"size", double(q.num(3))}};
                 if (!q.num(1)) {
                     if (q.null(4)) {
                         e["whole"] = false;
@@ -379,7 +465,9 @@ private:
                 }
                 entries.append(e);
             }
-            return answer(true, {{"entries", entries}}, data);
+            QJsonObject extra{{"entries", entries}};
+            if (more) extra["more"] = true, extra["next"] = last;
+            return answer(true, extra, data);
         }
         return refuse("not a farm request: " + op.toStdString());
     }
@@ -390,7 +478,12 @@ private:
     std::string key_;
     std::map<QTcpSocket*, Client> clients_;
     std::map<QByteArray, Last> last_;
+    int64_t busySaid_ = 0;  // when turning a client away was last said in the log
+    bool light_ = false;    // the change being made is not waited onto the disk
+    const int64_t started_ = clockMs();  // (nothing was written while the server was down)
 };
+
+int64_t farmServerSyncedChanges() { return gSyncedChanges.load(); }
 
 bool farmServerKey(const std::string& file, std::string* key, std::string* error, bool* made) {
     if (made) *made = false;

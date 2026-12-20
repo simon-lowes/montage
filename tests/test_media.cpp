@@ -37328,6 +37328,240 @@ private slots:
         server.stop();
     }
 
+    // Nightly 20 Dec: no one without the farm's key can make its server hold memory or connections. Before a client has
+    // proved it holds the key, only a frame as short as an answer to the hello is read (one claiming more is refused
+    // before it is read in), a client that has not answered in time is let go, and past a few such clients (or many in
+    // all) a connection is closed at once; clients with the key are let in as ever.
+    void farmServerRefusesStrangers() {
+        QTemporaryDir dir;
+        std::mutex logged;
+        QStringList serverLog;
+        FarmServerOptions so;
+        so.database = (dir.path() + "/farm.db").toStdString();
+        so.port = 0;
+        so.watch = false;
+        so.helloMs = 1500;
+        so.maxWaiting = 3;
+        so.maxClients = 5;
+        so.log = [&](const std::string& l) {
+            std::lock_guard<std::mutex> lock(logged);
+            serverLog << QString::fromStdString(l);
+        };
+        auto said = [&](const QString& what) {
+            std::lock_guard<std::mutex> lock(logged);
+            return serverLog.join('\n').contains(what);
+        };
+        FarmServerThread server;
+        std::string err;
+        QVERIFY2(server.start(so, &err), err.c_str());
+        const quint16 port = quint16(server.port());
+        auto reach = [&](QTcpSocket& s) {
+            s.connectToHost(QHostAddress::LocalHost, port);
+            return s.waitForConnected(5000);
+        };
+        // (the server's hello read, then the key proved, as a client does)
+        auto letIn = [](QTcpSocket& s, const FarmServerThread& to) {
+            s.connectToHost(QHostAddress::LocalHost, quint16(to.port()));
+            if (!s.waitForConnected(5000)) return false;
+            QByteArray buffer;
+            QJsonObject header;
+            QByteArray payload;
+            bool bad = false;
+            while (!farmwire::takeFrame(buffer, &header, &payload, &bad) && !bad && s.waitForReadyRead(5000)) buffer += s.readAll();
+            const QByteArray nonce = header.value("nonce").toString().toLatin1();
+            if (nonce.isEmpty()) return false;
+            s.write(farmwire::frame({{"op", "auth"}, {"version", 1}, {"client", "raw"},
+                                     {"proof", QString::fromLatin1(farmwire::proof(QByteArray::fromStdString(to.key()), nonce, "raw"))}}));
+            buffer.clear();
+            while (!farmwire::takeFrame(buffer, &header, &payload, &bad) && !bad && s.waitForReadyRead(5000)) buffer += s.readAll();
+            return header.value("ok").toBool();
+        };
+        auto closed = [](QTcpSocket& s, int ms) { return s.state() == QAbstractSocket::UnconnectedState || s.waitForDisconnected(ms); };
+
+        // A frame far longer than an answer to the hello: refused before it is read in.
+        {
+            QTcpSocket big;
+            QVERIFY(reach(big));
+            QByteArray length(4, 0);
+            qToBigEndian<quint32>(8u << 20, length.data());
+            big.write(length + QByteArray(256 << 10, '{'));
+            QVERIFY(closed(big, 5000));
+            QTRY_VERIFY(said("sent more than a farm client sends before it is let in"));
+        }
+        // A short header with a payload (a project, say) before the key: refused too.
+        {
+            QTcpSocket carrying;
+            QVERIFY(reach(carrying));
+            QByteArray frame(4, 0);
+            qToBigEndian<quint32>(2, frame.data());
+            frame += "{}";
+            QByteArray length(4, 0);
+            qToBigEndian<quint32>(100u << 20, length.data());
+            carrying.write(frame + length + QByteArray(64 << 10, 'x'));
+            QVERIFY(closed(carrying, 5000));
+        }
+        // A client that never answers: let go once its time is up.
+        {
+            QTcpSocket quiet;
+            QVERIFY(reach(quiet));
+            QElapsedTimer t;
+            t.start();
+            QVERIFY(closed(quiet, 15000));
+            QVERIFY2(t.elapsed() >= 1000, qPrintable(QString::number(t.elapsed())));
+        }
+        // Three waiting at once: a fourth is closed before it is even greeted; once they are let go, a client with the key
+        // gets in.
+        {
+            QTcpSocket a, b, c;
+            for (QTcpSocket* s : {&a, &b, &c}) {
+                QVERIFY(reach(*s));
+                QVERIFY(s->waitForReadyRead(5000));  // (its hello: it is counted)
+            }
+            QTcpSocket d;
+            QVERIFY(reach(d));
+            QVERIFY(closed(d, 5000));
+            QVERIFY(!d.readAll().contains("montage-farm"));
+            for (QTcpSocket* s : {&a, &b, &c}) QVERIFY(closed(*s, 15000));
+            QTRY_VERIFY(said("Turned away a client"));
+            QVERIFY2(openFarm(server.url(), &err), err.c_str());
+        }
+        server.stop();
+        // Five let in: a sixth is closed at once, whatever it would prove.
+        FarmServerThread full;
+        so.database = (dir.path() + "/full.db").toStdString();
+        QVERIFY2(full.start(so, &err), err.c_str());
+        QTcpSocket in[5];
+        for (QTcpSocket& s : in) QVERIFY(letIn(s, full));
+        QTcpSocket sixth;
+        QVERIFY(!letIn(sixth, full));
+        QVERIFY(closed(sixth, 5000));
+        // (those let in stay in: one still answers after the full one was turned away)
+        in[0].write(farmwire::frame({{"op", "time"}, {"client", "raw"}, {"seq", 1}}));
+        QByteArray buffer;
+        QJsonObject header;
+        QByteArray payload;
+        bool bad = false;
+        while (!farmwire::takeFrame(buffer, &header, &payload, &bad) && !bad && in[0].waitForReadyRead(5000)) buffer += in[0].readAll();
+        QVERIFY(header.value("ok").toBool());
+        QVERIFY(header.value("started").toDouble() > 0);
+        full.stop();
+    }
+
+    // Nightly 20 Dec: the Render Queue's look at a farm server's jobs leaves out every job's copy of its project (which it
+    // never reads), and a server hands a tree over in pages of bounded size, so a queue of any size is shown (one whole
+    // answer stopped at the frame's limit, and then no job showed). Nodes' heartbeats are not waited onto the disk (each
+    // node made a few disk flushes a second). A folder renamed on the server takes what is in it along whatever its name
+    // (SQLite counts a name's characters, not a QString's units).
+    void farmServerTreeInPages() {
+        QTemporaryDir dir;
+        FarmServerOptions so;
+        so.database = (dir.path() + "/farm.db").toStdString();
+        so.port = 0;
+        so.watch = false;
+        so.treeEntries = 5;
+        so.treeData = 2048;
+        FarmServerThread server;
+        std::string err;
+        QVERIFY2(server.start(so, &err), err.c_str());
+        const std::string farm = server.url();
+        Project p = makeDefaultProject();
+        p.active()->width = 320;
+        p.active()->height = 180;
+        edit::overwrite(p, *p.active(), {TrackKind::Video, 0}, makeGeneratorClip(p, "color", 25));
+        std::vector<std::string> sent;
+        for (int i = 0; i < 6; ++i) {
+            ExportSettings st;
+            st.audioCodec = "none";
+            st.path = (dir.path() + QString("/out/%1.mp4").arg(i)).toStdString();
+            std::string id;
+            QVERIFY2(submitFarmJob(farm, "Job " + std::to_string(i), p, p.active()->id, st, 0, &id, &err), err.c_str());
+            sent.push_back(id);
+        }
+        // Every job, in pages of five entries.
+        std::vector<std::string> seen;
+        for (const FarmJob& j : farmJobs(farm)) seen.push_back(j.id);
+        QCOMPARE(seen, sent);
+        const std::shared_ptr<FarmStore> fs = FarmStore::open(farm);
+        const std::vector<FarmEntry> whole = fs->tree(QStringLiteral("jobs"), 1 << 20);
+        const std::vector<FarmEntry> left = fs->tree(QStringLiteral("jobs"), 1 << 20, {QStringLiteral("project.json")});
+        QCOMPARE(left.size(), whole.size());
+        int projects = 0;
+        for (size_t k = 0; k < left.size(); ++k) {
+            QCOMPARE(left[k].path, whole[k].path);
+            if (left[k].path.endsWith(QLatin1String("/project.json"))) {
+                ++projects;
+                QVERIFY(!whole[k].data.isEmpty());
+                QVERIFY(left[k].data.isEmpty() && !left[k].whole);  // (listed, its data left on the server)
+                QCOMPARE(left[k].size, whole[k].size);
+            } else if (!left[k].folder) {
+                QCOMPARE(left[k].data, whole[k].data);
+            }
+        }
+        QCOMPARE(projects, 6);
+        // One page as a client asks for it: no more than its share, and where the next starts.
+        {
+            QTcpSocket raw;
+            raw.connectToHost(QHostAddress::LocalHost, quint16(server.port()));
+            QVERIFY(raw.waitForConnected(5000));
+            QByteArray buffer;
+            auto next = [&](QJsonObject* header, QByteArray* payload) {
+                bool bad = false;
+                while (!farmwire::takeFrame(buffer, header, payload, &bad))
+                    if (bad || !raw.waitForReadyRead(5000)) return false;
+                    else buffer += raw.readAll();
+                return true;
+            };
+            QJsonObject header;
+            QByteArray payload;
+            QVERIFY(next(&header, &payload));
+            const QByteArray nonce = header.value("nonce").toString().toLatin1();
+            raw.write(farmwire::frame({{"op", "auth"}, {"version", 1}, {"client", "pager"},
+                                       {"proof", QString::fromLatin1(farmwire::proof(QByteArray::fromStdString(server.key()), nonce, "pager"))}}));
+            QVERIFY(next(&header, &payload) && header.value("ok").toBool());
+            raw.write(farmwire::frame({{"op", "tree"}, {"key", "jobs"}, {"limit", 1 << 20}, {"page", true}, {"client", "pager"}, {"seq", 1}}));
+            QVERIFY(next(&header, &payload));
+            QVERIFY(header.value("ok").toBool());
+            QVERIFY(header.value("more").toBool());
+            const QJsonArray entries = header.value("entries").toArray();
+            QVERIFY(!entries.isEmpty() && entries.size() <= 5);
+            QVERIFY(payload.size() <= 2048 + (1 << 20));
+            QVERIFY(header.value("next").toString().startsWith(QLatin1String("jobs/")));
+            // (an old client, asking no page, still gets it whole)
+            raw.write(farmwire::frame({{"op", "tree"}, {"key", "jobs"}, {"limit", 1 << 20}, {"client", "pager"}, {"seq", 2}}));
+            QVERIFY(next(&header, &payload));
+            QCOMPARE(qsizetype(header.value("entries").toArray().size()), qsizetype(whole.size()));
+            QVERIFY(!header.value("more").toBool());
+        }
+        // A node's heartbeat and a render's progress (written over every half second by each node) are not waited onto the
+        // disk; every other change is, before it is answered.
+        const int64_t synced = farmServerSyncedChanges();
+        const QString status = "jobs/" + QString::fromStdString(sent[0]) + "/status.json";
+        for (int k = 0; k < 10; ++k) {
+            QVERIFY(fs->write(QStringLiteral("nodes/beat.json"), QByteArray::number(k)));
+            QVERIFY(fs->write(status, QByteArray(R"({"state": "rendering", "beat": )") + QByteArray::number(k) + "}"));
+        }
+        QCOMPARE(farmServerSyncedChanges(), synced);
+        QVERIFY(fs->write(status, R"({"state": "done"})"));
+        QVERIFY(fs->create(QStringLiteral("nodes/other.json"), "x"));
+        QCOMPARE(farmServerSyncedChanges(), synced + 2);
+        // A folder named outside the Basic Multilingual Plane (two of a QString's units, one character to SQLite) renamed:
+        // what is inside goes with it, named as it was.
+        const QString clef = QString::fromUtf8("nodes/\xF0\x9D\x84\x9E-folder");
+        QVERIFY(fs->makeFolder(clef));
+        QVERIFY(fs->makeFolder(clef + "/inner"));
+        QVERIFY(fs->write(clef + "/inner/file", "inside"));
+        QVERIFY(fs->rename(clef, QStringLiteral("nodes/plain")));
+        QByteArray got;
+        QVERIFY(fs->read(QStringLiteral("nodes/plain/inner/file"), &got));
+        QCOMPARE(got, QByteArray("inside"));
+        QCOMPARE(fs->list(QStringLiteral("nodes/plain"), FarmStore::Kind::Folders), QStringList{"inner"});
+        // ...and back, into a name outside it.
+        QVERIFY(fs->rename(QStringLiteral("nodes/plain"), clef));
+        QVERIFY(fs->read(clef + "/inner/file", &got));
+        QCOMPARE(fs->list(clef + "/inner", FarmStore::Kind::Files), QStringList{"file"});
+        server.stop();
+    }
+
     void mcpBuildsACutFromAScript() {
         // Two takes of a two-line scene; the second take fluffs line one.
         Project p = makeDefaultProject();

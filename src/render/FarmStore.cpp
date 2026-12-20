@@ -81,7 +81,7 @@ public:
         const QDateTime at = QFileInfo(path(key)).lastModified();
         return at.isValid() ? at.toMSecsSinceEpoch() : 0;
     }
-    std::vector<FarmEntry> tree(const QString& folder, int64_t limit) override {
+    std::vector<FarmEntry> tree(const QString& folder, int64_t limit, const QStringList& leaveOut = {}) override {
         std::vector<FarmEntry> out;
         const QString base = path(folder);
         const QDir root(base);
@@ -94,7 +94,7 @@ public:
             e.folder = fi.isDir();
             e.modified = fi.lastModified().isValid() ? fi.lastModified().toMSecsSinceEpoch() : 0;
             e.size = e.folder ? 0 : fi.size();
-            if (!e.folder && e.size <= limit) {
+            if (!e.folder && e.size <= limit && !leaveOut.contains(fi.fileName())) {
                 QFile f(fi.filePath());
                 if (f.open(QIODevice::ReadOnly)) e.data = f.readAll();
                 else continue;  // (gone meanwhile)
@@ -181,22 +181,32 @@ public:
         if (!call({{"op", "modified"}, {"key", key}}, {}, &r, &p)) return 0;
         return int64_t(r.value("modified").toDouble());
     }
-    std::vector<FarmEntry> tree(const QString& folder, int64_t limit) override {
-        QJsonObject r;
-        QByteArray p;
+    std::vector<FarmEntry> tree(const QString& folder, int64_t limit, const QStringList& leaveOut = {}) override {
         std::vector<FarmEntry> out;
-        if (!call({{"op", "tree"}, {"key", folder}, {"limit", double(limit)}}, {}, &r, &p)) return out;
-        for (const QJsonValue& v : r.value("entries").toArray()) {
-            const QJsonObject o = v.toObject();
-            FarmEntry e;
-            e.path = o.value("path").toString();
-            e.folder = o.value("folder").toBool();
-            e.modified = int64_t(o.value("modified").toDouble());
-            e.size = int64_t(o.value("size").toDouble());
-            e.whole = o.value("whole").toBool(true);
-            const qint64 at = qint64(o.value("at").toDouble());
-            if (!e.folder && e.whole && at >= 0 && at + e.size <= p.size()) e.data = p.mid(at, e.size);
-            out.push_back(std::move(e));
+        // (Page by page, each after the last path the one before ended at: a server that pages says there is more.)
+        QString after;
+        for (;;) {
+            QJsonObject r;
+            QByteArray p;
+            QJsonObject ask{{"op", "tree"}, {"key", folder}, {"limit", double(limit)}, {"leave", QJsonArray::fromStringList(leaveOut)}, {"page", true}};
+            if (!after.isEmpty()) ask["after"] = after;
+            if (!call(ask, {}, &r, &p)) return {};
+            const QJsonArray entries = r.value("entries").toArray();
+            for (const QJsonValue& v : entries) {
+                const QJsonObject o = v.toObject();
+                FarmEntry e;
+                e.path = o.value("path").toString();
+                e.folder = o.value("folder").toBool();
+                e.modified = int64_t(o.value("modified").toDouble());
+                e.size = int64_t(o.value("size").toDouble());
+                e.whole = o.value("whole").toBool(true);
+                const qint64 at = qint64(o.value("at").toDouble());
+                if (!e.folder && e.whole && at >= 0 && at + e.size <= p.size()) e.data = p.mid(at, e.size);
+                out.push_back(std::move(e));
+            }
+            const QString next = r.value("next").toString();
+            if (!r.value("more").toBool() || entries.isEmpty() || next.isEmpty() || next == after) break;
+            after = next;
         }
         return out;
     }

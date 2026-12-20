@@ -1024,7 +1024,7 @@ std::vector<FarmJob> farmJobs(const std::string& farm) {
     if (fs->server()) {
         // (A server's: the whole queue in one look, each job's small files with it, its project left out.)
         std::map<QString, std::map<QString, QByteArray>> files;
-        for (FarmEntry& e : fs->tree(QStringLiteral("jobs"), 1 << 20)) {
+        for (FarmEntry& e : fs->tree(QStringLiteral("jobs"), 1 << 20, {QStringLiteral("project.json")})) {
             const qsizetype slash = e.path.indexOf('/');
             if (slash < 0 || e.folder) continue;
             const QString name = e.path.mid(slash + 1);
