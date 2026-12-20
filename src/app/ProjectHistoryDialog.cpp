@@ -63,6 +63,11 @@ ProjectHistoryDialog::ProjectHistoryDialog(EditorState* state, RecoveryManager* 
                              this);
     intro->setWordWrap(true);
     lay->addWidget(intro);
+    where_ = new QLabel(this);
+    where_->setObjectName(QStringLiteral("historyWhere"));
+    where_->setWordWrap(true);
+    where_->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    lay->addWidget(where_);
     auto* split = new QSplitter(Qt::Vertical, this);
     list_ = new QTableWidget(0, VersionColumns, split);
     list_->setObjectName(QStringLiteral("historyVersions"));
@@ -133,6 +138,13 @@ ProjectHistoryDialog::ProjectHistoryDialog(EditorState* state, RecoveryManager* 
 
 void ProjectHistoryDialog::reload() {
     versions_ = recovery_->versions();
+    const QString dir = QDir::toNativeSeparators(recovery_->historyDir());
+    if (state_->filePath().isEmpty())
+        where_->setText(tr("Kept on this computer, in %1, until the project is saved.").arg(dir));
+    else if (!recovery_->historyFallback().isEmpty())
+        where_->setText(tr("Kept on this computer, in %1, as the folder beside the project could not be used (%2).").arg(dir, recovery_->historyFallback()));
+    else
+        where_->setText(tr("Kept beside the project, in %1, so it moves with it. Auto-saves stay on this computer.").arg(dir));
     list_->setRowCount(0);
     for (int row = 0; row < versionCount(); ++row) {
         list_->insertRow(row);
@@ -153,6 +165,8 @@ void ProjectHistoryDialog::reload() {
     list_->resizeColumnsToContents();
     updateButtons();
 }
+
+QString ProjectHistoryDialog::whereKept() const { return where_->text(); }
 
 int ProjectHistoryDialog::versionCount() const { return int(versions_.size()) + 1; }
 

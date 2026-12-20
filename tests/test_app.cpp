@@ -10580,6 +10580,122 @@ private slots:
         state()->newProject();
     }
 
+    void projectHistoryBesideTheProject() {
+        auto* rm = win_->findChild<RecoveryManager*>();
+        QVERIFY(rm);
+        loadDemo();
+        // A saved project's versions are kept in a folder beside its file, with their index.
+        const QString home = dir_.filePath("beside-home");
+        QVERIFY(QDir().mkpath(home));
+        const QString path = home + "/travelling.montage";
+        QVERIFY(state()->save(path));
+        const QString beside = home + "/travelling History";
+        QCOMPARE(RecoveryManager::besideDir(path), beside);
+        QCOMPARE(rm->historyDir(), beside);
+        QCOMPARE(rm->versions().size(), qsizetype(1));
+        QCOMPARE(QFileInfo(rm->versions().first().file).absolutePath(), beside);
+        QVERIFY(QFileInfo::exists(beside + "/versions.json"));
+        // A second save with Red trimmed, then a version kept under a name after Blue is renamed.
+        const Id red = clipNamed(*state()->sequence(), "Red")->id;
+        QVERIFY(state()->edit("Trim", [red](Project&, Sequence& s) {
+            edit::clipById(s, red)->duration = 50;
+            return true;
+        }));
+        QVERIFY(state()->save(path));
+        QVERIFY(state()->edit("Rename", [](Project&, Sequence& s) {
+            for (Clip& c : s.videoTracks[0].clips)
+                if (c.name == "Blue") c.name = "Sky";
+            return true;
+        }));
+        {
+            ProjectHistoryDialog dlg(state(), rm, win_.get());
+            QVERIFY(dlg.whereKept().contains("beside the project"));
+            const QString named = dlg.keepVersion("Before the move");
+            QCOMPARE(QFileInfo(named).absolutePath(), beside);
+        }
+        QCOMPARE(QDir(beside).entryList({"*.montage"}, QDir::Files).size(), qsizetype(3));
+        // None of them is in this computer's recovery folder.
+        QVERIFY(QDir(rm->snapshotDir("travelling")).entryList({"*.montage"}, QDir::Files).isEmpty());
+        state()->newProject();
+
+        // The project's folder moved to another computer (another place, and a recovery folder with nothing in it): the
+        // history came with it, and compares and restores there.
+        const QString moved = dir_.filePath("beside-moved");
+        QVERIFY(QDir().mkpath(moved + "/travelling History"));
+        QVERIFY(QFile::copy(path, moved + "/travelling.montage"));
+        for (const QString& f : QDir(beside).entryList(QDir::Files)) QVERIFY(QFile::copy(beside + "/" + f, moved + "/travelling History/" + f));
+        QVERIFY(QDir(beside).removeRecursively());
+        QVERIFY(QFile::remove(path));
+        QVERIFY(win_->openProject(moved + "/travelling.montage"));
+        QTemporaryDir otherComputer;
+        RecoveryManager there(state(), otherComputer.path());
+        const auto kept = there.versions();
+        QCOMPARE(kept.size(), qsizetype(3));
+        for (const auto& v : kept) QCOMPARE(QFileInfo(v.file).absolutePath(), moved + "/travelling History");
+        QCOMPARE(kept[0].kind, QString("named"));
+        QCOMPARE(kept[0].name, QString("Before the move"));
+        QCOMPARE(kept[1].kind, QString("saved"));
+        QCOMPARE(kept[2].kind, QString("saved"));
+        ProjectHistoryDialog dlg(state(), &there, win_.get());
+        QCOMPARE(dlg.versionCount(), 4);
+        QCOMPARE(dlg.versionCell(1, ProjectHistoryDialog::Name), QString("Before the move"));
+        // The project now is the second save; the first save differs from it by Red's trim alone; the named version by
+        // the rename alone.
+        QVERIFY(dlg.compare(2, 0));
+        QCOMPARE(dlg.differenceCount(), 0);
+        QVERIFY(dlg.compare(3, 0));
+        QCOMPARE(dlg.differenceCount(), 1);
+        QCOMPARE(dlg.differenceCell(0, ProjectHistoryDialog::What), QString("Trimmed"));
+        QCOMPARE(dlg.differenceCell(0, ProjectHistoryDialog::Item), QString("Red"));
+        QVERIFY(dlg.compare(1, 0));
+        QCOMPARE(dlg.differenceCount(), 1);
+        QCOMPARE(dlg.differenceCell(0, ProjectHistoryDialog::What), QString("Changed"));
+        QCOMPARE(dlg.differenceCell(0, ProjectHistoryDialog::Item), QString("Blue"));  // (as the newer, the project now, names it)
+        // Restoring the named version there: the rename back, and the project as it was kept beside it first.
+        QVERIFY(dlg.restore(1));
+        QVERIFY(clipNamed(*state()->sequence(), "Sky"));
+        QCOMPARE(dlg.versionCount(), 5);
+        QCOMPARE(dlg.versionCell(1, ProjectHistoryDialog::Kind), QString("Before restoring"));
+        QCOMPARE(QFileInfo(dlg.versionFile(1)).absolutePath(), moved + "/travelling History");
+        QVERIFY(QDir(there.snapshotDir("travelling")).entryList({"*.montage"}, QDir::Files).isEmpty());
+        state()->newProject();
+
+        // A folder where the history cannot be kept (its name taken by a file): the versions go to this computer's
+        // recovery folder, and the history says where and why.
+        loadDemo();
+        const QString stuckHome = dir_.filePath("beside-stuck");
+        QVERIFY(QDir().mkpath(stuckHome));
+        {
+            QFile blocker(stuckHome + "/stuck History");
+            QVERIFY(blocker.open(QIODevice::WriteOnly));
+        }
+        QVERIFY(state()->save(stuckHome + "/stuck.montage"));
+        QCOMPARE(rm->versions().size(), qsizetype(1));
+        QCOMPARE(QFileInfo(rm->versions().first().file).absolutePath(), QFileInfo(rm->snapshotDir("stuck")).absoluteFilePath());
+        QCOMPARE(rm->versions().first().kind, QString("saved"));
+        QVERIFY2(rm->historyFallback().contains("stuck History"), qPrintable(rm->historyFallback()));
+        QCOMPARE(rm->historyDir(), rm->snapshotDir("stuck"));
+        {
+            ProjectHistoryDialog stuck(state(), rm, win_.get());
+            QVERIFY2(stuck.whereKept().contains("on this computer") && stuck.whereKept().contains("stuck History"), qPrintable(stuck.whereKept()));
+            QCOMPARE(stuck.versionCount(), 2);
+        }
+        // The file taken away: the next save's version goes beside the project, and the history lists both.
+        QVERIFY(QFile::remove(stuckHome + "/stuck History"));
+        QVERIFY(state()->edit("Trim", [](Project&, Sequence& s) {
+            s.videoTracks[0].clips.front().duration -= 5;
+            return true;
+        }));
+        QVERIFY(state()->save(stuckHome + "/stuck.montage"));
+        const auto both = rm->versions();
+        QCOMPARE(both.size(), qsizetype(2));
+        QCOMPARE(QFileInfo(both[0].file).absolutePath(), stuckHome + "/stuck History");
+        QCOMPARE(QFileInfo(both[1].file).absolutePath(), QFileInfo(rm->snapshotDir("stuck")).absoluteFilePath());
+        QVERIFY(rm->historyFallback().isEmpty());
+        QCOMPARE(rm->historyDir(), stuckHome + "/stuck History");
+        state()->newProject();
+    }
+
     void speechModelDownload() {
         // A local "mirror" with a model, a file that is not a model, and nothing else.
         QTemporaryDir mirror, models;
