@@ -2823,8 +2823,10 @@ bool decodeImmersiveSound(const std::string& file, const ImmersiveTrackInfo& ii,
         }
     const int64_t from = std::max<int64_t>(0, std::llround(seekTo * ii.sampleRate));
     samples.clear();
-    if (!drain)
-        samples.reserve(size_t(std::min(double(std::max<int64_t>(0, ii.samples - from)) / ii.sampleRate * sampleRate * double(nch), 1e8)) + 4096);
+    if (!drain && ii.sampleRate > 0 && sampleRate > 0) {
+        const double est = double(std::max<int64_t>(0, ii.samples - from)) / ii.sampleRate * sampleRate * double(nch);
+        if (std::isfinite(est) && est > 0.0) samples.reserve(size_t(std::min(est, 1e8)) + 4096);
+    }
     std::vector<float> in, groupIn, tmp, out;
     const float fold = float(1 / std::sqrt(double(n)));
     auto append = [&](const float* data, int frames) {
@@ -2914,7 +2916,10 @@ bool decodeMlvSound(const std::string& file, int sampleRate, int ordinal, std::v
     const size_t nch = size_t(channels);
     const int64_t from = std::max<int64_t>(0, std::llround(seekTo * mi.sampleRate));  // (sample 0 is then seekTo)
     samples.clear();
-    if (!drain) samples.reserve(size_t(double(std::max<int64_t>(0, mi.soundFrames - from)) / mi.sampleRate * sampleRate * double(nch)) + 4096);
+    if (!drain && mi.sampleRate > 0 && sampleRate > 0) {
+        const double est = double(std::max<int64_t>(0, mi.soundFrames - from)) / mi.sampleRate * sampleRate * double(nch);
+        if (std::isfinite(est) && est > 0.0) samples.reserve(size_t(std::min(est, 1e8)) + 4096);
+    }
     std::vector<float> tmp;
     auto append = [&](const uint8_t** in, int nb) {
         const int maxOut = swr_get_out_samples(c.swr, nb);
@@ -3018,7 +3023,10 @@ bool decodeAudioStream(const std::string& path, int sampleRate, int ordinal, std
     c.frame = av_frame_alloc();
     const size_t nch = size_t(channels);
     samples.clear();
-    if (st->duration > 0 && !drain) samples.reserve(size_t(double(st->duration) * av_q2d(st->time_base) * sampleRate * double(nch) + 4096));
+    if (st->duration > 0 && !drain && sampleRate > 0) {
+        const double est = double(st->duration) * av_q2d(st->time_base) * sampleRate * double(nch);
+        if (std::isfinite(est) && est > 0.0) samples.reserve(size_t(std::min(est, 1e8)) + 4096);
+    }
     const double origin = fileOrigin(fmt);
     const double tb = av_q2d(st->time_base);
     // Starting later in the file: read from a second before (where a decoder has settled by the time it matters; what
@@ -3048,10 +3056,21 @@ bool decodeAudioStream(const std::string& path, int sampleRate, int ordinal, std
             first = false;
             int64_t ts = c.frame->best_effort_timestamp;
             if (ts == AV_NOPTS_VALUE) ts = c.frame->pts;
-            double startSec = ts == AV_NOPTS_VALUE ? 0.0 : double(ts) * tb - origin;
-            int64_t offset = int64_t(std::llround(startSec * sampleRate)) - int64_t(std::llround(seekTo * sampleRate));
-            if (offset > 0) samples.insert(samples.end(), size_t(offset) * nch, 0.0f);
-            else dropLeading = -offset;
+            const double startSec = ts == AV_NOPTS_VALUE ? 0.0 : double(ts) * tb - origin;
+            if (std::isfinite(startSec) && std::isfinite(seekTo) && sampleRate > 0 && nch > 0) {
+                const double deltaFrames = (startSec - seekTo) * double(sampleRate);
+                if (std::isfinite(deltaFrames)) {
+                    constexpr size_t kMaxLeadingSilenceFloats = size_t(16) << 20;  // 16M floats (~64 MiB)
+                    const double maxFrames = double(kMaxLeadingSilenceFloats / nch);
+                    if (deltaFrames > 0.0) {
+                        const size_t padFrames = size_t(std::llround(std::min(deltaFrames, maxFrames)));
+                        if (padFrames > 0) samples.insert(samples.end(), padFrames * nch, 0.0f);
+                    } else if (deltaFrames < 0.0) {
+                        const double drop = std::min(-deltaFrames, double(std::numeric_limits<int64_t>::max() / 2));
+                        dropLeading = int64_t(std::llround(drop));
+                    }
+                }
+            }
         }
         append(const_cast<const uint8_t**>(c.frame->extended_data), c.frame->nb_samples);
     };

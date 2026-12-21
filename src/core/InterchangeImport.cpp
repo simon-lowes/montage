@@ -37,7 +37,17 @@ TimelineBuilder::TimelineBuilder(Project& p, const std::string& name, Rational f
         if (!m.path.empty()) byPath_[m.path] = m.id;
 }
 
+namespace {
+constexpr int kMaxImportTracks = 256;
+constexpr int kMaxImportClips = 100000;
+}  // namespace
+
 Track& TimelineBuilder::track(TrackKind kind, int index) {
+    if (index < 0 || index >= kMaxImportTracks) {
+        if (res_.warnings.size() < 256)
+            res_.warnings.push_back("Track index outside supported range was clamped");
+        index = std::clamp(index, 0, kMaxImportTracks - 1);
+    }
     auto& list = kind == TrackKind::Video ? seq_.videoTracks : seq_.audioTracks;
     while (int(list.size()) <= index)
         list.push_back(makeTrack(p_, kind, (kind == TrackKind::Video ? "V" : "A") + std::to_string(list.size() + 1)));
@@ -90,7 +100,7 @@ Id TimelineBuilder::media(const std::string& path, const std::string& name, bool
 Clip* TimelineBuilder::addClip(TrackKind kind, int trackIndex, Id mediaId, FrameTime start, FrameTime duration,
                                double sourceIn, const std::string& name) {
     const MediaItem* m = p_.findMedia(mediaId);
-    if (!m || duration <= 0) return nullptr;
+    if (!m || duration <= 0 || trackIndex < 0 || trackIndex >= kMaxImportTracks || res_.clips >= kMaxImportClips) return nullptr;
     Clip c = makeClip(p_, *m, kind, seq_);
     c.start = start;
     c.duration = duration;
@@ -104,7 +114,7 @@ Clip* TimelineBuilder::addClip(TrackKind kind, int trackIndex, Id mediaId, Frame
 
 Clip* TimelineBuilder::addGenerator(int trackIndex, const std::string& type, FrameTime start, FrameTime duration,
                                     const std::string& name) {
-    if (duration <= 0 || !findEffectInfo(type)) return nullptr;
+    if (duration <= 0 || trackIndex < 0 || trackIndex >= kMaxImportTracks || res_.clips >= kMaxImportClips || !findEffectInfo(type)) return nullptr;
     Clip c = makeGeneratorClip(p_, type, duration);
     c.start = start;
     if (!name.empty()) c.name = name;
@@ -116,7 +126,7 @@ Clip* TimelineBuilder::addGenerator(int trackIndex, const std::string& type, Fra
 
 void TimelineBuilder::addTransition(TrackKind kind, int trackIndex, Id clipA, Id clipB, FrameTime duration,
                                     const std::string& type) {
-    if (duration <= 0) return;
+    if (duration <= 0 || trackIndex < 0 || trackIndex >= kMaxImportTracks) return;
     Transition tr;
     tr.id = p_.newId();
     const EffectInfo* info = type.empty() ? nullptr : findEffectInfo(type);
