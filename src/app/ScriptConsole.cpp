@@ -307,7 +307,7 @@ bool ScriptConsole::runScriptAs(const QString& code, const QString& name, const 
     std::optional<PanelSpec> described;
     o.panel = [&, self](const QJsonObject& d, QString* error) -> std::optional<QJsonObject> {
         if (!self) {
-            if (error) *error = tr("the script console was closed");
+            if (error) *error = QStringLiteral("the script console was closed");
             return std::nullopt;
         }
         std::optional<PanelSpec> spec = parsePanel(d, error);
@@ -343,7 +343,7 @@ bool ScriptConsole::runScriptAs(const QString& code, const QString& name, const 
     };
     o.setPanel = [&, self](const QJsonObject& v, QString* error) {
         if (!self) {
-            if (error) *error = tr("the script console was closed");
+            if (error) *error = QStringLiteral("the script console was closed");
             return false;
         }
         if (!values || !self->panels_.set) {
