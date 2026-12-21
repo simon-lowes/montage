@@ -5,6 +5,7 @@
 #include <atomic>
 #include <chrono>
 #include <climits>
+#include <cstddef>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -15,6 +16,9 @@
 #ifdef MONTAGE_WITH_PORTAUDIO
 #include <portaudio.h>
 #ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
 #include <pa_win_wasapi.h>
 #endif
 #endif
@@ -247,7 +251,7 @@ private:
         const bool silentIn = !rawIn && self->inputs_ > 0;
         if (silentIn) {
             const size_t fillFrames = std::min<size_t>(size_t(frames), size_t(kMaxBuffer));
-            std::fill(self->in_.begin(), self->in_.begin() + ptrdiff_t(fillFrames * size_t(self->inputs_)), 0.0f);
+            std::fill(self->in_.begin(), self->in_.begin() + std::ptrdiff_t(fillFrames * size_t(self->inputs_)), 0.0f);
         }
         float* const out = static_cast<float*>(output);
         // The block's due time (AudioDeviceInternal.h), where the host gives its times: how far the callback began

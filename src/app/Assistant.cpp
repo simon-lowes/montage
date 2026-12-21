@@ -507,6 +507,7 @@ void AssistantSession::runCalls(QList<Call> calls, QJsonArray results) {
         if (text.size() > kMaxResultChars) text = text.left(kMaxResultChars) + "\n[cut short]";
         if (text.isEmpty()) text = isError ? QStringLiteral("Failed") : QStringLiteral("Done");
         emit self->toolFinished(name, summary, isError);
+        if (!self || generation != self->generation_) return;
         if (openai) {
             results.append(QJsonObject{{"role", "tool"}, {"tool_call_id", call.id}, {"content", text}});
         } else {
