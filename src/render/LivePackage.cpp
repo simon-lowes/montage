@@ -2253,20 +2253,71 @@ double targetDuration(const QByteArray& text) {
 }
 
 QByteArray contentType(const QString& rel) {
-    if (rel.endsWith(".m3u8")) return "application/vnd.apple.mpegurl";
-    if (rel.endsWith(".mpd")) return "application/dash+xml";
-    if (rel.endsWith(".m4s") || rel.endsWith(".mp4")) return "video/mp4";
-    if (rel.endsWith(".ts")) return "video/mp2t";
-    if (rel.endsWith(".vtt")) return "text/vtt";
-    if (rel.endsWith(".html")) return "text/html; charset=utf-8";
-    if (rel.endsWith(".js")) return "text/javascript";
+    if (rel.endsWith(".m3u8", Qt::CaseInsensitive)) return "application/vnd.apple.mpegurl";
+    if (rel.endsWith(".mpd", Qt::CaseInsensitive)) return "application/dash+xml";
+    if (rel.endsWith(".m4s", Qt::CaseInsensitive) || rel.endsWith(".mp4", Qt::CaseInsensitive)) return "video/mp4";
+    if (rel.endsWith(".ts", Qt::CaseInsensitive)) return "video/mp2t";
+    if (rel.endsWith(".vtt", Qt::CaseInsensitive)) return "text/vtt";
+    if (rel.endsWith(".html", Qt::CaseInsensitive)) return "text/html; charset=utf-8";
+    if (rel.endsWith(".js", Qt::CaseInsensitive)) return "text/javascript";
     return "application/octet-stream";
+}
+
+bool isAllowedLiveExtension(const QString& rel, bool loopback) {
+    if (rel.endsWith(QLatin1String(".m3u8"), Qt::CaseInsensitive) || rel.endsWith(QLatin1String(".mpd"), Qt::CaseInsensitive) ||
+        rel.endsWith(QLatin1String(".m4s"), Qt::CaseInsensitive) || rel.endsWith(QLatin1String(".mp4"), Qt::CaseInsensitive) ||
+        rel.endsWith(QLatin1String(".ts"), Qt::CaseInsensitive) || rel.endsWith(QLatin1String(".vtt"), Qt::CaseInsensitive))
+        return true;
+    // Loopback-only player harness assets (never exposed on non-loopback binds).
+    if (loopback && (rel.endsWith(QLatin1String(".html"), Qt::CaseInsensitive) || rel.endsWith(QLatin1String(".js"), Qt::CaseInsensitive)))
+        return true;
+    return false;
+}
+
+// Resolves `rel` strictly inside the canonical `rootDir`, rejecting any symlink segment,
+// non-regular file (directories/FIFOs/devices), or canonical escape outside `rootDir`.
+bool resolveInOriginRoot(const QString& rootDir, const QString& rel, QString* fullPath, bool* exists) {
+    const QFileInfo rootFi(rootDir);
+    const QString canonRoot = rootFi.canonicalFilePath();
+    if (canonRoot.isEmpty() || !rootFi.isDir()) return false;
+    const QString rootPrefix = canonRoot.endsWith(QLatin1Char('/')) ? canonRoot : canonRoot + QLatin1Char('/');
+    const QStringList parts = rel.split(QLatin1Char('/'));
+    if (parts.isEmpty()) return false;
+    QString cur = canonRoot;
+    for (qsizetype i = 0; i < parts.size(); ++i) {
+        const QString& part = parts[i];
+        if (part.isEmpty() || part == QLatin1String(".") || part == QLatin1String("..") || part.startsWith(QLatin1Char('.')))
+            return false;
+        cur += QLatin1Char('/') + part;
+        const QFileInfo segFi(cur);
+        if (segFi.isSymLink()) return false;
+        const bool isLast = i + 1 == parts.size();
+        if (!isLast && segFi.exists()) {
+            if (!segFi.isDir()) return false;
+            const QString canonSeg = segFi.canonicalFilePath();
+            if (canonSeg.isEmpty() || !canonSeg.startsWith(rootPrefix)) return false;
+        }
+    }
+    const QFileInfo leafFi(cur);
+    if (leafFi.isSymLink()) return false;
+    if (leafFi.exists()) {
+        if (!leafFi.isFile()) return false;
+        const QString canonLeaf = leafFi.canonicalFilePath();
+        if (canonLeaf.isEmpty() || !canonLeaf.startsWith(rootPrefix)) return false;
+        *fullPath = canonLeaf;
+        *exists = true;
+        return true;
+    }
+    *fullPath = cur;
+    *exists = false;
+    return true;
 }
 
 }  // namespace
 
 struct LiveOrigin::State {
     std::string folder, address;
+    bool loopback = true;
     std::function<bool(const std::string&)> growing;
     double waitSeconds = 10;
     std::thread thread;
@@ -2469,7 +2520,8 @@ struct LiveOrigin::State {
             if (p == "/time") return answer(r, 200, "text/plain", QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs).toLatin1());
             r.rel = p.startsWith('/') ? p.mid(1) : p;
             // (inside the folder only, and nothing hidden: no staging or temporary files)
-            if (r.rel.isEmpty() || r.rel.contains("..") || r.rel.contains('\\') || r.rel.contains(':') || r.rel.endsWith(".tmp"))
+            if (r.rel.isEmpty() || r.rel.contains("..") || r.rel.contains('\\') || r.rel.contains(':') || r.rel.contains(QChar(0)) ||
+                r.rel.endsWith(".tmp", Qt::CaseInsensitive) || !isAllowedLiveExtension(r.rel, loopback))
                 return answer(r, 404, "text/plain", "Not found");
             for (const QString& part : r.rel.split('/'))
                 if (part.isEmpty() || part.startsWith('.')) return answer(r, 404, "text/plain", "Not found");
@@ -2485,14 +2537,20 @@ struct LiveOrigin::State {
             }
             r.skip = q.queryItemValue("_HLS_skip") == "YES" || q.queryItemValue("_HLS_skip") == "v2";
         }
-        QFile f(QString::fromStdString(folder + "/" + r.rel.toStdString()));
+        QString resolvedPath;
+        bool resolvedExists = false;
+        if (!resolveInOriginRoot(QString::fromStdString(folder), r.rel, &resolvedPath, &resolvedExists)) {
+            if (r.streaming || r.sending) return drop(r);
+            return answer(r, 404, "text/plain", "Not found");
+        }
+        QFile f(resolvedPath);
         const bool grows = growing && growing(r.rel.toStdString());
         if (r.streaming) {
             // A segment as it grows: what is new (as much as its client has room for), then (once finished) the end.
-            if (grows && QFileInfo(f).size() <= r.sent) return;  // (nothing new yet)
+            if (grows && (!resolvedExists || QFileInfo(f).size() <= r.sent)) return;  // (nothing new yet)
             const qint64 most = room(r);
             if (most <= 0) return;  // (its client has yet to take what it was sent)
-            if (f.open(QIODevice::ReadOnly) && f.size() > r.sent && f.seek(r.sent)) {
+            if (resolvedExists && f.open(QIODevice::ReadOnly) && f.size() > r.sent && f.seek(r.sent)) {
                 const QByteArray more = f.read(std::min(f.size() - r.sent, most));
                 if (!more.isEmpty()) {
                     send(r, QByteArray::number(qlonglong(more.size()), 16) + "\r\n" + more + "\r\n");
@@ -2511,14 +2569,14 @@ struct LiveOrigin::State {
             // finished at the length promised: the connection is let go.
             const qint64 most = std::min(room(r), r.length - r.sent);
             if (most <= 0) return;
-            const QByteArray more = f.open(QIODevice::ReadOnly) && f.seek(r.sent) ? f.read(most) : QByteArray();
+            const QByteArray more = resolvedExists && f.open(QIODevice::ReadOnly) && f.seek(r.sent) ? f.read(most) : QByteArray();
             if (more.isEmpty()) return drop(r);
             send(r, more);
             r.sent += more.size();
             if (r.sent >= r.length) close(r);
             return;
         }
-        if (!f.exists()) {
+        if (!resolvedExists) {
             // (waited for only when it is a name the packager is about to write, in a folder it writes)
             if (!coming(r.rel, f) || after(r, waitSeconds)) answer(r, 404, "text/plain", "Not found");
             return;
@@ -2625,6 +2683,7 @@ struct LiveOrigin::State {
                 socket->deleteLater();
                 return;
             }
+            socket->setReadBufferSize(32768);
             if (sendBuffer > 0) socket->setSocketOption(QAbstractSocket::SendBufferSizeSocketOption, sendBuffer);
 #ifdef Q_OS_WIN
             // (Windows otherwise takes many megabytes into a connection's send buffer whether or not its client reads
@@ -2724,6 +2783,12 @@ bool LiveOrigin::start(const std::string& folder, int port, std::function<bool(c
     s_->folder = QDir(QString::fromStdString(folder)).absolutePath().toStdString();
     s_->growing = std::move(growing);
     s_->address = address.empty() ? "127.0.0.1" : address;
+    const QHostAddress parsedAddress(QString::fromStdString(s_->address));
+    if (parsedAddress.isNull()) {
+        if (error) *error = "Invalid listen address: " + s_->address;
+        return false;
+    }
+    s_->loopback = parsedAddress.isLoopback();
     s_->port = std::max(0, port);
     s_->waitSeconds = std::clamp(waitSeconds, 0.5, 60.0);
     std::promise<std::string> started;

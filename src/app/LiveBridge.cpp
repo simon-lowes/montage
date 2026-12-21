@@ -3,15 +3,46 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QHostAddress>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QRandomGenerator>
 #include <QSaveFile>
 #include <QStandardPaths>
 #include <QTcpSocket>
 #include <iostream>
 #include <string>
+#ifndef _WIN32
+#include <cerrno>
+#include <cstring>
+#include <fcntl.h>
+#include <unistd.h>
+#endif
 
 namespace montage {
+
+namespace {
+
+bool hasHeaderBreak(const QByteArray& s) {
+    return s.contains('\r') || s.contains('\n') || s.contains('\0');
+}
+
+bool hasHeaderBreak(const QString& s) {
+    return s.contains(QLatin1Char('\r')) || s.contains(QLatin1Char('\n')) || s.contains(QChar(0));
+}
+
+bool isLoopbackHost(const QString& host) {
+    if (host.isEmpty() || hasHeaderBreak(host)) return false;
+    for (const QChar ch : host)
+        if (ch.isSpace()) return false;
+    if (host.compare(QLatin1String("localhost"), Qt::CaseInsensitive) == 0) return true;
+    QString bare = host;
+    if (bare.startsWith(QLatin1Char('[')) && bare.endsWith(QLatin1Char(']')) && bare.size() > 2) bare = bare.mid(1, bare.size() - 2);
+    const QHostAddress addr(bare);
+    return !addr.isNull() && addr.isLoopback();
+}
+
+}  // namespace
 
 QString liveConnectionFile() {
     const QByteArray env = qgetenv("MONTAGE_MCP_LIVE_FILE");
@@ -22,19 +53,60 @@ QString liveConnectionFile() {
 bool writeLiveConnection(const LiveConnection& c, QString* error) {
     const QString file = liveConnectionFile();
     QDir().mkpath(QFileInfo(file).absolutePath());
+    const QJsonObject o{{"url", c.url()}, {"host", c.host}, {"port", int(c.port)}, {"token", c.token}, {"pid", double(c.pid)}, {"project", c.project}};
+    const QByteArray data = QJsonDocument(o).toJson();
+#ifndef _WIN32
+    // Created owner-only (0600) on open, written in full, then atomically renamed into place.
+    const QByteArray target = QFile::encodeName(file);
+    QByteArray tmp;
+    int fd = -1;
+    for (int attempt = 0; attempt < 16 && fd < 0; ++attempt) {
+        const quint64 rnd = QRandomGenerator::system()->generate64();
+        tmp = QFile::encodeName(file + QStringLiteral(".partial.%1.%2").arg(qint64(::getpid())).arg(rnd, 0, 16));
+        fd = ::open(tmp.constData(), O_WRONLY | O_CREAT | O_EXCL, 0600);
+        if (fd < 0 && errno != EEXIST) break;
+    }
+    if (fd < 0) {
+        if (error) *error = QString::fromLocal8Bit(std::strerror(errno));
+        return false;
+    }
+    qsizetype done = 0;
+    while (done < data.size()) {
+        const ssize_t n = ::write(fd, data.constData() + done, size_t(data.size() - done));
+        if (n < 0) {
+            if (errno == EINTR) continue;
+            break;
+        }
+        if (n == 0) break;
+        done += qsizetype(n);
+    }
+    const bool whole = done == data.size() && ::fsync(fd) == 0;
+    const int saved = errno;
+    if (::close(fd) != 0 || !whole || ::rename(tmp.constData(), target.constData()) != 0) {
+        const int err = whole ? errno : saved;
+        ::unlink(tmp.constData());
+        if (error) *error = QString::fromLocal8Bit(std::strerror(err));
+        return false;
+    }
+    return true;
+#else
     QSaveFile out(file);
     if (!out.open(QIODevice::WriteOnly)) {
         if (error) *error = out.errorString();
         return false;
     }
-    const QJsonObject o{{"url", c.url()}, {"host", c.host}, {"port", int(c.port)}, {"token", c.token}, {"pid", double(c.pid)}, {"project", c.project}};
-    out.write(QJsonDocument(o).toJson());
+    if (out.write(data) != data.size()) {
+        out.cancelWriting();
+        if (error) *error = out.errorString();
+        return false;
+    }
     if (!out.commit()) {
         if (error) *error = out.errorString();
         return false;
     }
     QFile::setPermissions(file, QFileDevice::ReadOwner | QFileDevice::WriteOwner);  // the key is the user's alone
     return true;
+#endif
 }
 
 bool readLiveConnection(LiveConnection& out, QString* error) {
@@ -62,6 +134,10 @@ bool postLiveMessage(const LiveConnection& c, const QByteArray& message, QByteAr
         return false;
     };
     response.clear();
+    if (!isLoopbackHost(c.host)) return fail(QStringLiteral("Refusing non-loopback agent link host: %1").arg(c.host));
+    if (!c.port) return fail(QStringLiteral("Invalid agent link port"));
+    if (hasHeaderBreak(c.host) || hasHeaderBreak(c.token) || (session && hasHeaderBreak(*session)))
+        return fail(QStringLiteral("Invalid characters in agent link connection settings"));
     QTcpSocket socket;
     socket.connectToHost(c.host, c.port);
     if (!socket.waitForConnected(10000)) return fail(QStringLiteral("Cannot reach Montage at %1: %2").arg(c.url(), socket.errorString()));
@@ -84,7 +160,11 @@ bool postLiveMessage(const LiveConnection& c, const QByteArray& message, QByteAr
                 status = first.value(1).toInt();
                 for (const QByteArray& l : lines) {
                     const int colon = int(l.indexOf(':'));
-                    if (colon > 0 && l.left(colon).trimmed().toLower() == "content-length") length = l.mid(colon + 1).trimmed().toLongLong();
+                    if (colon > 0 && l.left(colon).trimmed().toLower() == "content-length") {
+                        bool ok = false;
+                        const qint64 n = l.mid(colon + 1).trimmed().toLongLong(&ok);
+                        if (ok && n >= 0) length = n;
+                    }
                     if (colon > 0 && session && l.left(colon).trimmed().toLower() == "mcp-session-id") *session = l.mid(colon + 1).trimmed();
                 }
             }
