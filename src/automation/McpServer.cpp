@@ -2105,7 +2105,16 @@ ToolResult McpServer::Impl::renderLive(const QJsonObject& a) {
         const QDir folderDir(folderInfo.absoluteFilePath());
         const QString cleanFolder = QDir::cleanPath(folderInfo.absoluteFilePath());
         const QString cleanHome = QDir::cleanPath(QDir::homePath());
-        if (folderDir.isRoot() || cleanFolder == cleanHome)
+#ifdef _WIN32
+        constexpr Qt::CaseSensitivity pathCs = Qt::CaseInsensitive;
+#else
+        constexpr Qt::CaseSensitivity pathCs = Qt::CaseSensitive;
+#endif
+        const QString canonHome = QFileInfo(cleanHome).canonicalFilePath();
+        const QString canonFolder = folderInfo.exists() ? folderInfo.canonicalFilePath() : QString();
+        const bool isHome = cleanFolder.compare(cleanHome, pathCs) == 0 ||
+                            (!canonHome.isEmpty() && !canonFolder.isEmpty() && canonFolder.compare(canonHome, pathCs) == 0);
+        if (folderDir.isRoot() || isHome)
             throw ArgError{"When \"serve\" is true, the live package output folder cannot be a root or home directory"};
         if (folderInfo.exists()) {
             if (!folderInfo.isDir()) throw ArgError{"The live package output must be a folder"};
