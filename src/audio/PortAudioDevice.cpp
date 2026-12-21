@@ -237,7 +237,7 @@ private:
         // PortAudio says nothing when the device's rate is changed under it (its control panel, another program): the
         // rate is judged from the frames the callbacks bring, and followed.
         const int64_t ns = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
-        const int clampedFrames = int(std::min<unsigned long>(frames, unsigned long(INT_MAX)));
+        const int clampedFrames = static_cast<int>(std::min<unsigned long>(frames, static_cast<unsigned long>(INT_MAX)));
         if (const int r = self->watch_.add(clampedFrames, ns); r > 0) {
             self->rate_ = r;
             if (self->cb_.rateChanged) self->cb_.rateChanged(r);
