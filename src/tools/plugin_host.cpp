@@ -63,43 +63,57 @@ void checkMemory() {
 
 // The channels Montage waits on, for a crash to be told at once: a crashed process can take seconds to end (a core
 // dump being written, a crash reporter), and Montage would count those as late blocks. Written from a signal handler,
-// so fixed slots of atomics.
+// so fixed slots of atomics with an async-signal-safe state + reader counter protocol preventing unmap UAF.
 struct CrashSlot {
+    std::atomic<uint32_t> state{0};  // 0 = empty, 1 = transitioning, 2 = active
     std::atomic<wire::Header*> h{nullptr};
     std::atomic<ipc::Bell*> bell{nullptr};
 };
 CrashSlot gCrashSlots[512];
+std::atomic<int> gCrashReaders{0};
 
 void watchForCrash(wire::Header* h, ipc::Bell* bell) {
     for (CrashSlot& s : gCrashSlots) {
-        wire::Header* none = nullptr;
-        if (s.h.compare_exchange_strong(none, h)) {
-            s.bell.store(bell);
+        uint32_t empty = 0;
+        if (s.state.compare_exchange_strong(empty, 1, std::memory_order_acquire)) {
+            s.bell.store(bell, std::memory_order_relaxed);
+            s.h.store(h, std::memory_order_relaxed);
+            s.state.store(2, std::memory_order_release);
             return;
         }
     }
 }
 
 void unwatchForCrash(wire::Header* h) {
-    for (CrashSlot& s : gCrashSlots)
-        if (s.h.load() == h) {
-            s.bell.store(nullptr);
-            s.h.store(nullptr);
-        }
+    for (CrashSlot& s : gCrashSlots) {
+        if (s.state.load(std::memory_order_acquire) != 2 || s.h.load(std::memory_order_relaxed) != h) continue;
+        uint32_t active = 2;
+        if (!s.state.compare_exchange_strong(active, 1, std::memory_order_seq_cst)) continue;
+        // Wait for any concurrent fatal signal handler that observed state == 2 to finish before ~Channel() unmaps `h`
+        // or deletes `toClient`. (If the signal interrupts this thread, state is already 1 so it skips this slot.)
+        while (gCrashReaders.load(std::memory_order_seq_cst) > 0) std::this_thread::yield();
+        s.bell.store(nullptr, std::memory_order_relaxed);
+        s.h.store(nullptr, std::memory_order_relaxed);
+        s.state.store(0, std::memory_order_release);
+        return;
+    }
 }
 
 void forgetLoadingUnlessHere();
 
 // (async-signal-safe: atomics, and a futex wake, sem_post or SetEvent)
 void tellMontageOfCrash(uint32_t code) {
+    gCrashReaders.fetch_add(1, std::memory_order_seq_cst);
     forgetLoadingUnlessHere();
     for (CrashSlot& s : gCrashSlots) {
-        wire::Header* h = s.h.load();
+        if (s.state.load(std::memory_order_seq_cst) != 2) continue;
+        wire::Header* h = s.h.load(std::memory_order_relaxed);
         if (!h) continue;
         h->crashed.store(code ? code : 1, std::memory_order_release);
         h->toClient.fetch_add(1, std::memory_order_acq_rel);
-        if (ipc::Bell* b = s.bell.load()) b->ring(&h->toClient);
+        if (ipc::Bell* b = s.bell.load(std::memory_order_relaxed)) b->ring(&h->toClient);
     }
+    gCrashReaders.fetch_sub(1, std::memory_order_release);
 }
 
 #ifdef _WIN32
@@ -338,11 +352,12 @@ struct AudioInstance;
 // editor and tells Montage.
 class EditorWindow : public QWindow {
 public:
-    explicit EditorWindow(AudioInstance* owner) : owner_(owner) {}
+    explicit EditorWindow(std::weak_ptr<AudioInstance> owner) : owner_(std::move(owner)) {}
+    void detach() { owner_.reset(); }
     bool event(QEvent* e) override;
 
 private:
-    AudioInstance* owner_;
+    std::weak_ptr<AudioInstance> owner_;
 };
 
 struct AudioInstance {
@@ -359,16 +374,20 @@ struct AudioInstance {
     uint32_t calls = 0;
 };
 
+constexpr size_t kMaxBlobBytes = size_t(256) << 20;
+
 bool EditorWindow::event(QEvent* e) {
-    if (e->type() == QEvent::Close && owner_) {
-        std::lock_guard lock(owner_->m);
-        if (owner_->editorOpen) {
-            owner_->inst->closeEditor();
-            owner_->editorOpen = false;
-            owner_->events.window = nullptr;
-            owner_->events.editorClosed();
+    if (e->type() == QEvent::Close) {
+        if (auto owner = owner_.lock()) {
+            std::lock_guard lock(owner->m);
+            if (owner->editorOpen) {
+                if (owner->inst) owner->inst->closeEditor();
+                owner->editorOpen = false;
+                owner->events.window = nullptr;
+                owner->events.editorClosed();
+            }
         }
-        owner_ = nullptr;
+        owner_.reset();
         deleteLater();
     }
     return QWindow::event(e);
@@ -486,9 +505,15 @@ void serveAudio(std::shared_ptr<AudioInstance> a) {
                     break;
                 }
                 case wire::PutBlob: {
-                    if (h->argI == 0) a->blob.clear();
-                    a->blob.resize(size_t(h->argI));
-                    a->blob.append(c.payload(), size_t(a->inBytes));
+                    const int64_t off = h->argI;
+                    const size_t n = size_t(a->inBytes);
+                    if (off < 0 || uint64_t(off) > kMaxBlobBytes || n > kMaxBlobBytes - size_t(off)) {
+                        h->status = 0;
+                        break;
+                    }
+                    if (off == 0) a->blob.clear();
+                    a->blob.resize(size_t(off));
+                    a->blob.append(c.payload(), n);
                     break;
                 }
                 case wire::LoadState: h->status = a->inst->loadState(payloadOrBlob(*a)) ? 1 : 0; break;
@@ -505,12 +530,13 @@ void serveAudio(std::shared_ptr<AudioInstance> a) {
             int w = 400, hh = 300;
             bool ok = false;
             bool own = false;
+            bool resizable = false;
             onMainThread([&] {
                 std::lock_guard lock(a->m);
                 void* parent = reinterpret_cast<void*>(uintptr_t(parentId));
                 EditorWindow* win = nullptr;
                 if (!parentId) {
-                    win = new EditorWindow(a.get());
+                    win = new EditorWindow(a);
                     win->setTitle(QString::fromStdString(a->d.name));
                     win->create();
                     parent = reinterpret_cast<void*>(win->winId());
@@ -518,6 +544,7 @@ void serveAudio(std::shared_ptr<AudioInstance> a) {
                 }
                 ok = a->inst->openEditor(parent, &a->events, w, hh);
                 a->editorOpen = ok;
+                resizable = a->inst->editorResizable();
                 if (win) {
                     if (ok) {
                         win->resize(std::max(1, w), std::max(1, hh));
@@ -525,6 +552,7 @@ void serveAudio(std::shared_ptr<AudioInstance> a) {
                         own = true;
                     } else {
                         a->events.window = nullptr;
+                        win->detach();
                         delete win;
                     }
                 }
@@ -532,7 +560,7 @@ void serveAudio(std::shared_ptr<AudioInstance> a) {
             h->status = ok ? 1 : 0;
             h->resultI = w;
             h->resultI2 = hh;
-            h->resultFlags = (a->inst->editorResizable() ? wire::kEditorResizable : 0) | (own ? wire::kOwnWindow : 0);
+            h->resultFlags = (resizable ? wire::kEditorResizable : 0) | (own ? wire::kOwnWindow : 0);
             a->events.drain(c);
         } else if (cmd == wire::EditorIdle) {
             onMainThread([&] {
@@ -540,13 +568,23 @@ void serveAudio(std::shared_ptr<AudioInstance> a) {
                 if (a->editorOpen) a->inst->idle();
             });
             a->events.drain(c);
-        } else if (cmd == wire::CloseEditor || (done && a->editorOpen)) {
-            onMainThread([&] {
+        } else if (cmd == wire::CloseEditor || done) {
+            bool needClose = (cmd == wire::CloseEditor);
+            if (!needClose) {
                 std::lock_guard lock(a->m);
-                if (a->editorOpen) a->inst->closeEditor();
-                a->editorOpen = false;
-                if (QWindow* w = std::exchange(a->events.window, nullptr)) w->deleteLater();
-            });
+                needClose = a->editorOpen || a->events.window != nullptr;
+            }
+            if (needClose) {
+                onMainThread([&] {
+                    std::lock_guard lock(a->m);
+                    if (a->editorOpen && a->inst) a->inst->closeEditor();
+                    a->editorOpen = false;
+                    if (QWindow* w = std::exchange(a->events.window, nullptr)) {
+                        if (auto* ew = dynamic_cast<EditorWindow*>(w)) ew->detach();
+                        w->deleteLater();
+                    }
+                });
+            }
         } else if (cmd == wire::SetEditorSize) {
             const int w = int(h->argI), hh = int(h->argI2);
             onMainThread([&] {
@@ -815,10 +853,15 @@ bool ask(OfxChannel& o, int32_t kind, double t, const std::string& connection, I
     o.chan.next();
     if (h->command != wire::CallbackReply || !h->status || !o.mapArena()) return false;
     const int w = int(h->argI2), hh = int(h->argI3);
-    const size_t off = size_t(h->argI);
-    if (w <= 0 || hh <= 0 || off + size_t(w) * size_t(hh) * 16 > o.arena->size()) return false;
+    const int64_t offI = h->argI;
+    if (w <= 0 || hh <= 0 || offI < 0) return false;
+    const uint64_t pixels = uint64_t(w) * uint64_t(hh);
+    if (pixels > UINT64_MAX / 16) return false;
+    const uint64_t bytes = pixels * 16;
+    const uint64_t off = uint64_t(offI);
+    if (off > o.arena->size() || bytes > o.arena->size() - off) return false;
     out = Image(w, hh, Image::Uninitialized{});
-    std::memcpy(out.px.data(), o.at(off), size_t(w) * size_t(hh) * 16);
+    std::memcpy(out.px.data(), o.at(size_t(off)), size_t(bytes));
     return true;
 }
 
@@ -946,9 +989,17 @@ void serveOfx(std::shared_ptr<OfxChannel> o) {
         const uint32_t cmd = h->command;
         h->payloadBytes = std::min<uint64_t>(h->payloadBytes, wire::kPayload);
         if (cmd == wire::PutBlob) {
-            if (h->argI == 0) o->blob.clear();
-            o->blob.resize(size_t(h->argI));
-            o->blob.append(c.payload(), size_t(h->payloadBytes));
+            const int64_t off = h->argI;
+            const size_t n = size_t(h->payloadBytes);
+            if (off < 0 || uint64_t(off) > kMaxBlobBytes || n > kMaxBlobBytes - size_t(off)) {
+                h->status = 0;
+                h->payloadBytes = 0;
+                c.reply();
+                continue;
+            }
+            if (off == 0) o->blob.clear();
+            o->blob.resize(size_t(off));
+            o->blob.append(c.payload(), n);
             h->status = 1;
             h->payloadBytes = 0;
             c.reply();
@@ -995,10 +1046,19 @@ void serveOfx(std::shared_ptr<OfxChannel> o) {
         wire::PictureHandle handle{};
         std::string noHandle;  // (asked for a handle: why the picture is in the arena instead)
         h->resultFlags = 0;
+        const uint64_t pixels = (w > 0 && hh > 0) ? uint64_t(w) * uint64_t(hh) : 0;
+        const int images = kind == 1 ? 2 : kind == 0 ? 1 : 0;
+        const bool dimsValid = w > 0 && hh > 0 && pixels <= UINT64_MAX / 32;  // safe for 2 * slot (16 B/px) + mask
+        const uint64_t slot64 = dimsValid ? pixels * 16 : 0;
+        const uint64_t inputBytes = dimsValid ? uint64_t(images) * slot64 : UINT64_MAX;
+        const uint64_t maskBytes = (flags & wire::kHasMask) ? (dimsValid ? pixels * sizeof(float) : UINT64_MAX) : 0;
+        const bool needArenaIn = (kind == 0 && !(flags & wire::kInputHandle)) || (kind == 1 && (empties & 3) != 3) || (flags & wire::kHasMask);
         if (b == std::string::npos || !effectFromJsonString(msg.substr(0, a), e)) {
             error = "the effect did not come through";
         } else if (!o->mapArena()) {
             error = "the pictures did not come through";
+        } else if (!dimsValid || (needArenaIn && (inputBytes > o->arena->size() || maskBytes > o->arena->size() - inputBytes))) {
+            error = "the pictures are larger than the shared arena";
         } else {
             const auto descs = ofx::descriptionsFromJson(msg.substr(a + 1, b - a - 1));
             for (const ofx::PluginDesc& d : descs) ofx::Registry::instance().adopt(d);
@@ -1007,8 +1067,7 @@ void serveOfx(std::shared_ptr<OfxChannel> o) {
             const std::string spaceId = msg.substr(b + 1, c3 == std::string::npos ? c3 : c3 - b - 1);
             const std::string post = c3 == std::string::npos ? std::string() : msg.substr(c3 + 1);
             const ColorSpace* space = spaceId.empty() ? nullptr : findColorSpace(spaceId);
-            const size_t slot = size_t(std::max(0, w)) * size_t(std::max(0, hh)) * 16;
-            const int images = kind == 1 ? 2 : kind == 0 ? 1 : 0;
+            const size_t slot = size_t(slot64);
             auto picture = [&](int i) {
                 Image img(w, hh, Image::Uninitialized{});
                 std::memcpy(img.px.data(), o->at(size_t(i) * slot), slot);
@@ -1016,8 +1075,8 @@ void serveOfx(std::shared_ptr<OfxChannel> o) {
             };
             std::vector<float> mask;
             if (flags & wire::kHasMask) {
-                mask.resize(size_t(w) * size_t(hh));
-                std::memcpy(mask.data(), o->at(size_t(images) * slot), mask.size() * sizeof(float));
+                mask.resize(size_t(pixels));
+                std::memcpy(mask.data(), o->at(size_t(inputBytes)), size_t(maskBytes));
             }
             ofx::FrameFetch fetch;
             if (flags & wire::kHasFetch) fetch = [&](double at, Image& img) { return ask(*o, wire::FetchFrame, at, {}, img); };
@@ -1064,13 +1123,14 @@ void serveOfx(std::shared_ptr<OfxChannel> o) {
             }
             // The picture back, after the inputs (and the mask).
             if (ok && !handled) {
-                const size_t outOff = size_t(images) * slot + ((flags & wire::kHasMask) ? size_t(w) * size_t(hh) * sizeof(float) : 0);
-                const size_t bytes = size_t(out.width) * size_t(out.height) * 16;
-                if (!o->mapArena() || outOff + bytes > o->arena->size()) {
+                const uint64_t outOff = inputBytes + maskBytes;
+                const uint64_t outPixels = (out.width > 0 && out.height > 0) ? uint64_t(out.width) * uint64_t(out.height) : 0;
+                const uint64_t bytes = outPixels <= UINT64_MAX / 16 ? outPixels * 16 : UINT64_MAX;
+                if (!o->mapArena() || out.width < 0 || out.height < 0 || outOff > o->arena->size() || bytes > o->arena->size() - outOff) {
                     ok = false;
                     error = "the picture is larger than Montage made room for";
                 } else {
-                    if (bytes) std::memcpy(o->at(outOff), out.px.data(), bytes);
+                    if (bytes) std::memcpy(o->at(size_t(outOff)), out.px.data(), size_t(bytes));
                     h->resultI = out.width;
                     h->resultI2 = out.height;
                 }

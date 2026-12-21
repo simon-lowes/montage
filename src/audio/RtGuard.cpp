@@ -108,29 +108,58 @@ void Wake::wait(int ms) noexcept {
 #elif defined(__APPLE__)
 struct Wake::Impl {
     dispatch_semaphore_t sem = nullptr;
-    std::atomic<bool> raised{false};
+    // 0 = idle, 1 = raised (coalesced, no sem token), 2 = waiter sleeping on sem
+    std::atomic<int> state{0};
 };
 Wake::Wake() : d_(new Impl) { d_->sem = dispatch_semaphore_create(0); }
 Wake::~Wake() {
-    // (a semaphore must be at its first count when it is let go: what was raised and never waited for is taken back)
-    if (d_->sem) {
-        if (d_->raised.exchange(false)) dispatch_semaphore_wait(d_->sem, DISPATCH_TIME_NOW);
-        dispatch_release(d_->sem);
-    }
+    // Every dispatch_semaphore_signal() is paired with a wait() before wait() returns, so count is always 0 here.
+    if (d_->sem) dispatch_release(d_->sem);
     delete d_;
 }
 void Wake::post() noexcept {
-    if (d_->sem && !d_->raised.exchange(true)) dispatch_semaphore_signal(d_->sem);
+    if (!d_->sem) return;
+    int s = d_->state.load(std::memory_order_relaxed);
+    for (;;) {
+        if (s == 1) {
+            if (d_->state.compare_exchange_weak(s, 1, std::memory_order_release, std::memory_order_relaxed)) return;
+            continue;
+        }
+        if (s == 0) {
+            if (d_->state.compare_exchange_weak(s, 1, std::memory_order_release, std::memory_order_relaxed)) return;
+            continue;
+        }
+        // s == 2: waiter registered to sleep; transition 2 -> 0 and signal semaphore.
+        if (d_->state.compare_exchange_weak(s, 0, std::memory_order_acq_rel, std::memory_order_relaxed)) {
+            dispatch_semaphore_signal(d_->sem);
+            return;
+        }
+    }
 }
 void Wake::wait(int ms) noexcept {
     if (!d_->sem) return;
-    const long timedOut = dispatch_semaphore_wait(d_->sem, dispatch_time(DISPATCH_TIME_NOW, int64_t(ms < 0 ? 0 : ms) * 1000000));
-    if (!timedOut) d_->raised = false;
+    int s = 1;
+    if (d_->state.compare_exchange_strong(s, 0, std::memory_order_acq_rel, std::memory_order_relaxed)) return;
+    if (ms <= 0) return;
+    s = 0;
+    if (!d_->state.compare_exchange_strong(s, 2, std::memory_order_acq_rel, std::memory_order_acquire)) {
+        if (s == 1) d_->state.compare_exchange_strong(s, 0, std::memory_order_acq_rel, std::memory_order_relaxed);
+        return;
+    }
+    const long timedOut = dispatch_semaphore_wait(d_->sem, dispatch_time(DISPATCH_TIME_NOW, int64_t(ms) * 1000000));
+    if (timedOut) {
+        int expected = 2;
+        if (!d_->state.compare_exchange_strong(expected, 0, std::memory_order_acq_rel, std::memory_order_acquire)) {
+            // A concurrent post() won 2 -> 0 and is signalling the semaphore; consume that token to keep count balanced.
+            dispatch_semaphore_wait(d_->sem, DISPATCH_TIME_FOREVER);
+        }
+    }
 }
 #else
 struct Wake::Impl {
     sem_t sem;
-    std::atomic<bool> raised{false};
+    // 0 = idle, 1 = raised (coalesced, no sem token), 2 = waiter sleeping on sem
+    std::atomic<int> state{0};
 };
 Wake::Wake() : d_(new Impl) { sem_init(&d_->sem, 0, 0); }
 Wake::~Wake() {
@@ -138,9 +167,32 @@ Wake::~Wake() {
     delete d_;
 }
 void Wake::post() noexcept {
-    if (!d_->raised.exchange(true)) sem_post(&d_->sem);  // (async-signal-safe: no lock, no wait)
+    int s = d_->state.load(std::memory_order_relaxed);
+    for (;;) {
+        if (s == 1) {
+            if (d_->state.compare_exchange_weak(s, 1, std::memory_order_release, std::memory_order_relaxed)) return;
+            continue;
+        }
+        if (s == 0) {
+            if (d_->state.compare_exchange_weak(s, 1, std::memory_order_release, std::memory_order_relaxed)) return;
+            continue;
+        }
+        // s == 2: waiter registered to sleep; transition 2 -> 0 and post semaphore (async-signal-safe).
+        if (d_->state.compare_exchange_weak(s, 0, std::memory_order_acq_rel, std::memory_order_relaxed)) {
+            sem_post(&d_->sem);
+            return;
+        }
+    }
 }
 void Wake::wait(int ms) noexcept {
+    int s = 1;
+    if (d_->state.compare_exchange_strong(s, 0, std::memory_order_acq_rel, std::memory_order_relaxed)) return;
+    if (ms <= 0) return;
+    s = 0;
+    if (!d_->state.compare_exchange_strong(s, 2, std::memory_order_acq_rel, std::memory_order_acquire)) {
+        if (s == 1) d_->state.compare_exchange_strong(s, 0, std::memory_order_acq_rel, std::memory_order_relaxed);
+        return;
+    }
     // (on the steady clock where the C library waits on it, glibc 2.30 and later: the wall clock set by hand or
     // stepped by a time server neither ends the wait early nor holds it for as long as the clock went back)
 #if defined(__GLIBC__) && (__GLIBC__ > 2 || (__GLIBC__ == 2 && __GLIBC_MINOR__ >= 30))
@@ -150,9 +202,13 @@ void Wake::wait(int ms) noexcept {
 #endif
     timespec until{};
     clock_gettime(clock, &until);
-    until.tv_nsec += long(ms < 0 ? 0 : ms) * 1000000L;
-    until.tv_sec += until.tv_nsec / 1000000000L;
-    until.tv_nsec %= 1000000000L;
+    const int64_t waitMs = ms;
+    until.tv_sec += time_t(waitMs / 1000);
+    until.tv_nsec += long((waitMs % 1000) * 1000000L);
+    if (until.tv_nsec >= 1000000000L) {
+        until.tv_sec += 1;
+        until.tv_nsec -= 1000000000L;
+    }
     int r;
 #if defined(__GLIBC__) && (__GLIBC__ > 2 || (__GLIBC__ == 2 && __GLIBC_MINOR__ >= 30))
     do r = sem_clockwait(&d_->sem, clock, &until);
@@ -160,7 +216,13 @@ void Wake::wait(int ms) noexcept {
     do r = sem_timedwait(&d_->sem, &until);
 #endif
     while (r != 0 && errno == EINTR);
-    if (r == 0) d_->raised = false;
+    if (r != 0) {
+        int expected = 2;
+        if (!d_->state.compare_exchange_strong(expected, 0, std::memory_order_acq_rel, std::memory_order_acquire)) {
+            // A concurrent post() won 2 -> 0 and is calling sem_post(); consume that token so the semaphore stays balanced.
+            while (sem_wait(&d_->sem) != 0 && errno == EINTR) {}
+        }
+    }
 }
 #endif
 

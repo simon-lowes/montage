@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <climits>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -236,17 +237,19 @@ private:
         // PortAudio says nothing when the device's rate is changed under it (its control panel, another program): the
         // rate is judged from the frames the callbacks bring, and followed.
         const int64_t ns = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
-        if (const int r = self->watch_.add(int(frames), ns); r > 0) {
+        const int clampedFrames = int(std::min<unsigned long>(frames, unsigned long(INT_MAX)));
+        if (const int r = self->watch_.add(clampedFrames, ns); r > 0) {
             self->rate_ = r;
             if (self->cb_.rateChanged) self->cb_.rateChanged(r);
         }
         if (flags & (paInputUnderflow | paInputOverflow | paOutputUnderflow | paOutputOverflow)) ++self->xruns_;
-        const float* in = static_cast<const float*>(input);
-        if (!in && self->inputs_ > 0) {
-            std::fill(self->in_.begin(), self->in_.end(), 0.0f);
-            in = self->in_.data();
+        const float* const rawIn = static_cast<const float*>(input);
+        const bool silentIn = !rawIn && self->inputs_ > 0;
+        if (silentIn) {
+            const size_t fillFrames = std::min<size_t>(size_t(frames), size_t(kMaxBuffer));
+            std::fill(self->in_.begin(), self->in_.begin() + ptrdiff_t(fillFrames * size_t(self->inputs_)), 0.0f);
         }
-        float* out = static_cast<float*>(output);
+        float* const out = static_cast<float*>(output);
         // The block's due time (AudioDeviceInternal.h), where the host gives its times: how far the callback began
         // after its first sample came in, or before its first sample goes out (both by the stream's clock). A host
         // that gives none (all 0) leaves the aggregate to follow the device by when its callbacks begin.
@@ -254,13 +257,19 @@ private:
         if (time && (time->outputBufferDacTime != 0 || time->inputBufferAdcTime != 0) && time->currentTime != 0)
             due = self->clock_.due(ns, time->currentTime - (out && time->outputBufferDacTime != 0 ? time->outputBufferDacTime : time->inputBufferAdcTime));
         setBlockTime(due);
-        if (!out) {
-            // (an input-only stream: the outputs go nowhere; a block longer than the stream was opened for is passed over)
-            if (self->cb_.process && size_t(frames) * 2 <= self->none_.size()) self->cb_.process(in, self->inputs_, self->none_.data(), 0, int(frames));
-            setBlockTime(0);
-            return paContinue;
+        if (self->cb_.process && frames > 0) {
+            const size_t noneCap = self->none_.size() / 2;
+            const size_t maxChunk = !out ? std::min<size_t>(size_t(kMaxBuffer), noneCap) : size_t(kMaxBuffer);
+            if (maxChunk > 0) {
+                for (size_t done = 0; done < size_t(frames);) {
+                    const size_t n = std::min<size_t>(size_t(frames) - done, maxChunk);
+                    const float* chunkIn = rawIn ? (rawIn + done * size_t(self->inputs_)) : (silentIn ? self->in_.data() : nullptr);
+                    float* chunkOut = out ? (out + done * size_t(self->outputs_)) : self->none_.data();
+                    self->cb_.process(chunkIn, self->inputs_, chunkOut, out ? self->outputs_ : 0, int(n));
+                    done += n;
+                }
+            }
         }
-        if (self->cb_.process) self->cb_.process(in, self->inputs_, out, self->outputs_, int(frames));
         setBlockTime(0);
         return paContinue;
     }

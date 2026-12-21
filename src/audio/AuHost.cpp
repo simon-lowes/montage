@@ -153,8 +153,13 @@ public:
             const OSStatus rc = AudioUnitRender(unit_, &flags, &ts, 0, UInt32(n), abl);
             sampleTime_ += n;
             if (rc != noErr) continue;  // leave the audio untouched
+            const UInt32 wantBytes = UInt32(n) * sizeof(float);
             for (int c = 0; c < numChannels; ++c) {
-                const auto* src = static_cast<const float*>(abl->mBuffers[std::min(c, channels_ - 1)].mData);
+                const int idx = std::min(c, channels_ - 1);
+                if (idx < 0 || UInt32(idx) >= abl->mNumberBuffers) continue;
+                const AudioBuffer& buf = abl->mBuffers[idx];
+                const auto* src = static_cast<const float*>(buf.mData);
+                if (!src || buf.mDataByteSize < wantBytes) continue;
                 std::memcpy(channels[c] + offset, src, size_t(n) * sizeof(float));
             }
         }
@@ -271,17 +276,24 @@ private:
         return self->hand(self->keyIn_, self->keyChannels_, frames, io);
     }
     OSStatus hand(std::vector<float>& from, int channels, UInt32 frames, AudioBufferList* io) {
-        if (channels <= 0) return kAudioUnitErr_NoConnection;
-        const UInt32 n = std::min<UInt32>(frames, UInt32(pullFrames_));
+        if (!io || channels <= 0 || maxFrames_ <= 0) return kAudioUnitErr_NoConnection;
+        if (frames > UInt32(maxFrames_)) return kAudioUnitErr_TooManyFramesToProcess;
+        const UInt32 needBytes = frames * sizeof(float);
+        const UInt32 n = std::min<UInt32>(frames, UInt32(std::max(0, pullFrames_)));
         for (UInt32 b = 0; b < io->mNumberBuffers; ++b) {
-            float* src = &from[size_t(std::min<int>(int(b), channels - 1)) * size_t(maxFrames_)];
+            const size_t ch = size_t(std::min<int>(int(b), channels - 1));
+            const size_t off = ch * size_t(maxFrames_);
+            if (off + size_t(frames) > from.size()) return kAudioUnitErr_TooManyFramesToProcess;
+            float* src = &from[off];
             if (!io->mBuffers[b].mData) {
+                if (n < frames) std::memset(src + n, 0, size_t(frames - n) * sizeof(float));
                 io->mBuffers[b].mData = src;  // the unit asked for our buffer
             } else {
-                std::memcpy(io->mBuffers[b].mData, src, size_t(n) * sizeof(float));
+                if (io->mBuffers[b].mDataByteSize < needBytes) return kAudioUnitErr_TooManyFramesToProcess;
+                if (n > 0) std::memcpy(io->mBuffers[b].mData, src, size_t(n) * sizeof(float));
                 if (n < frames) std::memset(static_cast<float*>(io->mBuffers[b].mData) + n, 0, size_t(frames - n) * sizeof(float));
             }
-            io->mBuffers[b].mDataByteSize = frames * 4;
+            io->mBuffers[b].mDataByteSize = needBytes;
         }
         return noErr;
     }

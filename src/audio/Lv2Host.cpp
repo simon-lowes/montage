@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <deque>
 #include <mutex>
 #include <set>
 #include <unordered_map>
@@ -31,7 +32,8 @@ struct World {
     std::set<std::string> bundles;
     std::mutex uridM;
     std::unordered_map<std::string, LV2_URID> ids;
-    std::vector<std::string> uris{""};
+    // deque gives pointer/reference stability across emplace_back so unmapUri() c_str() pointers never dangle.
+    std::deque<std::string> uris{""};
     LV2_URID_Map map{this, &World::mapUri};
     LV2_URID_Unmap unmap{this, &World::unmapUri};
     LilvNode *audioPort, *controlPort, *cvPort, *atomPort, *inputPort, *outputPort, *optional, *integer, *toggled,
@@ -51,6 +53,7 @@ struct World {
         sideChain = lilv_new_uri(world, LV2_CORE_PREFIX "isSideChain");
     }
     static LV2_URID mapUri(LV2_URID_Map_Handle h, const char* uri) {
+        if (!h || !uri) return 0;
         auto* w = static_cast<World*>(h);
         std::lock_guard lock(w->uridM);
         auto [it, added] = w->ids.emplace(uri, LV2_URID(w->uris.size()));
@@ -58,6 +61,7 @@ struct World {
         return it->second;
     }
     static const char* unmapUri(LV2_URID_Unmap_Handle h, LV2_URID id) {
+        if (!h) return nullptr;
         auto* w = static_cast<World*>(h);
         std::lock_guard lock(w->uridM);
         return id > 0 && id < w->uris.size() ? w->uris[id].c_str() : nullptr;
@@ -103,6 +107,7 @@ public:
         lilv_plugin_get_port_ranges_float(plugin_, mins.data(), maxs.data(), defs.data());
         for (uint32_t i = 0; i < n; ++i) {
             const LilvPort* port = lilv_plugin_get_port_by_index(plugin_, i);
+            if (!port) continue;
             Port p;
             p.index = i;
             const bool in = lilv_port_is_a(plugin_, port, w.inputPort);
@@ -112,10 +117,12 @@ public:
             else if (lilv_port_is_a(plugin_, port, w.cvPort)) p.kind = Port::Cv;
             else p.kind = Port::Other;
             if (LilvNode* name = lilv_port_get_name(plugin_, port)) {
-                p.name = lilv_node_as_string(name);
+                if (const char* s = lilv_node_as_string(name)) p.name = s;
                 lilv_node_free(name);
             }
-            p.symbol = lilv_node_as_string(lilv_port_get_symbol(plugin_, port));
+            if (const LilvNode* sym = lilv_port_get_symbol(plugin_, port)) {
+                if (const char* s = lilv_node_as_string(sym)) p.symbol = s;
+            }
             p.min = std::isnan(mins[i]) ? 0.0f : mins[i];
             p.max = std::isnan(maxs[i]) ? 1.0f : maxs[i];
             p.def = std::isnan(defs[i]) ? p.min : defs[i];
