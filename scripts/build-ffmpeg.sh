@@ -62,7 +62,7 @@ esac
 SHARE="$PREFIX/share/montage-ffmpeg"
 CONFIGURE="./configure --prefix=$PREFIX ${FLAGS[*]}"
 BUILT="FFmpeg $VERSION: $CONFIGURE
-FFmpeg patches: 8538c65 (Vulkan-Headers 1.4.370 portability subset extension name)
+Patches: FFmpeg 8538c65 (Vulkan-Headers 1.4.370 portability subset extension name)
 OpenAPV $OAPV_TAG ($OAPV_COMMIT), linked statically
 VVenC $VVENC_TAG ($VVENC_COMMIT), linked statically"
 if [ "$(cat "$STAGE$SHARE/configure.txt" 2>/dev/null || true)" = "$BUILT" ]; then
