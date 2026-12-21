@@ -19068,9 +19068,11 @@ private slots:
             QVERIFY(QString::fromStdString(err).contains("corrupt"));
         }
 
-        // 3. Valid empty deflated entry (e.size == 0 and 0-byte deflate stream) still succeeds.
-        {
-            const QByteArray body = deflate(QByteArray(), 9);
+        // 3. Valid empty deflated entry (e.size == 0 and valid RFC 1951 empty deflate stream) and empty stored entry still succeed.
+        // Note: Qt's qCompress(QByteArray()) returns only a 4-byte 0-length header with no zlib stream, so construct
+        // the minimal RFC 1951 final fixed-Huffman end-of-block stream directly (0x03 0x00).
+        for (const int method : {8, 0}) {
+            const QByteArray body = method == 8 ? QByteArray("\x03\x00", 2) : QByteArray();
             const uint32_t crc = crc32("", 0);
             const std::string name = "empty.txt";
             QByteArray zip, cd;
@@ -19078,7 +19080,7 @@ private slots:
                 const bool c = b == &cd;
                 u32(*b, c ? 0x02014b50 : 0x04034b50);
                 if (c) u16(*b, 20);
-                u16(*b, 20), u16(*b, 0), u16(*b, 8), u16(*b, 0), u16(*b, 0);
+                u16(*b, 20), u16(*b, 0), u16(*b, method), u16(*b, 0), u16(*b, 0);
                 u32(*b, crc), u32(*b, uint32_t(body.size())), u32(*b, 0);
                 u16(*b, int(name.size())), u16(*b, 0);
                 if (c) u16(*b, 0), u16(*b, 0), u16(*b, 0), u32(*b, 0), u32(*b, 0);
