@@ -1268,6 +1268,31 @@ private slots:
                                           QByteArray::number(body.size()) + "\r\nConnection: close\r\n\r\n" + body);
         QVERIFY2(xPatch.startsWith("HTTP/1.1 403 Forbidden"), xPatch.constData());
         QVERIFY(!xPatch.contains("Access-Control-Allow-Origin"));
+        // AMWA nmos-testing sends Origin: null: preflight advertises NMOS methods/Content-Type while pinning
+        // Access-Control-Allow-Origin to the node's own origin (never '*' or 'null'), and JSON writes succeed
+        // while simple non-JSON POSTs from sandboxed iframes are still refused with 403.
+        const QByteArray selfOrigin = "http://127.0.0.1:" + QByteArray::number(node.port());
+        const QByteArray nullPreflight = sendRaw("OPTIONS /x-nmos/connection/v1.1/single/senders/" + id +
+                                                 "/staged HTTP/1.1\r\nHost: 127.0.0.1\r\nOrigin: null\r\n"
+                                                 "Access-Control-Request-Method: PATCH\r\n"
+                                                 "Access-Control-Request-Headers: Content-Type\r\nConnection: close\r\n\r\n");
+        QVERIFY2(nullPreflight.startsWith("HTTP/1.1 200 OK"), nullPreflight.constData());
+        QVERIFY2(nullPreflight.contains("Access-Control-Allow-Origin: " + selfOrigin + "\r\n"), nullPreflight.constData());
+        QVERIFY(!nullPreflight.contains("Access-Control-Allow-Origin: *"));
+        QVERIFY(!nullPreflight.contains("Access-Control-Allow-Origin: null"));
+        QVERIFY(nullPreflight.contains("Access-Control-Allow-Headers: Content-Type, Accept"));
+        QVERIFY(nullPreflight.contains("PATCH") && nullPreflight.contains("POST") && nullPreflight.contains("PUT"));
+        const QByteArray nullJsonPatch = sendRaw("PATCH /x-nmos/connection/v1.1/single/senders/" + id +
+                                                 "/staged HTTP/1.1\r\nHost: 127.0.0.1\r\nOrigin: null\r\n"
+                                                 "Content-Type: application/json\r\nContent-Length: " +
+                                                 QByteArray::number(body.size()) + "\r\nConnection: close\r\n\r\n" + body);
+        QVERIFY2(nullJsonPatch.startsWith("HTTP/1.1 200 OK"), nullJsonPatch.constData());
+        QVERIFY2(nullJsonPatch.contains("Access-Control-Allow-Origin: " + selfOrigin + "\r\n"), nullJsonPatch.constData());
+        const QByteArray nullTextPost = sendRaw("POST /x-nmos/connection/v1.1/bulk/senders HTTP/1.1\r\nHost: 127.0.0.1\r\n"
+                                                "Origin: null\r\nContent-Type: text/plain\r\nContent-Length: 2\r\n"
+                                                "Connection: close\r\n\r\n[]");
+        QVERIFY2(nullTextPost.startsWith("HTTP/1.1 403 Forbidden"), nullTextPost.constData());
+        QVERIFY(!nullTextPost.contains("Access-Control-Allow-Origin"));
         // Transfer-Encoding and duplicate Content-Length are rejected with 400 Bad Request.
         const QByteArray teResp = sendRaw("GET /x-nmos/ HTTP/1.1\r\nHost: 127.0.0.1\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n");
         QVERIFY2(teResp.startsWith("HTTP/1.1 400 Bad Request"), teResp.constData());

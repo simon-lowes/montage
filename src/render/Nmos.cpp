@@ -90,6 +90,11 @@ bool isAsciiDigits(const QByteArray& s) {
     return !s.isEmpty() && std::all_of(s.begin(), s.end(), [](unsigned char c) { return c >= '0' && c <= '9'; });
 }
 
+bool isJsonContentType(const QByteArray& raw) {
+    const QByteArray mediaType = raw.split(';').value(0).trimmed().toLower();
+    return mediaType == "application/json";
+}
+
 bool isSameNmosOrigin(const QByteArray& rawOrigin, const QString& serverAddr, quint16 serverPort) {
     if (rawOrigin.isEmpty() || rawOrigin.contains('\r') || rawOrigin.contains('\n') || rawOrigin.contains('\0') || rawOrigin.contains('@'))
         return false;
@@ -365,7 +370,7 @@ bool Node::start(const NodeOptions& o, QString* error) {
                     const QList<QByteArray> request = lines.value(0).trimmed().split(' ');
                     qsizetype length = 0;
                     bool close = request.value(2) == "HTTP/1.0", lengthOk = true, seenContentLength = false;
-                    QByteArray reqOrigin, reqCorsMethod;
+                    QByteArray reqOrigin, reqCorsMethod, reqContentType;
                     for (qsizetype i = 1; i < lines.size(); ++i) {
                         const int colon = lines[i].indexOf(':');
                         if (colon < 0) continue;
@@ -390,6 +395,8 @@ bool Node::start(const NodeOptions& o, QString* error) {
                             reqOrigin = value;
                         } else if (name == "access-control-request-method") {
                             reqCorsMethod = value;
+                        } else if (name == "content-type") {
+                            reqContentType = value;
                         }
                     }
                     if (!lengthOk) {  // (a length or framing that cannot be one: refused, and the connection closed)
@@ -405,11 +412,21 @@ bool Node::start(const NodeOptions& o, QString* error) {
                     if (auto c = clients->find(s); c != clients->end()) c->second.lastRequest = clock->elapsed();
                     close = close || *retire;
                     const QByteArray method = request.value(0);
+                    const QByteArray hostPart =
+                        (address_.contains(':') && !address_.startsWith('[')) ? ("[" + address_.toLatin1() + "]") : address_.toLatin1();
+                    const QByteArray selfOrigin =
+                        "http://" + hostPart + (server_->serverPort() == 80 ? QByteArray() : ":" + QByteArray::number(server_->serverPort()));
+                    const bool sameOrigin = isSameNmosOrigin(reqOrigin, address_, server_->serverPort());
+                    const bool nullOrigin = reqOrigin.toLower() == "null";
                     const bool mutating = method == "PUT" || method == "POST" || method == "PATCH" || method == "DELETE";
                     Response r;
                     if (request.size() < 3) {
                         r = errorResponse(400, QStringLiteral("Not an HTTP request"));
-                    } else if (mutating && !reqOrigin.isEmpty() && !isSameNmosOrigin(reqOrigin, address_, server_->serverPort())) {
+                    } else if (mutating && !reqOrigin.isEmpty() && !sameOrigin && !(nullOrigin && isJsonContentType(reqContentType))) {
+                        // Cross-origin writes from web origins are refused. Non-browser NMOS tools (including AMWA's
+                        // nmos-testing suite) send Origin: null with Content-Type: application/json; browsers must
+                        // preflight non-simple JSON/PUT/PATCH/DELETE requests first, and preflight never grants '*' or
+                        // 'null' for writes, while simple non-JSON POSTs from sandboxed iframes fail the JSON check.
                         r = errorResponse(403, QStringLiteral("Cross-origin write refused"));
                     } else {
                         r = handle(method, QUrl::fromPercentEncoding(request.value(1)), body);
@@ -418,13 +435,24 @@ bool Node::start(const NodeOptions& o, QString* error) {
                     if (!r.body.isEmpty() || r.code != 204) out += "Content-Type: " + r.contentType + "\r\n";
                     out += "Content-Length: " + QByteArray::number(r.body.size()) + "\r\n";
                     const QByteArray askMethod = reqCorsMethod.toUpper();
-                    const bool readOnlyCors = (method == "GET" || method == "HEAD") ||
-                                              (method == "OPTIONS" && (askMethod.isEmpty() || askMethod == "GET" || askMethod == "HEAD" || askMethod == "OPTIONS"));
-                    if (readOnlyCors) {
+                    const bool readOnlyPreflight = askMethod.isEmpty() || askMethod == "GET" || askMethod == "HEAD" || askMethod == "OPTIONS";
+                    const QByteArray allowOrigin = sameOrigin ? reqOrigin : selfOrigin;
+                    if (method == "GET" || method == "HEAD" || (method == "OPTIONS" && readOnlyPreflight && !sameOrigin && !nullOrigin)) {
                         out += "Access-Control-Allow-Origin: *\r\n"
                                "Access-Control-Allow-Methods: GET, HEAD, OPTIONS\r\n"
-                               "Access-Control-Allow-Headers: Accept\r\n"
+                               "Access-Control-Allow-Headers: Content-Type, Accept\r\n"
                                "Access-Control-Max-Age: 3600\r\n";
+                    } else if (method == "OPTIONS" && (sameOrigin || nullOrigin)) {
+                        // Advertise full NMOS methods/headers for same-origin and AMWA's Origin: null conformance
+                        // checks while pinning Allow-Origin to selfOrigin so browsers never allow sandboxed writes.
+                        out += "Access-Control-Allow-Origin: " + allowOrigin + "\r\n"
+                               "Vary: Origin\r\n"
+                               "Access-Control-Allow-Methods: GET, PUT, POST, PATCH, HEAD, OPTIONS, DELETE\r\n"
+                               "Access-Control-Allow-Headers: Content-Type, Accept\r\n"
+                               "Access-Control-Max-Age: 3600\r\n";
+                    } else if (mutating && r.code != 403 && (sameOrigin || nullOrigin)) {
+                        out += "Access-Control-Allow-Origin: " + allowOrigin + "\r\n"
+                               "Vary: Origin\r\n";
                     }
                     for (const auto& [name, value] : r.headers) out += name + ": " + value + "\r\n";
                     if (close) out += "Connection: close\r\n";
