@@ -131,7 +131,8 @@ bool cameraGone(const std::string& text) {
 void interrupt(QProcess& proc) {
     if (proc.state() == QProcess::NotRunning) return;
 #ifndef _WIN32
-    ::kill(pid_t(proc.processId()), SIGINT);  // (as Ctrl-C: gphoto2 lets the camera go)
+    const qint64 pid = proc.processId();
+    if (pid > 0) ::kill(static_cast<pid_t>(pid), SIGINT);  // (as Ctrl-C: gphoto2 lets the camera go)
 #else
     proc.terminate();
 #endif

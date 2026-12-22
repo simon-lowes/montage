@@ -19003,6 +19003,153 @@ private slots:
         QVERIFY(loadProject((dir.path() + "/moved/p.montage").toStdString(), back));
         QCOMPARE(QString::fromStdString(back.media[0].path), dir.path() + "/moved/media/a.mov");
     }
+
+    void zip64BoundsAndZeroSizeBomb() {
+        auto u16 = [](QByteArray& b, int v) { b.append(char(v & 0xFF)).append(char((v >> 8) & 0xFF)); };
+        auto u32 = [&](QByteArray& b, uint32_t v) { u16(b, int(v & 0xFFFF)), u16(b, int(v >> 16)); };
+        auto deflate = [](const QByteArray& data, int level) {
+            const QByteArray z = qCompress(data, level);
+            return z.mid(6, z.size() - 10);
+        };
+
+        // 1. Zip64 extra field claiming length 24 inside a 4-byte extra region must be rejected without over-read.
+        {
+            QByteArray zip;
+            const std::string name = "x";
+            // Local file header (30 + 1 bytes).
+            u32(zip, 0x04034b50);
+            u16(zip, 20), u16(zip, 0), u16(zip, 0), u16(zip, 0), u16(zip, 0);
+            u32(zip, 0), u32(zip, 0), u32(zip, 0);
+            u16(zip, int(name.size())), u16(zip, 0);
+            zip.append(name.c_str());
+            const uint32_t cdOffset = uint32_t(zip.size());
+            // Central directory header with size == 0xFFFFFFFF and truncated Zip64 extra field (extraLen=4, id=0x0001, len=24).
+            QByteArray cd;
+            u32(cd, 0x02014b50);
+            u16(cd, 20), u16(cd, 20), u16(cd, 0), u16(cd, 0), u16(cd, 0), u16(cd, 0);
+            u32(cd, 0), u32(cd, 0), u32(cd, 0xFFFFFFFFu);
+            u16(cd, int(name.size())), u16(cd, 4), u16(cd, 0), u16(cd, 0), u16(cd, 0);
+            u32(cd, 0), u32(cd, 0);
+            cd.append(name.c_str());
+            u16(cd, 0x0001), u16(cd, 24);
+            zip += cd;
+            u32(zip, 0x06054b50), u16(zip, 0), u16(zip, 0), u16(zip, 1), u16(zip, 1);
+            u32(zip, uint32_t(cd.size())), u32(zip, cdOffset), u16(zip, 0);
+            ZipReader r;
+            QVERIFY(!r.open(zip.toStdString()));
+        }
+
+        // 2. Deflated entry declaring e.size == 0 with non-empty compressed payload must fail inside inflate (zip-bomb guard).
+        {
+            const QByteArray payload(65536, 'A');
+            const QByteArray body = deflate(payload, 9);
+            const std::string name = "bomb.bin";
+            QByteArray zip, cd;
+            for (QByteArray* b : {&zip, &cd}) {
+                const bool c = b == &cd;
+                u32(*b, c ? 0x02014b50 : 0x04034b50);
+                if (c) u16(*b, 20);
+                u16(*b, 20), u16(*b, 0), u16(*b, 8), u16(*b, 0), u16(*b, 0);
+                u32(*b, 0), u32(*b, uint32_t(body.size())), u32(*b, 0);  // declared uncompressed size = 0
+                u16(*b, int(name.size())), u16(*b, 0);
+                if (c) u16(*b, 0), u16(*b, 0), u16(*b, 0), u32(*b, 0), u32(*b, 0);
+                b->append(name.c_str());
+            }
+            zip += body;
+            const uint32_t cdOffset = uint32_t(zip.size());
+            zip += cd;
+            u32(zip, 0x06054b50), u16(zip, 0), u16(zip, 0), u16(zip, 1), u16(zip, 1);
+            u32(zip, uint32_t(cd.size())), u32(zip, cdOffset), u16(zip, 0);
+            ZipReader r;
+            QVERIFY(r.open(zip.toStdString()));
+            std::string got, err;
+            QVERIFY(!r.read("bomb.bin", got, &err));
+            QVERIFY(got.empty());
+            QVERIFY(QString::fromStdString(err).contains("corrupt"));
+        }
+
+        // 3. Valid empty deflated entry (e.size == 0 and valid RFC 1951 empty deflate stream) and empty stored entry still succeed.
+        // Note: Qt's qCompress(QByteArray()) returns only a 4-byte 0-length header with no zlib stream, so construct
+        // the minimal RFC 1951 final fixed-Huffman end-of-block stream directly (0x03 0x00).
+        for (const int method : {8, 0}) {
+            const QByteArray body = method == 8 ? QByteArray("\x03\x00", 2) : QByteArray();
+            const uint32_t crc = crc32("", 0);
+            const std::string name = "empty.txt";
+            QByteArray zip, cd;
+            for (QByteArray* b : {&zip, &cd}) {
+                const bool c = b == &cd;
+                u32(*b, c ? 0x02014b50 : 0x04034b50);
+                if (c) u16(*b, 20);
+                u16(*b, 20), u16(*b, 0), u16(*b, method), u16(*b, 0), u16(*b, 0);
+                u32(*b, crc), u32(*b, uint32_t(body.size())), u32(*b, 0);
+                u16(*b, int(name.size())), u16(*b, 0);
+                if (c) u16(*b, 0), u16(*b, 0), u16(*b, 0), u32(*b, 0), u32(*b, 0);
+                b->append(name.c_str());
+            }
+            zip += body;
+            const uint32_t cdOffset = uint32_t(zip.size());
+            zip += cd;
+            u32(zip, 0x06054b50), u16(zip, 0), u16(zip, 0), u16(zip, 1), u16(zip, 1);
+            u32(zip, uint32_t(cd.size())), u32(zip, cdOffset), u16(zip, 0);
+            ZipReader r;
+            QVERIFY(r.open(zip.toStdString()));
+            std::string got, err;
+            QVERIFY2(r.read("empty.txt", got, &err), err.c_str());
+            QVERIFY(got.empty());
+        }
+    }
+
+    void fcpxmlDepthAndTrackCaps() {
+        // 1. Out-of-range positive lane (100000000) and INT_MIN negative lane (-2147483648) are safely clamped.
+        {
+            const std::string xml =
+                "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<fcpxml version=\"1.11\"><resources>"
+                "<format id=\"r1\" name=\"FFVideoFormat1080p25\" frameDuration=\"1/25s\" width=\"1920\" height=\"1080\"/>"
+                "<asset id=\"r2\" name=\"clip\" start=\"0s\" duration=\"10s\" hasVideo=\"1\" hasAudio=\"1\" format=\"r1\" "
+                "audioSources=\"1\" audioChannels=\"2\" audioRate=\"48000\"><media-rep kind=\"original-media\" src=\"file:///nonexistent/clip.mov\"/></asset>"
+                "</resources><library><event name=\"Tests\"><project name=\"Lanes\">"
+                "<sequence format=\"r1\" duration=\"10s\" tcStart=\"0s\" tcFormat=\"NDF\" audioLayout=\"stereo\" audioRate=\"48k\"><spine>"
+                "<asset-clip ref=\"r2\" offset=\"0s\" name=\"Base\" start=\"0s\" duration=\"10s\">"
+                "<asset-clip ref=\"r2\" lane=\"100000000\" offset=\"0s\" name=\"HugeV\" start=\"0s\" duration=\"5s\"/>"
+                "<audio ref=\"r2\" lane=\"-2147483648\" offset=\"0s\" name=\"MinA\" start=\"0s\" duration=\"5s\"/>"
+                "</asset-clip>"
+                "</spine></sequence></project></event></library></fcpxml>";
+            Project p = makeDefaultProject();
+            const ImportResult r = importXmlTimeline(p, xml);
+            QVERIFY2(r.ok, r.error.c_str());
+            const Sequence* s = p.findSequence(r.sequence);
+            QVERIFY(s);
+            QVERIFY(s->videoTracks.size() <= 256);
+            QVERIFY(s->audioTracks.size() <= 256);
+            QVERIFY(!r.warnings.empty());
+        }
+
+        // 2. Deeply nested connected clips hit the recursion cap cleanly instead of overflowing the stack.
+        {
+            std::string openTags, closeTags;
+            for (int i = 0; i < 200; ++i) {
+                openTags += "<clip lane=\"1\" offset=\"0s\" name=\"Nest\" start=\"0s\" duration=\"2s\">";
+                closeTags += "</clip>";
+            }
+            const std::string xml =
+                "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<fcpxml version=\"1.11\"><resources>"
+                "<format id=\"r1\" name=\"FFVideoFormat1080p25\" frameDuration=\"1/25s\" width=\"1920\" height=\"1080\"/>"
+                "<asset id=\"r2\" name=\"clip\" start=\"0s\" duration=\"10s\" hasVideo=\"1\" hasAudio=\"0\" format=\"r1\">"
+                "<media-rep kind=\"original-media\" src=\"file:///nonexistent/clip.mov\"/></asset>"
+                "</resources><library><event name=\"Tests\"><project name=\"Depth\">"
+                "<sequence format=\"r1\" duration=\"10s\" tcStart=\"0s\" tcFormat=\"NDF\" audioLayout=\"stereo\" audioRate=\"48k\"><spine>"
+                "<gap name=\"Gap\" offset=\"0s\" start=\"0s\" duration=\"10s\">" +
+                openTags + "<asset-clip ref=\"r2\" lane=\"1\" offset=\"0s\" name=\"Leaf\" start=\"0s\" duration=\"2s\"/>" + closeTags +
+                "</gap></spine></sequence></project></event></library></fcpxml>";
+            Project p = makeDefaultProject();
+            const ImportResult r = importXmlTimeline(p, xml);
+            QVERIFY2(r.ok, r.error.c_str());
+            bool sawDepthWarning = false;
+            for (const std::string& w : r.warnings)
+                if (w.find("maximum depth") != std::string::npos) sawDepthWarning = true;
+            QVERIFY(sawDepthWarning);
+        }
+    }
 };
 
 QTEST_GUILESS_MAIN(TestCore)

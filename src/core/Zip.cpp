@@ -5,6 +5,8 @@
 #include <cstring>
 #include <fstream>
 #include <iterator>
+#include <limits>
+#include <optional>
 #include <ostream>
 
 namespace montage {
@@ -97,7 +99,7 @@ struct Inflater {
         if (pos + 4 > size) return false;
         const unsigned len = in[pos] | (in[pos + 1] << 8), nlen = in[pos + 2] | (in[pos + 3] << 8);
         pos += 4;
-        if (len != (~nlen & 0xFFFF) || pos + len > size || out.size() + len > limit) return false;
+        if (len != (~nlen & 0xFFFF) || pos + len > size || out.size() > limit || len > limit - out.size()) return false;
         out.append(reinterpret_cast<const char*>(in + pos), len);
         pos += len;
         return true;
@@ -123,7 +125,7 @@ struct Inflater {
                 const int d = decode(distcode);
                 if (d < 0 || d >= 30) return false;
                 const size_t dist = dbase[d] + size_t(bits(dext[d]));
-                if (error || dist > out.size() || out.size() + len > limit) return false;
+                if (error || dist > out.size() || out.size() > limit || len > limit - out.size()) return false;
                 const size_t from = out.size() - dist;
                 for (size_t k = 0; k < len; ++k) out.push_back(out[from + k]);  // may overlap what it writes
             }
@@ -182,17 +184,18 @@ struct Inflater {
     }
 };
 
-uint16_t le16(const std::string& b, size_t at) { return uint16_t(uint8_t(b[at]) | (uint8_t(b[at + 1]) << 8)); }
-uint32_t le32(const std::string& b, size_t at) { return uint32_t(le16(b, at)) | (uint32_t(le16(b, at + 2)) << 16); }
-uint64_t le64(const std::string& b, size_t at) { return uint64_t(le32(b, at)) | (uint64_t(le32(b, at + 4)) << 32); }
+constexpr uint64_t kMaxZipEntrySize = uint64_t(1) << 30;  // 1 GiB max uncompressed entry
 
-}  // namespace
-
-bool inflateRaw(const uint8_t* data, size_t size, std::string& out, size_t expected, size_t limit) {
+bool inflateRawBounded(const uint8_t* data, size_t size, std::string& out, size_t expected, std::optional<size_t> limit) {
     // (deflate makes at most 258 bytes of every 2 bits: no more is reserved whatever a header says)
-    if (expected) out.reserve(out.size() + std::min(expected, size * 1032 + 64));
+    if (expected) {
+        const size_t maxByInput = size <= (std::numeric_limits<size_t>::max() - 64) / 1032 ? size * 1032 + 64 : std::numeric_limits<size_t>::max();
+        size_t want = std::min(expected, maxByInput);
+        if (limit) want = std::min(want, *limit);
+        if (want <= std::numeric_limits<size_t>::max() - out.size()) out.reserve(out.size() + want);
+    }
     Inflater f(data, size, out);
-    if (limit) f.limit = out.size() + limit;
+    if (limit) f.limit = *limit <= std::numeric_limits<size_t>::max() - out.size() ? out.size() + *limit : std::numeric_limits<size_t>::max();
     int last;
     do {
         last = f.bits(1);
@@ -205,6 +208,16 @@ bool inflateRaw(const uint8_t* data, size_t size, std::string& out, size_t expec
         if (!ok || f.error) return false;
     } while (!last);
     return true;
+}
+
+uint16_t le16(const std::string& b, size_t at) { return uint16_t(uint8_t(b[at]) | (uint8_t(b[at + 1]) << 8)); }
+uint32_t le32(const std::string& b, size_t at) { return uint32_t(le16(b, at)) | (uint32_t(le16(b, at + 2)) << 16); }
+uint64_t le64(const std::string& b, size_t at) { return uint64_t(le32(b, at)) | (uint64_t(le32(b, at + 4)) << 32); }
+
+}  // namespace
+
+bool inflateRaw(const uint8_t* data, size_t size, std::string& out, size_t expected, size_t limit) {
+    return inflateRawBounded(data, size, out, expected, limit ? std::optional<size_t>(limit) : std::nullopt);
 }
 
 bool ZipReader::openFile(const std::string& path) {
@@ -238,7 +251,7 @@ bool ZipReader::open(std::string bytes) {
     if (cdOffset > b.size()) return false;
     size_t p = size_t(cdOffset);
     for (uint64_t n = 0; n < count; ++n) {
-        if (p + 46 > b.size() || le32(b, p) != 0x02014b50) return false;
+        if (b.size() - p < 46 || le32(b, p) != 0x02014b50) return false;
         Entry e;
         e.method = le16(b, p + 10);
         e.crc = le32(b, p + 16);
@@ -246,18 +259,22 @@ bool ZipReader::open(std::string bytes) {
         e.size = le32(b, p + 24);
         const size_t nameLen = le16(b, p + 28), extraLen = le16(b, p + 30), commentLen = le16(b, p + 32);
         e.headerOffset = le32(b, p + 42);
-        if (p + 46 + nameLen + extraLen > b.size()) return false;
+        if (b.size() - p < 46 + nameLen + extraLen + commentLen) return false;
         e.name = b.substr(p + 46, nameLen);
         // Zip64 sizes and offset, in that order, for each field that is all ones.
-        for (size_t x = p + 46 + nameLen; x + 4 <= p + 46 + nameLen + extraLen;) {
+        const size_t extraStart = p + 46 + nameLen;
+        const size_t extraEnd = extraStart + extraLen;
+        for (size_t x = extraStart; x + 4 <= extraEnd;) {
             const uint16_t id = le16(b, x), len = le16(b, x + 2);
+            if (size_t(len) > extraEnd - (x + 4)) return false;
+            const size_t fieldEnd = x + 4 + size_t(len);
             if (id == 0x0001) {
                 size_t q = x + 4;
-                if (e.size == 0xFFFFFFFFu && q + 8 <= x + 4 + len) e.size = le64(b, q), q += 8;
-                if (e.compressedSize == 0xFFFFFFFFu && q + 8 <= x + 4 + len) e.compressedSize = le64(b, q), q += 8;
-                if (e.headerOffset == 0xFFFFFFFFu && q + 8 <= x + 4 + len) e.headerOffset = le64(b, q);
+                if (e.size == 0xFFFFFFFFu && q + 8 <= fieldEnd) e.size = le64(b, q), q += 8;
+                if (e.compressedSize == 0xFFFFFFFFu && q + 8 <= fieldEnd) e.compressedSize = le64(b, q), q += 8;
+                if (e.headerOffset == 0xFFFFFFFFu && q + 8 <= fieldEnd) e.headerOffset = le64(b, q);
             }
-            x += 4 + size_t(len);
+            x = fieldEnd;
         }
         entries_.push_back(std::move(e));
         p += 46 + nameLen + extraLen + commentLen;
@@ -283,6 +300,10 @@ bool ZipReader::read(const std::string& name, std::string& out, std::string* err
 bool ZipReader::read(const Entry& e, std::string& out, std::string* error) const {
     out.clear();
     const std::string& b = bytes_;
+    if (e.size > kMaxZipEntrySize) {
+        if (error) *error = e.name + ": entry too large";
+        return false;
+    }
     // (Zip64 offsets and sizes are 64-bit numbers from the file: compared by what is left, so none can wrap.)
     if (b.size() < 30 || e.headerOffset > b.size() - 30 || le32(b, size_t(e.headerOffset)) != 0x04034b50) {
         if (error) *error = e.name + ": bad local header";
@@ -300,8 +321,11 @@ bool ZipReader::read(const Entry& e, std::string& out, std::string* error) const
     if (e.method == 0) {
         out.assign(reinterpret_cast<const char*>(src), size_t(e.compressedSize));
     } else if (e.method == 8) {
-        if (!inflateRaw(src, size_t(e.compressedSize), out, size_t(e.size), size_t(e.size))) {
+        // Always enforce an explicit limit (even when e.size == 0) so crafted streams cannot inflate unboundedly.
+        const size_t entryLimit = size_t(e.size);
+        if (!inflateRawBounded(src, size_t(e.compressedSize), out, entryLimit, entryLimit)) {
             if (error) *error = e.name + ": corrupt compressed data";
+            out.clear();
             return false;
         }
     } else {
