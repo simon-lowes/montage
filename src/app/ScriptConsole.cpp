@@ -5,6 +5,7 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QElapsedTimer>
+#include <QEvent>
 #include <QEventLoop>
 #include <QFile>
 #include <QFileDialog>
@@ -16,12 +17,14 @@
 #include <QLabel>
 #include <QMessageBox>
 #include <QPlainTextEdit>
+#include <QPointer>
 #include <QPushButton>
 #include <QShortcut>
 #include <QSignalBlocker>
 #include <QSplitter>
 #include <QStandardPaths>
 #include <QVBoxLayout>
+#include <memory>
 
 #include "EditorState.h"
 #include "LiveLink.h"
@@ -227,15 +230,16 @@ bool ScriptConsole::setUpPanel(const QString& path) {
         print(tr("Cannot read %1").arg(QDir::toNativeSeparators(path)), true);
         return false;
     }
+    QPointer<ScriptConsole> self(this);
     runScriptAs(QString::fromUtf8(f.readAll()), QFileInfo(path).fileName(), {}, QFileInfo(path).absoluteFilePath(), std::nullopt, true);
-    return lastSetUpDescribed_;
+    return self && self->lastSetUpDescribed_;
 }
 
 void ScriptConsole::stop() {
     if (!running_) return;
     stopping_ = true;
     // A tool still running is not waited for (nor applied).
-    link_->cancelScript(group_);
+    if (link_) link_->cancelScript(group_);
     if (waiting_) waiting_->quit();
 }
 
@@ -260,6 +264,29 @@ bool ScriptConsole::runScriptAs(const QString& code, const QString& name, const 
     const uint64_t generation = state_->projectGeneration();  // the project it runs on
     print(tr("Running %1…").arg(name));
 
+    QPointer<ScriptConsole> self(this);
+    QPointer<EditorState> stateGuard(state_);
+    QPointer<LiveLink> linkGuard(link_);
+    auto activeLoop = std::make_shared<QPointer<QEventLoop>>();
+
+    // Cancel safely if the console is closed or destroyed while processEvents() or wait.exec() is running.
+    struct CloseGuard : QObject {
+        QPointer<ScriptConsole> target;
+        explicit CloseGuard(ScriptConsole* c) : target(c) {}
+        bool eventFilter(QObject* watched, QEvent* event) override {
+            if (watched == target && (event->type() == QEvent::Close || event->type() == QEvent::DeferredDelete)) {
+                if (target) target->stop();
+            }
+            return false;
+        }
+    } closeGuard(this);
+    installEventFilter(&closeGuard);
+
+    const QMetaObject::Connection onDestroyed = connect(this, &QObject::destroyed, [linkGuard, group, activeLoop] {
+        if (linkGuard) linkGuard->cancelScript(group);
+        if (*activeLoop) (*activeLoop)->quit();
+    });
+
     ScriptOptions o;
     // The tools, as the agent link offers them (on the open project unless a script names another file).
     QByteArray list;
@@ -271,20 +298,25 @@ bool ScriptConsole::runScriptAs(const QString& code, const QString& name, const 
     o.args = args;
     o.noStdin = true;
     QString lastLine;  // (a panel shows its run's last line)
-    o.print = [this, &lastLine](const QString& line) {
-        print(line);
+    o.print = [self, &lastLine](const QString& line) {
+        if (!self) return;
+        self->print(line);
         lastLine = line.section(QLatin1Char('\n'), -1);
     };
     // Its panel: described (the script ends there and the panel opens), or answered with what it holds.
     std::optional<PanelSpec> described;
-    o.panel = [&](const QJsonObject& d, QString* error) -> std::optional<QJsonObject> {
+    o.panel = [&, self](const QJsonObject& d, QString* error) -> std::optional<QJsonObject> {
+        if (!self) {
+            if (error) *error = QStringLiteral("the script console was closed");
+            return std::nullopt;
+        }
         std::optional<PanelSpec> spec = parsePanel(d, error);
         if (!spec) return std::nullopt;
         if (values) {
             // The script as it is now may describe another panel than the one pressed (edited since): what the panel
             // holds goes into the new one where a control of that id and kind is still there, new controls bring their
             // defaults, and the panel is rebuilt to match.
-            const std::optional<PanelSpec> open = panels_.current ? panels_.current(key) : std::nullopt;
+            const std::optional<PanelSpec> open = self->panels_.current ? self->panels_.current(key) : std::nullopt;
             if (open && samePanelLayout(*open, *spec)) return *values;
             PanelSpec next = *spec;
             for (auto it = values->begin(); it != values->end(); ++it)
@@ -294,61 +326,68 @@ bool ScriptConsole::runScriptAs(const QString& code, const QString& name, const 
             const PanelControl* button = next.find(pressed);
             if (!button || button->type != QLatin1String("button")) {
                 *error = tr("the panel has changed: it has no button \"%1\" now (pressed again, it is rebuilt)").arg(pressed);
-                if (panels_.described) panels_.described(key, name, code, next);
+                if (self->panels_.described) self->panels_.described(key, name, code, next);
                 return std::nullopt;
             }
-            if (panels_.described) panels_.described(key, name, code, next);
+            if (self->panels_.described) self->panels_.described(key, name, code, next);
             QJsonObject merged = panelValues(next);
             merged["pressed"] = pressed;
             return merged;
         }
-        if (!panels_.described) {
+        if (!self->panels_.described) {
             *error = tr("panels open in the main window");
             return std::nullopt;
         }
         described = std::move(spec);
         return std::nullopt;
     };
-    o.setPanel = [&](const QJsonObject& v, QString* error) {
-        if (!values || !panels_.set) {
+    o.setPanel = [&, self](const QJsonObject& v, QString* error) {
+        if (!self) {
+            if (error) *error = QStringLiteral("the script console was closed");
+            return false;
+        }
+        if (!values || !self->panels_.set) {
             *error = tr("call it after montage.panel, from a press of the panel's button");
             return false;
         }
-        return panels_.set(key, v, error);
+        return self->panels_.set(key, v, error);
     };
     QElapsedTimer started;
     started.start();
     // A panel opening by itself is given five seconds (a script that runs on without describing it is ended).
-    o.stopped = [this, setUp, &started] { return stopping_ || (setUp && started.elapsed() > 5000); };
+    o.stopped = [self, setUp, &started] { return !self || self->stopping_ || (setUp && started.elapsed() > 5000); };
     o.quiet = setUp;
     // A Python script's packages go into its own environment only when the user says so (never while a panel opens by
     // itself).
-    o.allowInstall = [this, setUp](const QString& script, const QStringList& packages) {
-        if (setUp) return false;
-        return QMessageBox::question(this, tr("Install Packages"),
+    o.allowInstall = [self, setUp](const QString& script, const QStringList& packages) {
+        if (!self || setUp) return false;
+        return QMessageBox::question(self.data(), tr("Install Packages"),
                                      tr("%1 needs these Python packages, installed into an environment of its own (the "
                                         "computer's Python and other scripts are left as they are):\n\n%2\n\nInstall them now?")
                                          .arg(script, packages.join(QLatin1Char('\n')))) == QMessageBox::Yes;
     };
     QElapsedTimer sinceEvents;
     sinceEvents.start();
-    o.tick = [&sinceEvents] {
-        if (sinceEvents.elapsed() < 30) return;
+    o.tick = [self, &sinceEvents] {
+        if (!self || sinceEvents.elapsed() < 30) return;
         QCoreApplication::processEvents();
         sinceEvents.restart();
     };
-    o.call = [this, label, group, generation, setUp](const QString& tool, const QJsonObject& a, QString* error) -> QJsonObject {
+    o.call = [self, stateGuard, linkGuard, activeLoop, label, group, generation, setUp](const QString& tool, const QJsonObject& a,
+                                                                                        QString* error) -> QJsonObject {
+        if (!self || self->stopping_) return {};
         // A panel being opened again: the script runs only as far as montage.panel, so nothing changes.
         if (setUp) {
             if (error) *error = tr("a panel opening again runs no tools: call montage.panel before any");
             return {};
         }
         // Another project opened since it started: its calls would edit that one, so none runs.
-        if (state_->projectGeneration() != generation) {
+        if (!stateGuard || stateGuard->projectGeneration() != generation) {
             if (error) *error = tr("the project the script was running on was closed");
             return {};
         }
-        const QJsonObject msg{{"jsonrpc", "2.0"}, {"id", ++calls_}, {"method", "tools/call"}, {"params", QJsonObject{{"name", tool}, {"arguments", a}}}};
+        if (!linkGuard) return {};
+        const QJsonObject msg{{"jsonrpc", "2.0"}, {"id", ++self->calls_}, {"method", "tools/call"}, {"params", QJsonObject{{"name", tool}, {"arguments", a}}}};
         // (Shared: Stop leaves the wait before the answer comes, and the answer may still come later.)
         struct Pending {
             QByteArray answer;
@@ -358,18 +397,20 @@ bool ScriptConsole::runScriptAs(const QString& code, const QString& name, const 
         auto pending = std::make_shared<Pending>();
         QEventLoop wait;
         pending->loop = &wait;
-        link_->handleScript(compact(msg), [pending](QByteArray r) {
+        linkGuard->handleScript(compact(msg), [pending](QByteArray r) {
             pending->answer = std::move(r);
             pending->answered = true;
             if (pending->loop) pending->loop->quit();
         }, label, group);
-        if (!pending->answered && !stopping_) {
-            waiting_ = &wait;
+        if (!pending->answered && self && !self->stopping_) {
+            self->waiting_ = &wait;
+            *activeLoop = &wait;
             wait.exec();
-            waiting_ = nullptr;
+            *activeLoop = nullptr;
+            if (self) self->waiting_ = nullptr;
         }
         pending->loop = nullptr;
-        if (!pending->answered) return {};  // stopped meanwhile (the host raises "Stopped")
+        if (!self || !pending->answered) return {};  // stopped or destroyed meanwhile (the host raises "Stopped")
         const QJsonObject reply = QJsonDocument::fromJson(pending->answer).object();
         if (reply.contains("error")) {
             if (error) *error = reply.value("error").toObject().value("message").toString();
@@ -379,12 +420,15 @@ bool ScriptConsole::runScriptAs(const QString& code, const QString& name, const 
     };
     QString err;
     const bool ok = runScript(code, name, o, &err);
-    state_->setUndoGroup({});
+    QObject::disconnect(onDestroyed);
+    if (self) self->removeEventFilter(&closeGuard);
+    if (stateGuard) stateGuard->setUndoGroup({});
+    if (!self) return false;
     group_.clear();
     if (ok && described) print(tr("Panel \"%1\" open.").arg(described->title));
     else if (ok) print(tr("Done."));
     else print(err, true);
-    if (ok && described) panels_.described(key, name, code, *described);
+    if (ok && described && panels_.described) panels_.described(key, name, code, *described);
     lastSetUpDescribed_ = !setUp || (ok && described);
     if (values && panels_.finished) panels_.finished(key, ok ? lastLine : err, !ok);
     running_ = stopping_ = false;

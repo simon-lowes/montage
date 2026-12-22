@@ -23,6 +23,9 @@
 #include <QSpinBox>
 #include <QStandardPaths>
 #include <QVBoxLayout>
+#include <condition_variable>
+#include <mutex>
+#include <unordered_map>
 
 #include "DisplayCalibration.h"
 #include "PatchGenerator.h"
@@ -32,6 +35,56 @@
 #include "render/Processing.h"
 
 namespace montage {
+
+namespace {
+
+// Synchronises the probe worker thread with the GUI thread showing a patch, waking immediately on cancellation so
+// ~MonitorCalibrationDialog() can cancel and join() cleanly without pumping processEvents() or risking re-entrancy.
+struct ProbeSync {
+    std::mutex m;
+    std::condition_variable cv;
+    bool shown = false;
+    bool cancelled = false;
+};
+
+std::mutex& probeSyncMapMutex() {
+    static std::mutex m;
+    return m;
+}
+
+std::unordered_map<const std::atomic<bool>*, std::shared_ptr<ProbeSync>>& probeSyncMap() {
+    static std::unordered_map<const std::atomic<bool>*, std::shared_ptr<ProbeSync>> map;
+    return map;
+}
+
+void cancelProbeSync(const std::shared_ptr<std::atomic<bool>>& cancel, bool erase) {
+    if (!cancel) return;
+    cancel->store(true);
+    std::shared_ptr<ProbeSync> sync;
+    {
+        std::lock_guard<std::mutex> lock(probeSyncMapMutex());
+        auto it = probeSyncMap().find(cancel.get());
+        if (it != probeSyncMap().end()) {
+            sync = it->second;
+            if (erase) probeSyncMap().erase(it);
+        }
+    }
+    if (sync) {
+        {
+            std::lock_guard<std::mutex> lock(sync->m);
+            sync->cancelled = true;
+        }
+        sync->cv.notify_all();
+    }
+}
+
+void eraseProbeSync(const std::shared_ptr<std::atomic<bool>>& cancel) {
+    if (!cancel) return;
+    std::lock_guard<std::mutex> lock(probeSyncMapMutex());
+    probeSyncMap().erase(cancel.get());
+}
+
+}  // namespace
 
 MonitorCalibrationDialog::MonitorCalibrationDialog(PatchGenerator* generator, ReferenceOutputController* output, QWidget* parent)
     : QDialog(parent), generator_(generator), output_(output) {
@@ -165,19 +218,18 @@ MonitorCalibrationDialog::MonitorCalibrationDialog(PatchGenerator* generator, Re
 }
 
 MonitorCalibrationDialog::~MonitorCalibrationDialog() {
-    if (probeCancel_) probeCancel_->store(true);
-    // (the measurement may be waiting on this thread to show a patch: those calls are let through until it ends)
-    while (probeThread_.joinable() && !probeDone_->load()) QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+    cancelProbeSync(probeCancel_, true);
     if (probeThread_.joinable()) probeThread_.join();
     if (probeWindow_) delete probeWindow_.data();
 }
 
 void MonitorCalibrationDialog::stopProbe() {
-    if (probeCancel_) probeCancel_->store(true);
+    cancelProbeSync(probeCancel_, false);
     probeStatus_->setText(tr("Stopping…"));
 }
 
 void MonitorCalibrationDialog::measureWithProbe() {
+    if (probeThread_.joinable()) return;
     const QString program = probeProgram_->text().trimmed();
     if (program.isEmpty()) {
         QMessageBox::warning(this, windowTitle(), tr("Choose the measuring program first."));
@@ -207,77 +259,104 @@ void MonitorCalibrationDialog::measureWithProbe() {
     connect(probeWindow_, &PatchWindow::closed, this, &MonitorCalibrationDialog::stopProbe, Qt::UniqueConnection);
     probeCancel_ = std::make_shared<std::atomic<bool>>(false);
     probeDone_ = std::make_shared<std::atomic<bool>>(false);
+    auto sync = std::make_shared<ProbeSync>();
+    {
+        std::lock_guard<std::mutex> lock(probeSyncMapMutex());
+        probeSyncMap()[probeCancel_.get()] = sync;
+    }
     probeMeasure_->setText(tr("Stop"));
     probeStatus_->setText(tr("Measuring…"));
     const QString target = DisplayCalibration::screenTarget(screen);
     const QString name = screen->name();
     auto cancel = probeCancel_;
     auto done = probeDone_;
+    MonitorCalibrationDialog* targetObj = this;
     QPointer<MonitorCalibrationDialog> self(this);
     probeThread_ = std::thread([=] {
         auto show = [&](const double rgb[3]) {
-            if (cancel->load()) return false;
+            {
+                std::lock_guard<std::mutex> lock(sync->m);
+                if (sync->cancelled || cancel->load()) return false;
+                sync->shown = false;
+            }
             const double r = rgb[0], g = rgb[1], b = rgb[2];
-            QMetaObject::invokeMethod(
-                self,
-                [=] {
-                    if (!self || !self->probeWindow_) return;
-                    CalibrationPatch p;
-                    p.bits = 16, p.bitsGiven = true;
-                    CalibrationPatch::Shape shape;
-                    const double rgb[3] = {r, g, b};
-                    for (int k = 0; k < 3; ++k) shape.rgb[k] = int(std::lround(rgb[k] * 65535));
-                    p.shapes.push_back(shape);
-                    self->probeWindow_->setPatch(p, nullptr);  // (around the screen's calibration: the display itself is measured)
-                    self->probeWindow_->repaint();
-                    emit self->probePatchShown(r, g, b);
+            const bool posted = QMetaObject::invokeMethod(
+                targetObj,
+                [self, sync, cancel, r, g, b] {
+                    if (self && self->probeWindow_ && !cancel->load()) {
+                        CalibrationPatch p;
+                        p.bits = 16, p.bitsGiven = true;
+                        CalibrationPatch::Shape shape;
+                        const double vals[3] = {r, g, b};
+                        for (int k = 0; k < 3; ++k) shape.rgb[k] = int(std::lround(vals[k] * 65535));
+                        p.shapes.push_back(shape);
+                        self->probeWindow_->setPatch(p, nullptr);  // (around the screen's calibration: the display itself is measured)
+                        self->probeWindow_->repaint();
+                        emit self->probePatchShown(r, g, b);
+                    }
+                    {
+                        std::lock_guard<std::mutex> lock(sync->m);
+                        sync->shown = true;
+                    }
+                    sync->cv.notify_all();
                 },
-                Qt::BlockingQueuedConnection);
-            return !cancel->load();
+                Qt::QueuedConnection);
+            if (!posted) return false;
+            std::unique_lock<std::mutex> lock(sync->m);
+            sync->cv.wait(lock, [&] { return sync->shown || sync->cancelled || cancel->load(); });
+            return !sync->cancelled && !cancel->load();
         };
         auto progress = [=](double f) {
-            QMetaObject::invokeMethod(self, [=] {
-                if (self && !cancel->load()) self->probeStatus_->setText(tr("Measuring: %1 %").arg(int(f * 100)));
-            });
+            if (cancel->load()) return;
+            QMetaObject::invokeMethod(
+                targetObj,
+                [self, cancel, f] {
+                    if (self && !cancel->load()) self->probeStatus_->setText(tr("Measuring: %1 %").arg(int(f * 100)));
+                },
+                Qt::QueuedConnection);
         };
         ProbeCalibration cal;
         std::string error;
         const bool ok = calibrateWithProbe(prog, show, cal, cancel.get(), &error, progress);
         done->store(true);
-        QMetaObject::invokeMethod(self, [=] {
-            if (!self) return;
-            if (self->probeThread_.joinable()) self->probeThread_.join();
-            if (self->probeWindow_) self->probeWindow_->hide();
-            self->probeMeasure_->setText(tr("Measure"));
-            bool saved = false;
-            if (ok && cal.lut) {
-                const QString dir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + QStringLiteral("/Calibration");
-                QDir().mkpath(dir);
-                QString safe = name;
-                for (QChar& c : safe)
-                    if (!c.isLetterOrNumber()) c = QLatin1Char('-');
-                const QString when = QDateTime::currentDateTime().toString(QStringLiteral("yyyy-MM-dd HH-mm-ss"));
-                const QString file = dir + QStringLiteral("/%1 probe %2.cube").arg(safe, when);
-                std::string why;
-                QString setWhy;
-                if (!writeCubeLut(*cal.lut, file.toStdString(), "Montage probe calibration", &why))
-                    self->probeStatus_->setText(tr("The LUT could not be saved: %1").arg(QString::fromStdString(why)));
-                else if (!DisplayCalibration::instance().setLutPath(target, file, &setWhy))
-                    self->probeStatus_->setText(setWhy);
-                else {
-                    saved = true;
-                    self->probeStatus_->setText(tr("Calibrated: ΔE2000 %1 on average (at most %2), uncalibrated %3 (at most %4). Saved as %5.")
-                                                    .arg(cal.meanAfter, 0, 'f', 2)
-                                                    .arg(cal.maxAfter, 0, 'f', 2)
-                                                    .arg(cal.meanBefore, 0, 'f', 2)
-                                                    .arg(cal.maxBefore, 0, 'f', 2)
-                                                    .arg(QDir::toNativeSeparators(file)));
+        QMetaObject::invokeMethod(
+            targetObj,
+            [self, cancel, ok, cal, error, target, name] {
+                eraseProbeSync(cancel);
+                if (!self) return;
+                if (self->probeThread_.joinable()) self->probeThread_.join();
+                if (self->probeWindow_) self->probeWindow_->hide();
+                self->probeMeasure_->setText(tr("Measure"));
+                bool saved = false;
+                if (ok && cal.lut) {
+                    const QString dir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + QStringLiteral("/Calibration");
+                    QDir().mkpath(dir);
+                    QString safe = name;
+                    for (QChar& c : safe)
+                        if (!c.isLetterOrNumber()) c = QLatin1Char('-');
+                    const QString when = QDateTime::currentDateTime().toString(QStringLiteral("yyyy-MM-dd HH-mm-ss"));
+                    const QString file = dir + QStringLiteral("/%1 probe %2.cube").arg(safe, when);
+                    std::string why;
+                    QString setWhy;
+                    if (!writeCubeLut(*cal.lut, file.toStdString(), "Montage probe calibration", &why))
+                        self->probeStatus_->setText(tr("The LUT could not be saved: %1").arg(QString::fromStdString(why)));
+                    else if (!DisplayCalibration::instance().setLutPath(target, file, &setWhy))
+                        self->probeStatus_->setText(setWhy);
+                    else {
+                        saved = true;
+                        self->probeStatus_->setText(tr("Calibrated: ΔE2000 %1 on average (at most %2), uncalibrated %3 (at most %4). Saved as %5.")
+                                                        .arg(cal.meanAfter, 0, 'f', 2)
+                                                        .arg(cal.maxAfter, 0, 'f', 2)
+                                                        .arg(cal.meanBefore, 0, 'f', 2)
+                                                        .arg(cal.maxBefore, 0, 'f', 2)
+                                                        .arg(QDir::toNativeSeparators(file)));
+                    }
+                } else {
+                    self->probeStatus_->setText(cancel->load() ? tr("Stopped") : QString::fromStdString(error));
                 }
-            } else {
-                self->probeStatus_->setText(cancel->load() ? tr("Stopped") : QString::fromStdString(error));
-            }
-            emit self->probeFinished(saved);
-        });
+                emit self->probeFinished(saved);
+            },
+            Qt::QueuedConnection);
     });
 }
 

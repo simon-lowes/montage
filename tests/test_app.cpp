@@ -11787,6 +11787,32 @@ private slots:
         qunsetenv("MONTAGE_TEST_PROBE_MODE");
     }
 
+    void monitorCalibrationDialogDestroysCleanlyDuringProbe() {
+        // Destroying MonitorCalibrationDialog while a probe measurement is in flight must wake the worker immediately
+        // via its condition variable and join cleanly without pumping processEvents() in ~MonitorCalibrationDialog().
+        QTemporaryDir dir;
+        const QString patchFile = dir.filePath(QStringLiteral("patch.txt"));
+        qputenv("MONTAGE_TEST_PATCH", patchFile.toLocal8Bit());
+        qputenv("MONTAGE_TEST_PROBE_MODE", "");
+        win_->findChild<QAction*>("monitorCalibrationAction")->trigger();
+        auto* dlg = win_->findChild<MonitorCalibrationDialog*>("monitorCalibration");
+        QVERIFY(dlg);
+        dlg->findChild<QComboBox*>("patchTarget")->setCurrentIndex(0);
+        dlg->findChild<QLineEdit*>("probeProgram")->setText(QString::fromUtf8(MONTAGE_TEST_PROBE));
+        dlg->findChild<QLineEdit*>("probeArguments")->setText(QStringLiteral("-y l"));
+        dlg->findChild<QDoubleSpinBox*>("probeSettle")->setValue(0.5);
+        auto* measure = dlg->findChild<QPushButton*>("probeMeasure");
+        QPointer<MonitorCalibrationDialog> guard(dlg);
+        measure->click();
+        QVERIFY(dlg->measuring());
+        // Destroy directly while the probe worker thread is active and waiting on patch display / probe I/O.
+        delete dlg;
+        QVERIFY(!guard);
+        QCoreApplication::processEvents();
+        qunsetenv("MONTAGE_TEST_PATCH");
+        qunsetenv("MONTAGE_TEST_PROBE_MODE");
+    }
+
     void monitorCalibration() {
         loadDemo();
         MonitorPanel* program = nullptr;

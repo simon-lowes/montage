@@ -12,7 +12,11 @@
 #else
 #include <dirent.h>
 #include <fcntl.h>
+#ifdef __APPLE__
 #include <sys/select.h>
+#else
+#include <poll.h>
+#endif
 #include <sys/stat.h>
 #include <termios.h>
 #include <unistd.h>
@@ -20,6 +24,7 @@
 #include <cerrno>
 #include <chrono>
 #include <cstdlib>
+#include <vector>
 #endif
 
 namespace montage {
@@ -29,19 +34,63 @@ SerialPort::~SerialPort() { close(); }
 #ifndef _WIN32
 namespace {
 
-// Which of `fds` are ready to read (or write) within `ms`. select(), not poll(): macOS's poll() refuses terminals.
+// Which of `fds` are ready to read (or write) within `ms`.
+// Uses poll() on POSIX so file descriptors >= FD_SETSIZE never overflow fd_set; macOS keeps select() for terminals
+// with strict bounds validation because macOS poll() rejects some tty devices.
 int waitFds(const int* fds, bool* ready, int n, bool forWrite, int ms) {
+    if (n <= 0) return 0;
+    for (int i = 0; i < n; ++i) ready[i] = false;
+#ifdef __APPLE__
+    for (int i = 0; i < n; ++i) {
+        if (fds[i] < 0 || fds[i] >= FD_SETSIZE) {
+            errno = EINVAL;
+            return -1;
+        }
+    }
     int r;
     fd_set set;
+    const int waitMs = std::max(ms, 0);
     do {
         FD_ZERO(&set);
         int top = -1;
-        for (int i = 0; i < n; ++i) FD_SET(fds[i], &set), top = std::max(top, fds[i]);
-        timeval tv{ms / 1000, (ms % 1000) * 1000};
+        for (int i = 0; i < n; ++i) {
+            FD_SET(fds[i], &set);
+            top = std::max(top, fds[i]);
+        }
+        timeval tv{waitMs / 1000, (waitMs % 1000) * 1000};
         r = select(top + 1, forWrite ? nullptr : &set, forWrite ? &set : nullptr, nullptr, &tv);
     } while (r < 0 && errno == EINTR);
     for (int i = 0; i < n; ++i) ready[i] = r > 0 && FD_ISSET(fds[i], &set);
     return r;
+#else
+    for (int i = 0; i < n; ++i) {
+        if (fds[i] < 0) {
+            errno = EBADF;
+            return -1;
+        }
+    }
+    pollfd stackPfds[8];
+    std::vector<pollfd> heapPfds;
+    pollfd* pfds = stackPfds;
+    if (n > 8) {
+        heapPfds.resize(size_t(n));
+        pfds = heapPfds.data();
+    }
+    const short ev = forWrite ? POLLOUT : POLLIN;
+    for (int i = 0; i < n; ++i) {
+        pfds[i].fd = fds[i];
+        pfds[i].events = ev;
+        pfds[i].revents = 0;
+    }
+    int r;
+    const int waitMs = std::max(ms, 0);
+    do r = ::poll(pfds, nfds_t(n), waitMs);
+    while (r < 0 && errno == EINTR);
+    if (r > 0) {
+        for (int i = 0; i < n; ++i) ready[i] = (pfds[i].revents & (ev | POLLHUP | POLLERR | POLLNVAL)) != 0;
+    }
+    return r;
+#endif
 }
 
 }  // namespace
