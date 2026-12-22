@@ -8114,14 +8114,23 @@ private slots:
         const QString tmp = dir_.filePath(QStringLiteral("crash-helper-tmp"));
         QDir().mkpath(tmp);
         for (const char* name : {"TMPDIR", "TEMP", "TMP"}) env.insert(name, tmp);  // (a crashed helper's are left here)
+        const QString log = dir_.filePath(QStringLiteral("crash-helper-%1.txt").arg(mode));
+        QFile::remove(log);
         p.setProcessEnvironment(env);
         p.setProcessChannelMode(QProcess::MergedChannels);
-        p.start(QCoreApplication::applicationFilePath(), {"crashHelper"});
+        // (Qt Test's console output does not reach a pipe on Windows: write its log to a file.)
+        p.start(QCoreApplication::applicationFilePath(), {"-o", log + ",txt", "crashHelper"});
         if (!p.waitForFinished(300000)) {
             p.kill();
             p.waitForFinished();
         }
-        if (output) *output = QString::fromLocal8Bit(p.readAll());
+        if (output) {
+            const QString raw = QString::fromLocal8Bit(p.readAll());
+            QString logged;
+            QFile f(log);
+            if (f.open(QIODevice::ReadOnly)) logged = QString::fromUtf8(f.readAll());
+            *output = logged.isEmpty() ? raw : (raw.isEmpty() ? logged : logged + "\n" + raw);
+        }
         return p.exitStatus() == QProcess::CrashExit;
     }
 
@@ -10496,6 +10505,7 @@ private slots:
             return true;
         }));
         // An auto-save from before the history kept an index: listed by the time in its name.
+        QVERIFY(QDir().mkpath(rm->snapshotDir("history")));
         QVERIFY(QFile::copy(firstFile, rm->snapshotDir("history") + "/history 2020-01-02 10-00-00.montage"));
 
         ProjectHistoryDialog dlg(state(), rm, win_.get());
