@@ -2,6 +2,7 @@
 
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QString>
 #include <algorithm>
 #include <cmath>
@@ -32,6 +33,7 @@ const ModelPack& rifeModel() {
         ModelPack p;
         p.id = "rife";
         p.title = "RIFE model";
+        p.licence = "MIT";
         p.directoryEnv = "MONTAGE_RIFE_MODEL";
         p.urlEnv = "MONTAGE_RIFE_MODEL_URL";
         // The authors' release, from Zhewei Huang's own Hugging Face account.
@@ -51,15 +53,21 @@ namespace {
 // and the graph beside them. Done once; a stamp marks it complete.
 bool unpack(std::string& graphPath, std::string* error) {
     const ModelPack& pack = rifeModel();
+    if (!modelPackChecked(pack, error)) return false;
     const QString dir = QString::fromStdString(pack.directory());
     graphPath = (dir + "/rife-4.26.onnx").toStdString();
-    const QString stamp = dir + "/data/unpacked-" + QString::fromStdString(pack.files[0].sha256.substr(0, 12));
+    const QString dataDir = dir + "/data";
+    const QString stamp = dataDir + "/unpacked-" + QString::fromStdString(pack.files[0].sha256.substr(0, 12));
     if (QFile::exists(stamp)) {
         // The graph is compiled in, so a new Montage may bring a new one: the copy on disk is rewritten when it differs.
         QFile graph(QString::fromStdString(graphPath));
         if (graph.open(QIODevice::ReadOnly) && graph.readAll() == QByteArray::fromRawData(reinterpret_cast<const char*>(kRifeGraph), qsizetype(kRifeGraphSize)))
             return true;
         graph.close();
+        if (QFileInfo(QString::fromStdString(graphPath)).isSymLink()) {
+            if (error) *error = "Cannot unpack the RIFE model";
+            return false;
+        }
         if (graph.open(QIODevice::WriteOnly | QIODevice::Truncate) &&
             graph.write(reinterpret_cast<const char*>(kRifeGraph), qint64(kRifeGraphSize)) == qint64(kRifeGraphSize))
             return true;
@@ -77,29 +85,38 @@ bool unpack(std::string& graphPath, std::string* error) {
         if (error) *error = "The RIFE weights are damaged";
         return false;
     }
-    QDir().mkpath(dir + "/data");
+    if (!QDir().mkpath(dataDir)) {
+        if (error) *error = "Cannot unpack the RIFE model";
+        return false;
+    }
     int written = 0;
     for (const ZipReader::Entry& e : inner.entries()) {
         const size_t at = e.name.find("/data/");
         if (at == std::string::npos) continue;
+        std::string targetPath;
+        if (!resolveModelUnpackPath(dataDir.toStdString(), e.name.substr(at + 6), targetPath, error)) return false;
         std::string bytes;
         if (!inner.read(e, bytes, error)) return false;
-        QFile f(dir + "/data/" + QString::fromStdString(e.name.substr(at + 6)));
-        if (!f.open(QIODevice::WriteOnly) || f.write(bytes.data(), qint64(bytes.size())) != qint64(bytes.size())) {
-            if (error) *error = "Cannot write " + f.fileName().toStdString();
+        QFile f(QString::fromStdString(targetPath));
+        if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate) || f.write(bytes.data(), qint64(bytes.size())) != qint64(bytes.size())) {
+            if (error) *error = "Cannot write " + targetPath;
             return false;
         }
         ++written;
     }
+    if (QFileInfo(QString::fromStdString(graphPath)).isSymLink() || QFileInfo(stamp).isSymLink()) {
+        if (error) *error = "Cannot unpack the RIFE model";
+        return false;
+    }
     QFile graph(QString::fromStdString(graphPath));
-    if (written == 0 || !graph.open(QIODevice::WriteOnly) ||
+    if (written == 0 || !graph.open(QIODevice::WriteOnly | QIODevice::Truncate) ||
         graph.write(reinterpret_cast<const char*>(kRifeGraph), qint64(kRifeGraphSize)) != qint64(kRifeGraphSize)) {
         if (error) *error = "Cannot unpack the RIFE model";
         return false;
     }
     graph.close();
     QFile s(stamp);
-    s.open(QIODevice::WriteOnly);
+    s.open(QIODevice::WriteOnly | QIODevice::Truncate);
     return true;
 }
 
@@ -130,10 +147,7 @@ std::shared_ptr<Model> loadModel(std::string* error) {
     std::lock_guard lock(m);
     if (*cached) return *cached;
     if (!ortUsable(error)) return nullptr;
-    if (!rifeModel().installed()) {
-        if (error) *error = "The RIFE model is not downloaded";
-        return nullptr;
-    }
+    if (!modelPackChecked(rifeModel(), error)) return nullptr;
     std::string graph;
     if (!unpack(graph, error)) return nullptr;
     try {

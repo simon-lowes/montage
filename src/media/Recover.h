@@ -59,4 +59,9 @@ bool repairRecording(const QString& damaged, const QString& reference, const QSt
 // XML's StartTimecode), in seconds at `fps`; -1 when there is none.
 double sidecarTimecode(const QString& path, double fps);
 
+// Maximum coded picture byte length accepted for packet allocation during recovery (strictly below INT_MAX - padding).
+inline constexpr int64_t kMaxRecoverPictureBytes = 256LL << 20;
+// Whether a coded picture slice `[offset, offset + size)` is non-empty, bounded, and strictly inside `fileSize`.
+bool validRecoverPictureSlice(int64_t offset, int64_t size, int64_t fileSize);
+
 }  // namespace montage

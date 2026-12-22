@@ -132,4 +132,53 @@ bool modelFileVerified(const std::string& path, const ModelFile& f) {
     return h.result().toHex().toStdString() == f.sha256;
 }
 
+bool isSafeModelEntryName(const std::string& name) {
+    if (name.empty() || name == "." || name == "..") return false;
+    if (name.find("..") != std::string::npos) return false;
+    for (unsigned char c : name) {
+        if (c == '\0' || c == '/' || c == '\\' || c == ':' || c < 0x20 || c == 0x7f) return false;
+    }
+    return true;
+}
+
+bool resolveModelUnpackPath(const std::string& dataDir, const std::string& relativeName, std::string& outPath,
+                            std::string* error) {
+    if (!isSafeModelEntryName(relativeName)) {
+        if (error) *error = "Unsafe path in model archive";
+        return false;
+    }
+    const QString basePath = QString::fromStdString(dataDir);
+    const QFileInfo baseInfo(basePath);
+    if (!baseInfo.exists() || !baseInfo.isDir() || baseInfo.isSymLink()) {
+        if (error) *error = "Invalid model unpack directory";
+        return false;
+    }
+    const QString canonBase = baseInfo.canonicalFilePath();
+    if (canonBase.isEmpty()) {
+        if (error) *error = "Invalid model unpack directory";
+        return false;
+    }
+    const QString prefix = canonBase.endsWith(QLatin1Char('/')) ? canonBase : canonBase + QLatin1Char('/');
+    const QString candidate = QDir::cleanPath(prefix + QString::fromStdString(relativeName));
+    if (!candidate.startsWith(prefix) || candidate.size() <= prefix.size() ||
+        candidate.indexOf(QLatin1Char('/'), prefix.size()) != -1) {
+        if (error) *error = "Unsafe path in model archive";
+        return false;
+    }
+    const QFileInfo targetInfo(candidate);
+    if (targetInfo.isSymLink() || targetInfo.isDir()) {
+        if (error) *error = "Unsafe path in model archive";
+        return false;
+    }
+    if (targetInfo.exists()) {
+        const QString canonTarget = targetInfo.canonicalFilePath();
+        if (canonTarget != candidate) {
+            if (error) *error = "Unsafe path in model archive";
+            return false;
+        }
+    }
+    outPath = candidate.toStdString();
+    return true;
+}
+
 }  // namespace montage

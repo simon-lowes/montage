@@ -50,5 +50,12 @@ bool modelLicenceUsable(const std::string& spdx);
 // Before a pack's weights are used: its licence is one modelLicenceUsable takes and each file matches its SHA-256
 // (a file is hashed again only when its size or time changes). False with the reason otherwise.
 bool modelPackChecked(const ModelPack& pack, std::string* error = nullptr);
+// Whether a single relative weight name unpacked from a model archive (after "/data/") is a safe flat filename:
+// non-empty, no path separators, drive specifiers, NUL/control bytes, or ".." traversal components.
+bool isSafeModelEntryName(const std::string& name);
+// Validates `relativeName` and resolves its canonical destination strictly inside `dataDir` (rejecting symlinks
+// and any path escaping `dataDir`).
+bool resolveModelUnpackPath(const std::string& dataDir, const std::string& relativeName, std::string& outPath,
+                            std::string* error = nullptr);
 
 }  // namespace montage
