@@ -8236,6 +8236,7 @@ private slots:
         QFile f(reports.front().absoluteFilePath());
         QVERIFY(f.open(QIODevice::ReadOnly));
         const QString report = QString::fromUtf8(f.readAll());
+        f.close();
         QVERIFY2(report.startsWith("Montage crash report\n"), qPrintable(report));
 #ifdef MONTAGE_VERSION
         QVERIFY2(report.contains(QStringLiteral("Version: " MONTAGE_VERSION "\n")), qPrintable(report));
@@ -8268,6 +8269,7 @@ private slots:
         QFile streak(recovery + "/crashes/in-a-row");
         QVERIFY(streak.open(QIODevice::ReadOnly));
         QCOMPARE(streak.readAll().trimmed(), QByteArray("1"));
+        streak.close();  // (Windows refuses to remove a file while another process holds it open)
         // The next start offers it: shown and copied as it is (the helper checks), and then not again.
         QVERIFY2(!crashHelperRun("offer", recovery, settings, &out), qPrintable(out));
         QVERIFY2(out.contains("PASS   : TestApp::crashHelper()") && !out.contains("FAIL!"), qPrintable(out));
@@ -8297,6 +8299,7 @@ private slots:
         QFile streak(recovery + "/crashes/in-a-row");
         QVERIFY(streak.open(QIODevice::ReadOnly));
         QCOMPARE(streak.readAll().trimmed(), QByteArray("2"));
+        streak.close();  // (the helper removes in-a-row on a normal close: Windows refuses while still open here)
         for (const char* mode : {"safe", "normal"}) {
             QVERIFY2(!crashHelperRun(mode, recovery, settings, &out), qPrintable(out));
             QVERIFY2(out.contains("PASS   : TestApp::crashHelper()") && !out.contains("FAIL!"), qPrintable(QString(mode) + ": " + out));
