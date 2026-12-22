@@ -62,6 +62,7 @@ esac
 SHARE="$PREFIX/share/montage-ffmpeg"
 CONFIGURE="./configure --prefix=$PREFIX ${FLAGS[*]}"
 BUILT="FFmpeg $VERSION: $CONFIGURE
+Patches: FFmpeg 8538c65 (Vulkan-Headers 1.4.370 portability subset extension name)
 OpenAPV $OAPV_TAG ($OAPV_COMMIT), linked statically
 VVenC $VVENC_TAG ($VVENC_COMMIT), linked statically"
 if [ "$(cat "$STAGE$SHARE/configure.txt" 2>/dev/null || true)" = "$BUILT" ]; then
@@ -76,6 +77,14 @@ curl -fsSL --retry 3 --max-time 600 -o "$tmp/$tarball" "https://ffmpeg.org/relea
 if command -v sha256sum > /dev/null; then got=$(sha256sum "$tmp/$tarball" | cut -d' ' -f1); else got=$(shasum -a 256 "$tmp/$tarball" | cut -d' ' -f1); fi
 [ "$got" = "$SHA256" ] || { echo "$tarball: checksum $got, expected $SHA256" >&2; exit 1; }
 tar -xJf "$tmp/$tarball" -C "$tmp"
+
+# Upstream FFmpeg commit 8538c65: Vulkan-Headers 1.4.370 dropped VK_KHR_PORTABILITY_SUBSET_EXTENSION_NAME,
+# which libavutil/hwcontext_vulkan.c still references in FFmpeg 9.1.
+hwvk="$tmp/ffmpeg-$VERSION/libavutil/hwcontext_vulkan.c"
+if [ -f "$hwvk" ] && grep -q 'VK_KHR_PORTABILITY_SUBSET_EXTENSION_NAME' "$hwvk"; then
+  sed 's/VK_KHR_PORTABILITY_SUBSET_EXTENSION_NAME/"VK_KHR_portability_subset"/g' "$hwvk" > "$hwvk.tmp"
+  mv "$hwvk.tmp" "$hwvk"
+fi
 
 jobs=$(getconf _NPROCESSORS_ONLN 2> /dev/null || echo 4)
 # OpenAPV: a static, position-independent library (inside the shared libavcodec), and its apps.
