@@ -2,12 +2,17 @@
 // layouts other makers' senders use, ADM-OSC, a WHEP server's program played into Capture, and MXL flows.
 #include <QtTest>
 #include <QCryptographicHash>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
 #include <QHostAddress>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QSslCertificate>
 #include <QTcpServer>
+#include <QTcpSocket>
+#include <QTemporaryDir>
 #include <QUuid>
 #include <QNetworkInterface>
 #include <QUdpSocket>
@@ -32,7 +37,11 @@
 #include <sys/socket.h>
 #include <unistd.h>
 #endif
+#ifndef _WIN32
+#include <unistd.h>
+#endif
 
+#include "automation/McpServer.h"
 #include "control/AdmOsc.h"
 #include "core/Model.h"
 #include "media/Capture.h"
@@ -41,7 +50,12 @@
 #include "media/JpegXs.h"
 #include "media/WhipEndpoint.h"
 #include "render/Adm.h"
+#include "render/FarmServer.h"
+#include "render/FarmService.h"
+#include "render/FarmWire.h"
+#include "render/LivePackage.h"
 #include "render/Mxl.h"
+#include "render/Nmos.h"
 #include "render/ReferenceOutput.h"
 #include "render/RemoteReview.h"
 #include "render/St2110.h"
@@ -1138,6 +1152,277 @@ private slots:
         MediaItem item;
         QVERIFY2(probeMedia(cs.path, item, &why), why.c_str());
         QVERIFY(item.hasVideo);
+    }
+
+    // H-3: LiveOrigin rejects non-media extensions and symlink escapes outside its canonical root,
+    // and MCP streaming.live serve refuses non-empty folders or unconfigured 0.0.0.0 binds.
+    void liveOriginSecurityHardening() {
+        QTemporaryDir root, outside;
+        QVERIFY(root.isValid() && outside.isValid());
+        auto writeFile = [](const QString& p, const QByteArray& data) {
+            QFile f(p);
+            return f.open(QIODevice::WriteOnly) && f.write(data) == data.size();
+        };
+        QVERIFY(writeFile(root.filePath("index.m3u8"), "#EXTM3U\n#EXT-X-VERSION:7\n"));
+        QVERIFY(writeFile(root.filePath("secret.txt"), "top-secret"));
+        QVERIFY(writeFile(root.filePath("config.json"), "{\"key\":\"secret\"}"));
+        QVERIFY(writeFile(outside.filePath("escape.m3u8"), "#EXTM3U\noutside\n"));
+#ifndef _WIN32
+        QCOMPARE(::symlink(QFile::encodeName(outside.filePath("escape.m3u8")).constData(),
+                           QFile::encodeName(root.filePath("link.m3u8")).constData()), 0);
+        QCOMPARE(::symlink(QFile::encodeName(outside.path()).constData(),
+                           QFile::encodeName(root.filePath("sub")).constData()), 0);
+#endif
+        LiveOrigin origin;
+        std::string err;
+        QVERIFY2(origin.start(root.path().toStdString(), 0, nullptr, &err, "127.0.0.1", 0.5), err.c_str());
+        auto statusOf = [&](const QByteArray& reqPath) {
+            QTcpSocket s;
+            s.connectToHost(QHostAddress::LocalHost, quint16(origin.port()));
+            if (!s.waitForConnected(5000)) return 0;
+            s.write("GET " + reqPath + " HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n");
+            s.flush();
+            QByteArray in;
+            QElapsedTimer t;
+            t.start();
+            while (!in.contains("\r\n") && t.elapsed() < 5000 && (s.waitForReadyRead(200) || s.bytesAvailable() > 0)) in += s.readAll();
+            return in.left(in.indexOf("\r\n")).split(' ').value(1).toInt();
+        };
+        QCOMPARE(statusOf("/index.m3u8"), 200);
+        QCOMPARE(statusOf("/secret.txt"), 404);
+        QCOMPARE(statusOf("/config.json"), 404);
+        QCOMPARE(statusOf("/../escape.m3u8"), 404);
+#ifndef _WIN32
+        QCOMPARE(statusOf("/link.m3u8"), 404);
+        QCOMPARE(statusOf("/sub/escape.m3u8"), 404);
+#endif
+        origin.stop();
+
+        McpServer mcp;
+        auto callRender = [&](const QString& outDir, const QJsonObject& liveObj) {
+            const QJsonObject req{
+                {"jsonrpc", "2.0"},
+                {"id", 1},
+                {"method", "tools/call"},
+                {"params", QJsonObject{{"name", "montage_render"},
+                                       {"arguments", QJsonObject{{"output", outDir},
+                                                                 {"streaming", QJsonObject{{"live", liveObj}}}}}}}};
+            const auto lines = mcp.handle(QJsonDocument(req).toJson(QJsonDocument::Compact).toStdString());
+            return QJsonDocument::fromJson(QByteArray::fromStdString(lines.back())).object().value("result").toObject();
+        };
+        // Non-empty directory refused when serve=true.
+        QVERIFY(callRender(root.path(), QJsonObject{{"url", "testsrc2=size=160x90:rate=25"}, {"device", "lavfi"}, {"seconds", 2}, {"serve", true}})
+                    .value("isError")
+                    .toBool());
+        // 0.0.0.0 refused over MCP unless MONTAGE_MCP_LIVE_ALLOW_LAN=1.
+        qunsetenv("MONTAGE_MCP_LIVE_ALLOW_LAN");
+        QVERIFY(callRender(root.filePath("brand-new"),
+                           QJsonObject{{"url", "testsrc2=size=160x90:rate=25"}, {"device", "lavfi"}, {"seconds", 2}, {"serve", true}, {"address", "0.0.0.0"}})
+                    .value("isError")
+                    .toBool());
+    }
+
+    // H-4: NMOS omits wildcard CORS on mutating endpoints/preflights, blocks cross-origin writes,
+    // and rejects Transfer-Encoding and duplicate Content-Length request smuggling.
+    void nmosCorsAndSmugglingHardening() {
+        montage::nmos::Node node;
+        montage::nmos::NodeOptions no;
+        no.address = QStringLiteral("127.0.0.1");
+        no.discover = false;
+        no.announce = false;
+        QString why;
+        QVERIFY2(node.start(no, &why), qPrintable(why));
+        auto sendRaw = [&](const QByteArray& raw) {
+            QTcpSocket s;
+            s.connectToHost(QHostAddress::LocalHost, quint16(node.port()));
+            if (!s.waitForConnected(5000)) return QByteArray();
+            s.write(raw);
+            s.flush();
+            QByteArray out;
+            QElapsedTimer t;
+            t.start();
+            while (t.elapsed() < 5000 && s.state() != QAbstractSocket::UnconnectedState) {
+                QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+                out += s.readAll();
+                if (s.state() != QAbstractSocket::UnconnectedState) QThread::msleep(5);
+            }
+            out += s.readAll();
+            return out;
+        };
+        // Read-only GET exposes read-only CORS only (no PATCH/PUT/POST/DELETE).
+        const QByteArray getResp = sendRaw("GET /x-nmos/ HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n");
+        QVERIFY2(getResp.startsWith("HTTP/1.1 200 OK"), getResp.constData());
+        QVERIFY(getResp.contains("Access-Control-Allow-Methods: GET, HEAD, OPTIONS"));
+        QVERIFY(!getResp.contains("PATCH") && !getResp.contains("DELETE"));
+        // Preflight requesting PATCH must not return Access-Control-Allow-Origin: *.
+        const QByteArray id = node.senderId(0).toString(QUuid::WithoutBraces).toLatin1();
+        const QByteArray preflight = sendRaw("OPTIONS /x-nmos/connection/v1.1/single/senders/" + id +
+                                             "/staged HTTP/1.1\r\nHost: 127.0.0.1\r\nOrigin: https://attacker.example\r\n"
+                                             "Access-Control-Request-Method: PATCH\r\nConnection: close\r\n\r\n");
+        QVERIFY2(!preflight.contains("Access-Control-Allow-Origin"), preflight.constData());
+        // Cross-origin PATCH is rejected with 403 and no CORS wildcard.
+        const QByteArray body = R"({"master_enable":false,"activation":{"mode":"activate_immediate"}})";
+        const QByteArray xPatch = sendRaw("PATCH /x-nmos/connection/v1.1/single/senders/" + id +
+                                          "/staged HTTP/1.1\r\nHost: 127.0.0.1\r\nOrigin: https://attacker.example\r\n"
+                                          "Content-Type: application/json\r\nContent-Length: " +
+                                          QByteArray::number(body.size()) + "\r\nConnection: close\r\n\r\n" + body);
+        QVERIFY2(xPatch.startsWith("HTTP/1.1 403 Forbidden"), xPatch.constData());
+        QVERIFY(!xPatch.contains("Access-Control-Allow-Origin"));
+        // AMWA nmos-testing sends Origin: null: preflight advertises NMOS methods/Content-Type while pinning
+        // Access-Control-Allow-Origin to the node's own origin (never '*' or 'null'), and JSON writes succeed
+        // while simple non-JSON POSTs from sandboxed iframes are still refused with 403.
+        const QByteArray selfOrigin = "http://127.0.0.1:" + QByteArray::number(node.port());
+        const QByteArray nullPreflight = sendRaw("OPTIONS /x-nmos/connection/v1.1/single/senders/" + id +
+                                                 "/staged HTTP/1.1\r\nHost: 127.0.0.1\r\nOrigin: null\r\n"
+                                                 "Access-Control-Request-Method: PATCH\r\n"
+                                                 "Access-Control-Request-Headers: Content-Type\r\nConnection: close\r\n\r\n");
+        QVERIFY2(nullPreflight.startsWith("HTTP/1.1 200 OK"), nullPreflight.constData());
+        QVERIFY2(nullPreflight.contains("Access-Control-Allow-Origin: " + selfOrigin + "\r\n"), nullPreflight.constData());
+        QVERIFY(!nullPreflight.contains("Access-Control-Allow-Origin: *"));
+        QVERIFY(!nullPreflight.contains("Access-Control-Allow-Origin: null"));
+        QVERIFY(nullPreflight.contains("Access-Control-Allow-Headers: Content-Type, Accept"));
+        QVERIFY(nullPreflight.contains("PATCH") && nullPreflight.contains("POST") && nullPreflight.contains("PUT"));
+        const QByteArray nullJsonPatch = sendRaw("PATCH /x-nmos/connection/v1.1/single/senders/" + id +
+                                                 "/staged HTTP/1.1\r\nHost: 127.0.0.1\r\nOrigin: null\r\n"
+                                                 "Content-Type: application/json\r\nContent-Length: " +
+                                                 QByteArray::number(body.size()) + "\r\nConnection: close\r\n\r\n" + body);
+        QVERIFY2(nullJsonPatch.startsWith("HTTP/1.1 200 OK"), nullJsonPatch.constData());
+        QVERIFY2(nullJsonPatch.contains("Access-Control-Allow-Origin: " + selfOrigin + "\r\n"), nullJsonPatch.constData());
+        const QByteArray nullTextPost = sendRaw("POST /x-nmos/connection/v1.1/bulk/senders HTTP/1.1\r\nHost: 127.0.0.1\r\n"
+                                                "Origin: null\r\nContent-Type: text/plain\r\nContent-Length: 2\r\n"
+                                                "Connection: close\r\n\r\n[]");
+        QVERIFY2(nullTextPost.startsWith("HTTP/1.1 403 Forbidden"), nullTextPost.constData());
+        QVERIFY(!nullTextPost.contains("Access-Control-Allow-Origin"));
+        // Transfer-Encoding and duplicate Content-Length are rejected with 400 Bad Request.
+        const QByteArray teResp = sendRaw("GET /x-nmos/ HTTP/1.1\r\nHost: 127.0.0.1\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n");
+        QVERIFY2(teResp.startsWith("HTTP/1.1 400 Bad Request"), teResp.constData());
+        const QByteArray dupCl = sendRaw("POST /x-nmos/connection/v1.1/bulk/senders HTTP/1.1\r\nHost: 127.0.0.1\r\n"
+                                         "Content-Length: 2\r\nContent-Length: 2\r\n\r\n[]");
+        QVERIFY2(dupCl.startsWith("HTTP/1.1 400 Bad Request"), dupCl.constData());
+        node.stop();
+    }
+
+    // H-5: FarmWire delimits proof inputs, enforces pre-auth frame size caps, FarmServer rate-limits
+    // auth failures per IP, and farmServerKey writes owner-only keys.
+    void farmServerWireAndAuthHardening() {
+        // Delimiter prevents nonce/client boundary collision.
+        QVERIFY(farmwire::proof("secret", "ab", "cd") != farmwire::proof("secret", "a", "bcd"));
+        // Pre-auth takeFrame rejects oversized header and any non-zero payload.
+        {
+            QByteArray buf;
+            char len[4];
+            qToBigEndian<quint32>(quint32(farmwire::kMaxPreAuthHeader + 1), len);
+            buf.append(len, 4);
+            QJsonObject h;
+            QByteArray p;
+            bool bad = false;
+            QVERIFY(!farmwire::takeFrame(buf, &h, &p, &bad, farmwire::kMaxPreAuthHeader, farmwire::kMaxPreAuthPayload));
+            QVERIFY(bad);
+        }
+        {
+            QByteArray buf = farmwire::frame({{"op", "auth"}}, QByteArray(16, 'x'));
+            QJsonObject h;
+            QByteArray p;
+            bool bad = false;
+            QVERIFY(!farmwire::takeFrame(buf, &h, &p, &bad, farmwire::kMaxPreAuthHeader, farmwire::kMaxPreAuthPayload));
+            QVERIFY(bad);
+        }
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        FarmServerOptions so;
+        so.database = dir.filePath("farm.db").toStdString();
+        so.address = "127.0.0.1";
+        so.port = 0;
+        so.watch = false;
+        FarmServerThread server;
+        std::string err;
+        QVERIFY2(server.start(so, &err), err.c_str());
+#ifndef _WIN32
+        const QFileDevice::Permissions perms = QFileInfo(dir.filePath("farm.db.key")).permissions();
+        QVERIFY(!(perms & (QFileDevice::ReadGroup | QFileDevice::WriteGroup | QFileDevice::ReadOther | QFileDevice::WriteOther)));
+#endif
+        auto readFrame = [](QTcpSocket& s, QByteArray& buf, QJsonObject* hdr) {
+            QByteArray payload;
+            bool bad = false;
+            QElapsedTimer t;
+            t.start();
+            while (!farmwire::takeFrame(buf, hdr, &payload, &bad)) {
+                if (bad || t.elapsed() > 5000) return false;
+                if (!s.waitForReadyRead(200) && s.state() != QAbstractSocket::ConnectedState && s.bytesAvailable() == 0) return false;
+                buf += s.readAll();
+            }
+            return true;
+        };
+        // Pre-auth oversized header length prefix is immediately rejected.
+        {
+            QTcpSocket s;
+            s.connectToHost(QHostAddress::LocalHost, quint16(server.port()));
+            QVERIFY(s.waitForConnected(5000));
+            QByteArray buf;
+            QJsonObject hello, resp;
+            QVERIFY(readFrame(s, buf, &hello));
+            char huge[4];
+            qToBigEndian<quint32>(quint32(65536), huge);
+            s.write(huge, 4);
+            s.flush();
+            QVERIFY(readFrame(s, buf, &resp));
+            QVERIFY(!resp.value("ok").toBool());
+        }
+        // Per-IP auth failure rate limiting blocks repeated wrong proofs.
+        bool rateLimited = false;
+        for (int attempt = 0; attempt < 12; ++attempt) {
+            QTcpSocket s;
+            s.connectToHost(QHostAddress::LocalHost, quint16(server.port()));
+            QVERIFY(s.waitForConnected(5000));
+            QByteArray buf;
+            QJsonObject hello, resp;
+            QVERIFY(readFrame(s, buf, &hello));
+            s.write(farmwire::frame({{"op", "auth"}, {"version", farmwire::kVersion}, {"client", "brute"}, {"proof", QString(64, '0')}}));
+            s.flush();
+            QVERIFY(readFrame(s, buf, &resp));
+            QVERIFY(!resp.value("ok").toBool());
+            if (resp.value("error").toString().contains(QStringLiteral("too many"))) {
+                rateLimited = true;
+                break;
+            }
+        }
+        QVERIFY(rateLimited);
+        server.stop();
+    }
+
+    // H-7: FarmService rejects path traversal in service names and CR/LF directive injection.
+    void farmServiceValidationHardening() {
+        FarmService valid;
+        valid.name = "montage-node";
+        valid.description = "Montage render node";
+        valid.program = "/usr/bin/montage-cli";
+        valid.arguments = {"node", "montage-farm://secretkey@127.0.0.1:7451"};
+        const FarmServiceFiles okFiles = farmServiceFiles(valid);
+        QVERIFY(!okFiles.where.empty() && !okFiles.definition.empty());
+
+        for (const char* badName : {"", "../evil", "a/b", "a\\b", "..", ".hidden", "-flag", "bad name", "line\nbreak"}) {
+            FarmService s = valid;
+            s.name = badName;
+            QVERIFY2(farmServiceFiles(s).definition.empty(), badName);
+            std::string err;
+            QVERIFY2(!installFarmService(s, &err) && !err.empty(), badName);
+            err.clear();
+            QVERIFY2(!removeFarmService(badName, false, &err) && !err.empty(), badName);
+        }
+        {
+            FarmService s = valid;
+            s.description = "Node\nExecStartPre=/bin/sh -c id";
+            QVERIFY(farmServiceFiles(s).definition.empty());
+            std::string err;
+            QVERIFY(!installFarmService(s, &err));
+        }
+        {
+            FarmService s = valid;
+            s.arguments.push_back("--name\r\nExecStartPre=/bin/evil");
+            QVERIFY(farmServiceFiles(s).definition.empty());
+            std::string err;
+            QVERIFY(!installFarmService(s, &err));
+        }
     }
 };
 

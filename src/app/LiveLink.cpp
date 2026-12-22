@@ -1,6 +1,7 @@
 #include "LiveLink.h"
 
 #include <QCoreApplication>
+#include <QCryptographicHash>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
@@ -14,7 +15,9 @@
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QTimer>
+#include <QUrl>
 #include <QtConcurrent>
+#include <algorithm>
 #include <set>
 
 #include "EditorState.h"
@@ -101,8 +104,35 @@ bool readsProject(const QJsonObject& tool) {
 }
 
 constexpr qint64 kMaxRequest = 16 * 1024 * 1024;  // bytes: far beyond any tool call
+constexpr qint64 kMaxHeaderBytes = 65536;
+constexpr size_t kMaxClients = 64;
+constexpr int kIdleTimeoutMs = 15000;
 constexpr size_t kMaxWaiting = 256;                 // calls waiting their turn (more are refused until some have run)
 constexpr qint64 kMaxWaitingBytes = 256 * 1024 * 1024;
+
+bool isAllowedLiveOrigin(const QByteArray& raw) {
+    if (raw.isEmpty() || raw.contains('\r') || raw.contains('\n') || raw.contains('\0') || raw.contains('@')) return false;
+    for (unsigned char ch : raw)
+        if (ch <= 0x20 || ch == 0x7f) return false;
+    const QUrl url(QString::fromLatin1(raw), QUrl::StrictMode);
+    if (!url.isValid() || url.scheme() != QLatin1String("http") || !url.userInfo().isEmpty() || !url.path().isEmpty() || url.hasQuery() ||
+        url.hasFragment())
+        return false;
+    const QString host = url.host().toLower();
+    return host == QLatin1String("127.0.0.1") || host == QLatin1String("localhost");
+}
+
+bool isAsciiDigits(const QByteArray& s) {
+    return !s.isEmpty() && std::all_of(s.begin(), s.end(), [](unsigned char c) { return c >= '0' && c <= '9'; });
+}
+
+bool constantTimeSha256Equal(const QByteArray& a, const QByteArray& b) {
+    const QByteArray ha = QCryptographicHash::hash(a, QCryptographicHash::Sha256);
+    const QByteArray hb = QCryptographicHash::hash(b, QCryptographicHash::Sha256);
+    unsigned char diff = 0;
+    for (qsizetype i = 0; i < ha.size(); ++i) diff |= static_cast<unsigned char>(ha[i] ^ hb[i]);
+    return diff == 0 && a.size() == b.size();
+}
 
 // "async": true, or "true" as text.
 bool asksAsync(const QJsonObject& args) {
@@ -197,6 +227,13 @@ void LiveLink::stop() {
         if (!runningAsync_.isEmpty()) cancelJob(runningAsync_);
         else worker_->cancel(runningId_);
     }
+    std::map<QTcpSocket*, QByteArray> open;
+    open.swap(buffers_);
+    for (auto& [s, _] : open) {
+        disconnect(s, nullptr, this, nullptr);
+        s->abort();
+    }
+    buffers_.clear();
     server_->close();
     delete server_;
     server_ = nullptr;
@@ -215,7 +252,18 @@ QString LiveLink::url() const { return QStringLiteral("http://127.0.0.1:%1/mcp")
 
 void LiveLink::onConnection() {
     while (QTcpSocket* s = server_->nextPendingConnection()) {
+        if (buffers_.size() >= kMaxClients) {
+            s->abort();
+            s->deleteLater();
+            continue;
+        }
+        s->setReadBufferSize(kMaxRequest + kMaxHeaderBytes + 4096);
         buffers_[s];
+        auto* idle = new QTimer(s);
+        idle->setObjectName(QStringLiteral("liveLinkIdle"));
+        idle->setSingleShot(true);
+        idle->start(kIdleTimeoutMs);
+        connect(idle, &QTimer::timeout, s, &QTcpSocket::abort);
         connect(s, &QTcpSocket::readyRead, this, [this, s] { onReadable(s); });
         connect(s, &QTcpSocket::disconnected, this, [this, s] {
             buffers_.erase(s);
@@ -239,19 +287,48 @@ void LiveLink::respond(QTcpSocket* socket, int status, const QByteArray& body, c
 }
 
 void LiveLink::onReadable(QTcpSocket* socket) {
-    QByteArray& buf = buffers_[socket];
+    const auto it = buffers_.find(socket);
+    if (it == buffers_.end()) return;
+    QByteArray& buf = it->second;
     buf += socket->readAll();
+    if (QTimer* idle = socket->findChild<QTimer*>(QStringLiteral("liveLinkIdle")); idle && idle->isActive()) idle->start(kIdleTimeoutMs);
     const int headerEnd = int(buf.indexOf("\r\n\r\n"));
     if (headerEnd < 0) {
-        if (buf.size() > 65536) respond(socket, 400, {});
+        if (buf.size() > kMaxHeaderBytes) {
+            buf.clear();
+            respond(socket, 400, {});
+        }
+        return;
+    }
+    if (headerEnd > kMaxHeaderBytes) {
+        buf.clear();
+        respond(socket, 400, {});
         return;
     }
     const QList<QByteArray> lines = buf.left(headerEnd).split('\n');
     const QList<QByteArray> request = lines.value(0).trimmed().split(' ');
     std::map<QByteArray, QByteArray> headers;
+    bool hasTransferEncoding = false, seenContentLength = false, lengthOk = true;
+    qint64 length = 0;
     for (int i = 1; i < lines.size(); ++i) {
         const int colon = int(lines[i].indexOf(':'));
-        if (colon > 0) headers[lines[i].left(colon).trimmed().toLower()] = lines[i].mid(colon + 1).trimmed();
+        if (colon <= 0) continue;
+        const QByteArray name = lines[i].left(colon).trimmed().toLower();
+        const QByteArray value = lines[i].mid(colon + 1).trimmed();
+        if (name == "transfer-encoding") {
+            hasTransferEncoding = true;
+        } else if (name == "content-length") {
+            if (seenContentLength || !isAsciiDigits(value)) {
+                lengthOk = false;
+            } else {
+                bool ok = false;
+                const qlonglong n = value.toLongLong(&ok);
+                if (!ok || n < 0) lengthOk = false;
+                else length = n;
+            }
+            seenContentLength = true;
+        }
+        headers[name] = value;
     }
     const QByteArray method = request.value(0), path = request.value(1);
     // Checked as soon as the headers are in, before any body is kept. Only pages on this computer may call it (a web
@@ -261,15 +338,17 @@ void LiveLink::onReadable(QTcpSocket* socket) {
         respond(socket, status, {});
     };
     if (headers.count("origin")) {
-        const QByteArray origin = headers["origin"];
-        if (!origin.startsWith("http://127.0.0.1") && !origin.startsWith("http://localhost")) return refuse(403);
+        if (!isAllowedLiveOrigin(headers["origin"])) return refuse(403);
     }
     if (path != "/mcp" && path != "/") return refuse(404);
-    if (headers["authorization"] != "Bearer " + token_.toUtf8()) return refuse(401);
+    const QByteArray expectedAuth = "Bearer " + token_.toUtf8();
+    if (token_.isEmpty() || !constantTimeSha256Equal(headers["authorization"], expectedAuth)) return refuse(401);
     if (method != "POST") return refuse(405);
-    const qint64 length = headers.count("content-length") ? headers["content-length"].toLongLong() : 0;
+    if (hasTransferEncoding || !lengthOk) return refuse(400);
     if (length < 0 || length > kMaxRequest) return refuse(413);
+    if (buf.size() - headerEnd - 4 > kMaxRequest) return refuse(413);
     if (buf.size() - headerEnd - 4 < length) return;  // the rest of the body is on its way
+    if (QTimer* idle = socket->findChild<QTimer*>(QStringLiteral("liveLinkIdle"))) idle->stop();
     const QByteArray body = buf.mid(headerEnd + 4, length);
     buf.clear();
     // Each agent its own session (given with its initialize, sent back with its calls), so a cancellation reaches only

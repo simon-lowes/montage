@@ -1,7 +1,7 @@
 // Montage — how a farm server (render/FarmServer.h) and its clients (render/FarmStore.h) talk over TCP. Each message is
 // a frame: four bytes (big-endian) giving the length of a JSON header, the header, four bytes giving the length of a
 // payload (a file's bytes), the payload. The server speaks first, with a random nonce; the client answers with its own
-// id and HMAC-SHA256(key, nonce + id), so the key never crosses the network. Every request carries the client's id and
+// id and HMAC-SHA256(key, nonce + "|" + id), so the key never crosses the network. Every request carries the client's id and
 // a number; a change asked again with the same number (after a lost connection) is answered from the server's memory
 // of its last answer to that client, never made twice.
 #pragma once
@@ -17,8 +17,10 @@ namespace montage::farmwire {
 
 constexpr quint16 kDefaultPort = 7451;
 constexpr int kVersion = 1;
-constexpr qint64 kMaxHeader = 16 << 20;    // (a tree's listing of many jobs)
-constexpr qint64 kMaxPayload = 1ll << 30;  // (a job's project)
+constexpr qint64 kMaxHeader = 16 << 20;        // (a tree's listing of many jobs)
+constexpr qint64 kMaxPayload = 1ll << 30;      // (a job's project)
+constexpr qint64 kMaxPreAuthHeader = 4 << 10;  // (small cap before authentication)
+constexpr qint64 kMaxPreAuthPayload = 0;       // (auth frames carry no payload)
 
 inline QByteArray frame(const QJsonObject& header, const QByteArray& payload = {}) {
     const QByteArray h = QJsonDocument(header).toJson(QJsonDocument::Compact);
@@ -36,14 +38,15 @@ inline QByteArray frame(const QJsonObject& header, const QByteArray& payload = {
 
 // Takes one whole frame from the front of `buffer` when it holds one: true with `header` and `payload`. `bad` is set
 // when the buffer cannot be a frame (too long, or a header that is not a JSON object).
-inline bool takeFrame(QByteArray& buffer, QJsonObject* header, QByteArray* payload, bool* bad) {
+inline bool takeFrame(QByteArray& buffer, QJsonObject* header, QByteArray* payload, bool* bad,
+                      qint64 maxHeader = kMaxHeader, qint64 maxPayload = kMaxPayload) {
     *bad = false;
     if (buffer.size() < 4) return false;
     const qint64 hl = qFromBigEndian<quint32>(buffer.constData());
-    if (hl > kMaxHeader) return *bad = true, false;
+    if (hl > maxHeader) return *bad = true, false;
     if (buffer.size() < 8 + hl) return false;
     const qint64 pl = qFromBigEndian<quint32>(buffer.constData() + 4 + hl);
-    if (pl > kMaxPayload) return *bad = true, false;
+    if (pl > maxPayload) return *bad = true, false;
     if (buffer.size() < 8 + hl + pl) return false;
     QJsonParseError e{};
     const QJsonDocument doc = QJsonDocument::fromJson(buffer.mid(4, hl), &e);
@@ -55,7 +58,7 @@ inline bool takeFrame(QByteArray& buffer, QJsonObject* header, QByteArray* paylo
 }
 
 inline QByteArray proof(const QByteArray& key, const QByteArray& nonce, const QByteArray& client) {
-    return QMessageAuthenticationCode::hash(nonce + client, key, QCryptographicHash::Sha256).toHex();
+    return QMessageAuthenticationCode::hash(nonce + '|' + client, key, QCryptographicHash::Sha256).toHex();
 }
 
 }  // namespace montage::farmwire

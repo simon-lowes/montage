@@ -2096,6 +2096,32 @@ ToolResult McpServer::Impl::renderLive(const QJsonObject& a) {
     if (port < 0 || port > 65535) throw ArgError{"\"port\" is 0 to 65535"};
     const std::string address = str(lo, "address", "127.0.0.1").toStdString();
     if (address != "127.0.0.1" && address != "0.0.0.0") throw ArgError{"\"address\" is 127.0.0.1 or 0.0.0.0"};
+    if (serve) {
+        if (address != "127.0.0.1" && qEnvironmentVariable("MONTAGE_MCP_LIVE_ALLOW_LAN") != QLatin1String("1"))
+            throw ArgError{"Serving a live package on 0.0.0.0 over MCP requires MONTAGE_MCP_LIVE_ALLOW_LAN=1; use 127.0.0.1"};
+        const QString folderPath = QString::fromStdString(ls.folder);
+        const QFileInfo folderInfo(folderPath);
+        if (folderInfo.isSymLink()) throw ArgError{"When \"serve\" is true, the live package output folder cannot be a symbolic link"};
+        const QDir folderDir(folderInfo.absoluteFilePath());
+        const QString cleanFolder = QDir::cleanPath(folderInfo.absoluteFilePath());
+        const QString cleanHome = QDir::cleanPath(QDir::homePath());
+#ifdef _WIN32
+        constexpr Qt::CaseSensitivity pathCs = Qt::CaseInsensitive;
+#else
+        constexpr Qt::CaseSensitivity pathCs = Qt::CaseSensitive;
+#endif
+        const QString canonHome = QFileInfo(cleanHome).canonicalFilePath();
+        const QString canonFolder = folderInfo.exists() ? folderInfo.canonicalFilePath() : QString();
+        const bool isHome = cleanFolder.compare(cleanHome, pathCs) == 0 ||
+                            (!canonHome.isEmpty() && !canonFolder.isEmpty() && canonFolder.compare(canonHome, pathCs) == 0);
+        if (folderDir.isRoot() || isHome)
+            throw ArgError{"When \"serve\" is true, the live package output folder cannot be a root or home directory"};
+        if (folderInfo.exists()) {
+            if (!folderInfo.isDir()) throw ArgError{"The live package output must be a folder"};
+            if (!folderDir.isEmpty(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden | QDir::System))
+                throw ArgError{"When \"serve\" is true, the live package output folder must be new or empty"};
+        }
+    }
 
     std::string why;
     LivePackager packager;
