@@ -839,6 +839,7 @@ struct BrowserReviewBackend::Impl {
     mutable std::mutex m;
     std::condition_variable cv;
     StreamSettings settings;
+    StreamSettings activeSettings;  // snapshot taken under `m` in open(); immutable while worker threads run
     Id sequence = 0;
     bool open = false, woken = false;
     Mode mode;
@@ -1093,7 +1094,7 @@ struct BrowserReviewBackend::Impl {
         QByteArray given = r.header("authorization");
         if (given.toLower().startsWith("bearer ")) given = given.mid(7).trimmed();
         else given.clear();
-        if (sameBytes(given, QByteArray::fromStdString(settings.passphrase))) {
+        if (sameBytes(given, QByteArray::fromStdString(activeSettings.passphrase))) {
             gate.right(peer, around, now, may);
             return true;
         }
@@ -1139,10 +1140,10 @@ struct BrowserReviewBackend::Impl {
             QJsonArray rungs;
             for (const Rung& g : ladder) rungs.append(QJsonArray{g.width, g.height});
             std::lock_guard lock(m);
-            const QJsonObject o{{"iceServers", ice}, {"iceTransportPolicy", settings.relayOnly ? "relay" : "all"},
+            const QJsonObject o{{"iceServers", ice}, {"iceTransportPolicy", activeSettings.relayOnly ? "relay" : "all"},
                                 {"fps", QJsonArray{mode.fps.num, mode.fps.den}}, {"width", mode.width}, {"height", mode.height},
                                 {"sequence", double(sequence)}, {"rungs", rungs},
-                                {"hdr", !settings.hdr || !hdrSignal ? "" : eotf == Eotf::Pq ? "pq" : "hlg"}};
+                                {"hdr", !activeSettings.hdr || !hdrSignal ? "" : eotf == Eotf::Pq ? "pq" : "hlg"}};
             return respond(c, "200 OK", {}, QJsonDocument(o).toJson(QJsonDocument::Compact), "application/json");
         }
         if (path == "/whep") {
@@ -1186,9 +1187,9 @@ struct BrowserReviewBackend::Impl {
     // login (never the shared secret).
     std::vector<QJsonObject> browserIceServers() const {
         std::vector<QJsonObject> out;
-        for (const std::string& s : settings.iceServers) out.push_back(browserIceServer(s));
-        if (!settings.turnServer.empty())
-            out.push_back({{"urls", QString::fromStdString(settings.turnServer)},
+        for (const std::string& s : activeSettings.iceServers) out.push_back(browserIceServer(s));
+        if (!activeSettings.turnServer.empty())
+            out.push_back({{"urls", QString::fromStdString(activeSettings.turnServer)},
                            {"username", QString::fromStdString(relayLogin.user)},
                            {"credential", QString::fromStdString(relayLogin.password)}});
         return out;
@@ -1200,16 +1201,16 @@ struct BrowserReviewBackend::Impl {
         {
             // (offers still waiting for the relay count too: each holds a bridge and an address at the relay)
             std::lock_guard lock(m);
-            if (int(viewers.size() + bridging.size()) >= settings.maxViewers)
+            if (int(viewers.size() + bridging.size()) >= activeSettings.maxViewers)
                 return respond(c, "503 Service Unavailable", {}, "As many viewers as allowed are watching");
         }
         // Not only through the relay, a viewer with an address at a relay reached over TCP or TLS is given a bridge
         // beside Montage's own addresses: Chrome's checks from such a relay give the controlling end's tiebreaker as
         // 0, which Montage's ICE refuses, and the bridge repairs them. (Only where Montage's end sends from this
         // computer's loopback to the bridge: bound to no one address, or to the loopback.)
-        const bool beside = !settings.relayOnly && relayBeside && relayCandidates(sdp.toStdString()) > 0 &&
+        const bool beside = !activeSettings.relayOnly && relayBeside && relayCandidates(sdp.toStdString()) > 0 &&
                             (host == QHostAddress::Any || host == QHostAddress::AnyIPv6 || host == QHostAddress::AnyIPv4 || (host.isLoopback() && !relayInUse));
-        if (!settings.relayOnly && !beside) return answerOffer(c, sdp, hdr, nullptr);
+        if (!activeSettings.relayOnly && !beside) return answerOffer(c, sdp, hdr, nullptr);
         // (only through the relay, a viewer is reached at its address there: a browser that got none, as Firefox
         // gets none from a relay at ::1, is told so, not left to fail its checks)
         if (!beside && offerAddresses(sdp.toStdString()) == 0)
@@ -1234,7 +1235,7 @@ struct BrowserReviewBackend::Impl {
                     {
                         std::lock_guard lock(m);
                         bridging.erase(bridge);
-                        full = int(viewers.size()) >= settings.maxViewers;
+                        full = int(viewers.size()) >= activeSettings.maxViewers;
                     }
                     if (!bridge || !sock) return;
                     if (full) return respond(sock, "503 Service Unavailable", {}, "As many viewers as allowed are watching");
@@ -1363,15 +1364,15 @@ struct BrowserReviewBackend::Impl {
         // Only codecs this FFmpeg can encode are offered back: a browser picked one it cannot would see no picture.
         // Nor those the viewer's page found it could not play.
         std::vector<std::string> order;
-        for (const std::string& c : {settings.codec, std::string("h264"), std::string("av1"), std::string("vp9"), std::string("hevc")})
+        for (const std::string& c : {activeSettings.codec, std::string("h264"), std::string("av1"), std::string("vp9"), std::string("hevc")})
             if (std::find(order.begin(), order.end(), c) == order.end() && !asked.avoids(c) && canEncode(c)) order.push_back(c);
         // 10-bit HDR to a player that asks for it, of an HDR sequence, in VP9 profile 2 or HEVC Main 10, its transfer
         // given by the colour space extension: in the order the page gives (it knows which its browser decodes in
         // hardware), else the preferred first. (Not AV1: Chrome's WebRTC decodes 8-bit AV1 only, whatever its media
         // capabilities say.)
         std::vector<std::string> tenBit;
-        if (asked.hdr && settings.hdr && hdrSignal) {
-            const std::vector<std::string> wanted = !asked.tenBit.empty() ? asked.tenBit : std::vector<std::string>{settings.codec, "vp9", "hevc"};
+        if (asked.hdr && activeSettings.hdr && hdrSignal) {
+            const std::vector<std::string> wanted = !asked.tenBit.empty() ? asked.tenBit : std::vector<std::string>{activeSettings.codec, "vp9", "hevc"};
             for (const std::string& c : wanted)
                 if ((c == "vp9" || c == "hevc") && std::find(tenBit.begin(), tenBit.end(), c) == tenBit.end() && !asked.avoids(c) && canEncode(c, true))
                     tenBit.push_back(c);
@@ -1570,8 +1571,8 @@ struct BrowserReviewBackend::Impl {
 
     // Which rung a viewer is on now (its size), for their page.
     void rungMessage(Viewer& v) {
-        const int r = std::clamp(v.rung.load(), 0, int(ladder.size()) - 1);
         if (ladder.empty()) return;
+        const int r = std::clamp(v.rung.load(), 0, int(ladder.size()) - 1);
         sendText(v, {{"t", "rung"}, {"i", r}, {"of", int(ladder.size())}, {"w", ladder[size_t(r)].width}, {"h", ladder[size_t(r)].height}, {"hdr", v.hdr}});
     }
 
@@ -1746,10 +1747,10 @@ struct BrowserReviewBackend::Impl {
     // The encoders for a codec ("h264", "av1", "vp9", "hevc"), as encoder() tries them; `tenBit` those that may take
     // 10-bit pictures (no hardware encoders there).
     std::vector<std::string> encoderNames(const std::string& codec, bool tenBit) const {
-        if (codec == "h264") return tenBit ? std::vector<std::string>{} : std::vector<std::string>{settings.hardware ? "h264_nvenc" : "", "libx264"};
+        if (codec == "h264") return tenBit ? std::vector<std::string>{} : std::vector<std::string>{activeSettings.hardware ? "h264_nvenc" : "", "libx264"};
         if (codec == "av1") return {"libsvtav1", "libaom-av1"};
         if (codec == "vp9") return {"libvpx-vp9"};
-        if (codec == "hevc") return {settings.hardware && !tenBit ? "hevc_nvenc" : "", "libx265"};
+        if (codec == "hevc") return {activeSettings.hardware && !tenBit ? "hevc_nvenc" : "", "libx265"};
         return {};
     }
 
@@ -1959,7 +1960,7 @@ struct BrowserReviewBackend::Impl {
         const bool wasProbing = v.steering.probing;
         v.wantRung = v.steering.report(
             v.rung, last, loss, at, now,
-            [&](int i) { return double(ladder[size_t(i)].bitrate) / 1000 + settings.audioBitrateKbps > 0.85 * through; }, usable);
+            [&](int i) { return double(ladder[size_t(i)].bitrate) / 1000 + activeSettings.audioBitrateKbps > 0.85 * through; }, usable);
         if (v.steering.probing && !wasProbing) {
             std::lock_guard lock(v.linkM);
             v.link.beginProbe(now, kProbeLength);
@@ -2058,8 +2059,8 @@ struct BrowserReviewBackend::Impl {
             if (auto it = pictures.find({rung, hdr}); it != pictures.end()) return it->second;
             Planes420 p = shrink(full, ladder[size_t(rung)].width, ladder[size_t(rung)].height);
             if (!hdr && toSdr) toSdr->apply(p);
-            if (settings.burnTimecode) burnTimecode(p, tag.timecode, hdr ? hdrWhite : uint16_t(940));
-            if (settings.frameCode) burnFrameCode(p, f.frame);
+            if (activeSettings.burnTimecode) burnTimecode(p, tag.timecode, hdr ? hdrWhite : uint16_t(940));
+            if (activeSettings.frameCode) burnFrameCode(p, f.frame);
             return pictures.emplace(std::make_pair(rung, hdr), std::move(p)).first->second;
         };
         std::vector<Coded> coded;
@@ -2139,7 +2140,7 @@ struct BrowserReviewBackend::Impl {
         aenc->sample_rate = 48000;
         aenc->sample_fmt = AV_SAMPLE_FMT_FLT;
         av_channel_layout_default(&aenc->ch_layout, 2);
-        aenc->bit_rate = int64_t(std::clamp(settings.audioBitrateKbps, 32, 510)) * 1000;
+        aenc->bit_rate = int64_t(std::clamp(activeSettings.audioBitrateKbps, 32, 510)) * 1000;
         aenc->time_base = AVRational{1, 48000};
         av_opt_set(aenc->priv_data, "application", "lowdelay", 0);
         av_opt_set_double(aenc->priv_data, "frame_duration", 20, 0);
@@ -2292,14 +2293,19 @@ bool BrowserReviewBackend::open(const Device&, const Mode& mode, const Signal& s
         d.sharedPort.reset();
         return false;
     };
-    std::string why = checkStreamSettings(d.settings);
+    {
+        std::lock_guard lock(d.m);
+        d.activeSettings = d.settings;
+    }
+    const StreamSettings& active = d.activeSettings;
+    std::string why = checkStreamSettings(active);
     if (!why.empty()) return fail(why);
-    if (!isBrowserAddress(d.settings.address)) return fail("A browser review's address is https://host:port");
+    if (!isBrowserAddress(active.address)) return fail("A browser review's address is https://host:port");
     if (mode.width % 2 || mode.height % 2) return fail("Streams need an even width and height");
     if (signal.eotf != Eotf::Sdr && signal.format == PixelFormat::Uyvy8) return fail("HDR needs a 10-bit signal (or the BT.709 picture)");
     std::string scheme, host;
     int port = 0;
-    parseStreamAddress(d.settings.address, scheme, host, port);
+    parseStreamAddress(active.address, scheme, host, port);
     d.https = scheme == "https";
     d.host = host == "0.0.0.0" ? QHostAddress(QHostAddress::Any) : host == "::" ? QHostAddress(QHostAddress::Any) : QHostAddress(QString::fromStdString(host));
     if (d.host.isNull()) {
@@ -2311,12 +2317,12 @@ bool BrowserReviewBackend::open(const Device&, const Mode& mode, const Signal& s
     if (d.https) {
         if (!QSslSocket::supportsSsl()) return fail("This Qt has no TLS (OpenSSL) for https");
         std::string certPem, keyPem;
-        if (d.settings.certificateFile.empty()) {
+        if (active.certificateFile.empty()) {
             if (!makeReviewCertificate(reviewCertificateHosts(), certPem, keyPem, &why)) return fail(why);
         } else {
-            QFile cf(QString::fromStdString(d.settings.certificateFile)), kf(QString::fromStdString(d.settings.keyFile));
-            if (!cf.open(QIODevice::ReadOnly)) return fail("Cannot read " + d.settings.certificateFile);
-            if (!kf.open(QIODevice::ReadOnly)) return fail("Cannot read " + d.settings.keyFile);
+            QFile cf(QString::fromStdString(active.certificateFile)), kf(QString::fromStdString(active.keyFile));
+            if (!cf.open(QIODevice::ReadOnly)) return fail("Cannot read " + active.certificateFile);
+            if (!kf.open(QIODevice::ReadOnly)) return fail("Cannot read " + active.keyFile);
             certPem = cf.readAll().toStdString();
             keyPem = kf.readAll().toStdString();
         }
@@ -2331,7 +2337,7 @@ bool BrowserReviewBackend::open(const Device&, const Mode& mode, const Signal& s
     d.iceServers.clear();
     d.relayInUse = false;
     d.relayBeside = false;
-    for (const std::string& s : d.settings.iceServers) {
+    for (const std::string& s : active.iceServers) {
         try {
             // (a relay over TLS or TCP is the browsers' alone: Montage's ICE reaches relays over UDP only, and one it
             // cannot use must not cost the viewers the shared port)
@@ -2344,17 +2350,17 @@ bool BrowserReviewBackend::open(const Device&, const Mode& mode, const Signal& s
         }
     }
     d.expires = 0;
-    d.relayLogin = {d.settings.turnUser, d.settings.turnPassword};
-    if (!d.settings.turnServer.empty()) {
+    d.relayLogin = {active.turnUser, active.turnPassword};
+    if (!active.turnServer.empty()) {
         // With the relay's shared secret, a login for this review that the relay takes until the link's time is up.
-        if (!d.settings.turnSecret.empty()) {
-            d.expires = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count() + d.settings.turnExpirySeconds;
-            d.relayLogin = turnRestLogin(d.settings.turnSecret, d.expires);
+        if (!active.turnSecret.empty()) {
+            d.expires = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count() + active.turnExpirySeconds;
+            d.relayLogin = turnRestLogin(active.turnSecret, d.expires);
         }
         RelayAddress relay;
-        if (!parseRelayAddress(d.settings.turnServer, relay)) return fail("The TURN relay's address is turn:host:port");
-        relay.pin = d.settings.turnPin;
-        if (d.settings.relayOnly) {
+        if (!parseRelayAddress(active.turnServer, relay)) return fail("The TURN relay's address is turn:host:port");
+        relay.pin = active.turnPin;
+        if (active.relayOnly) {
             // Only through the relay: Montage's end of each connection stays on this computer's loopback behind a
             // bridge to the relay, and its ICE is told of no server, so no media leaves for anywhere but the relay
             // (the page and its signalling are HTTPS, between the viewer and this review's own address). The bridge
@@ -2378,12 +2384,12 @@ bool BrowserReviewBackend::open(const Device&, const Mode& mode, const Signal& s
     // The ladder: full size, then half and quarter while they are 64 pixels or more each way, at three eighths and an
     // eighth of the bit rate.
     d.ladder.clear();
-    for (int i = 0; i < d.settings.rungs; ++i) {
+    for (int i = 0; i < active.rungs; ++i) {
         Rung r;
         r.width = (mode.width >> i) & ~1;
         r.height = (mode.height >> i) & ~1;
         if (i > 0 && (r.width < 64 || r.height < 64)) break;
-        r.bitrate = std::max<int64_t>(100000, int64_t(d.settings.bitrateKbps) * 1000 * (i == 0 ? 8 : i == 1 ? 3 : 1) / 8);
+        r.bitrate = std::max<int64_t>(100000, int64_t(active.bitrateKbps) * 1000 * (i == 0 ? 8 : i == 1 ? 3 : 1) / 8);
         d.ladder.push_back(r);
     }
     // The frames' colour: HDR goes as it is to those who decode it, and every other picture is made BT.709 SDR.
@@ -2398,7 +2404,7 @@ bool BrowserReviewBackend::open(const Device&, const Mode& mode, const Signal& s
     }
     // (burnt-in text at HDR reference white, 203 nits: PQ's 58 %, HLG's 75 %)
     d.hdrWhite = uint16_t(std::lround(64 + 876 * (d.eotf == Eotf::Hlg ? 0.75 : 0.5806)));
-    if (!d.settings.relayOnly && !d.relayInUse && port > 0) {
+    if (!active.relayOnly && !d.relayInUse && port > 0) {
         const bool any = d.host == QHostAddress::Any || d.host == QHostAddress::AnyIPv6 || d.host == QHostAddress::AnyIPv4;
         try {
             d.sharedPort = std::make_unique<HeldUdpPort>(uint16_t(port), any ? std::nullopt : std::optional<std::string>(d.host.toString().toStdString()));

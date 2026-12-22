@@ -543,17 +543,33 @@ struct Io {
     std::atomic<int64_t> blocksWritten{0}, blocksRead{0};
     // Every callback's place in the output ring, kept whether or not anything listens (so an input added just before
     // a playback starts has the device's own count of what went out before it, not a guess from the time).
-    std::vector<Block> history;
+    // Per-slot seqlock with relaxed atomic fields so concurrent reads during ring wrap never race or tear.
+    static constexpr size_t kHistorySize = 8192;
+    struct HistorySlot {
+        std::atomic<uint64_t> seq{0};  // 2 * idx + 1 while writing idx; 2 * idx + 2 once idx is published
+        std::atomic<int> frames{0};
+        std::atomic<int> ready{0};
+        std::atomic<int64_t> outPos{0};
+        std::atomic<int64_t> device{0};
+    };
+    std::unique_ptr<HistorySlot[]> history;
     std::atomic<int64_t> historyWritten{0};
     std::atomic<int> listeners{0};  // inputs added: blocks are kept only while something listens
     std::atomic<int64_t> overflows{0};  // input blocks let go because the feed thread was not keeping up
     std::atomic<int64_t> deviceFrames{0};
-    // A loopback measurement in progress: armed by the caller with its buffer made, played and heard by the callback.
-    std::atomic<int> measureState{0};  // 0 none, 1 armed, 2 listening, 3 done
-    int measureOut = 0, measureIn = 0;
-    int64_t emitAt = 0;
-    std::vector<float> measured;
-    int64_t measuredCount = 0;
+    std::atomic<uint64_t> callbackCount{0};  // bumped with release at the end of every RT callback
+    // A loopback measurement in progress: heap-allocated before arming and retired safely so a stalled RT callback
+    // can never dereference freed measurement storage after measureLoopback() times out.
+    struct MeasureRun {
+        int out = 0, in = 0;
+        int64_t emitAt = 0;
+        int64_t count = 0;
+        std::vector<float> samples;
+        std::atomic<int> state{1};  // 1 armed, 2 listening, 3 done, 4 cancelled
+        std::atomic<bool> busy{false};
+    };
+    std::atomic<MeasureRun*> measureRun{nullptr};
+    std::vector<std::pair<uint64_t, std::shared_ptr<MeasureRun>>> retiredMeasures;  // guarded by Engine::Impl::openM
     std::shared_ptr<rtguard::Wake> wake;
     // (the feed thread's own)
     int feedRate = 0;
@@ -566,20 +582,28 @@ struct Io {
     // The callbacks' places since the last call, onto `sent` (the feed thread's).
     void takeHistory() {
         const int64_t hw = historyWritten.load(std::memory_order_acquire);
-        const int64_t size = int64_t(history.size());
-        if (hw - historyRead > size) {
-            // (the feed thread was held up longer than is kept: what went before is not known)
-            historyRead = hw - size;
+        const int64_t size = int64_t(kHistorySize);
+        if (hw - historyRead >= size) {
+            // (the feed thread was held up as long as the ring holds: what went before is not known)
+            historyRead = hw - (size - 1);
             sent.clear();
             sentFromStart = false;
         }
         for (; historyRead < hw; ++historyRead) {
-            const Block b = history[size_t(historyRead) & size_t(size - 1)];
-            // (being written over while it was read, as it is from the moment the count reaches its place a ring
-            // later, or written over: the callbacks ran that far ahead; what is left is not known. Nightly 2 Dec: a
-            // block read while the callback wrote it was taken, torn)
+            const HistorySlot& slot = history[size_t(historyRead) & size_t(size - 1)];
+            const uint64_t expect = uint64_t(historyRead) * 2 + 2;
+            if (slot.seq.load(std::memory_order_acquire) != expect) {
+                sent.clear();
+                sentFromStart = false;
+                continue;
+            }
+            Block b;
+            b.frames = slot.frames.load(std::memory_order_relaxed);
+            b.ready = slot.ready.load(std::memory_order_relaxed);
+            b.outPos = slot.outPos.load(std::memory_order_relaxed);
+            b.device = slot.device.load(std::memory_order_relaxed);
             std::atomic_thread_fence(std::memory_order_acquire);
-            if (historyWritten.load(std::memory_order_relaxed) - historyRead >= size) {
+            if (slot.seq.load(std::memory_order_relaxed) != expect) {
                 sent.clear();
                 sentFromStart = false;
                 continue;
@@ -646,7 +670,7 @@ struct Io {
         inCap = inCh > 0 ? 65536 : 0;
         in.assign(size_t(inCap) * size_t(inCh), 0.0f);
         blocks.assign(4096, Block{});
-        history.assign(8192, Block{});
+        history = std::make_unique<HistorySlot[]>(kHistorySize);
     }
 
     void process(const float* input, int ic, float* output, int oc, int frames) noexcept;
@@ -675,23 +699,37 @@ void Io::process(const float* input, int ic, float* output, int oc, int frames) 
     // it there by the time it takes the block).
     {
         const int64_t hw = historyWritten.load(std::memory_order_relaxed);
-        // (the count that says this place is being written is out before the place is: the feed thread reads it after)
+        HistorySlot& slot = history[size_t(hw) & (kHistorySize - 1)];
+        const uint64_t writingSeq = uint64_t(hw) * 2 + 1;
+        slot.seq.store(writingSeq, std::memory_order_relaxed);
         std::atomic_thread_fence(std::memory_order_release);
-        history[size_t(hw) & (history.size() - 1)] = Block{frames, 0, n, r, base};
+        slot.frames.store(frames, std::memory_order_relaxed);
+        slot.ready.store(n, std::memory_order_relaxed);
+        slot.outPos.store(r, std::memory_order_relaxed);
+        slot.device.store(base, std::memory_order_relaxed);
+        slot.seq.store(writingSeq + 1, std::memory_order_release);
         historyWritten.store(hw + 1, std::memory_order_release);
     }
     // A loopback measurement: a click out, then what comes back.
-    int state = measureState.load();
-    if (state == 1) {
-        emitAt = base + 2 * int64_t(frames);  // (from the block after next: the stream is settled by then)
-        measuredCount = 0;
-        measureState = state = 2;
-    }
-    if (state == 2) {
-        if (emitAt >= base && emitAt < base + frames && measureOut < oc) output[size_t(emitAt - base) * size_t(oc) + size_t(measureOut)] = 0.9f;
-        for (int i = 0; i < frames && measuredCount < int64_t(measured.size()); ++i)
-            if (base + i >= emitAt) measured[size_t(measuredCount++)] = input && measureIn < ic ? input[size_t(i) * size_t(ic) + size_t(measureIn)] : 0.0f;
-        if (measuredCount >= int64_t(measured.size())) measureState = 3;
+    if (MeasureRun* mr = measureRun.load(std::memory_order_acquire)) {
+        mr->busy.store(true, std::memory_order_seq_cst);
+        int state = mr->state.load(std::memory_order_seq_cst);
+        if (state == 1) {
+            mr->emitAt = base + 2 * int64_t(frames);  // (from the block after next: the stream is settled by then)
+            mr->count = 0;
+            mr->state.store(2, std::memory_order_release);
+            state = 2;
+        }
+        if (state == 2) {
+            if (mr->emitAt >= base && mr->emitAt < base + frames && mr->out < oc)
+                output[size_t(mr->emitAt - base) * size_t(oc) + size_t(mr->out)] = 0.9f;
+            for (int i = 0; i < frames && mr->count < int64_t(mr->samples.size()); ++i)
+                if (base + i >= mr->emitAt)
+                    mr->samples[size_t(mr->count++)] =
+                        input && mr->in < ic ? input[size_t(i) * size_t(ic) + size_t(mr->in)] : 0.0f;
+            if (mr->count >= int64_t(mr->samples.size())) mr->state.store(3, std::memory_order_release);
+        }
+        mr->busy.store(false, std::memory_order_release);
     }
     // What came in, for the feed thread, with the place in the output ring sent out beside it.
     if (input && ic > 0 && inCh > 0 && listeners.load(std::memory_order_relaxed) > 0) {
@@ -715,7 +753,8 @@ void Io::process(const float* input, int ic, float* output, int oc, int frames) 
     lastFrames.store(n, std::memory_order_relaxed);
     lastNs.store(nowNs(), std::memory_order_relaxed);
     played.store(r + n, std::memory_order_release);
-    deviceFrames.store(base + frames, std::memory_order_relaxed);
+    deviceFrames.store(base + frames, std::memory_order_release);
+    callbackCount.store(callbackCount.load(std::memory_order_relaxed) + 1, std::memory_order_release);
     wake->post();
 }
 
@@ -942,7 +981,7 @@ struct Engine::Impl {
     // The feed thread.
     std::shared_ptr<rtguard::Wake> wake = std::make_shared<rtguard::Wake>();
     std::thread feeder;
-    std::thread::id feederId;
+    std::atomic<std::thread::id> feederId{};
     std::atomic<bool> quit{false};
     std::atomic<uint64_t> pass{0};  // odd while a pass is under way
 
@@ -995,6 +1034,7 @@ struct Engine::Impl {
     Impl() {
         clients.set(std::make_shared<const Clients>());
         feeder = std::thread([this] { feed(); });
+        feederId.store(feeder.get_id(), std::memory_order_release);
         retrier = std::thread([this] { retryLoop(); });
     }
     ~Impl() {
@@ -1016,7 +1056,7 @@ struct Engine::Impl {
     // Once this returns the feed thread is working from the list as it is now: nothing of an output or input taken
     // off it is called again. (Not waited for on the feed thread itself: a tap that takes itself off.)
     void settle() {
-        if (std::this_thread::get_id() == feederId) return;
+        if (std::this_thread::get_id() == feederId.load(std::memory_order_acquire)) return;
         const uint64_t at = pass.load();
         if (!(at & 1)) return;  // (between passes: the next reads the list first)
         while (pass.load() == at && !quit.load()) std::this_thread::sleep_for(std::chrono::microseconds(200));
@@ -1088,7 +1128,7 @@ double produce(OutputClient& c, int devRate, int frames, float* dst, std::atomic
 }  // namespace
 
 void Engine::Impl::feed() {
-    feederId = std::this_thread::get_id();
+    feederId.store(std::this_thread::get_id(), std::memory_order_release);
     aheadOfOthers();
     std::shared_ptr<Io> held;
     while (!quit.load()) {
@@ -1838,6 +1878,7 @@ void Engine::holdStateForTest(int ms) {
 int Engine::measureLoopback(int output, int input, double seconds, std::string* error, bool keep) {
     int rate = 0, buffer = 0;
     std::shared_ptr<Io> io;
+    std::shared_ptr<Io::MeasureRun> run;
     {
         std::lock_guard<std::recursive_mutex> lock(d_->openM);
         d_->reapLocked();
@@ -1858,29 +1899,50 @@ int Engine::measureLoopback(int output, int input, double seconds, std::string* 
         rate = d_->stream->sampleRate();
         buffer = d_->stream->bufferFrames();
         io = d_->io.get();
-        if (const int state = io ? io->measureState.load() : 1; state == 1 || state == 2) {
+        if (!io || io->measureRun.load(std::memory_order_acquire) != nullptr) {
             if (error) *error = "A measurement is already under way";
             return -1;
         }
+        // Reap any previously retired measurement runs whose RT callbacks have completed.
+        const uint64_t cbNow = io->callbackCount.load(std::memory_order_acquire);
+        io->retiredMeasures.erase(
+            std::remove_if(io->retiredMeasures.begin(), io->retiredMeasures.end(),
+                           [cbNow](const auto& entry) { return cbNow > entry.first && !entry.second->busy.load(std::memory_order_acquire); }),
+            io->retiredMeasures.end());
         // (its buffer made here, before the callback is told of it)
-        io->measureOut = output;
-        io->measureIn = input;
-        io->measured.assign(size_t(std::max(1024, int(rate * std::clamp(seconds, 0.05, 2.0)))), 0.0f);
-        io->measureState = 1;
+        run = std::make_shared<Io::MeasureRun>();
+        run->out = output;
+        run->in = input;
+        run->samples.assign(size_t(std::max(1024, int(rate * std::clamp(seconds, 0.05, 2.0)))), 0.0f);
+        run->state.store(1, std::memory_order_relaxed);
+        io->retiredMeasures.emplace_back(UINT64_MAX, run);  // kept alive until retired and reaped
+        io->measureRun.store(run.get(), std::memory_order_release);
     }
     // (the device's own thread plays and listens: here only waited for, a little longer than it takes)
     const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(int64_t(1000 * std::clamp(seconds, 0.05, 2.0)) + 2000);
-    while (io->measureState.load() != 3 && std::chrono::steady_clock::now() < until) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    while (run->state.load(std::memory_order_acquire) != 3 && std::chrono::steady_clock::now() < until)
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
     std::vector<float> got;
-    if (io->measureState.load() == 3) {
-        got.swap(io->measured);
-        io->measureState = 0;
+    if (run->state.load(std::memory_order_acquire) == 3) {
+        // State 3 was published with release after all writes to samples finished; read-only copy is race-free.
+        got = run->samples;
     } else {
-        // (given up: the callback is let finish the block it may be in before the buffer is anyone else's)
-        io->measureState = 0;
-        const int64_t at = io->deviceFrames.load();
-        const auto wait = std::chrono::steady_clock::now() + std::chrono::milliseconds(100);
-        while (io->deviceFrames.load() == at && std::chrono::steady_clock::now() < wait) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        run->state.store(4, std::memory_order_release);
+    }
+    // Detach from RT callback and record the callback epoch at retirement so the MeasureRun stays alive until
+    // at least one callback finishes after measureRun became null (or until ~Io() after the stream stops).
+    io->measureRun.store(nullptr, std::memory_order_seq_cst);
+    const uint64_t retiredAt = io->callbackCount.load(std::memory_order_seq_cst);
+    {
+        std::lock_guard<std::recursive_mutex> lock(d_->openM);
+        for (auto& entry : io->retiredMeasures) {
+            if (entry.second == run) entry.first = retiredAt;
+        }
+        const uint64_t cbNow = io->callbackCount.load(std::memory_order_acquire);
+        io->retiredMeasures.erase(
+            std::remove_if(io->retiredMeasures.begin(), io->retiredMeasures.end(),
+                           [cbNow](const auto& entry) { return cbNow > entry.first && !entry.second->busy.load(std::memory_order_acquire); }),
+            io->retiredMeasures.end());
     }
     if (got.empty()) {
         if (error) *error = "The device did not run (no measurement)";

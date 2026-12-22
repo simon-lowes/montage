@@ -9,10 +9,12 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <map>
 #include <memory>
+#include <optional>
 #include <set>
 #include <vector>
 
@@ -241,17 +243,32 @@ bool inflateZlib(const std::string& in, std::string& out) {
 }
 
 std::string unpredict(const std::string& in, const PObj& parms) {
-    const int predictor = parms["Predictor"].is(PObj::Num) ? int(parms["Predictor"].n) : 1;
-    if (predictor < 10) return in;
-    const int colors = parms["Colors"].is(PObj::Num) ? int(parms["Colors"].n) : 1;
-    const int bpc = parms["BitsPerComponent"].is(PObj::Num) ? int(parms["BitsPerComponent"].n) : 8;
-    const int columns = parms["Columns"].is(PObj::Num) ? int(parms["Columns"].n) : 1;
-    const size_t row = size_t((colors * bpc * columns + 7) / 8);
-    const size_t bpp = size_t(std::max(1, colors * bpc / 8));
-    if (!row) return in;
+    auto numInt = [&](const char* key, int fallback) -> std::optional<int> {
+        const PObj& o = parms[key];
+        if (!o.is(PObj::Num)) return fallback;
+        if (!std::isfinite(o.n) || o.n < -1e9 || o.n > 1e9) return std::nullopt;
+        return int(o.n);
+    };
+    const auto predictorOpt = numInt("Predictor", 1);
+    if (!predictorOpt || *predictorOpt < 10) return in;
+    const auto colorsOpt = numInt("Colors", 1);
+    const auto bpcOpt = numInt("BitsPerComponent", 8);
+    const auto columnsOpt = numInt("Columns", 1);
+    if (!colorsOpt || !bpcOpt || !columnsOpt) return {};
+    const int colors = *colorsOpt, bpc = *bpcOpt, columns = *columnsOpt;
+    if (colors < 1 || colors > 32) return {};
+    if (bpc != 1 && bpc != 2 && bpc != 4 && bpc != 8 && bpc != 16) return {};
+    if (columns < 1) return {};
+    constexpr uint64_t kMaxRowBytes = uint64_t(64) << 20;
+    const uint64_t bitsPerPixel = uint64_t(colors) * uint64_t(bpc);
+    if (uint64_t(columns) > (UINT64_MAX - 7) / bitsPerPixel) return {};
+    const uint64_t row64 = (bitsPerPixel * uint64_t(columns) + 7) / 8;
+    if (row64 == 0 || row64 > kMaxRowBytes || row64 >= in.size()) return {};
+    const size_t row = size_t(row64);
+    const size_t bpp = size_t(std::max<uint64_t>(1, (bitsPerPixel + 7) / 8));
     std::string out;
     std::vector<uint8_t> prev(row, 0), cur(row);
-    for (size_t p = 0; p + 1 + row <= in.size(); p += row + 1) {
+    for (size_t p = 0; in.size() - p >= row + 1; p += row + 1) {
         const int type = uint8_t(in[p]);
         for (size_t i = 0; i < row; ++i) {
             const uint8_t x = uint8_t(in[p + 1 + i]);

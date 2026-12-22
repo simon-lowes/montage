@@ -416,10 +416,21 @@ Attached attach(Host& host, Channel& chan, const std::string& kind, const std::s
     }
     a.ok = true;
     a.flags = k.h->resultFlags;
-    a.latency = k.h->latency;
+    a.latency = std::clamp<int>(k.h->latency, 0, 480000);
     chan.unlinkNames();
     ++host.instances;
     return a;
+}
+
+// Cap untrusted latency from the out-of-process host (10 s at 48 kHz) so prepareDelay() cannot OOM the main process.
+constexpr int kMaxReportedLatency = 480000;
+int clampReportedLatency(int32_t raw) { return std::clamp<int>(raw, 0, kMaxReportedLatency); }
+
+// Single-fetch snapshot of shared-memory payloadBytes to eliminate TOCTOU races with a hostile/buggy plugin host.
+uint64_t readPayloadBytes(const wire::Header* h) {
+    const uint64_t v = *static_cast<const volatile uint64_t*>(&h->payloadBytes);
+    std::atomic_thread_fence(std::memory_order_acquire);
+    return v;
 }
 
 bool sendPayload(Channel& c, Host& host, const std::string& data, int64_t timeoutUs, Result* r) {
@@ -450,13 +461,17 @@ bool receiveBlob(Channel& c, Host& host, int64_t size, std::string& out, int64_t
     out.clear();
     // (what the host says is not trusted: a size past 256 MB is refused, and no more than the payload area is read)
     if (size < 0 || size > (int64_t(256) << 20)) return false;
-    out.assign(wire::payload(c.base()), size_t(std::min<uint64_t>({uint64_t(size), c.h->payloadBytes, uint64_t(wire::kPayload)})));
+    const uint64_t initial = readPayloadBytes(c.h);
+    out.assign(wire::payload(c.base()), size_t(std::min<uint64_t>({uint64_t(size), initial, uint64_t(wire::kPayload)})));
     while (int64_t(out.size()) < size) {
         c.h->command = wire::FetchBlob;
         c.h->argI = int64_t(out.size());
         c.h->paramCount = 0;
-        if ((*r = call(c, host, timeoutUs)) != Result::Ok || c.h->payloadBytes == 0) return false;
-        out.append(wire::payload(c.base()), size_t(std::min<uint64_t>({c.h->payloadBytes, uint64_t(wire::kPayload), uint64_t(size) - out.size()})));
+        if ((*r = call(c, host, timeoutUs)) != Result::Ok) return false;
+        const uint64_t chunk = readPayloadBytes(c.h);
+        const size_t n = size_t(std::min<uint64_t>({chunk, uint64_t(wire::kPayload), uint64_t(size) - out.size()}));
+        if (n == 0) return false;
+        out.append(wire::payload(c.base()), n);
     }
     return true;
 }
@@ -741,7 +756,7 @@ std::unique_ptr<Link> buildLink(Core& core, std::string* error) {
         c.h->command = wire::Flush;
         if (call(c, *host, kControlTimeoutUs) != Result::Ok) return nullptr;
     }
-    link->latency = c.h->latency;
+    link->latency = clampReportedLatency(c.h->latency);
     core.host = host;
     core.hostPid = host->proc ? host->proc->pid() : 0;
     return link;
@@ -862,7 +877,7 @@ public:
         c.h->argD = sampleRate;
         c.h->argI = std::min(maxFrames, wire::kMaxFrames);
         if (!send(wire::Activate, kLoadTimeoutUs)) return true;
-        latency_ = c.h->latency;
+        latency_ = clampReportedLatency(c.h->latency);
         prepareDelay();
         return c.h->status != 0;
     }
@@ -961,7 +976,7 @@ public:
         c.h->argU = state.size();
         const bool ok = send(wire::LoadState, kControlTimeoutUs) && c.h->status;
         c.h->flags = 0;
-        if (ok) latency_ = c.h->latency;
+        if (ok) latency_ = clampReportedLatency(c.h->latency);
         return ok;
     }
 
@@ -1161,7 +1176,7 @@ private:
         // (room for a whole block after the latency: a block the host did not give back is delayed after the fact;
         // and for the latency to grow while it plays, where nothing may be allocated, as a plug-in's may after a
         // state is loaded or a parameter changes)
-        const size_t cap = size_t(std::max(0, latency_)) + size_t(wire::kMaxFrames) + 1 + kLatencyHeadroom;
+        const size_t cap = size_t(clampReportedLatency(latency_)) + size_t(wire::kMaxFrames) + 1 + kLatencyHeadroom;
         if (delay_.size() == size_t(nch) && delay_[0].size() >= cap) return;
         delay_.assign(size_t(nch), std::vector<float>(cap, 0.0f));
         delayPos_ = 0;
@@ -1248,7 +1263,7 @@ private:
         }
         if (r == Result::Ok) {
             for (int ch = 0; ch < nch; ++ch) std::memcpy(channels[ch] + off, wire::audio(c.base(), ch), size_t(frames) * sizeof(float));
-            latency_ = h->latency;
+            latency_ = clampReportedLatency(h->latency);
             core_->missed = 0;
             return;
         }

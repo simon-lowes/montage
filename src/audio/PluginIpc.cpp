@@ -90,12 +90,19 @@ std::wstring wideName(const std::string& name) {
 }  // namespace
 
 std::unique_ptr<SharedMemory> SharedMemory::create(const std::string& name, size_t size, std::string* error) {
+    if (size == 0) {
+        if (error) *error = "invalid shared memory size 0";
+        return nullptr;
+    }
     std::unique_ptr<SharedMemory> m(new SharedMemory);
     const uint64_t s = size;
     m->handle_ = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, DWORD(s >> 32), DWORD(s & 0xffffffffu),
                                     wideName(name).c_str());
-    if (!m->handle_) {
-        if (error) *error = "cannot create shared memory (" + std::to_string(GetLastError()) + ")";
+    const DWORD err = GetLastError();
+    if (!m->handle_ || err == ERROR_ALREADY_EXISTS) {
+        if (error)
+            *error = err == ERROR_ALREADY_EXISTS ? "shared memory already exists: " + name
+                                                 : "cannot create shared memory (" + std::to_string(err) + ")";
         return nullptr;
     }
     m->data_ = MapViewOfFile(m->handle_, FILE_MAP_ALL_ACCESS, 0, 0, size);
@@ -110,6 +117,10 @@ std::unique_ptr<SharedMemory> SharedMemory::create(const std::string& name, size
 }
 
 std::unique_ptr<SharedMemory> SharedMemory::open(const std::string& name, size_t size, std::string* error) {
+    if (size == 0) {
+        if (error) *error = "invalid shared memory size 0 for " + name;
+        return nullptr;
+    }
     std::unique_ptr<SharedMemory> m(new SharedMemory);
     m->handle_ = OpenFileMappingW(FILE_MAP_ALL_ACCESS, FALSE, wideName(name).c_str());
     if (!m->handle_) {
@@ -119,6 +130,11 @@ std::unique_ptr<SharedMemory> SharedMemory::open(const std::string& name, size_t
     m->data_ = MapViewOfFile(m->handle_, FILE_MAP_ALL_ACCESS, 0, 0, size);
     if (!m->data_) {
         if (error) *error = "cannot map shared memory " + name;
+        return nullptr;
+    }
+    MEMORY_BASIC_INFORMATION mbi{};
+    if (VirtualQuery(m->data_, &mbi, sizeof mbi) < sizeof mbi || mbi.RegionSize < size) {
+        if (error) *error = "shared memory " + name + " is smaller than expected";
         return nullptr;
     }
     m->size_ = size;
@@ -134,6 +150,10 @@ SharedMemory::~SharedMemory() {
 void SharedMemory::unlinkName() {}  // (a mapping's name goes with its last handle)
 #else
 std::unique_ptr<SharedMemory> SharedMemory::create(const std::string& name, size_t size, std::string* error) {
+    if (size == 0) {
+        if (error) *error = "invalid shared memory size 0";
+        return nullptr;
+    }
     const int fd = shm_open(name.c_str(), O_CREAT | O_EXCL | O_RDWR, 0600);
     if (fd < 0) {
         if (error) *error = "cannot create shared memory: " + std::string(std::strerror(errno));
@@ -176,9 +196,19 @@ std::unique_ptr<SharedMemory> SharedMemory::create(const std::string& name, size
 }
 
 std::unique_ptr<SharedMemory> SharedMemory::open(const std::string& name, size_t size, std::string* error) {
+    if (size == 0) {
+        if (error) *error = "invalid shared memory size 0 for " + name;
+        return nullptr;
+    }
     const int fd = shm_open(name.c_str(), O_RDWR, 0600);
     if (fd < 0) {
         if (error) *error = "cannot open shared memory " + name + ": " + std::string(std::strerror(errno));
+        return nullptr;
+    }
+    struct stat st{};
+    if (fstat(fd, &st) != 0 || st.st_size < 0 || uint64_t(st.st_size) < uint64_t(size)) {
+        if (error) *error = "shared memory " + name + " is smaller than expected";
+        close(fd);
         return nullptr;
     }
     void* p = mmap(nullptr, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
@@ -217,8 +247,9 @@ constexpr int kSpins = 4000;
 std::unique_ptr<Bell> Bell::create(const std::string& name, std::string* error) {
     std::unique_ptr<Bell> b(new Bell);
     b->event_ = CreateEventW(nullptr, FALSE, FALSE, wideName(name + "e").c_str());
-    if (!b->event_) {
-        if (error) *error = "cannot create an event";
+    const DWORD err = GetLastError();
+    if (!b->event_ || err == ERROR_ALREADY_EXISTS) {
+        if (error) *error = err == ERROR_ALREADY_EXISTS ? "event already exists: " + name : "cannot create an event";
         return nullptr;
     }
     b->name_ = name;
