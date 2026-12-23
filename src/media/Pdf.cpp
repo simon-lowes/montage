@@ -72,7 +72,11 @@ public:
     PObj next(int depth = 0) {
         skip();
         PObj o;
-        if (p_ >= s_.size() || depth > 64) return o;
+        if (p_ >= s_.size()) return o;
+        if (depth > 64) {
+            ++p_;  // (damage, nothing itself: always one byte on, or the list or dictionary it is in would never end)
+            return o;
+        }
         const char c = s_[p_];
         if (c == '/') {
             ++p_;

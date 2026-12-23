@@ -5129,11 +5129,12 @@ Beta hardening, after the seven phases of `docs/research/phase19-25-roadmap.md` 
       (`nal::Reader::ue(most)`; a value past one marks the data damaged): ids, chroma format, picture order count
       type, reference frames, short-term reference picture sets and their picture counts (one sum overflowed an int);
     - PDF: a hex string left open ends with the file, and numbers are held within a PDF's integers, so no count or
-      size is a double past an int;
+      size is a double past an int; lists and dictionaries nested deeper than are read end (each read on without
+      moving, forever: the first run in CI);
     - bmx and libMXF, mended at configure time as the JPEG XS change is: libMXF checks that an array's elements lie
-      within its item (both ways it indexes them), and bmx's essence reader makes its frame metadata reader last, so
-      one it refuses is not leaked.
-  - Each input that failed is kept in `tests/data/fuzz/<target>/` (19 inputs in 14 targets, each named for what it
+      within its item (both ways it indexes them) and frees a damaged Avid index table's segment (the first run in
+      CI), and bmx's essence reader makes its frame metadata reader last, so one it refuses is not leaked.
+  - Each input that failed is kept in `tests/data/fuzz/<target>/` (22 inputs in 14 targets, each named for what it
     did) and is read again by the ordinary tests.
   - CI: the `fuzz` job builds the targets with Clang 18 (Ubuntu's `clang-18`, `libclang-rt-18-dev` and `libomp-18-dev`), ASan and
     UBSan, and runs each for 60 seconds. A find fails the job and is uploaded as the `fuzz-finds` artifact.
@@ -5267,6 +5268,8 @@ Beta hardening, after the seven phases of `docs/research/phase19-25-roadmap.md` 
     `fusermount3` (the `fuse3` package). Its parts' licences are in `packaging/linux/appimage-runtime` and go into the
     package's licences folder, their sources beside a release's (libfuse is under the LGPL); package-linux.sh also checks it is an ELF type 2 AppImage
     runtime (magic `AI\x02` at byte 8). The image is SquashFS, gzip unless `MONTAGE_APPIMAGE_COMPRESSION` says.
+  - The folder holds what Montage's own files ask for, but the system's own libraries; what those ask for in turn (X11's
+    libbsd, systemd's libcap) is the system's too, and is neither bundled nor counted as missing from the folder.
   - Before packing, package-linux.sh checks the folder's desktop entry (`Exec=montage %F`, its icon, the
     `application/x-montage-project` MIME type; `desktop-file-validate` where present), the `.montage` MIME XML (type and
     `*.montage` glob) and the PNG icons 16 to 512; the job then runs `desktop-file-validate` and

@@ -211,6 +211,7 @@ if(MONTAGE_WITH_BMX)
   # - libMXF reads an array item's element count and length from the file and indexes by them without a look at the
   #   item's length, so a damaged file read past the item: both ways it indexes (an element by its number, and its
   #   iterator) check first;
+  # - libMXF's reader of Avid's index tables left the segment it had made behind where one was damaged: it frees it;
   # - bmx's EssenceReader made its frame metadata reader first, so one it then refused (an exception from its
   #   constructor) kept it: it is made last.
   function(montage_mend_bmx file old new)
@@ -230,6 +231,36 @@ if(MONTAGE_WITH_BMX)
     "    CHK_ORET(index < count);\n    CHK_ORET(8 + ((uint64_t)index + 1) * elementLen <= item->length); /* Montage: within the item */\n")
   montage_mend_bmx(${MONTAGE_BMX_MENDS} "    mxf_get_array_header(item->value, &arrayIter->numElements, &arrayIter->elementLength);\n"
     "    mxf_get_array_header(item->value, &arrayIter->numElements, &arrayIter->elementLength);\n    CHK_ORET((uint64_t)arrayIter->numElements * arrayIter->elementLength <= item->length - 8); /* Montage: within the item */\n")
+  set(MONTAGE_BMX_MENDS deps/libMXF/mxf/mxf_avid.c)
+  montage_mend_bmx(${MONTAGE_BMX_MENDS} "                CHK_ORET(mxf_read_uint32(mxfFile, &deltaEntryArrayLen));\n\
+                CHK_ORET(mxf_read_uint32(mxfFile, &deltaEntryLen));\n\
+                if (deltaEntryArrayLen != 0)\n\
+                {\n\
+                    CHK_ORET(deltaEntryLen == 6);\n\
+                }\n\
+                CHK_ORET(localLen == 8 + deltaEntryArrayLen * 6);\n\
+                entry = deltaEntryArrayLen;\n\
+                for (; entry > 0; entry--)\n\
+                {\n\
+                    CHK_ORET(mxf_read_int8(mxfFile, &posTableIndex));\n\
+                    CHK_ORET(mxf_read_uint8(mxfFile, &slice));\n\
+                    CHK_ORET(mxf_read_uint32(mxfFile, &elementData));\n"
+    "                /* Montage: a refusal frees the segment */\n\
+                CHK_OFAIL(mxf_read_uint32(mxfFile, &deltaEntryArrayLen));\n\
+                CHK_OFAIL(mxf_read_uint32(mxfFile, &deltaEntryLen));\n\
+                if (deltaEntryArrayLen != 0)\n\
+                {\n\
+                    CHK_OFAIL(deltaEntryLen == 6);\n\
+                }\n\
+                CHK_OFAIL(localLen == 8 + deltaEntryArrayLen * 6);\n\
+                entry = deltaEntryArrayLen;\n\
+                for (; entry > 0; entry--)\n\
+                {\n\
+                    CHK_OFAIL(mxf_read_int8(mxfFile, &posTableIndex));\n\
+                    CHK_OFAIL(mxf_read_uint8(mxfFile, &slice));\n\
+                    CHK_OFAIL(mxf_read_uint32(mxfFile, &elementData));\n")
+  montage_mend_bmx(${MONTAGE_BMX_MENDS} "    CHK_ORET(totalLen == segmentLen);\n"
+    "    CHK_OFAIL(totalLen == segmentLen); /* Montage: a refusal frees the segment */\n")
   set(MONTAGE_BMX_MENDS src/mxf_reader/EssenceReader.cpp)
   montage_mend_bmx(${MONTAGE_BMX_MENDS} "    mFrameMetadataReader = new FrameMetadataReader(file_reader);\n    mReadStartPosition = 0;\n"
     "    mFrameMetadataReader = 0;  // Montage: made last, below\n    mReadStartPosition = 0;\n")
