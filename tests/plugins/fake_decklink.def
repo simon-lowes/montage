@@ -1,5 +1,4 @@
 ; The stand-in DeckLink driver's exports on Windows (tests/plugins/fake_decklink.cpp).
-LIBRARY
 EXPORTS
     DllGetClassObject PRIVATE
     DllCanUnloadNow PRIVATE
