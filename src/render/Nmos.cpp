@@ -110,6 +110,16 @@ bool isSameNmosOrigin(const QByteArray& rawOrigin, const QString& serverAddr, qu
     return false;
 }
 
+// An address only a local network has: private, link-local, or this computer's own.
+bool isLocalAddress(const QHostAddress& a) {
+    static const std::pair<QHostAddress, int> nets[] = {
+        {QHostAddress(QStringLiteral("10.0.0.0")), 8},     {QHostAddress(QStringLiteral("172.16.0.0")), 12},
+        {QHostAddress(QStringLiteral("192.168.0.0")), 16}, {QHostAddress(QStringLiteral("169.254.0.0")), 16},
+        {QHostAddress(QStringLiteral("fc00::")), 7},       {QHostAddress(QStringLiteral("fe80::")), 10}};
+    if (a.isLoopback()) return true;
+    return std::any_of(std::begin(nets), std::end(nets), [&](const auto& n) { return a.isInSubnet(n.first, n.second); });
+}
+
 bool isIpv4(const QString& s) {
     QHostAddress a;
     return a.setAddress(s) && a.protocol() == QAbstractSocket::IPv4Protocol && s.count('.') == 3;
@@ -225,6 +235,23 @@ QString Node::registry() const {
     return registryIndex_ >= 0 && registryIndex_ < int(registries_.size()) ? registries_[size_t(registryIndex_)].url : QString();
 }
 
+bool localNetworkOrigin(const QByteArray& origin, const QString& domain) {
+    if (origin.isEmpty() || origin.size() > 512 || origin.contains('\r') || origin.contains('\n') || origin.contains('\0') || origin.contains('@'))
+        return false;
+    const QUrl u(QString::fromLatin1(origin), QUrl::StrictMode);
+    if (!u.isValid() || (u.scheme() != QLatin1String("http") && u.scheme() != QLatin1String("https")) || !u.path().isEmpty() || u.hasQuery() || u.hasFragment())
+        return false;
+    QString host = u.host().toLower();
+    if (host.endsWith('.')) host.chop(1);
+    if (host.isEmpty()) return false;
+    if (QHostAddress a; a.setAddress(host)) return isLocalAddress(a);
+    if (!host.contains('.') || host.endsWith(QLatin1String(".local"))) return true;
+    QString own = domain.toLower();
+    while (own.startsWith('.')) own.remove(0, 1);
+    if (own.endsWith('.')) own.chop(1);
+    return own.contains('.') && (host == own || host.endsWith('.' + own));
+}
+
 QString Node::newVersion() {
     lastVersion_ = std::max(st2110::ptpNowNs(), lastVersion_ + 1);
     return taiText(lastVersion_);
@@ -266,11 +293,21 @@ bool Node::start(const NodeOptions& o, QString* error) {
         server_ = nullptr;
         return false;
     }
+    pageDomain_ = o.domain.isEmpty() ? systemDomain() : o.domain;
     if (!server_->listen(at, quint16(o.port))) {
         if (error) *error = text("The NMOS APIs cannot listen on port %1: %2").arg(o.port).arg(server_->errorString());
         delete server_;
         server_ = nullptr;
         return false;
+    }
+    // A controller on this computer may look for them on 127.0.0.1 (not announced, so left out when that port is taken).
+    if (!at.isLoopback() && at != QHostAddress(QHostAddress::Any) && at != QHostAddress(QHostAddress::AnyIPv4) &&
+        at != QHostAddress(QHostAddress::AnyIPv6)) {
+        here_ = new QTcpServer(this);
+        if (!here_->listen(QHostAddress::LocalHost, server_->serverPort())) {
+            delete here_;
+            here_ = nullptr;
+        }
     }
     // The APIs are reached over the network, so what anyone on it can hold open is bounded: so many connections
     // in all and from one address (an IPv6 /64 counted as one, as one computer can have many addresses in it), a
@@ -293,8 +330,8 @@ bool Node::start(const NodeOptions& o, QString* error) {
     auto clock = std::make_shared<QElapsedTimer>();
     clock->start();
     clientCount_ = [clients] { return int(clients->size()); };
-    connect(server_, &QTcpServer::newConnection, this, [this, clients, clock, arrivals] {
-        while (QTcpSocket* s = server_->nextPendingConnection()) {
+    auto take = [this, clients, clock, arrivals](QTcpServer* server) {
+        while (QTcpSocket* s = server->nextPendingConnection()) {
             const QHostAddress address = s->peerAddress();
             QString peer = address.toString();
             bool v4 = false;
@@ -423,14 +460,16 @@ bool Node::start(const NodeOptions& o, QString* error) {
                         (address_.contains(':') && !address_.startsWith('[')) ? ("[" + address_.toLatin1() + "]") : address_.toLatin1();
                     const QByteArray selfOrigin =
                         "http://" + hostPart + (server_->serverPort() == 80 ? QByteArray() : ":" + QByteArray::number(server_->serverPort()));
-                    const bool sameOrigin = isSameNmosOrigin(reqOrigin, address_, server_->serverPort());
+                    // (the Node's own pages, and a routing controller's page on the local network)
+                    const bool trustedOrigin =
+                        isSameNmosOrigin(reqOrigin, address_, server_->serverPort()) || localNetworkOrigin(reqOrigin, pageDomain_);
                     const bool nullOrigin = reqOrigin.toLower() == "null";
                     const bool mutating = method == "PUT" || method == "POST" || method == "PATCH" || method == "DELETE";
                     Response r;
                     if (request.size() < 3) {
                         r = errorResponse(400, QStringLiteral("Not an HTTP request"));
-                    } else if (mutating && !reqOrigin.isEmpty() && !sameOrigin && !(nullOrigin && isJsonContentType(reqContentType))) {
-                        // Cross-origin writes from web origins are refused. Non-browser NMOS tools (including AMWA's
+                    } else if (mutating && !reqOrigin.isEmpty() && !trustedOrigin && !(nullOrigin && isJsonContentType(reqContentType))) {
+                        // Writes from pages on the internet are refused (any site the user has open could make them). Non-browser NMOS tools (including AMWA's
                         // nmos-testing suite) send Origin: null with Content-Type: application/json; browsers must
                         // preflight non-simple JSON/PUT/PATCH/DELETE requests first, and preflight never grants '*' or
                         // 'null' for writes, while simple non-JSON POSTs from sandboxed iframes fail the JSON check.
@@ -443,21 +482,21 @@ bool Node::start(const NodeOptions& o, QString* error) {
                     out += "Content-Length: " + QByteArray::number(r.body.size()) + "\r\n";
                     const QByteArray askMethod = reqCorsMethod.toUpper();
                     const bool readOnlyPreflight = askMethod.isEmpty() || askMethod == "GET" || askMethod == "HEAD" || askMethod == "OPTIONS";
-                    const QByteArray allowOrigin = sameOrigin ? reqOrigin : selfOrigin;
-                    if (method == "GET" || method == "HEAD" || (method == "OPTIONS" && readOnlyPreflight && !sameOrigin && !nullOrigin)) {
+                    const QByteArray allowOrigin = trustedOrigin ? reqOrigin : selfOrigin;
+                    if (method == "GET" || method == "HEAD" || (method == "OPTIONS" && readOnlyPreflight && !trustedOrigin && !nullOrigin)) {
                         out += "Access-Control-Allow-Origin: *\r\n"
                                "Access-Control-Allow-Methods: GET, HEAD, OPTIONS\r\n"
                                "Access-Control-Allow-Headers: Content-Type, Accept\r\n"
                                "Access-Control-Max-Age: 3600\r\n";
-                    } else if (method == "OPTIONS" && (sameOrigin || nullOrigin)) {
-                        // Advertise full NMOS methods/headers for same-origin and AMWA's Origin: null conformance
+                    } else if (method == "OPTIONS" && (trustedOrigin || nullOrigin)) {
+                        // Advertise full NMOS methods/headers for the local network's pages and AMWA's Origin: null conformance
                         // checks while pinning Allow-Origin to selfOrigin so browsers never allow sandboxed writes.
                         out += "Access-Control-Allow-Origin: " + allowOrigin + "\r\n"
                                "Vary: Origin\r\n"
                                "Access-Control-Allow-Methods: GET, PUT, POST, PATCH, HEAD, OPTIONS, DELETE\r\n"
                                "Access-Control-Allow-Headers: Content-Type, Accept\r\n"
                                "Access-Control-Max-Age: 3600\r\n";
-                    } else if (mutating && r.code != 403 && (sameOrigin || nullOrigin)) {
+                    } else if (mutating && r.code != 403 && (trustedOrigin || nullOrigin)) {
                         out += "Access-Control-Allow-Origin: " + allowOrigin + "\r\n"
                                "Vary: Origin\r\n";
                     }
@@ -473,7 +512,9 @@ bool Node::start(const NodeOptions& o, QString* error) {
                 }
             });
         }
-    });
+    };
+    for (QTcpServer* server : {server_, here_})
+        if (server) connect(server, &QTcpServer::newConnection, this, [take, server] { take(server); });
     // The senders' connections: as the output sends now.
     connections_.clear();
     for (int i = 0; i < (o.senders ? 3 : 0); ++i) {
@@ -519,6 +560,7 @@ void Node::stop() {
     stopping_ = true;
     // Nothing more taken or changed: the APIs closed, scheduled activations dropped, the heartbeat and DNS-SD stopped.
     server_->close();
+    if (here_) here_->close();
     for (Connection& c : connections_) {
         delete c.timer;
         c.timer = nullptr;
@@ -553,6 +595,8 @@ void Node::stop() {
     net_ = nullptr;
     delete server_;
     server_ = nullptr;
+    delete here_;
+    here_ = nullptr;
     const bool was = registered_;
     registered_ = registering_ = false;
     registryIndex_ = -1;
