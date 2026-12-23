@@ -46,11 +46,16 @@ public:
     const Entry* find(const std::string& name) const;
     // An entry's contents, checked against its CRC; false (with a reason) if it cannot be read.
     bool read(const Entry& e, std::string& out, std::string* error = nullptr) const;
+    // A compressed entry larger than this is refused when it grew more than 16 times (a zip bomb: hours of sound or
+    // picture do not). A stored one is no larger than the archive.
+    static constexpr uint64_t kLargestInflated = uint64_t(1) << 30;
+    void setLargestInflated(uint64_t bytes) { largestInflated_ = bytes; }  // (for tests)
     bool read(const std::string& name, std::string& out, std::string* error = nullptr) const;
 
 private:
     std::string bytes_;
     std::vector<Entry> entries_;
+    uint64_t largestInflated_ = kLargestInflated;
 };
 
 // A zip archive of stored (uncompressed) entries, names in UTF-8, built in memory or, given a stream, written to it

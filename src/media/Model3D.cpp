@@ -265,7 +265,7 @@ thread_local std::vector<std::string>* filesRead = nullptr;
 // The sizes of the buffer files read for a glTF, by where they were put (to check them against what the file says).
 thread_local std::map<const void*, size_t>* buffersRead = nullptr;
 
-// Canonical parent directory of the glTF currently loading external buffers (readFile enforces containment within it).
+// Canonical parent directory of the glTF currently loading external buffers (readFile keeps to it and gltfRoot).
 thread_local QString* gltfBaseDir = nullptr;
 
 bool hasUriScheme(const std::string& uri) {
@@ -279,7 +279,9 @@ bool isSafeRelativeGltfUri(const std::string& decodedUri) {
     if (decodedUri.empty() || decodedUri.find('\0') != std::string::npos) return false;
     if (decodedUri[0] == '/' || decodedUri[0] == '\\') return false;
     if (hasUriScheme(decodedUri)) return false;
-    size_t pos = 0;
+    // ("../textures/wood.png", a folder beside the model's own, is how many are exported: once, at the start, and only
+    // where gltfRoot allows it)
+    size_t pos = decodedUri.starts_with("../") ? 3 : 0;
     while (pos <= decodedUri.size()) {
         const size_t next = decodedUri.find_first_of("/\\", pos);
         const size_t len = (next == std::string::npos ? decodedUri.size() : next) - pos;
@@ -299,6 +301,16 @@ QString resolveContainedPath(const QString& baseDirCanonical, const QString& can
     return resolved;
 }
 
+// The folder a model's files may be in: the one its own folder is in, for textures and buffers shared beside it; its own
+// alone where that would be the whole disk, the user's home folder or one above it.
+QString gltfRoot(const QString& baseDirCanonical) {
+    QDir up(baseDirCanonical);
+    if (baseDirCanonical.isEmpty() || !up.cdUp() || up.isRoot()) return baseDirCanonical;
+    const QString root = up.canonicalPath(), home = QDir(QDir::homePath()).canonicalPath();
+    if (root.isEmpty() || (home + '/').startsWith(root + '/', Qt::CaseInsensitive)) return baseDirCanonical;
+    return root;
+}
+
 QString resolveGltfUri(const QString& baseDirCanonical, const char* rawUri) {
     if (!rawUri || !*rawUri || baseDirCanonical.isEmpty()) return {};
     const std::string raw(rawUri);
@@ -307,7 +319,7 @@ QString resolveGltfUri(const QString& baseDirCanonical, const char* rawUri) {
     decoded.resize(cgltf_decode_uri(decoded.data()));
     if (!isSafeRelativeGltfUri(decoded)) return {};
     const QString candidate = QDir(baseDirCanonical).filePath(QString::fromUtf8(decoded.data(), qsizetype(decoded.size())));
-    return resolveContainedPath(baseDirCanonical, candidate);
+    return resolveContainedPath(gltfRoot(baseDirCanonical), candidate);
 }
 
 struct GltfLoadScope {
@@ -439,7 +451,7 @@ void finish(Model& m) {
 
 cgltf_result readFile(const cgltf_memory_options*, const cgltf_file_options*, const char* path, cgltf_size* size, void** data) {
     if (!path || !gltfBaseDir || gltfBaseDir->isEmpty()) return cgltf_result_file_not_found;
-    const QString resolved = resolveContainedPath(*gltfBaseDir, QString::fromUtf8(path));
+    const QString resolved = resolveContainedPath(gltfRoot(*gltfBaseDir), QString::fromUtf8(path));
     if (resolved.isEmpty()) return cgltf_result_file_not_found;
     const QByteArray bytes = readWhole(resolved);
     if (bytes.isEmpty()) return cgltf_result_file_not_found;
@@ -482,7 +494,7 @@ bool loadGltf(const std::string& path, const QByteArray& bytes, Model& out, std:
         const char* uri = data->buffers[i].uri;
         if (!uri || std::strncmp(uri, "data:", 5) == 0) continue;
         if (resolveGltfUri(baseDirCanonical, uri).isEmpty())
-            return fail("A buffer URI of " + path + " is outside its directory");
+            return fail("A buffer URI of " + path + " is missing, or outside the folders beside the model");
     }
     std::map<const void*, size_t> sizes;
     cgltf_result loaded = cgltf_result_file_not_found;
@@ -966,7 +978,7 @@ bool loadGltfSplats(const std::string& path, SplatCloud& out, std::string* error
         const char* uri = data->buffers[i].uri;
         if (!uri || std::strncmp(uri, "data:", 5) == 0) continue;
         if (resolveGltfUri(baseDirCanonical, uri).isEmpty())
-            return fail("A buffer URI of " + path + " is outside its directory");
+            return fail("A buffer URI of " + path + " is missing, or outside the folders beside the model");
     }
     std::map<const void*, size_t> sizes;
     cgltf_result loaded = cgltf_result_file_not_found;

@@ -3051,7 +3051,7 @@ bool decodeAudioStream(const std::string& path, int sampleRate, int ordinal, std
         }
         samples.insert(samples.end(), tmp.begin() + start * int64_t(nch), tmp.begin() + int64_t(got) * int64_t(nch));
     };
-    auto handleFrame = [&]() {
+    auto handleFrame = [&]() {  // (false: `drain` has all it wants)
         if (first) {
             first = false;
             int64_t ts = c.frame->best_effort_timestamp;
@@ -3060,11 +3060,17 @@ bool decodeAudioStream(const std::string& path, int sampleRate, int ordinal, std
             if (std::isfinite(startSec) && std::isfinite(seekTo) && sampleRate > 0 && nch > 0) {
                 const double deltaFrames = (startSec - seekTo) * double(sampleRate);
                 if (std::isfinite(deltaFrames)) {
-                    constexpr size_t kMaxLeadingSilenceFloats = size_t(16) << 20;  // 16M floats (~64 MiB)
-                    const double maxFrames = double(kMaxLeadingSilenceFloats / nch);
+                    // Sound that starts after the file does: silence until then, a piece at a time where it is handed on
+                    // as it comes. Kept whole, no more than 1 GiB of it (46 minutes in stereo), whatever a file says.
+                    const double maxFrames = drain ? 24.0 * 3600.0 * sampleRate : double((size_t(1) << 28) / nch);
                     if (deltaFrames > 0.0) {
-                        const size_t padFrames = size_t(std::llround(std::min(deltaFrames, maxFrames)));
-                        if (padFrames > 0) samples.insert(samples.end(), padFrames * nch, 0.0f);
+                        for (int64_t pad = std::llround(std::min(deltaFrames, maxFrames)); pad > 0;) {
+                            if (cancel && cancel->load()) return true;  // (the caller sees it)
+                            const int64_t piece = drain ? std::min<int64_t>(pad, 1 << 16) : pad;
+                            samples.insert(samples.end(), size_t(piece) * nch, 0.0f);
+                            pad -= piece;
+                            if (drain && !(*drain)(samples, false)) return false;
+                        }
                     } else if (deltaFrames < 0.0) {
                         const double drop = std::min(-deltaFrames, double(std::numeric_limits<int64_t>::max() / 2));
                         dropLeading = int64_t(std::llround(drop));
@@ -3073,6 +3079,7 @@ bool decodeAudioStream(const std::string& path, int sampleRate, int ordinal, std
             }
         }
         append(const_cast<const uint8_t**>(c.frame->extended_data), c.frame->nb_samples);
+        return true;
     };
 
     bool eof = false;
@@ -3080,7 +3087,7 @@ bool decodeAudioStream(const std::string& path, int sampleRate, int ordinal, std
         if (cancel && cancel->load()) return false;
         rc = avcodec_receive_frame(c.ctx, c.frame);
         if (rc == 0) {
-            handleFrame();
+            if (!handleFrame()) return true;
             if (drain && !(*drain)(samples, false)) return true;
             continue;
         }
