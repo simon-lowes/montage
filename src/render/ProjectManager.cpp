@@ -380,8 +380,8 @@ std::set<Id> fieldMedia(const Project& p, const Sequence& s) {
 
 namespace {
 
-// The bin items the sequence's grades read as matte nodes: its clips' (their grade versions' and their tracks' other
-// versions' too) and its colour groups' pre- and post-clip grades'.
+// The bin items the sequence's grades read as matte nodes: its clips' (their grade versions', the grade nodes' of their
+// compositing graphs and their tracks' other versions' too) and its colour groups' pre- and post-clip grades'.
 std::set<Id> gradeMatteMedia(const Sequence& s) {
     std::set<Id> out;
     auto mattes = [&](const GradeGraph& g) {
@@ -393,6 +393,7 @@ std::set<Id> gradeMatteMedia(const Sequence& s) {
         for (const Clip& c : cs) {
             mattes(c.grade);
             for (const GradeVersion& v : c.gradeVersions) mattes(v.grade);
+            for (const CompositeNode& n : c.composite.nodes) mattes(n.grade);
         }
     };
     for (const Track& t : s.videoTracks) {

@@ -702,6 +702,9 @@ QString cacheBase() {
     return base.isEmpty() ? QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation) + "/montage/ograf" : base;
 }
 
+// How many whole-clip jobs ografFrame has made (and hashed into their folders).
+std::atomic<uint64_t> gClipJobsMade{0};
+
 QByteArray folderStamp(const QString& manifest) {
     static std::mutex m;
     static std::map<QString, std::pair<qint64, QByteArray>> memo;
@@ -1067,6 +1070,8 @@ QImage liveFrame(const OGrafJob& job, const std::string& key, int i, bool again 
 
 }  // namespace
 
+uint64_t ografClipJobsMade() { return gClipJobsMade.load(); }
+
 int ografLivePlayers() {
     std::lock_guard lock(gLiveMutex);
     int n = 0;
@@ -1084,8 +1089,8 @@ Image ografFrame(const Effect& g, FrameTime t, int w, int h, int sequenceWidth, 
     if (w <= 0 || h <= 0 || sequenceWidth <= 0 || sequenceHeight <= 0) return img;
     // Always rendered at the sequence's size (one render for every preview size and transform), then scaled. The job
     // (its keyed data made into actions over the whole clip) and its folder (a hash of all of it) are kept for the few
-    // graphics last shown, not made again each frame: made again every two seconds, as the graphic's files are looked
-    // at.
+    // graphics last shown, not made again each frame. Every two seconds the graphic's files (and the browser) are looked
+    // at: the job and its hash are made again only when one of them has changed.
     struct Made {
         Effect g;
         int width, height;
@@ -1094,6 +1099,7 @@ Image ografFrame(const Effect& g, FrameTime t, int w, int h, int sequenceWidth, 
         std::shared_ptr<const OGrafJob> job;
         std::string folder;
         std::chrono::steady_clock::time_point at;
+        QByteArray files;  // the graphic's folder and the browser as they were when it was made
     };
     static std::mutex madeMutex;
     static std::deque<Made> made;
@@ -1101,20 +1107,32 @@ Image ografFrame(const Effect& g, FrameTime t, int w, int h, int sequenceWidth, 
     std::string folder;
     {
         const auto now = std::chrono::steady_clock::now();
+        // (what the job and its folder hash read: the graphic's files, and the browser that renders it)
+        auto files = [&] {
+            const auto m = g.strings.find("manifest");
+            if (m == g.strings.end() || m->second.empty()) return QByteArray();
+            const QString browser = qs(ografBrowser());
+            return folderStamp(QFileInfo(qs(m->second)).absoluteFilePath()) + "|" + browser.toUtf8() + "|" +
+                   QByteArray::number(QFileInfo(browser).lastModified().toMSecsSinceEpoch());
+        };
         std::unique_lock lock(madeMutex);
         auto it = std::find_if(made.begin(), made.end(), [&](const Made& m) {
             return m.width == sequenceWidth && m.height == sequenceHeight && m.fps == fps && m.duration == duration && m.g == g;
         });
+        QByteArray stamp;
+        if (it != made.end() && now - it->at > std::chrono::seconds(2) && (stamp = files()) == it->files) it->at = now;  // (unchanged)
         if (it != made.end() && now - it->at <= std::chrono::seconds(2)) {
             jobPtr = it->job;
             folder = it->folder;
         } else {
             if (it != made.end()) made.erase(it);
             lock.unlock();
+            if (stamp.isEmpty()) stamp = files();
             jobPtr = std::make_shared<const OGrafJob>(ografClipJob(g, sequenceWidth, sequenceHeight, fps, duration));
             folder = ografCacheFolder(*jobPtr);
+            gClipJobsMade.fetch_add(1);
             lock.lock();
-            made.push_front({g, sequenceWidth, sequenceHeight, fps, duration, jobPtr, folder, now});
+            made.push_front({g, sequenceWidth, sequenceHeight, fps, duration, jobPtr, folder, now, stamp});
             if (made.size() > 8) made.pop_back();
         }
     }

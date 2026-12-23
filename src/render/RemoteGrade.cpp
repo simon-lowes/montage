@@ -13,6 +13,8 @@
 #include <condition_variable>
 #include <mutex>
 #include <optional>
+#include <set>
+#include <map>
 #include <thread>
 #include <utility>
 
@@ -256,6 +258,182 @@ bool applyJsonPatch(const std::string& doc, const std::string& patch, std::strin
 }
 
 std::string jsonHash(const std::string& json) { return hashOf(QJsonDocument::fromJson(QByteArray::fromStdString(json)).object()); }
+
+namespace {
+
+struct Merger {
+    MergedEdits& out;
+    std::vector<QString> where;  // the items the value being merged is in
+
+    // An item's name for the path: its own name, else its kind (an effect's type), else its place.
+    static QString label(const QJsonValue& v, qsizetype index) {
+        const QJsonObject o = v.toObject();
+        if (const QString n = o.value("name").toString(); !n.isEmpty()) return n;
+        if (const QString t = o.value("type").toString(); !t.isEmpty()) return t;
+        return QStringLiteral("#%1").arg(index + 1);
+    }
+    std::string path(const QString& leaf = {}) const {
+        QStringList parts(where.begin(), where.end());
+        if (!leaf.isEmpty()) parts << leaf;
+        return parts.join(QStringLiteral(" › ")).toStdString();
+    }
+    static bool hasIds(const QJsonArray& a) {
+        for (const QJsonValue& v : a)
+            if (!v.isObject() || !(v.toObject().value("id").isDouble() || v.toObject().value("id").isString())) return false;
+        return true;
+    }
+    static QString idOf(const QJsonValue& v) {
+        const QJsonValue id = v.toObject().value("id");
+        return id.isString() ? QStringLiteral("s") + id.toString() : QStringLiteral("n") + QString::number(id.toDouble(), 'g', 17);
+    }
+
+    // Where the client's item `i` goes in `r`: after the nearest item before it in the client's list that `r` has (at
+    // the start when it was first, at the end when none of those is left).
+    template <typename Same>
+    static qsizetype after(const QJsonArray& r, const QJsonArray& l, qsizetype i, Same same) {
+        for (qsizetype k = i - 1; k >= 0; --k)
+            for (qsizetype j = 0; j < r.size(); ++j)
+                if (same(r.at(j), l.at(k))) return j + 1;
+        return i == 0 ? 0 : r.size();
+    }
+
+    // The merged value (undefined: left out).
+    QJsonValue merge(const QJsonValue& b, const QJsonValue& l, const QJsonValue& t, const QString& key) {
+        if (l == b) return t;  // (the client did not change it)
+        if (t == b || t == l) {  // (only the client changed it, or both alike)
+            ++out.kept;
+            return l;
+        }
+        if (b.isObject() && l.isObject() && t.isObject()) return mergeObject(b.toObject(), l.toObject(), t.toObject());
+        if (b.isArray() && l.isArray() && t.isArray()) return mergeArray(b.toArray(), l.toArray(), t.toArray());
+        if (t.isUndefined()) {  // (the colourist removed what the client changed)
+            out.dropped.push_back(path(key));
+            return t;
+        }
+        out.overridden.push_back(path(key));
+        ++out.kept;
+        return l;
+    }
+    QJsonValue mergeObject(const QJsonObject& b, const QJsonObject& l, const QJsonObject& t) {
+        QJsonObject r;
+        QStringList keys = t.keys();
+        for (const QString& k : l.keys())
+            if (!t.contains(k)) keys << k;
+        for (const QString& k : keys) {
+            const QJsonValue v = merge(b.value(k), l.value(k), t.value(k), k);
+            if (!v.isUndefined()) r.insert(k, v);
+        }
+        return r;
+    }
+    QJsonValue mergeArray(const QJsonArray& b, const QJsonArray& l, const QJsonArray& t) {
+        if (hasIds(b) && hasIds(l) && hasIds(t)) return mergeById(b, l, t);
+        if (b.size() == l.size() && l.size() == t.size()) {
+            QJsonArray r;
+            for (qsizetype i = 0; i < t.size(); ++i) {
+                where.push_back(label(t.at(i), i));
+                const QJsonValue v = merge(b.at(i), l.at(i), t.at(i), {});
+                where.pop_back();
+                r.append(v.isUndefined() ? t.at(i) : v);
+            }
+            return r;
+        }
+        // Lists of plain values (markers, keyframes...): the colourist's, less what the client took out, with what the
+        // client added after the item it follows in the client's list.
+        QJsonArray r = t;
+        QJsonArray left = b;
+        std::vector<bool> added(size_t(l.size()), true);
+        for (qsizetype i = 0; i < l.size(); ++i)
+            for (qsizetype j = 0; j < left.size(); ++j)
+                if (left.at(j) == l.at(i)) {
+                    added[size_t(i)] = false;
+                    left.removeAt(j);
+                    break;
+                }
+        for (const QJsonValue& gone : left)  // (in the base, not the client's: taken out)
+            for (qsizetype j = 0; j < r.size(); ++j)
+                if (r.at(j) == gone) {
+                    r.removeAt(j);
+                    ++out.kept;
+                    break;
+                }
+        for (qsizetype i = 0; i < l.size(); ++i) {
+            if (!added[size_t(i)]) continue;
+            r.insert(after(r, l, i, [](const QJsonValue& a, const QJsonValue& c) { return a == c; }), l.at(i));
+            ++out.kept;
+        }
+        return r;
+    }
+    QJsonValue mergeById(const QJsonArray& b, const QJsonArray& l, const QJsonArray& t) {
+        std::map<QString, QJsonValue> inB, inL;
+        for (const QJsonValue& v : b) inB[idOf(v)] = v;
+        for (const QJsonValue& v : l) inL[idOf(v)] = v;
+        QJsonArray r;
+        std::set<QString> inR;
+        for (qsizetype i = 0; i < t.size(); ++i) {
+            const QJsonValue& e = t.at(i);
+            const QString id = idOf(e);
+            const auto bi = inB.find(id), li = inL.find(id);
+            where.push_back(label(e, i));
+            if (li == inL.end()) {
+                if (bi == inB.end()) {
+                    r.append(e);  // (the colourist's new item)
+                    inR.insert(id);
+                } else {
+                    // The client removed it: left out (also when the colourist changed it, which is then overridden).
+                    if (e != bi->second) out.overridden.push_back(path());
+                    ++out.kept;
+                }
+            } else {
+                const QJsonValue v = merge(bi == inB.end() ? QJsonValue(QJsonValue::Undefined) : bi->second, li->second, e, {});
+                if (!v.isUndefined()) {
+                    r.append(v);
+                    inR.insert(id);
+                }
+            }
+            where.pop_back();
+        }
+        // What the colourist removed: a change the client made to it cannot be kept.
+        for (qsizetype i = 0; i < l.size(); ++i) {
+            const QString id = idOf(l.at(i));
+            const auto bi = inB.find(id);
+            if (bi == inB.end() || inR.count(id)) continue;
+            bool inT = false;
+            for (const QJsonValue& e : t) inT |= idOf(e) == id;
+            if (!inT && l.at(i) != bi->second) {
+                where.push_back(label(l.at(i), i));
+                out.dropped.push_back(path());
+                where.pop_back();
+            }
+        }
+        // What the client added, after the item it follows in the client's list.
+        for (qsizetype i = 0; i < l.size(); ++i) {
+            const QString id = idOf(l.at(i));
+            if (inB.count(id) || inR.count(id)) continue;
+            r.insert(after(r, l, i, [](const QJsonValue& a, const QJsonValue& c) { return idOf(a) == idOf(c); }), l.at(i));
+            inR.insert(id);
+            ++out.kept;
+        }
+        return r;
+    }
+};
+
+}  // namespace
+
+bool mergeClientEdits(const std::string& base, const std::string& local, const std::string& theirs, MergedEdits& out) {
+    out = MergedEdits();
+    QJsonParseError e1, e2, e3;
+    const QJsonDocument b = QJsonDocument::fromJson(QByteArray::fromStdString(base), &e1);
+    const QJsonDocument l = QJsonDocument::fromJson(QByteArray::fromStdString(local), &e2);
+    const QJsonDocument t = QJsonDocument::fromJson(QByteArray::fromStdString(theirs), &e3);
+    if (e1.error != QJsonParseError::NoError || e2.error != QJsonParseError::NoError || e3.error != QJsonParseError::NoError ||
+        !b.isObject() || !l.isObject() || !t.isObject())
+        return false;
+    Merger m{out, {}};
+    const QJsonValue r = m.merge(b.object(), l.object(), t.object(), {});
+    if (!r.isObject()) return false;
+    out.json = compact(r.toObject()).toStdString();
+    return true;
+}
 
 void keepLocalMedia(const Project& local, Project& received) {
     // (the same media: its id, and the same kind, size and length, so an unrelated item that happens to share an id is

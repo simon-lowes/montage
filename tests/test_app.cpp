@@ -60,6 +60,7 @@
 #include <QTextBlock>
 #include <QTextDocument>
 #include <QRegularExpression>
+#include <QSysInfo>
 #include <QColorDialog>
 #include <QMenu>
 #include <QPainter>
@@ -257,6 +258,8 @@
 #include "control/SpeedEditor.h"
 #include "control/Tangent.h"
 #include "control/TangentMaps.h"
+#include "audio/DynLib.h"
+#include "core/CrashReport.h"
 #include "core/Cdl.h"
 #include "render/Amf.h"
 #include "control/Hui.h"
@@ -799,8 +802,16 @@ private slots:
         // And a folder of beat grids kept on disk of their own.
         qputenv("MONTAGE_BEATS_CACHE", dir_.filePath(QStringLiteral("beats")).toUtf8());
         // And a recovery folder, in this run's own temporary folder whatever the environment names: a run that is
-        // killed leaves its unsaved work there, where no later run looks.
-        qputenv("MONTAGE_RECOVERY_DIR", dir_.filePath(QStringLiteral("recovery")).toUtf8());
+        // killed leaves its unsaved work there, where no later run looks. (A crash report helper, crashHelper, is
+        // Montage started again and again: it keeps the recovery folder and settings it is given, and starts as
+        // Montage does, its crash handlers in and safe mode decided.)
+        if (qEnvironmentVariableIsSet("MONTAGE_TEST_CRASH_HELPER")) {
+            for (auto format : {QSettings::NativeFormat, QSettings::IniFormat})
+                QSettings::setPath(format, QSettings::UserScope, qEnvironmentVariable("MONTAGE_TEST_CRASH_SETTINGS"));
+            crash::beginSession(false);
+        } else {
+            qputenv("MONTAGE_RECOVERY_DIR", dir_.filePath(QStringLiteral("recovery")).toUtf8());
+        }
         win_ = std::make_unique<MainWindow>();
         win_->resize(1600, 1000);
         win_->show();
@@ -8087,6 +8098,214 @@ private slots:
         QVERIFY(!QFileInfo::exists(QString::fromStdString(tooLong.path)));
     }
 
+    // This test binary run again as Montage started again (its only test crashHelper, in `mode`), with the recovery
+    // folder `recovery` and the settings folder `settings`; its temporary folders in this run's. Whether it crashed,
+    // and what it printed.
+    bool crashHelperRun(const QString& mode, const QString& recovery, const QString& settings, QString* output) {
+        QProcess p;
+        QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+        env.insert("MONTAGE_TEST_CRASH_HELPER", mode);
+        env.insert("MONTAGE_TEST_CRASH_SETTINGS", settings);
+        env.insert("MONTAGE_RECOVERY_DIR", recovery);
+        env.insert("QT_QPA_PLATFORM", "offscreen");
+        env.insert("MONTAGE_NO_PLUGIN_SCAN", "1");
+        env.insert("MONTAGE_NO_RECOVERY_PROMPT", "1");
+        env.remove("MONTAGE_TEST_PART");
+        const QString tmp = dir_.filePath(QStringLiteral("crash-helper-tmp"));
+        QDir().mkpath(tmp);
+        for (const char* name : {"TMPDIR", "TEMP", "TMP"}) env.insert(name, tmp);  // (a crashed helper's are left here)
+        const QString log = dir_.filePath(QStringLiteral("crash-helper-%1.txt").arg(mode));
+        QFile::remove(log);
+        p.setProcessEnvironment(env);
+        p.setProcessChannelMode(QProcess::MergedChannels);
+        // (Qt Test's console output does not reach a pipe on Windows: write its log to a file.)
+        p.start(QCoreApplication::applicationFilePath(), {"-o", log + ",txt", "crashHelper"});
+        if (!p.waitForFinished(300000)) {
+            p.kill();
+            p.waitForFinished();
+        }
+        if (output) {
+            const QString raw = QString::fromLocal8Bit(p.readAll());
+            QString logged;
+            QFile f(log);
+            if (f.open(QIODevice::ReadOnly)) logged = QString::fromUtf8(f.readAll());
+            *output = logged.isEmpty() ? raw : (raw.isEmpty() ? logged : logged + "\n" + raw);
+        }
+        return p.exitStatus() == QProcess::CrashExit;
+    }
+
+    void crashHelper() {
+        // Does nothing by itself. crashReportWrittenAndOffered and safeModeAfterTwoCrashes run this binary again with
+        // this as its only test, as Montage started again and again, MONTAGE_TEST_CRASH_HELPER saying what to do:
+        // "crash" (a project open, commands run, a library loaded, then a crash; refused in safe mode), "offer" (the
+        // report offered, shown and copied), "safe" (in safe mode after two crashes, then closed), "normal" (not).
+        const QString mode = qEnvironmentVariable("MONTAGE_TEST_CRASH_HELPER");
+        if (mode.isEmpty()) return;
+        const crash::SafeStart safe = crash::safeStart();
+        if (mode == "crash") {
+            QVERIFY(crash::installed());
+            QVERIFY2(!safe.on, "a crash helper started in safe mode");
+            // A project whose name, folder and clips are not to be in the report.
+            Project p = demoProject();
+            p.name = "Secret Holiday Cut";
+            for (Sequence& seq : p.sequences)
+                for (Track& t : seq.videoTracks)
+                    for (Clip& c : t.clips) c.name = "Zanzibar Private Clip";
+            const QString folder = dir_.filePath(QStringLiteral("Hidden Folder Q7"));
+            QVERIFY(QDir().mkpath(folder));
+            const QString file = folder + "/Secret Holiday Cut.montage";
+            QVERIFY(saveProject(p, file.toStdString()));
+            QVERIFY(win_->openProject(file));
+            for (const char* id : {"Edit/Select All", "Sequence/Zoom In"}) {
+                QAction* a = keymap::find(win_.get(), QString::fromLatin1(id));
+                QVERIFY2(a, id);
+                a->trigger();
+            }
+            // A library loaded as plug-ins are (audio/DynLib.h): its file name in the report.
+#if defined(_WIN32)
+            const std::string lib = "kernel32.dll";
+#elif defined(__APPLE__)
+            const std::string lib = "/usr/lib/libSystem.B.dylib";
+#else
+            const std::string lib = "libm.so.6";
+#endif
+            plugins::DynLib dl;
+            std::string err;
+            QVERIFY2(dl.open(lib, &err), err.c_str());
+            // The layout this window would come back in (the Colour workspace), as Montage keeps it.
+            appSettings().setValue(QStringLiteral("window/workspace"), QStringLiteral("Colour"));
+            appSettings().remove(QStringLiteral("playback/gpuStarting"));  // (this crash is not the GPU's starting)
+            appSettings().sync();
+            std::fflush(stdout);
+            int* volatile nowhere = nullptr;  // (read when it runs: the compiler cannot make the write a trap of its own)
+            *nowhere = 1;                     // (a crash)
+            QFAIL("not crashed");
+        } else if (mode == "offer") {
+            QVERIFY(!safe.on);
+            const QFileInfoList reports = QDir(crash::reportsFolder()).entryInfoList({QStringLiteral("crash-*.txt")}, QDir::Files);
+            QCOMPARE(reports.size(), 1);
+            QFile f(reports.front().absoluteFilePath());
+            QVERIFY(f.open(QIODevice::ReadOnly));
+            const QString report = QString::fromUtf8(f.readAll());
+            QDialog* offer = nullptr;
+            QTRY_VERIFY_WITH_TIMEOUT((offer = win_->findChild<QDialog*>(QStringLiteral("crashReportOffer"))) && offer->isVisible(), 10000);
+            QGuiApplication::clipboard()->clear();
+            offer->findChild<QPushButton*>(QStringLiteral("copyCrashReport"))->click();
+            QCOMPARE(QGuiApplication::clipboard()->text(), report);
+            offer->findChild<QPushButton*>(QStringLiteral("showCrashReport"))->click();
+            QDialog* shown = nullptr;
+            QTRY_VERIFY_WITH_TIMEOUT((shown = offer->findChild<QDialog*>(QStringLiteral("crashReportText"))) && shown->isVisible(), 5000);
+            QCOMPARE(shown->findChild<QPlainTextEdit*>()->toPlainText(), report);
+            // Offered once: not again.
+            QVERIFY(crash::unofferedReports().isEmpty());
+            offer->close();
+        } else if (mode == "safe" || mode == "normal") {
+            const bool on = mode == "safe";
+            QCOMPARE(safe.on, on);
+            QCOMPARE(int(safe.why), int(on ? crash::SafeReason::CrashedTwice : crash::SafeReason::None));
+            // Said so: in the title and the status bar.
+            QCOMPARE(win_->windowTitle().contains("(Safe Mode)"), on);
+            QCOMPARE(win_->findChild<QLabel*>(QStringLiteral("safeModeLabel")) != nullptr, on);
+            // No plug-ins, no GPU rendering, no control surfaces, the default layout.
+            QCOMPARE(plugins::Registry::instance().enabled(), !on);
+            QAction* gpu = win_->findChild<QAction*>(QStringLiteral("gpuRendering"));
+            QVERIFY(gpu);
+            if (on) QVERIFY(!gpu->isChecked());
+            if (on && prefs::toggle(QStringLiteral("playback/gpuRendering"))) QVERIFY2(gpu->toolTip().contains("safe mode"), qPrintable(gpu->toolTip()));
+            QTRY_COMPARE(win_->findChild<SpeedEditorControl*>(QStringLiteral("speedEditor"))->isEnabled(), !on);
+            QTRY_COMPARE(win_->findChild<TangentControl*>(QStringLiteral("tangent"))->isEnabled(), !on);
+            QCOMPARE(win_->currentWorkspace(), on ? QStringLiteral("Editing") : QStringLiteral("Colour"));
+            // Closed normally: the crashes in a row end, and safe mode leaves the saved layout as it was.
+            state()->newProject();
+            QVERIFY(win_->close());
+            QVERIFY(!QFileInfo::exists(crash::reportsFolder() + "/in-a-row"));
+            QCOMPARE(appSettings().value(QStringLiteral("window/workspace")).toString(), QStringLiteral("Colour"));
+        }
+    }
+
+    void crashReportWrittenAndOffered() {
+        // Phase 26 #9: a crash writes a report beside the recovery sessions (version, system, how it ended, the stack,
+        // the commands last run and the libraries loaded; no project content), and the next start offers to show or
+        // copy it. Nothing is sent anywhere. Before, a crash left only the recovery session. Both starts are helper
+        // processes: the first crashes.
+        const QString recovery = dir_.filePath(QStringLiteral("crash-report-recovery")), settings = dir_.filePath(QStringLiteral("crash-report-settings"));
+        QString out;
+        QVERIFY2(crashHelperRun("crash", recovery, settings, &out), qPrintable(out));
+        const QFileInfoList reports = QDir(recovery + "/crashes").entryInfoList({QStringLiteral("crash-*.txt")}, QDir::Files);
+        QVERIFY2(reports.size() == 1, qPrintable(out));
+        QFile f(reports.front().absoluteFilePath());
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        const QString report = QString::fromUtf8(f.readAll());
+        f.close();
+        QVERIFY2(report.startsWith("Montage crash report\n"), qPrintable(report));
+#ifdef MONTAGE_VERSION
+        QVERIFY2(report.contains(QStringLiteral("Version: " MONTAGE_VERSION "\n")), qPrintable(report));
+#endif
+        QVERIFY2(report.contains("Qt: " + QString::fromLatin1(qVersion())), qPrintable(report));
+        QVERIFY2(report.contains("System: " + QSysInfo::prettyProductName()), qPrintable(report));
+#ifdef _WIN32
+        QVERIFY2(report.contains("Ended by: EXCEPTION_ACCESS_VIOLATION (a memory access fault) at address 0x"), qPrintable(report));
+        const QString lib = "kernel32.dll";
+#else
+        QVERIFY2(report.contains(QRegularExpression("Ended by: SIG(SEGV|BUS) \\(a memory access fault\\) at address 0x0+\n")), qPrintable(report));
+#ifdef __APPLE__
+        const QString lib = "libSystem.B.dylib";
+#else
+        const QString lib = "libm.so.6";
+#endif
+#endif
+        // The commands in the order they ran, and the library by its file name.
+        const qsizetype commands = report.indexOf("Last commands (oldest first):\n");
+        QVERIFY2(commands > 0, qPrintable(report));
+        const qsizetype selectAll = report.indexOf("  Edit/Select All\n", commands), zoom = report.indexOf("  Sequence/Zoom In\n", commands);
+        QVERIFY2(selectAll > commands && zoom > selectAll, qPrintable(report));
+        QVERIFY2(report.contains("Plug-ins and other libraries loaded:\n") && report.contains("  " + lib + "\n"), qPrintable(report));
+        // A stack, a frame a line.
+        const qsizetype stack = report.indexOf("\nStack:\n");
+        QVERIFY2(stack > 0 && report.mid(stack).count('\n') >= 5, qPrintable(report));
+        // Nothing of the project: its name, its folder, its clips.
+        for (const char* secret : {"Secret Holiday", "Hidden Folder Q7", "Zanzibar"}) QVERIFY2(!report.contains(secret), secret);
+        // One crash in a row.
+        QFile streak(recovery + "/crashes/in-a-row");
+        QVERIFY(streak.open(QIODevice::ReadOnly));
+        QCOMPARE(streak.readAll().trimmed(), QByteArray("1"));
+        streak.close();  // (Windows refuses to remove a file while another process holds it open)
+        // The next start offers it: shown and copied as it is (the helper checks), and then not again.
+        QVERIFY2(!crashHelperRun("offer", recovery, settings, &out), qPrintable(out));
+        QVERIFY2(out.contains("PASS   : TestApp::crashHelper()") && !out.contains("FAIL!"), qPrintable(out));
+        QFile offered(recovery + "/crashes/offered");
+        QVERIFY(offered.open(QIODevice::ReadOnly));
+        QCOMPARE(QString::fromUtf8(offered.readAll()).trimmed(), reports.front().fileName());
+    }
+
+    void safeModeAfterTwoCrashes() {
+        // Phase 26 #9: Montage starts in safe mode (no plug-ins, no GPU rendering, the default layout, no control
+        // surfaces, and it says so) when asked (--safe-mode), with Shift held, or after two crashes in a row; a normal
+        // close ends the run of crashes. Before, there was no safe start but the recovery prompt's (plug-ins only,
+        // asked each time).
+        using crash::SafeReason;
+        QVERIFY(!crash::decideSafeStart(false, Qt::NoModifier, 0).on);
+        QVERIFY(!crash::decideSafeStart(false, Qt::ControlModifier | Qt::AltModifier, 1).on);
+        QCOMPARE(int(crash::decideSafeStart(true, Qt::NoModifier, 0).why), int(SafeReason::Asked));
+        QCOMPARE(int(crash::decideSafeStart(false, Qt::ShiftModifier, 0).why), int(SafeReason::ShiftHeld));
+        QCOMPARE(int(crash::decideSafeStart(false, Qt::ShiftModifier | Qt::ControlModifier, 1).why), int(SafeReason::ShiftHeld));
+        QCOMPARE(int(crash::decideSafeStart(false, Qt::NoModifier, 2).why), int(SafeReason::CrashedTwice));
+        QVERIFY(crash::decideSafeStart(false, Qt::NoModifier, 5).on);
+        // Montage started again and again: two crashes (the second start not yet in safe mode), then a start in safe
+        // mode closed normally, then a start as usual (the saved layout back).
+        const QString recovery = dir_.filePath(QStringLiteral("crash-safe-recovery")), settings = dir_.filePath(QStringLiteral("crash-safe-settings"));
+        QString out;
+        for (int i = 0; i < 2; ++i) QVERIFY2(crashHelperRun("crash", recovery, settings, &out), qPrintable(out));
+        QFile streak(recovery + "/crashes/in-a-row");
+        QVERIFY(streak.open(QIODevice::ReadOnly));
+        QCOMPARE(streak.readAll().trimmed(), QByteArray("2"));
+        streak.close();  // (the helper removes in-a-row on a normal close: Windows refuses while still open here)
+        for (const char* mode : {"safe", "normal"}) {
+            QVERIFY2(!crashHelperRun(mode, recovery, settings, &out), qPrintable(out));
+            QVERIFY2(out.contains("PASS   : TestApp::crashHelper()") && !out.contains("FAIL!"), qPrintable(QString(mode) + ": " + out));
+        }
+    }
+
     void dialogTaskHelper() {
         // Does nothing by itself. The tests of background tasks run this binary again with this as its only test, to
         // have a task begun, or taken up, in a process of its own that can be killed.
@@ -10289,6 +10508,7 @@ private slots:
             return true;
         }));
         // An auto-save from before the history kept an index: listed by the time in its name.
+        QVERIFY(QDir().mkpath(rm->snapshotDir("history")));
         QVERIFY(QFile::copy(firstFile, rm->snapshotDir("history") + "/history 2020-01-02 10-00-00.montage"));
 
         ProjectHistoryDialog dlg(state(), rm, win_.get());
@@ -10370,6 +10590,122 @@ private slots:
         QCOMPARE(others.size(), qsizetype(2));  // its save, and the old auto-save that names no project
         QCOMPARE(others.first().projectPath, otherDir + "/history.montage");
         QCOMPARE(others.last().kind, QString("auto"));
+        state()->newProject();
+    }
+
+    void projectHistoryBesideTheProject() {
+        auto* rm = win_->findChild<RecoveryManager*>();
+        QVERIFY(rm);
+        loadDemo();
+        // A saved project's versions are kept in a folder beside its file, with their index.
+        const QString home = dir_.filePath("beside-home");
+        QVERIFY(QDir().mkpath(home));
+        const QString path = home + "/travelling.montage";
+        QVERIFY(state()->save(path));
+        const QString beside = home + "/travelling History";
+        QCOMPARE(RecoveryManager::besideDir(path), beside);
+        QCOMPARE(rm->historyDir(), beside);
+        QCOMPARE(rm->versions().size(), qsizetype(1));
+        QCOMPARE(QFileInfo(rm->versions().first().file).absolutePath(), beside);
+        QVERIFY(QFileInfo::exists(beside + "/versions.json"));
+        // A second save with Red trimmed, then a version kept under a name after Blue is renamed.
+        const Id red = clipNamed(*state()->sequence(), "Red")->id;
+        QVERIFY(state()->edit("Trim", [red](Project&, Sequence& s) {
+            edit::clipById(s, red)->duration = 50;
+            return true;
+        }));
+        QVERIFY(state()->save(path));
+        QVERIFY(state()->edit("Rename", [](Project&, Sequence& s) {
+            for (Clip& c : s.videoTracks[0].clips)
+                if (c.name == "Blue") c.name = "Sky";
+            return true;
+        }));
+        {
+            ProjectHistoryDialog dlg(state(), rm, win_.get());
+            QVERIFY(dlg.whereKept().contains("beside the project"));
+            const QString named = dlg.keepVersion("Before the move");
+            QCOMPARE(QFileInfo(named).absolutePath(), beside);
+        }
+        QCOMPARE(QDir(beside).entryList({"*.montage"}, QDir::Files).size(), qsizetype(3));
+        // None of them is in this computer's recovery folder.
+        QVERIFY(QDir(rm->snapshotDir("travelling")).entryList({"*.montage"}, QDir::Files).isEmpty());
+        state()->newProject();
+
+        // The project's folder moved to another computer (another place, and a recovery folder with nothing in it): the
+        // history came with it, and compares and restores there.
+        const QString moved = dir_.filePath("beside-moved");
+        QVERIFY(QDir().mkpath(moved + "/travelling History"));
+        QVERIFY(QFile::copy(path, moved + "/travelling.montage"));
+        for (const QString& f : QDir(beside).entryList(QDir::Files)) QVERIFY(QFile::copy(beside + "/" + f, moved + "/travelling History/" + f));
+        QVERIFY(QDir(beside).removeRecursively());
+        QVERIFY(QFile::remove(path));
+        QVERIFY(win_->openProject(moved + "/travelling.montage"));
+        QTemporaryDir otherComputer;
+        RecoveryManager there(state(), otherComputer.path());
+        const auto kept = there.versions();
+        QCOMPARE(kept.size(), qsizetype(3));
+        for (const auto& v : kept) QCOMPARE(QFileInfo(v.file).absolutePath(), moved + "/travelling History");
+        QCOMPARE(kept[0].kind, QString("named"));
+        QCOMPARE(kept[0].name, QString("Before the move"));
+        QCOMPARE(kept[1].kind, QString("saved"));
+        QCOMPARE(kept[2].kind, QString("saved"));
+        ProjectHistoryDialog dlg(state(), &there, win_.get());
+        QCOMPARE(dlg.versionCount(), 4);
+        QCOMPARE(dlg.versionCell(1, ProjectHistoryDialog::Name), QString("Before the move"));
+        // The project now is the second save; the first save differs from it by Red's trim alone; the named version by
+        // the rename alone.
+        QVERIFY(dlg.compare(2, 0));
+        QCOMPARE(dlg.differenceCount(), 0);
+        QVERIFY(dlg.compare(3, 0));
+        QCOMPARE(dlg.differenceCount(), 1);
+        QCOMPARE(dlg.differenceCell(0, ProjectHistoryDialog::What), QString("Trimmed"));
+        QCOMPARE(dlg.differenceCell(0, ProjectHistoryDialog::Item), QString("Red"));
+        QVERIFY(dlg.compare(1, 0));
+        QCOMPARE(dlg.differenceCount(), 1);
+        QCOMPARE(dlg.differenceCell(0, ProjectHistoryDialog::What), QString("Changed"));
+        QCOMPARE(dlg.differenceCell(0, ProjectHistoryDialog::Item), QString("Blue"));  // (as the newer, the project now, names it)
+        // Restoring the named version there: the rename back, and the project as it was kept beside it first.
+        QVERIFY(dlg.restore(1));
+        QVERIFY(clipNamed(*state()->sequence(), "Sky"));
+        QCOMPARE(dlg.versionCount(), 5);
+        QCOMPARE(dlg.versionCell(1, ProjectHistoryDialog::Kind), QString("Before restoring"));
+        QCOMPARE(QFileInfo(dlg.versionFile(1)).absolutePath(), moved + "/travelling History");
+        QVERIFY(QDir(there.snapshotDir("travelling")).entryList({"*.montage"}, QDir::Files).isEmpty());
+        state()->newProject();
+
+        // A folder where the history cannot be kept (its name taken by a file): the versions go to this computer's
+        // recovery folder, and the history says where and why.
+        loadDemo();
+        const QString stuckHome = dir_.filePath("beside-stuck");
+        QVERIFY(QDir().mkpath(stuckHome));
+        {
+            QFile blocker(stuckHome + "/stuck History");
+            QVERIFY(blocker.open(QIODevice::WriteOnly));
+        }
+        QVERIFY(state()->save(stuckHome + "/stuck.montage"));
+        QCOMPARE(rm->versions().size(), qsizetype(1));
+        QCOMPARE(QFileInfo(rm->versions().first().file).absolutePath(), QFileInfo(rm->snapshotDir("stuck")).absoluteFilePath());
+        QCOMPARE(rm->versions().first().kind, QString("saved"));
+        QVERIFY2(rm->historyFallback().contains("stuck History"), qPrintable(rm->historyFallback()));
+        QCOMPARE(rm->historyDir(), rm->snapshotDir("stuck"));
+        {
+            ProjectHistoryDialog stuck(state(), rm, win_.get());
+            QVERIFY2(stuck.whereKept().contains("on this computer") && stuck.whereKept().contains("stuck History"), qPrintable(stuck.whereKept()));
+            QCOMPARE(stuck.versionCount(), 2);
+        }
+        // The file taken away: the next save's version goes beside the project, and the history lists both.
+        QVERIFY(QFile::remove(stuckHome + "/stuck History"));
+        QVERIFY(state()->edit("Trim", [](Project&, Sequence& s) {
+            s.videoTracks[0].clips.front().duration -= 5;
+            return true;
+        }));
+        QVERIFY(state()->save(stuckHome + "/stuck.montage"));
+        const auto both = rm->versions();
+        QCOMPARE(both.size(), qsizetype(2));
+        QCOMPARE(QFileInfo(both[0].file).absolutePath(), stuckHome + "/stuck History");
+        QCOMPARE(QFileInfo(both[1].file).absolutePath(), QFileInfo(rm->snapshotDir("stuck")).absoluteFilePath());
+        QVERIFY(rm->historyFallback().isEmpty());
+        QCOMPARE(rm->historyDir(), stuckHome + "/stuck History");
         state()->newProject();
     }
 
@@ -26731,7 +27067,9 @@ const auto seq = [this] { return state()->sequence(); };
         auto* beside = win_->findChild<QToolButton*>("trimMasterBeside");
         QVERIFY(beside && beside->isEnabled());
         beside->click();
-        QVERIFY(win_->masterBeside() && programPanel->viewer()->comparing());
+        // (its picture made in the background and shown once it is: Phase 26 #13)
+        QVERIFY(win_->masterBeside());
+        QTRY_VERIFY_WITH_TIMEOUT(programPanel->viewer()->comparing(), 10000);
         state()->setPlayhead(20);
         QVERIFY(programPanel->viewer()->comparing());
         trims->showTarget(QString());
@@ -26746,13 +27084,13 @@ const auto seq = [this] { return state()->sequence(); };
         side->click();
         QVERIFY(win_->masterSideBySide() && !programPanel->viewer()->twoUp());  // (only while the master is beside)
         win_->setMasterBeside(true);
-        QVERIFY(programPanel->viewer()->twoUp() && !programPanel->viewer()->comparing());
+        QTRY_VERIFY_WITH_TIMEOUT(programPanel->viewer()->twoUp() && !programPanel->viewer()->comparing(), 10000);
         QCOMPARE(programPanel->viewer()->twoUpLabel(false), QString("Master"));
         QCOMPARE(programPanel->viewer()->twoUpLabel(true), QString::fromStdString(findTrimTarget(*state()->sequence(), "sdr")->name));
         side->click();
-        QVERIFY(!programPanel->viewer()->twoUp() && programPanel->viewer()->comparing());
+        QTRY_VERIFY_WITH_TIMEOUT(!programPanel->viewer()->twoUp() && programPanel->viewer()->comparing(), 10000);
         side->click();
-        QVERIFY(programPanel->viewer()->twoUp());
+        QTRY_VERIFY_WITH_TIMEOUT(programPanel->viewer()->twoUp(), 10000);
         win_->setMasterBeside(false);
         QVERIFY(!programPanel->viewer()->twoUp() && !programPanel->viewer()->comparing());
         side->click();
@@ -26881,7 +27219,7 @@ const auto seq = [this] { return state()->sequence(); };
         state()->setPlayhead(40);
         win_->setMasterSideBySide(true);
         win_->setMasterBeside(true);
-        QVERIFY(programPanel->viewer()->twoUp());
+        QTRY_VERIFY_WITH_TIMEOUT(programPanel->viewer()->twoUp(), 10000);
         // (the colour of a half's picture low on its left, clear of the title)
         auto shade = [&](bool right) {
             const QImage& img = programPanel->viewer()->twoUpImage(right);
@@ -26903,6 +27241,49 @@ const auto seq = [this] { return state()->sequence(); };
         win_->setMasterBeside(false);
         win_->setMasterSideBySide(false);
         QVERIFY(!programPanel->viewer()->twoUp());
+        state()->newProject();
+    }
+
+    // Phase 26 #13 (the limit 13 Dec nightly #7 left): turning Master Beside or Side by Side on renders its first picture
+    // in the background too. Before, it was rendered inside the call, on the window's thread (a slow grade held the
+    // window still); now the call returns at once and the picture is shown when it is made.
+    void masterBesideTurnedOnOffTheWindowsThread() {
+        const QString path = dir_.path() + "/trims-turned-on.montage";
+        Project demo = demoProject();
+        demo.active()->colorSpace = "rec2100pq";
+        QVERIFY(saveProject(demo, path.toStdString()));
+        QVERIFY(win_->openProject(path));
+        auto* trims = win_->findChild<TrimPanel*>();
+        QVERIFY(trims && trims->addTarget("sdr"));
+        MonitorPanel* programPanel = nullptr;
+        for (auto* mp : win_->findChildren<MonitorPanel*>())
+            if (mp->mode() == MonitorPanel::Mode::Program) programPanel = mp;
+        QVERIFY(programPanel);
+        state()->setPlayhead(40);
+        QVERIFY(!programPanel->viewer()->comparing() && !programPanel->viewer()->twoUp());
+        // (a picture shown can only come back through the window's events: none is there as the call returns)
+        win_->setMasterBeside(true);
+        QVERIFY(win_->masterBeside());
+        QVERIFY(!programPanel->viewer()->comparing());
+        QTRY_VERIFY_WITH_TIMEOUT(programPanel->viewer()->comparing(), 10000);
+        // Side by Side turned on while the master is beside: the two pictures come once made.
+        win_->setMasterSideBySide(true);
+        QVERIFY(!programPanel->viewer()->twoUp());
+        QTRY_VERIFY_WITH_TIMEOUT(programPanel->viewer()->twoUp() && !programPanel->viewer()->comparing(), 10000);
+        // (Red at frame 40, low on the left of each half, clear of the title)
+        for (bool right : {false, true}) {
+            const QImage& img = programPanel->viewer()->twoUpImage(right);
+            QVERIFY(!img.isNull());
+            const QColor c = img.pixelColor(img.width() / 10, img.height() * 9 / 10);
+            QVERIFY2(c.red() > 100 && c.blue() < 60, qPrintable(c.name()));
+        }
+        // Turned off at once; a picture still being made is not shown after.
+        win_->setMasterSideBySide(false);
+        win_->setMasterBeside(true);
+        win_->setMasterBeside(false);
+        QVERIFY(!programPanel->viewer()->twoUp() && !programPanel->viewer()->comparing());
+        QTest::qWait(500);
+        QVERIFY(!programPanel->viewer()->twoUp() && !programPanel->viewer()->comparing());
         state()->newProject();
     }
 
@@ -37394,6 +37775,159 @@ print("added " + ui["name"])
         QTRY_VERIFY_WITH_TIMEOUT(!program->isPlaying() && program->position() == 3, 10000);
         controller->runTool({{"action", "stop"}}, st, isError);
         QCOMPARE(controller->mode(), RemoteGradeController::Mode::Off);
+        host.stop();
+        state()->newProject();
+    }
+
+    void remoteGradingKeepsClientEdits() {
+        loadDemo();
+        std::string why;
+        if (!remote::gradingAvailable(&why)) QSKIP(why.c_str());
+        auto* controller = win_->findChild<RemoteGradeController*>("remoteGradeController");
+        auto* program = win_->findChild<PlaybackController*>("programPlayback");
+        QVERIFY(controller && program);
+        int port = 0;
+        for (int tries = 0; tries < 50 && !port; ++tries) {
+            const quint16 p = quint16(20000 + QRandomGenerator::global()->bounded(10000));
+            QUdpSocket a, b;
+            if (a.bind(QHostAddress::LocalHost, p) && b.bind(QHostAddress::LocalHost, p + 1)) port = p;
+        }
+        QVERIFY(port > 0);
+        const QString address = QStringLiteral("srt://127.0.0.1:%1").arg(port);
+        // The colourist's project (here the engine's host): the demo, Red graded.
+        QVERIFY(state()->save(dir_.filePath("keeps-client-edits.montage")));
+        Project theirs = state()->project();
+        theirs.name = "Colourist's";
+        Sequence* ts = theirs.findSequence(theirs.activeSequence);
+        QVERIFY(ts);
+        auto clipIn = [](Sequence& s, const char* name) -> Clip* {
+            for (Clip& c : s.videoTracks[0].clips)
+                if (c.name == name) return &c;
+            return nullptr;
+        };
+        Effect grade;
+        grade.id = theirs.newId();
+        grade.type = "colorCorrect";
+        grade.params["exposure"] = 0.4;
+        clipIn(*ts, "Red")->effects.push_back(grade);
+        const Id redId = clipIn(*ts, "Red")->id, blueId = clipIn(*ts, "Blue")->id;
+        remote::GradeSettings hs;
+        hs.address = address.toStdString();
+        hs.passphrase = output::generatePassphrase();
+        remote::GradeHost host;
+        QVERIFY(host.start(hs));
+        host.publish(theirs);
+        remote::ViewState view;
+        view.sequence = theirs.activeSequence;
+        view.playhead = 9;
+        host.setView(view);
+        QJsonObject st;
+        bool isError = false;
+        controller->runTool({{"action", "join"}, {"address", address}, {"passphrase", QString::fromStdString(hs.passphrase)}, {"name", "Client"}},
+                            st, isError);
+        QVERIFY2(!isError, qPrintable(QJsonDocument(st).toJson()));
+        QTRY_VERIFY_WITH_TIMEOUT(state()->project().name == "Colourist's" && program->position() == 9, 15000);
+        QCOMPARE(controller->ownChanges(), 0);
+
+        // The client's own edits while following: Blue renamed, Red's exposure tried lower, a marker of its own.
+        auto mine = [&](const char* name) -> const Clip* {
+            for (const Clip& c : state()->sequence()->videoTracks[0].clips)
+                if (c.name == name) return &c;
+            return nullptr;
+        };
+        QVERIFY(state()->edit("Client's edits", [&](Project&, Sequence& s) {
+            for (Clip& c : s.videoTracks[0].clips) {
+                if (c.id == blueId) c.name = "Client's blue";
+                if (c.id == redId) c.effects.back().params["exposure"] = 0.1;
+            }
+            s.markers.push_back(Marker{20, 0, "Client mark"});
+            return true;
+        }));
+        // The colourist goes on: a marker, Red's saturation, and the playhead moved on.
+        theirs.name = "Colourist's, later";
+        clipIn(*ts, "Red")->effects.back().params["saturation"] = 0.7;
+        ts->markers.push_back(Marker{50, 0, "Colourist mark"});
+        host.publish(theirs);
+        view.playhead = 33;
+        host.setView(view);
+        QTRY_VERIFY_WITH_TIMEOUT(state()->project().name == "Colourist's, later" && program->position() == 33, 10000);
+        // Both: the client's edits are kept with the colourist's, nothing overridden or lost.
+        QVERIFY(mine("Client's blue") && !mine("Blue"));
+        QCOMPARE(mine("Red")->effects.back().params.at("exposure").value, 0.1);
+        QCOMPARE(mine("Red")->effects.back().params.at("saturation").value, 0.7);
+        auto markerNames = [&] {
+            QStringList names;
+            for (const Marker& m : state()->sequence()->markers) names << QString::fromStdString(m.name);
+            return names;
+        };
+        QVERIFY2(markerNames().contains("Client mark") && markerNames().contains("Colourist mark"), qPrintable(markerNames().join(", ")));
+        QVERIFY(controller->ownChanges() >= 3);
+        QVERIFY(controller->ownOverriding().isEmpty() && controller->ownDropped().isEmpty());
+        QVERIFY2(controller->status().contains("of your own kept"), qPrintable(controller->status()));
+        // Kept through further changes of the colourist's that do not touch them, and the client edits on.
+        theirs.name = "Colourist's, third";
+        ts->width = 320;
+        host.publish(theirs);
+        QTRY_VERIFY_WITH_TIMEOUT(state()->project().name == "Colourist's, third", 10000);
+        QVERIFY(mine("Client's blue") && mine("Red")->effects.back().params.at("exposure").value == 0.1);
+
+        // The colourist changes Red's exposure too: the client's value shows, and the panel says the colourist changed it.
+        clipIn(*ts, "Red")->effects.back().params["exposure"] = 0.9;
+        theirs.name = "Colourist's, exposure";
+        host.publish(theirs);
+        QTRY_VERIFY_WITH_TIMEOUT(state()->project().name == "Colourist's, exposure", 10000);
+        QCOMPARE(mine("Red")->effects.back().params.at("exposure").value, 0.1);
+        QCOMPARE(controller->ownOverriding().size(), qsizetype(1));
+        QVERIFY2(controller->ownOverriding().first().contains("Red") && controller->ownOverriding().first().endsWith("exposure"),
+                 qPrintable(controller->ownOverriding().join("; ")));
+        win_->findChild<QAction*>("remoteGrade")->trigger();
+        auto* panel = win_->findChild<QDialog*>("remoteGradeDialog");
+        QVERIFY(panel);
+        auto* own = panel->findChild<QLabel*>("remoteGradeOwn");
+        auto* takeTheirs = panel->findChild<QPushButton*>("remoteGradeTakeTheirs");
+        QVERIFY(own && takeTheirs);
+        QTRY_VERIFY_WITH_TIMEOUT(own->text().contains("Also changed by the colourist"), 5000);
+        QVERIFY(takeTheirs->isEnabled());
+        controller->runTool({{"action", "status"}}, st, isError);
+        QVERIFY(!isError && st.value("own_changes").toInt() >= 3 && st.value("own_overriding").toArray().size() == 1);
+
+        // The colourist removes the clip the client renamed: that edit cannot be kept, and is said so; the rest stay.
+        ts->videoTracks[0].clips.erase(std::remove_if(ts->videoTracks[0].clips.begin(), ts->videoTracks[0].clips.end(),
+                                                      [&](const Clip& c) { return c.id == blueId; }),
+                                       ts->videoTracks[0].clips.end());
+        theirs.name = "Colourist's, Blue gone";
+        host.publish(theirs);
+        QTRY_VERIFY_WITH_TIMEOUT(state()->project().name == "Colourist's, Blue gone", 10000);
+        QVERIFY(!mine("Client's blue") && !mine("Blue"));
+        QCOMPARE(mine("Red")->effects.back().params.at("exposure").value, 0.1);
+        QVERIFY(markerNames().contains("Client mark"));
+        QCOMPARE(controller->ownDropped().size(), qsizetype(1));
+        QVERIFY2(controller->ownDropped().first().contains("Client's blue"), qPrintable(controller->ownDropped().join("; ")));
+        QTRY_VERIFY_WITH_TIMEOUT(own->text().contains("Could not be kept"), 5000);
+
+        // Taking the colourist's project: exactly theirs (with this Montage's media), the client's edits let go, and
+        // the colourist's next change taken as it comes.
+        takeTheirs->click();
+        Project expected = theirs;
+        Project local;
+        QVERIFY(loadProject(dir_.filePath("keeps-client-edits.montage").toStdString(), local));
+        remote::keepLocalMedia(local, expected);
+        auto withoutView = [](Project p) {
+            for (Sequence& s : p.sequences) s.playhead = 0;
+            return projectToJson(p);
+        };
+        QCOMPARE(withoutView(state()->project()), withoutView(expected));
+        QCOMPARE(controller->ownChanges(), 0);
+        QVERIFY(controller->ownDropped().isEmpty() && controller->ownOverriding().isEmpty());
+        QTRY_VERIFY_WITH_TIMEOUT(!takeTheirs->isEnabled() && own->text() == QStringLiteral("None"), 5000);
+        clipIn(*ts, "Red")->effects.back().params["exposure"] = 0.5;
+        theirs.name = "Colourist's, last";
+        host.publish(theirs);
+        QTRY_VERIFY_WITH_TIMEOUT(state()->project().name == "Colourist's, last", 10000);
+        QCOMPARE(mine("Red")->effects.back().params.at("exposure").value, 0.5);
+        QVERIFY(!markerNames().contains("Client mark"));
+        panel->close();
+        controller->runTool({{"action", "stop"}}, st, isError);
         host.stop();
         state()->newProject();
     }

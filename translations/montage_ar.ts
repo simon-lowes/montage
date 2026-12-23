@@ -27164,6 +27164,50 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
         <source>DCI defines stereoscopic DCPs at 2K. Ticked, a 4K 3D package is made anyway, each eye held to half the DCI rate.</source>
         <translation type="unfinished">DCI يعرف أجهزة الـ دي سي بي في 2K. تيك، حزمة رباعية الأبعاد مصنوعة على أي حال، كل عين مثبتة بنصف معدل الـ DCI.</translation>
     </message>
+    <message>
+        <source>asked for as Montage started</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Shift was held as Montage started</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Montage closed unexpectedly twice in a row</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Safe mode (%1): plug-ins, GPU rendering, the saved window layout and control surfaces are off until Montage starts again</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>safe mode; it is used again when Montage next starts</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source> (Safe Mode)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Crash Report</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Montage closed unexpectedly. A report of the crash was kept on this computer: Montage’s version, this computer’s system, how it ended, the last commands and the plug-ins loaded. It holds no project content, and nothing was sent anywhere.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Show Report</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Copy Report</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Crash report copied</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>montage::MaskOverlay</name>
@@ -32433,6 +32477,18 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
         <source>Pick a saved version to restore</source>
         <translation type="unfinished">اختر نسخة محفوظة للاستعادة</translation>
     </message>
+    <message>
+        <source>Kept on this computer, in %1, until the project is saved.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Kept on this computer, in %1, as the folder beside the project could not be used (%2).</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Kept beside the project, in %1, so it moves with it. Auto-saves stay on this computer.</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>montage::ProjectManagerDialog</name>
@@ -33898,8 +33954,49 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
         <translation type="unfinished">تُرسل الملاحظات بينما يتبع ملون (انضم أولاً)</translation>
     </message>
     <message>
-        <source>action is status, host, join, note or stop</source>
-        <translation type="unfinished">العمل هو حالة أو مضيف أو الانضمام أو الملاحظة أو التوقف</translation>
+        <source>all of your own changes (they could not be merged: %1)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message numerus="yes">
+        <source>; %n change(s) of your own kept</source>
+        <translation type="unfinished">
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source> (%n the colourist also changed: yours shown)</source>
+        <translation type="unfinished">
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>; %n of yours could not be kept (the colourist removed what they changed)</source>
+        <translation type="unfinished">
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Only while following a colourist (join first)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>action is status, host, join, note, take_theirs or stop</source>
+        <translation type="unfinished"></translation>
     </message>
 </context>
 <context>
@@ -33969,10 +34066,6 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
         <translation type="unfinished">ملاحظة:</translation>
     </message>
     <message>
-        <source>Your project is replaced by the colourist&apos;s while you follow (your media files are kept). Alt+click the Program monitor to point at something.</source>
-        <translation type="unfinished">مشروعك يستبدل بملون بينما تتبع (تحتفظ بملفات وسائل الإعلام الخاصة بك). ألت+ انقر شاشة البرنامج لتشير إلى شيء ما.</translation>
-    </message>
-    <message>
         <source>Join</source>
         <translation type="unfinished">انضم</translation>
     </message>
@@ -33991,6 +34084,45 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message>
         <source>at %1</source>
         <translation type="unfinished">في %1</translation>
+    </message>
+    <message>
+        <source>Take the Colourist&apos;s</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Let your own changes go and show the colourist&apos;s project as it is</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Your changes:</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Your project is replaced by the colourist&apos;s while you follow (your media files are kept); changes you make are kept with theirs as they go on. Alt+click the Program monitor to point at something.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message numerus="yes">
+        <source>%n kept with the colourist&apos;s</source>
+        <translation type="unfinished">
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>None</source>
+        <translation type="unfinished">لا يوجد</translation>
+    </message>
+    <message>
+        <source>Also changed by the colourist (yours shown): %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Could not be kept: %1</source>
+        <translation type="unfinished"></translation>
     </message>
 </context>
 <context>

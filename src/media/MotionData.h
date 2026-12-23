@@ -86,6 +86,10 @@ bool parseBrawImu(const uint8_t* data, size_t size, double t, MotionData& out);
 // With the clip's length (seconds) known, a trailer holding more than ten thousand readings a second of it (and a
 // minute over) is refused: no camera reads its gyro that often, and each reading kept takes twice its bytes.
 bool parseInsta360(const uint8_t* data, size_t size, MotionData& out, std::string* error = nullptr, double clipSeconds = 0);
+// The same read from the end of file `path` in pieces (its gyro readings a mebibyte at a time, never the whole
+// trailer at once); `largest`, if given, is set to the most bytes it held at once.
+bool parseInsta360File(const std::string& path, MotionData& out, std::string* error = nullptr, double clipSeconds = 0,
+                       size_t* largest = nullptr);
 // Gyroflow's CSV log (version 1.x): its scales and readout (a readout in another direction than top to bottom is not
 // used); its orientation line is not needed (the axes are found by syncMotionData).
 bool parseGcsv(const std::string& text, MotionData& out, std::string* error = nullptr);

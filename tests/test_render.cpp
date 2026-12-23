@@ -44327,6 +44327,68 @@ private slots:
         QVERIFY(parseHdrSdrLevelsSet(brief.data(), brief.size(), back) && back == bad);
     }
 
+    // Phase 26 #13 (nightly 18 Dec): ST 2094-60's one-byte fields. The extended range minimum anchors are written in one
+    // byte each, beside the two-byte code values, as the standard's informative example has them (hdrSdrLevelsSetEncoding
+    // compares with its bytes). A set that gives them two bytes, as a writer giving every code value the same width
+    // might, reads the same; a code value of another width is not read (it was read as 0, or a four-byte one as whatever
+    // it came to), so the checker finds that anchor missing rather than taking a value nobody sent.
+    void hdrSdrLevelsOneByteFields() {
+        HdrSdrLevels l;
+        l.transfer = 1, l.range = 0;
+        l.hdrDiffuseWhite = 580, l.sdrDiffuseWhite = 940, l.hdrForSdrMax = 580;
+        l.hdrExtendedMin = 8, l.sdrExtendedMin = 16;
+        l.hdrForSdrExtendedMax = 1000, l.sdrExtendedMax = 1019;
+        QVERIFY(hdrSdrLevelsProblems(l).empty());
+        const std::vector<uint8_t> set = hdrSdrLevelsSet(l);
+        // (each item found by its tag: its length, and the set with that item's value written `width` bytes long)
+        auto itemAt = [&](const std::vector<uint8_t>& v, unsigned tag) {
+            for (size_t at = 20; at + 4 <= v.size(); at += 4 + ((size_t(v[at + 2]) << 8) | v[at + 3]))
+                if (((unsigned(v[at]) << 8) | v[at + 1]) == tag) return at;
+            return size_t(0);
+        };
+        auto widened = [&](const std::vector<uint8_t>& v, unsigned tag, int width) {
+            const size_t at = itemAt(v, tag);
+            const size_t old = (size_t(v[at + 2]) << 8) | v[at + 3];
+            uint64_t value = 0;
+            for (size_t i = 0; i < old; ++i) value = (value << 8) | v[at + 4 + i];
+            std::vector<uint8_t> out(v.begin(), v.begin() + std::ptrdiff_t(at));
+            out.insert(out.end(), {uint8_t(tag >> 8), uint8_t(tag), 0, uint8_t(width)});
+            for (int i = width - 1; i >= 0; --i) out.push_back(uint8_t(value >> (8 * i)));
+            out.insert(out.end(), v.begin() + std::ptrdiff_t(at + 4 + old), v.end());
+            const uint32_t length = uint32_t(out.size() - 20);  // (the four-byte BER length after the key)
+            out[17] = uint8_t(length >> 16), out[18] = uint8_t(length >> 8), out[19] = uint8_t(length);
+            return out;
+        };
+        for (unsigned tag : {0x364au, 0x364bu}) {
+            const size_t at = itemAt(set, tag);
+            QVERIFY(at > 0);
+            QCOMPARE(int((set[at + 2] << 8) | set[at + 3]), 1);
+        }
+        for (unsigned tag : {0x3644u, 0x3645u, 0x3648u, 0x3649u, 0x364cu, 0x364du})
+            QCOMPARE(int((set[itemAt(set, tag) + 2] << 8) | set[itemAt(set, tag) + 3]), 2);
+        HdrSdrLevels back;
+        QVERIFY(parseHdrSdrLevelsSet(set.data(), set.size(), back) && back == l);
+        // Two bytes each: the same anchors.
+        const std::vector<uint8_t> two = widened(widened(set, 0x364a, 2), 0x364b, 2);
+        QCOMPARE(two.size(), set.size() + 2);
+        QVERIFY(parseHdrSdrLevelsSet(two.data(), two.size(), back));
+        QVERIFY(back == l);
+        // Three or four bytes: not read, the anchor named as missing.
+        for (int width : {3, 4}) {
+            const std::vector<uint8_t> odd = widened(set, 0x364b, width);
+            QVERIFY(parseHdrSdrLevelsSet(odd.data(), odd.size(), back));
+            QCOMPARE(back.hdrExtendedMin, 8);
+            QCOMPARE(back.sdrExtendedMin, -1);
+            const auto problems = hdrSdrLevelsProblems(back);
+            QVERIFY2(std::find(problems.begin(), problems.end(), "The extended range minimum anchor is half there") != problems.end(),
+                     qPrintable(QString::number(width)));
+        }
+        const std::vector<uint8_t> wide = widened(set, 0x3644, 4);
+        QVERIFY(parseHdrSdrLevelsSet(wide.data(), wide.size(), back));
+        QCOMPARE(back.hdrDiffuseWhite, -1);
+        QVERIFY(!hdrSdrLevelsProblems(back).empty());
+    }
+
     // An HDR export with its levels and time labels: the ST 2094-60 metadata of each scene goes beside the file in an
     // ST 2094-2 track file and reads back on every frame; the time labels (the tape and timecode each frame came from)
     // go beside it as ST 2120-1 JSON and in that MXF as ST 2134 DMS-TLC, an import of the file reads them, and a
@@ -44679,6 +44741,97 @@ private slots:
                 }
             }
         }
+    }
+
+    // Phase 26 #13: the IMF package check reads an MGA track's S-ADM as an import does, while it comes to at most 32
+    // times what the file holds and 256 MB over. Before, the check read every frame's S-ADM up to that frame's own
+    // 64 MB, so a track of a few megabytes of packed S-ADM put into a package was inflated and parsed for gigabytes.
+    void imfCheckSadmBounded() {
+        QTemporaryDir dir;
+        Project p = makeDefaultProject();
+        Sequence& s = *p.active();
+        s.width = 64, s.height = 36, s.fps = Rational{24, 1};
+        s.audioLayout = "5.1.4";
+        s.videoTracks[0].clips.push_back(colorClip(p, 0.5f, 0.5f, 0.5f, 0, 48));
+        {
+            // (a second of a tone on the first audio track)
+            const QString wav = dir.filePath(QStringLiteral("tone.wav"));
+            QFile f(wav);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            const int n = 48000;
+            QByteArray d;
+            auto u32 = [&](uint32_t v) { d.append(reinterpret_cast<const char*>(&v), 4); };
+            auto u16 = [&](uint16_t v) { d.append(reinterpret_cast<const char*>(&v), 2); };
+            d.append("RIFF");
+            u32(36 + n * 2);
+            d.append("WAVEfmt ");
+            u32(16), u16(1), u16(1), u32(48000), u32(96000), u16(2), u16(16);
+            d.append("data");
+            u32(n * 2);
+            for (int i = 0; i < n; ++i) u16(uint16_t(int16_t(std::lround(0.3 * 32767 * std::sin(2 * M_PI * 1000 * i / 48000.0)))));
+            f.write(d);
+            f.close();
+            MediaItem m;
+            m.id = p.newId();
+            QVERIFY(probeMedia(wav.toStdString(), m));
+            p.media.push_back(m);
+            Clip a = makeClip(p, m, TrackKind::Audio, s);
+            a.duration = 48;
+            s.audioTracks[0].clips.push_back(a);
+        }
+        std::string err;
+        ImfSettings im;
+        im.title = "Packed";
+        im.threads = 2;
+        im.sadm = true;
+        ImfResult ir;
+        QVERIFY2(exportImf(p, s, im, dir.path().toStdString(), &ir, {}, &err), err.c_str());
+        std::vector<std::string> issues = verifyImf(ir.folder);
+        QVERIFY2(issues.empty(), issues.empty() ? "" : issues.front().c_str());
+        const QDir imf(QString::fromStdString(ir.folder));
+        QString mga;
+        for (const QString& f : imf.entryList({"*.mxf"})) {
+            ImmersiveTrackInfo info;
+            if (immersiveTrackInfo(imf.filePath(f).toStdString(), info) && info.kind == ImmersiveTrackInfo::Kind::Mga) mga = imf.filePath(f);
+        }
+        QVERIFY(!mga.isEmpty());
+        // The track written again under its own id, each frame's S-ADM followed by 8 MB of comment (spaces), gzipped to
+        // a few kilobytes a frame: 48 frames of it would come to 384 MB.
+        dcp::Uuid asset{};
+        int channels = 0;
+        int64_t frames = 0;
+        {
+            dcp::ImfTrackReader r;
+            QVERIFY2(r.open(mga.toStdString(), &err), err.c_str());
+            asset = r.asset(), channels = r.channels(), frames = r.frames();
+        }
+        QCOMPARE(frames, int64_t(48));
+        AdmScene sc;
+        sc.title = "Packed", sc.rate = 48000, sc.channels = channels, sc.samples = 2000 * frames;
+        sc.objects.push_back({"Object 1", 0, {AdmBlock{0, sc.samples, AdmPoint{}, false}}});
+        const std::string padding = "<!--" + std::string(size_t(8) << 20, ' ') + "-->";
+        const std::vector<int32_t> pcm(size_t(2000) * size_t(channels), 0);
+        const std::string packed = (mga + ".packed").toStdString();
+        {
+            dcp::ImfMgaSadmWriter w;
+            w.compressSadm(true);
+            QVERIFY2(w.open(packed, asset, {24, 1}, channels, "en", "Packed", "1", "APR_1001", &err), err.c_str());
+            for (int64_t k = 0; k < frames; ++k)
+                QVERIFY2(w.write(pcm.data(), 2000, sadmFrame(sc, k + 1, k * 2000, 2000, "flow") + padding, &err), err.c_str());
+            QVERIFY2(w.close(&err), err.c_str());
+        }
+        QVERIFY(QFileInfo(QString::fromStdString(packed)).size() < 4 << 20);
+        QVERIFY(QFile::remove(mga) && QFile::rename(QString::fromStdString(packed), mga));
+        // The check stops reading it once it is past the bound, and says so (its hash no longer matching too).
+        QElapsedTimer took;
+        took.start();
+        issues = verifyImf(ir.folder);
+        const auto said = std::find_if(issues.begin(), issues.end(), [](const std::string& i) { return i.find("unpacks to more than 32 times its size") != std::string::npos; });
+        QVERIFY2(said != issues.end(), issues.empty() ? "no issues" : issues.front().c_str());
+        // (about 32 frames in: 256 MB of S-ADM read where the file held a few hundred kilobytes, not all 48)
+        const int at = QString::fromStdString(*said).section(QStringLiteral("past frame "), 1).toInt();
+        QVERIFY2(at >= 16 && at < 47, said->c_str());
+        qInfo("checked in %lld ms", took.elapsed());
     }
 
     // The origin against connections that never finish a request: each let go after 10 s, and a full house makes room

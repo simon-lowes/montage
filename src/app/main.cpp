@@ -7,6 +7,7 @@
 #include <QTimer>
 
 #include "EditorState.h"
+#include "core/CrashReport.h"
 #include "Language.h"
 #include "MainWindow.h"
 #include "Theme.h"
@@ -37,8 +38,13 @@ int main(int argc, char** argv) {
     QCommandLineOption tool("source", "Open media item <index> (1-based) in the source monitor.", "index");
     QCommandLineOption panel("panel", "Bring the named panel(s) to the front (comma separated).", "names");
     QCommandLineOption workspace("workspace", "Open in workspace <name> (Editing, Colour, Audio, Effects, Captions, Logging or a saved one).", "name");
-    parser.addOptions({screenshot, frame, select, tool, panel, workspace});
+    QCommandLineOption safeMode("safe-mode", "Start without plug-ins, GPU rendering, the saved layout and control surfaces (as Shift held at start does).");
+    parser.addOptions({screenshot, frame, select, tool, panel, workspace, safeMode});
     parser.process(app);
+
+    // A crash from here on writes a report beside the recovery sessions (kept on this computer, sent nowhere); safe
+    // mode is asked for, Shift is held, or the last two starts crashed.
+    montage::crash::beginSession(parser.isSet(safeMode));
 
     montage::MainWindow w;
     w.show();
@@ -69,5 +75,7 @@ int main(int argc, char** argv) {
     if (parser.isSet(screenshot)) w.scheduleScreenshot(parser.value(screenshot), 3500);
     // The start window, the first time (or every time, when asked), unless a project or media was named to open.
     else if (parser.positionalArguments().isEmpty()) w.showStartWindowAtStart();
-    return app.exec();
+    const int code = app.exec();
+    montage::crash::endedCleanly();  // (closed normally: the next start counts crashes in a row from none)
+    return code;
 }

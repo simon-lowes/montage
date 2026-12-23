@@ -12,8 +12,12 @@
 // snapshots/<project>/, keeping the newest N.
 //
 // Project history (File › Project History, app/ProjectHistoryDialog.h) is built on those snapshots: each save keeps
-// a version there too, the editor can keep one under a name of their own, and restoring one first keeps the project
-// as it was. snapshots/<project>/versions.json says what each file is (a file it does not name is an auto-save).
+// a version too, the editor can keep one under a name of their own, and restoring one first keeps the project as it
+// was. A saved project's saves, named versions and versions kept before a restore go in a folder beside its file
+// ("<project> History"), so they move with the project to another folder or computer; where that folder cannot be
+// made or written (a read-only volume, a name taken by a file), and for an untitled project, they go to the recovery
+// folder's snapshots/<project>/ instead, as the auto-saves of unsaved work always do. Each folder's versions.json says
+// what each file is (a file it does not name is an auto-save); the history lists both folders together.
 #pragma once
 
 #include <QDateTime>
@@ -80,6 +84,13 @@ public:
     // The open project's versions, newest first (versions of another project file of the same name are left out).
     QList<Version> versions() const;
     QList<Version> versions(const QString& projectName, const QString& projectPath) const;
+    // The folder beside a project file where its history is kept ("<folder>/<project> History").
+    static QString besideDir(const QString& projectPath);
+    // Where the open project's next saved or named version goes: beside it, or the recovery folder's (untitled, or
+    // the folder beside it could not be written the last time).
+    QString historyDir() const;
+    // Why the open project's last version went to the recovery folder instead of beside it ("" when it did not).
+    QString historyFallback() const;
     // Keeps the open project as it is now as a version; its file, or "" when it is the same as the newest version
     // (nothing is written) or writing failed (`error`).
     QString saveVersion(const QString& kind, const QString& name = QString(), QString* error = nullptr);
@@ -106,6 +117,7 @@ private:
     bool dirtySinceSnapshot_ = false;
     bool versionOnSave_ = true;
     uint64_t generation_ = 0;  // the project open when the file state last changed (EditorState::projectGeneration)
+    QString fallbackPath_, fallback_;  // the project file whose versions last could not be kept beside it, and why
 };
 
 }  // namespace montage

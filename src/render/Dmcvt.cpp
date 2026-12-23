@@ -345,7 +345,10 @@ bool parseHdrSdrLevelsSet(const uint8_t* data, size_t size, HdrSdrLevels& l, siz
         const size_t n = size_t(be(data + at + 2, 2));
         const uint8_t* v = data + at + 4;
         if (at + 4 + n > end) return false;
-        const int u = n == 1 ? v[0] : n == 2 ? int(be(v, 2)) : n == 4 ? int(be(v, 4)) : 0;
+        // (a code value is ten bits, in one byte or two: the informative example has the extended range minimum
+        // anchors in one byte each and the other code values in two, and a set giving every code value two bytes reads
+        // the same; one of another width is not read, as if not sent)
+        const int u = n == 1 ? v[0] : n == 2 ? int(be(v, 2)) : -1;
         switch (tag) {
             case 0x3601: app = n == 1 && v[0] == 6; break;
             case 0x3602: version = n == 1 && v[0] == 0; break;
@@ -399,7 +402,8 @@ std::vector<std::string> hdrSdrLevelsProblems(const HdrSdrLevels& l) {
     if (l.hdrForSdrMax >= 0) nominalHdr(l.hdrForSdrMax, "HDRLevelForSDRNominalRangeMax");
     const bool extended = l.hdrExtendedMin >= 0 || l.hdrForSdrExtendedMax >= 0;
     if (extended && !narrow) p.push_back("Extended range anchors are sent for a full-range HDR signal");
-    if (l.hdrExtendedMin >= 0 && (l.hdrExtendedMin < 4 || l.hdrExtendedMin > 63 || l.sdrExtendedMin < 4 || l.sdrExtendedMin > 63))
+    if ((l.hdrExtendedMin >= 0) != (l.sdrExtendedMin >= 0)) p.push_back("The extended range minimum anchor is half there");
+    else if (l.hdrExtendedMin >= 0 && (l.hdrExtendedMin < 4 || l.hdrExtendedMin > 63 || l.sdrExtendedMin < 4 || l.sdrExtendedMin > 63))
         p.push_back("The extended range minimum anchor is outside 4 to 63");
     if (extended && l.hdrForSdrExtendedMax < 0) p.push_back("Extended range anchors without SDRExtendedRangeMaxAnchor");
     if (l.hdrForSdrExtendedMax >= 0 && (l.hdrForSdrExtendedMax < 64 || l.hdrForSdrExtendedMax > 1019))

@@ -4686,6 +4686,24 @@ private slots:
                     QVERIFY2(got == ref, qPrintable(QString("frame %1").arg(f)));
                     QVERIFY2(deltaLong.framesDecoded() - was <= 8, qPrintable(QString("frame %1: %2 decoded").arg(f).arg(deltaLong.framesDecoded() - was)));
                 }
+                // Phase 26 #13: stepping back a frame at a time decodes one frame each (the frame held less its own
+                // difference), where it decoded up to `step` from the nearest kept frame.
+                QVERIFY2(deltaLong.readMosaic(77, got, &err), err.c_str());
+                for (int f = 76; f >= 57; --f) {
+                    const int64_t was = deltaLong.framesDecoded();
+                    QVERIFY2(deltaLong.readMosaic(f, got, &err), err.c_str());
+                    QVERIFY(plainLong.readMosaic(f, ref, &err));
+                    QVERIFY2(got == ref, qPrintable(QString("frame %1").arg(f)));
+                    QVERIFY2(deltaLong.framesDecoded() - was <= 1, qPrintable(QString("back to frame %1: %2 decoded").arg(f).arg(deltaLong.framesDecoded() - was)));
+                }
+                // And on again, and back to the start.
+                for (int f : {58, 59, 0, 1, 99, 98}) {
+                    const int64_t was = deltaLong.framesDecoded();
+                    QVERIFY2(deltaLong.readMosaic(f, got, &err), err.c_str());
+                    QVERIFY(plainLong.readMosaic(f, ref, &err));
+                    QVERIFY2(got == ref, qPrintable(QString("frame %1").arg(f)));
+                    QVERIFY2(deltaLong.framesDecoded() - was <= 8, qPrintable(QString("frame %1: %2 decoded").arg(f).arg(deltaLong.framesDecoded() - was)));
+                }
             }
             // The sound decompressed: the sawtooth on the left, its inverse on the right.
             MlvReader r;
@@ -14475,50 +14493,54 @@ private slots:
     // Nightly 13 Dec #11: a first-order field with head-locked stereo after it (six channels, the SA3D box's top bit
     // set, as 360 video uploads carry it). Before, the box was refused (its flag and its two channels more), so the
     // file was no sound field; now it is read as its field, the pair named apart, and the field decodes from the first
-    // four channels.
+    // four channels. Phase 26 #13 (nightly): the pair is decoded after the field and played as it is, whichever way the
+    // field is turned: in the stereo picture of the field (binaural or stereo) and on a speaker layout's front left and
+    // right. Before, it was not heard at all.
     void spatialAudioHeadLockedStereo() {
         const int rate = 48000, frames = 24000, nch = 6;
-        const float level[nch] = {0.4f, 0.2f, 0.1f, 0.05f, 0.3f, 0.3f};
-        const std::string wav = path("locked-field.wav"), mov = path("locked-field.mov");
-        {
-            std::string data;
-            for (int i = 0; i < frames; ++i)
-                for (int c = 0; c < nch; ++c) {
-                    const int16_t q = int16_t(std::lround(level[c] * std::sin(2 * M_PI * 500 * i / double(rate)) * 32767));
-                    data.append(reinterpret_cast<const char*>(&q), 2);
-                }
-            auto u32 = [](uint32_t v) { return std::string(reinterpret_cast<const char*>(&v), 4); };
-            auto u16 = [](uint16_t v) { return std::string(reinterpret_cast<const char*>(&v), 2); };
-            const std::string fmt = u16(1) + u16(nch) + u32(rate) + u32(rate * 2 * nch) + u16(2 * nch) + u16(16);
-            const std::string chunks = "fmt " + u32(16) + fmt + "data" + u32(uint32_t(data.size())) + data;
-            QFile f(QString::fromStdString(wav));
-            QVERIFY(f.open(QIODevice::WriteOnly));
-            f.write(QByteArray::fromStdString("RIFF" + u32(uint32_t(4 + chunks.size())) + "WAVE" + chunks));
-        }
-        {
-            // (the same samples in a QuickTime movie, as they are)
+        // Six channels of a 500 Hz tone, channel c at level(c), in a QuickTime movie (the samples as they are).
+        auto movie = [&](const std::string& name, const std::function<float(int)>& level) {
+            const std::string wav = path((name + ".wav").c_str()), mov = path((name + ".mov").c_str());
+            {
+                std::string data;
+                for (int i = 0; i < frames; ++i)
+                    for (int c = 0; c < nch; ++c) {
+                        const int16_t q = int16_t(std::lround(level(c) * std::sin(2 * M_PI * 500 * i / double(rate)) * 32767));
+                        data.append(reinterpret_cast<const char*>(&q), 2);
+                    }
+                auto u32 = [](uint32_t v) { return std::string(reinterpret_cast<const char*>(&v), 4); };
+                auto u16 = [](uint16_t v) { return std::string(reinterpret_cast<const char*>(&v), 2); };
+                const std::string fmt = u16(1) + u16(nch) + u32(rate) + u32(rate * 2 * nch) + u16(2 * nch) + u16(16);
+                const std::string chunks = "fmt " + u32(16) + fmt + "data" + u32(uint32_t(data.size())) + data;
+                QFile f(QString::fromStdString(wav));
+                if (!f.open(QIODevice::WriteOnly)) return std::string();
+                f.write(QByteArray::fromStdString("RIFF" + u32(uint32_t(4 + chunks.size())) + "WAVE" + chunks));
+            }
             AVFormatContext* in = nullptr;
-            QVERIFY(avformat_open_input(&in, wav.c_str(), nullptr, nullptr) == 0);
-            QVERIFY(avformat_find_stream_info(in, nullptr) >= 0);
+            if (avformat_open_input(&in, wav.c_str(), nullptr, nullptr) != 0) return std::string();
+            avformat_find_stream_info(in, nullptr);
             AVFormatContext* outc = nullptr;
-            QVERIFY(avformat_alloc_output_context2(&outc, nullptr, "mov", mov.c_str()) >= 0);
+            avformat_alloc_output_context2(&outc, nullptr, "mov", mov.c_str());
             AVStream* os = avformat_new_stream(outc, nullptr);
             avcodec_parameters_copy(os->codecpar, in->streams[0]->codecpar);
             os->codecpar->codec_tag = 0;
             os->time_base = in->streams[0]->time_base;
-            QVERIFY(avio_open(&outc->pb, mov.c_str(), AVIO_FLAG_WRITE) >= 0);
-            QVERIFY(avformat_write_header(outc, nullptr) >= 0);
+            bool ok = avio_open(&outc->pb, mov.c_str(), AVIO_FLAG_WRITE) >= 0 && avformat_write_header(outc, nullptr) >= 0;
             AVPacket* pkt = av_packet_alloc();
-            while (av_read_frame(in, pkt) >= 0) {
+            while (ok && av_read_frame(in, pkt) >= 0) {
                 av_packet_rescale_ts(pkt, in->streams[0]->time_base, outc->streams[0]->time_base);
                 av_interleaved_write_frame(outc, pkt);
             }
             av_packet_free(&pkt);
-            av_write_trailer(outc);
+            if (ok) av_write_trailer(outc);
             avio_closep(&outc->pb);
             avformat_free_context(outc);
             avformat_close_input(&in);
-        }
+            return ok ? mov : std::string();
+        };
+        const float level[nch] = {0.4f, 0.2f, 0.1f, 0.05f, 0.3f, 0.3f};
+        const std::string mov = movie("locked-field", [&](int c) { return level[c]; });
+        QVERIFY(!mov.empty());
         std::string err;
         QVERIFY(writeSpatialAudioBox(mov, 1, &err));  // (six channels are no first-order field: nothing added)
         bool present = true;
@@ -14534,14 +14556,56 @@ private slots:
         QVERIFY(probeMedia(mov, probed));
         QCOMPARE(probed.channels, 6);
         QCOMPARE(probed.ambisonic, 1);
+        // The field's four channels, then the pair.
         AudioBufferPtr b = decodeAmbisonic(mov, rate, &err);
-        QVERIFY2(b && b->channels == 4, err.c_str());
-        for (int c = 0; c < 4; ++c) {
+        QVERIFY2(b && b->channels == 6, err.c_str());
+        for (int c = 0; c < 6; ++c) {
             double e = 0;
-            for (int64_t i = 4000; i < 20000; ++i) e += double(b->samples[size_t(i) * 4 + size_t(c)]) * b->samples[size_t(i) * 4 + size_t(c)];
+            for (int64_t i = 4000; i < 20000; ++i) e += double(b->samples[size_t(i) * 6 + size_t(c)]) * b->samples[size_t(i) * 6 + size_t(c)];
             const double rms = std::sqrt(e / 16000), want = level[c] / std::sqrt(2.0);
             QVERIFY2(std::fabs(rms - want) < 0.02 * want + 2e-3, qPrintable(QString("channel %1: %2 for %3").arg(c).arg(rms).arg(want)));
         }
+
+        // A silent field and the pair's left channel only: heard on the left whichever way the field is turned, and
+        // only on the left, binaurally, as stereo, and on 5.1's left speaker.
+        const std::string leftOnly = movie("locked-left", [](int c) { return c == 4 ? 0.3f : 0.0f; });
+        QVERIFY(!leftOnly.empty());
+        QVERIFY2(writeSpatialAudioBox(leftOnly, 1, &err, true), err.c_str());
+        Project p = makeDefaultProject();
+        Sequence& s = *p.active();
+        s.fps = Rational{25, 1};
+        MediaItem m = probeOrFail(p, leftOnly);
+        QCOMPARE(m.ambisonic, 1);
+        p.media.push_back(m);
+        QVERIFY(edit::placeMedia(p, s, m.id, 0, 0, 12, {TrackKind::Video, 0}, {TrackKind::Audio, 0}, false).ok);
+        Clip& ac = s.audioTracks[0].clips.at(0);
+        ac.effects.push_back(makeEffect(p, "ambisonics"));
+        auto rmsOf = [](const std::vector<float>& v, int channels, int ch) {
+            double e = 0;
+            const size_t n = v.size() / size_t(channels);
+            for (size_t i = n / 4; i < n * 3 / 4; ++i) e += double(v[i * size_t(channels) + size_t(ch)]) * v[i * size_t(channels) + size_t(ch)];
+            return std::sqrt(e / double(n / 2));
+        };
+        const double want = 0.3 / std::sqrt(2.0);
+        for (const double decode : {0.0, 1.0})
+            for (const double yaw : {0.0, 90.0, 180.0}) {
+                ac.effects.back().params["decode"] = decode;
+                ac.effects.back().params["yaw"] = yaw;
+                AudioMixer mixer;
+                std::vector<float> out(size_t(14400) * 2, 0.0f);
+                mixer.mix(p, s, 2400, 14400, out.data());
+                const double l = rmsOf(out, 2, 0), r = rmsOf(out, 2, 1);
+                QVERIFY2(std::fabs(l - want) < 0.05 * want && r < 0.01 * want,
+                         qPrintable(QString("decode %1 yaw %2: L %3 R %4 for %5").arg(decode).arg(yaw).arg(l).arg(r).arg(want)));
+            }
+        s.audioLayout = "5.1";
+        ac.effects.back().params["yaw"] = 90.0;
+        AudioMixer mixer;
+        std::vector<float> six(size_t(14400) * 6, 0.0f);
+        mixer.mixLayout(p, s, 2400, 14400, six.data());
+        QVERIFY2(std::fabs(rmsOf(six, 6, 0) - want) < 0.05 * want, qPrintable(QString("L %1 for %2").arg(rmsOf(six, 6, 0)).arg(want)));
+        for (int ch = 1; ch < 6; ++ch)
+            QVERIFY2(rmsOf(six, 6, ch) < 0.01 * want, qPrintable(QString("speaker %1: %2").arg(ch).arg(rmsOf(six, 6, ch))));
     }
 
     void ambisonicAudio() {
@@ -28167,6 +28231,56 @@ print(path)
         }
         const Clip* backClip = edit::clipById(*back.active(), clip);
         QVERIFY(backClip && findGradeNode(backClip->grade, matte) && findGradeNode(backClip->grade, matte)->media == key.id);
+    }
+
+    void consolidateKeepsCompositeGradeMattes() {
+        // Phase 26 #13 (nightly): a picture only a matte node reads, inside a grade node of a clip's compositing graph,
+        // is used too: collected with the project and copied whole, the matte reading it there. Before, only the
+        // clip's own grade (its versions, its tracks' versions) and colour groups' grades were looked in, so it was
+        // left out and the matte read nothing.
+        QTemporaryDir dir;
+        QImage img(32, 18, QImage::Format_RGB32);
+        img.fill(qRgb(200, 200, 200));
+        const QString file = dir.path() + "/inside.png";
+        QVERIFY(img.save(file));
+        Project p = makeDefaultProject();
+        MediaItem inside = probeOrFail(p, file.toStdString());
+        p.media.push_back(inside);
+        Sequence& s = *p.active();
+        s.width = 32, s.height = 18;
+        QVERIFY(edit::overwrite(p, s, {TrackKind::Video, 0}, makeGeneratorClip(p, "color", 20)).ok);
+        Clip& c = s.videoTracks[0].clips[0];
+        // The clip into a grade node whose graph is a corrector keyed by the matte, to the output.
+        CompositeNode in;
+        in.key = 1, in.id = p.newId(), in.kind = "input", in.source = "clip";
+        CompositeNode grade;
+        grade.key = 2, grade.id = p.newId(), grade.kind = "grade";
+        GradeNode corrector, matte;
+        corrector.key = 1, corrector.kind = "corrector";
+        matte.key = 2, matte.kind = "matte", matte.media = inside.id;
+        grade.grade.nodes = {corrector, matte};
+        grade.grade.links = {{0, 1, 0}, {2, 1, 1, true}, {1, 0, 0}};
+        c.composite.nodes = {in, grade};
+        c.composite.links = {{1, 2, 0}, {2, 0, 0}};
+        const Id clip = c.id;
+        const std::vector<Id> used = usedMedia(p, {s.id});
+        QVERIFY(std::find(used.begin(), used.end(), inside.id) != used.end());
+        ConsolidateOptions o;
+        o.folder = (dir.path() + "/collected").toStdString();
+        o.sequences = {s.id};
+        o.trim = true;
+        ConsolidateResult res;
+        std::string err;
+        QVERIFY2(consolidateProject(p, o, &res, {}, nullptr, &err), err.c_str());
+        Project back;
+        QVERIFY(loadProject(res.projectPath, back));
+        const MediaItem* kept = back.findMedia(inside.id);
+        QVERIFY(kept && QFile::exists(QString::fromStdString(kept->path)));
+        QVERIFY(QString::fromStdString(kept->path).contains("/collected/Media/"));
+        const Clip* backClip = edit::clipById(*back.active(), clip);
+        QVERIFY(backClip && backClip->composite.nodes.size() == 2);
+        const GradeNode* backMatte = findGradeNode(backClip->composite.nodes[1].grade, 2);
+        QVERIFY(backMatte && backMatte->kind == "matte" && backMatte->media == inside.id);
     }
 
     void projectManager() {
@@ -44666,6 +44780,73 @@ private slots:
         QCOMPARE(colour(29), QColor(200, 255, 3));
     }
 
+    // Phase 26 #13 (17 Dec nightly #19): a graphic shown frame after frame has its whole-clip job (the keyed data made into
+    // actions) made and hashed once, and again only when its settings, its files or the browser change. Before, the job
+    // and its hash were made again every two seconds while it was shown.
+    void ografJobsKeptWhileUnchanged() {
+        const QString dir = QString::fromStdString(path("ograf-kept"));
+        writeText(dir + "/still/still.ograf.json",
+                  R"~({"name": "Still", "main": "still.mjs",
+                       "schema": {"type": "object", "properties": {"level": {"type": "number", "default": 0}}}})~");
+        writeText(dir + "/still/still.mjs",
+                  "export default class S extends HTMLElement {\n"
+                  "  async load() { this.style.cssText = 'position:absolute;inset:0;background:#808080'; }\n"
+                  "  async playAction() { return {}; }\n  async stopAction() { return {}; }\n  async updateAction() { return {}; }\n"
+                  "}\n");
+        qputenv("MONTAGE_OGRAF_CACHE", path("ograf-kept-cache").c_str());
+        struct Unset {
+            ~Unset() { qunsetenv("MONTAGE_OGRAF_CACHE"); }
+        } unset;
+        // A 5-frame clip at 32 x 18, its level keyed (so its job is a list of updates), rendered already: its frames
+        // in the cache, so no browser is needed to show it.
+        Project p = makeDefaultProject();
+        Clip c = makeGeneratorClip(p, "ograf", 5);
+        c.generator.strings["manifest"] = (dir + "/still/still.ograf.json").toStdString();
+        c.generator.strings["data"] = R"~({"level": 0})~";
+        QVERIFY(setOGrafDataKey(c.generator, "level", 0, "0", true) && setOGrafDataKey(c.generator, "level", 4, "200"));
+        const Effect g = c.generator;
+        const OGrafJob job = ografClipJob(g, 32, 18, 25, 5);
+        QVERIFY(job.actions.size() > 1);
+        const QString folder = QString::fromStdString(ografCacheFolder(job));
+        QVERIFY(QDir().mkpath(folder));
+        QImage grey(32, 18, QImage::Format_RGBA8888);
+        grey.fill(QColor(128, 128, 128));
+        for (int i = 0; i < 5; ++i) QVERIFY(grey.save(folder + QStringLiteral("/frame_%1.png").arg(i, 5, 10, QLatin1Char('0'))));
+        writeText(folder + "/done", "");
+        QVERIFY(ografCached(job));
+        const uint64_t before = ografClipJobsMade();
+        auto shown = [&](int i) { return ografFrame(g, i, 32, 18, 32, 18, 5, 25).at(16, 9)[0]; };
+        QVERIFY(std::fabs(shown(0) - 128 / 255.0f) < 0.01f);
+        QCOMPARE(ografClipJobsMade(), before + 1);
+        for (int i = 1; i < 5; ++i) QVERIFY(std::fabs(shown(i) - 128 / 255.0f) < 0.01f);
+        QCOMPARE(ografClipJobsMade(), before + 1);
+        // Past two seconds, its files unchanged: the same job, not made or hashed again.
+        QTest::qWait(2200);
+        QVERIFY(std::fabs(shown(2) - 128 / 255.0f) < 0.01f);
+        QCOMPARE(ografClipJobsMade(), before + 1);
+        QTest::qWait(2200);
+        shown(3);
+        QCOMPARE(ografClipJobsMade(), before + 1);
+        // Its settings changed: made again at once.
+        Effect other = g;
+        other.strings["data"] = R"~({"level": 9})~";
+        ografFrame(other, 0, 32, 18, 32, 18, 5, 25);
+        QCOMPARE(ografClipJobsMade(), before + 2);
+        // A file of the graphic edited: made again once it is looked at (within two seconds), under another folder.
+        QTest::qWait(1100);  // (a new modification time, on file systems that keep whole seconds)
+        writeText(dir + "/still/still.mjs",
+                  "export default class S extends HTMLElement {\n"
+                  "  async load() { this.style.cssText = 'position:absolute;inset:0;background:#404040'; }\n"
+                  "  async playAction() { return {}; }\n  async stopAction() { return {}; }\n  async updateAction() { return {}; }\n"
+                  "}\n");
+        QTest::qWait(2200);
+        QVERIFY(ografCacheFolder(ografClipJob(g, 32, 18, 25, 5)) != folder.toStdString());
+        const uint64_t edited = ografClipJobsMade();
+        // (no browser here, or one rendering the edited graphic: either way the job is made again)
+        ografFrame(g, 1, 32, 18, 32, 18, 5, 25);
+        QCOMPARE(ografClipJobsMade(), edited + 1);
+    }
+
     void ografLiveOutput() {
         // A graphic drawing its own clock: the left half grey at 5 code values a frame (its frame from
         // performance.now()), the right half grey at its data's level.
@@ -59568,6 +59749,94 @@ private slots:
                 QVERIFY(std::fabs(raw.samples[size_t(n)].t - n / 400.0) < 1e-9);
                 for (size_t c = 0; c < 3; ++c) QVERIFY(std::fabs(raw.samples[size_t(n)].gyro[c] - g[c]) < 0.002);
             }
+        }
+    }
+
+    // Phase 26 #13 (17 Dec nightly #8): the Insta360 trailer read in pieces. Before, the whole trailer (up to 1 GiB) was
+    // read into memory and its readings made from those bytes; now the readings are read a mebibyte at a time, and the
+    // readings found are the same as from the whole trailer in memory.
+    void insta360TrailerReadInPieces() {
+        // 120,000 readings as doubles (200 a second for ten minutes), 6.7 MB, after 4 KB of something else.
+        std::vector<uint8_t> meta, gyro;
+        pbUint(meta, 24, 5000);
+        pbDouble(meta, 25, 20.0);
+        pbUint(meta, 62, 0);
+        const int count = 120000;
+        for (int n = 0; n < count; ++n) {
+            putLE(gyro, uint64_t(5000 + 5 * n), 8);
+            for (int c = 0; c < 6; ++c) putLE(gyro, doubleU(std::sin(n * 0.001 + c) * (c < 3 ? 1.0 : 0.5)), 8);
+        }
+        const std::vector<uint8_t> t = insta360Trailer(meta, gyro);
+        QVERIFY(t.size() > size_t(6) << 20);
+        const std::string file = path("pieces-insta360.mp4");
+        {
+            QFile f(QString::fromStdString(file));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(QByteArray(4096, 'x'));
+            f.write(reinterpret_cast<const char*>(t.data()), qint64(t.size()));
+        }
+        std::string err;
+        MotionData whole, pieces;
+        QVERIFY2(parseInsta360(t.data(), t.size(), whole, &err), err.c_str());
+        size_t largest = 0;
+        QVERIFY2(parseInsta360File(file, pieces, &err, 0, &largest), err.c_str());
+        QVERIFY2(largest <= size_t(1) << 20, qPrintable(QString::number(largest)));
+        QCOMPARE(pieces.samples.size(), size_t(count));
+        QCOMPARE(whole.samples.size(), size_t(count));
+        QCOMPARE(pieces.readout, whole.readout);
+        bool same = true;
+        for (size_t i = 0; i < pieces.samples.size(); ++i) {
+            const ImuSample &a = pieces.samples[i], &b = whole.samples[i];
+            same = same && a.t == b.t && a.gyro == b.gyro && a.accel == b.accel && a.accelOnly == b.accelOnly;
+        }
+        QVERIFY(same);
+        QCOMPARE(pieces.samples[1].t, 0.005);
+        // As a clip's motion data, found at the end of the file.
+        MotionData found;
+        QVERIFY2(readMotionData(file, found, &err), err.c_str());
+        QCOMPARE(found.source, std::string("Insta360"));
+        QCOMPARE(found.samples.size(), size_t(count));
+        // With a record table (type 0) saying where each record is: the same readings, the table read a piece at a time.
+        {
+            std::vector<uint8_t> tabled = meta;
+            tabled.insert(tabled.end(), gyro.begin(), gyro.end());
+            std::vector<uint8_t> table;
+            for (const auto& [id, offset, size] : {std::tuple{1, size_t(0), meta.size()}, std::tuple{3, meta.size(), gyro.size()}}) {
+                table.push_back(uint8_t(id)), table.push_back(0);
+                putLE(table, size, 4);
+                putLE(table, offset, 4);
+            }
+            tabled.insert(tabled.end(), table.begin(), table.end());
+            tabled.push_back(0), tabled.push_back(0);
+            putLE(tabled, table.size(), 4);
+            tabled.insert(tabled.end(), 32, uint8_t(0));
+            putLE(tabled, tabled.size() + 4 + 4 + 32, 4);
+            putLE(tabled, 3, 4);
+            const char* magic = "8db42d694ccc418790edff439fe026bf";
+            tabled.insert(tabled.end(), magic, magic + 32);
+            const std::string tableFile = path("pieces-insta360-table.mp4");
+            QFile f(QString::fromStdString(tableFile));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(QByteArray(100, 'y'));
+            f.write(reinterpret_cast<const char*>(tabled.data()), qint64(tabled.size()));
+            f.close();
+            MotionData fromTable;
+            QVERIFY2(parseInsta360File(tableFile, fromTable, &err, 0, &largest), err.c_str());
+            QCOMPARE(fromTable.samples.size(), size_t(count));
+            QVERIFY(fromTable.samples.back().gyro == whole.samples.back().gyro);
+            QVERIFY(largest <= size_t(1) << 20);
+        }
+        // A footer naming more than the file holds is refused.
+        {
+            std::vector<uint8_t> cut(t.end() - 1000, t.end());
+            const std::string cutFile = path("pieces-insta360-cut.mp4");
+            QFile f(QString::fromStdString(cutFile));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(reinterpret_cast<const char*>(cut.data()), qint64(cut.size()));
+            f.close();
+            MotionData none;
+            QVERIFY(!parseInsta360File(cutFile, none, &err));
+            QVERIFY2(err.find("cut short") != std::string::npos, err.c_str());
         }
     }
 

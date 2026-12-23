@@ -44,6 +44,9 @@ public:
     // When the comparison's newer side is the project now: the playhead to the change and its clip selected.
     void goTo(int differenceRow);
 
+    // Where the project's versions are kept, as the dialog says it: beside the project, or on this computer and why.
+    QString whereKept() const;
+
     bool restore(int row, QString* error = nullptr);
     // The project as it is now kept as a version under `name`; its file ("" when it could not be written).
     QString keepVersion(const QString& name, QString* error = nullptr);
@@ -61,6 +64,7 @@ private:
     QTableWidget* list_ = nullptr;
     QTableWidget* table_ = nullptr;
     QLabel* summary_ = nullptr;
+    QLabel* where_ = nullptr;
     QPushButton* compare_ = nullptr;
     QPushButton* restore_ = nullptr;
     QPushButton* keep_ = nullptr;

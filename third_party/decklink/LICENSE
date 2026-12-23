@@ -2,7 +2,10 @@ Blackmagic Design DeckLink SDK 12.0 headers (Linux and macOS), as OBS Studio
 vendors them (github.com/obsproject/obs-studio, plugins/decklink; fetched
 October 2026). Montage includes the headers alone, to use the Desktop Video
 driver's DeckLink API when it is installed; nothing of Blackmagic's is linked
-or shipped. Each header carries this licence:
+or shipped. The Windows headers (win/) are a derivative work of the Linux
+ones, written by scripts/decklink-win-headers.py (the same interfaces with
+Windows' COM types, checked against the SDK's IDL), and keep the notice. Each
+header carries this licence:
 
 Copyright (c) 2021 Blackmagic Design
 
