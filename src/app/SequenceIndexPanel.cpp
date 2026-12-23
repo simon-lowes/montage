@@ -186,7 +186,12 @@ void SequenceIndexPanel::build() {
                     table_->insertRow(r);
                     std::array<QTableWidgetItem*, Columns> items{};
                     for (int c = 0; c < Columns; ++c) items[size_t(c)] = makeItem(row, cells, c, idx);
-                    for (int c = 0; c < Columns; ++c) table_->setItem(r, c, items[size_t(c)]);
+                    // The sort column's item goes in last: with it the row moves to its place at once, and an item put
+                    // in at r after that would take the place of another row's, which the table then deletes.
+                    const int sorted = table_->horizontalHeader()->sortIndicatorSection();
+                    for (int c = 0; c < Columns; ++c)
+                        if (c != sorted) table_->setItem(r, c, items[size_t(c)]);
+                    if (sorted >= 0 && sorted < Columns) table_->setItem(r, sorted, items[size_t(sorted)]);
                     rows_.push_back(row);
                     cells_.push_back(cells);
                     items_.push_back(items);

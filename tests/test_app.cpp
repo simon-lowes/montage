@@ -36040,6 +36040,60 @@ print("added " + ui["name"])
         QCOMPARE(panel->rowCount(), 4);
     }
 
+    void sequenceIndexRowsAddedInPlace() {
+        // Rows put into the shown table, whichever column it is sorted by, read as in a table made whole: each row's
+        // cells stay together, whether its place is first, last or in between.
+        loadDemo();
+        auto* panel = win_->findChild<SequenceIndexPanel*>();
+        QVERIFY(panel);
+        auto* table = panel->findChild<QTableWidget*>("sequenceIndex");
+        QVERIFY(table);
+        const int sorted = table->horizontalHeader()->sortIndicatorSection();
+        const Qt::SortOrder order = table->horizontalHeader()->sortIndicatorOrder();
+        auto read = [](const SequenceIndexPanel& p) {
+            QList<QStringList> rows;
+            for (int r = 0; r < p.rowCount(); ++r) {
+                QStringList cells;
+                for (int c = 0; c < SequenceIndexPanel::Columns; ++c) cells << p.cell(r, c);
+                rows << cells;
+            }
+            return rows;
+        };
+        int added = 0;
+        for (int column = 0; column < SequenceIndexPanel::Columns; ++column) {
+            for (Qt::SortOrder o : {Qt::AscendingOrder, Qt::DescendingOrder}) {
+                table->sortByColumn(column, o);
+                const int rows = panel->rowCount();
+                state()->edit("Markers", [&](Project&, Sequence& s) {
+                    for (const char* name : {"Middle", "Aardvark", "Zebra"}) {
+                        Marker m;
+                        m.t = 200 - (added * 37) % 190;
+                        m.duration = added % 5;
+                        m.name = name + std::to_string(added);
+                        m.color = 1 + added % 7;
+                        m.comment = "note " + std::to_string(added++);
+                        s.markers.push_back(m);
+                    }
+                    return true;
+                });
+                QCOMPARE(panel->rowCount(), rows + 3);
+                SequenceIndexPanel whole(state());
+                auto* other = whole.findChild<QTableWidget*>("sequenceIndex");
+                other->sortByColumn(column, o);
+                QList<QStringList> here = read(*panel), there = read(whole);
+                QCOMPARE(here.size(), there.size());
+                for (int r = 0; r < here.size(); ++r) QCOMPARE(here[r][column], there[r][column]);
+                std::sort(here.begin(), here.end());
+                std::sort(there.begin(), there.end());
+                QCOMPARE(here, there);
+            }
+        }
+        // Taken out again, step by step.
+        while (state()->history().canUndo() && panel->rowCount() > 3) state()->undo();
+        QCOMPARE(panel->rowCount(), 3);
+        table->sortByColumn(sorted, order);
+    }
+
     void peoplePanel() {
         state()->newProject();
         const QString faces = QStringLiteral(MONTAGE_TEST_DATA_DIR "/faces/");
