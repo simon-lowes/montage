@@ -1448,6 +1448,19 @@ std::vector<ClipboardItem> copyClips(const Sequence& s, const std::vector<Id>& i
     return items;
 }
 
+namespace {
+
+// Fresh ids for a pasted clip's effects, its own (transform, sound, generator, timing) with those added to it: it may
+// come from another project, whose numbers this one has yet to give out, and an effect given one of them later would be
+// taken for the clip's own.
+void freshEffectIds(Project& p, Clip& c) {
+    for (Effect* e : {&c.motion, &c.audio, &c.generator, &c.timing})
+        if (e->id) e->id = p.newId();
+    for (Effect& e : c.effects) e.id = p.newId();
+}
+
+}  // namespace
+
 Result pasteClips(Project& p, Sequence& s, const std::vector<ClipboardItem>& items, FrameTime at, bool insertMode) {
     if (items.empty()) return Result::fail("Clipboard is empty");
     std::map<Id, Id> groups;
@@ -1469,7 +1482,7 @@ Result pasteClips(Project& p, Sequence& s, const std::vector<ClipboardItem>& ite
             if (g == groups.end()) g = groups.emplace(c.linkGroup, p.newId()).first;
             c.linkGroup = g->second;
         }
-        for (auto& e : c.effects) e.id = p.newId();
+        freshEffectIds(p, c);
         freshCompositeIds(p, c);
         remapSharedNodes(c, adoptSharedNodes(p, s, it.sharedNodes));
         Result r = overwrite(p, s, it.track, c);
@@ -1576,7 +1589,7 @@ Result pasteRange(Project& p, Sequence& s, const SequenceRange& r, FrameTime at,
             if (g == groups.end()) g = groups.emplace(c.linkGroup, p.newId()).first;
             c.linkGroup = g->second;
         }
-        for (auto& e : c.effects) e.id = p.newId();
+        freshEffectIds(p, c);
         freshCompositeIds(p, c);
         remapSharedNodes(c, adoptSharedNodes(p, s, it.sharedNodes));
         const Result placed = overwrite(p, s, mapped(it.track), c);

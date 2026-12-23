@@ -1,5 +1,6 @@
 // Engine tests: keyframes, timecode, edit operations, undo, project I/O.
 #include <QtTest>
+#include <QTcpServer>
 #include "core/ProjectCompat.h"
 #include <QElapsedTimer>
 #include <QThread>
@@ -6628,6 +6629,31 @@ private slots:
         QCOMPARE(os.sharedNodes.size(), size_t(1));
         QVERIFY(os.sharedNodes[0].id != shared && os.sharedNodes[0].id < other.nextId);
         QCOMPARE(findGradeNode(os.videoTracks[0].clips[0].grade, 1)->shared, os.sharedNodes[0].id);
+        // And for its own effects, however far on the project it was copied from had counted: every number in the
+        // project is one it has given out, once, so saving and reading it again changes nothing.
+        {
+            Project far = p;
+            far.nextId = 5000;
+            const TrackRef v1{TrackKind::Video, 0};
+            Clip title = makeGeneratorClip(far, "title", 10);
+            title.start = 500;
+            const Id titleId = title.id;
+            QVERIFY(edit::overwrite(far, *far.active(), v1, title).ok);
+            const auto copied = edit::copyClips(*far.active(), {titleId});
+            SequenceRange range = edit::copySequenceClips(*far.active(), {titleId});
+            Project near = makeDefaultProject();
+            QVERIFY(edit::pasteClips(near, *near.active(), copied, 0, false).ok);
+            QVERIFY(edit::pasteRange(near, *near.active(), range, 100, 0, 0, false).ok);
+            QCOMPARE(near.active()->videoTracks[0].clips.size(), size_t(2));
+            std::set<Id> ids;
+            for (const Clip& c : near.active()->videoTracks[0].clips)
+                for (const Id i : {c.id, c.motion.id, c.audio.id, c.generator.id})
+                    QVERIFY2(i > 0 && i < near.nextId && ids.insert(i).second, qPrintable(QStringLiteral("%1 of %2").arg(i).arg(near.nextId)));
+            const std::string saved = projectToJson(near);
+            Project back;
+            QVERIFY(projectFromJson(saved, back));
+            QCOMPARE(projectToJson(back), saved);
+        }
         QVERIFY(edit::makeCompound(p, *p.active(), {id}, "Nest").ok);
         const Sequence* nest = nullptr;
         for (const Sequence& q : p.sequences)
@@ -19715,16 +19741,26 @@ private slots:
             QVERIFY2(false, qPrintable(QStringLiteral("%1: %2 listen or bind calls not in this test's list (what does it bind to, "
                                                      "and what must a client give?)").arg(file).arg(n)));
 
-        // Whether a port of this computer's can be reached at one of its addresses on the network.
-        auto fromNetwork = [](quint16 port) {
+        // Where a port of this computer's can be reached at one of its addresses on the network ("" nowhere). (An address
+        // where a port only the loopback address has can be reached too says nothing of who listens where: something
+        // else on the computer, such as a filter all its connections go through, answers there for every port.)
+        auto reaches = [](const QHostAddress& a, quint16 port) {
+            QTcpSocket s;
+            s.setProxy(QNetworkProxy::NoProxy);
+            s.connectToHost(a, port);
+            return s.waitForConnected(1500);
+        };
+        auto fromNetwork = [&](int port) {
             for (const QHostAddress& a : QNetworkInterface::allAddresses()) {
-                if (a.isLoopback() || a.protocol() != QAbstractSocket::IPv4Protocol) continue;
-                QTcpSocket s;
-                s.setProxy(QNetworkProxy::NoProxy);
-                s.connectToHost(a, port);
-                if (s.waitForConnected(1500)) return true;
+                if (a.isLoopback() || a.protocol() != QAbstractSocket::IPv4Protocol || !reaches(a, quint16(port))) continue;
+                QTcpServer here;
+                if (here.listen(QHostAddress::LocalHost) && reaches(a, here.serverPort())) {
+                    qInfo("%s answers for a port only 127.0.0.1 has: not asked", qPrintable(a.toString()));
+                    continue;
+                }
+                return QStringLiteral("port %1 reached at %2").arg(port).arg(a.toString());
             }
-            return false;
+            return QString();
         };
         auto fromHere = [](quint16 port) {
             QTcpSocket s;
@@ -19742,7 +19778,7 @@ private slots:
             QString why;
             QVERIFY2(node.start(o, &why), qPrintable(why));
             QVERIFY(node.port() > 0 && fromHere(quint16(node.port())));
-            QVERIFY(!fromNetwork(quint16(node.port())));
+            QVERIFY2(fromNetwork(node.port()).isEmpty(), qPrintable(fromNetwork(node.port())));
             node.stop();
             o.address = QStringLiteral("192.0.2.1");  // (no address of this computer's)
             QVERIFY(!node.start(o, &why));
@@ -19754,7 +19790,7 @@ private slots:
             std::string why;
             QVERIFY2(origin.start(dir.path().toStdString(), 0, {}, &why), why.c_str());
             QVERIFY(origin.port() > 0 && fromHere(quint16(origin.port())));
-            QVERIFY(!fromNetwork(quint16(origin.port())));
+            QVERIFY2(fromNetwork(origin.port()).isEmpty(), qPrintable(fromNetwork(origin.port())));
         }
         // A WHIP ingest: this computer only unless told otherwise, and off it never without a token.
         QCOMPARE(QString::fromStdString(whip::Settings{}.host), QStringLiteral("127.0.0.1"));
@@ -19774,7 +19810,7 @@ private slots:
             o.address = "127.0.0.1";
             FarmServer server(o);
             QVERIFY2(server.start(&why), why.c_str());
-            QVERIFY(!fromNetwork(quint16(server.port())));
+            QVERIFY2(fromNetwork(server.port()).isEmpty(), qPrintable(fromNetwork(server.port())));
         }
         // Review and grading: never without a passphrase for what reviewers send back.
         output::StreamSettings review;
