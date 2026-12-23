@@ -922,7 +922,9 @@ int serviceCommand(const ServiceAsk& ask, const std::string& description, const 
         const FarmServiceFiles f = farmServiceFiles(svc);
         std::printf("# %s\n%s", f.where.c_str(), f.definition.c_str());
         if (!f.definition.empty() && f.definition.back() != '\n') std::printf("\n");
-        if (!f.environmentWhere.empty()) std::printf("# %s (readable by its owner only)\nMONTAGE_FARM_KEY=...\n", f.environmentWhere.c_str());
+        if (!f.environmentWhere.empty())
+            std::printf("# %s (readable by its owner only)\n%s...\n", f.environmentWhere.c_str(),
+                        f.environment.rfind("MONTAGE_FARM_KEY=", 0) == 0 ? "MONTAGE_FARM_KEY=" : "");
         return 0;
     }
     const bool ok = ask.remove ? removeFarmService(svc.name, svc.system, &err) : installFarmService(svc, &err, &said);

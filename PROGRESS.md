@@ -4563,8 +4563,9 @@ The last of the seven phases in `docs/research/phase19-25-roadmap.md` (approved 
     `RunAtLoad`) or a Windows service (automatic start, restarted on failure, run through the service manager with
     `--service`), running montage-cli with the node's own options and its folders made absolute
     (`render/FarmService`). A farm server's key is kept out of the command where every user can read it: an
-    environment file readable by its owner only (systemd), the job's own definition with mode 0600 (launchd); nodes read
-    `MONTAGE_FARM_KEY` when the address has none. The same for `montage-cli farm-server`.
+    environment file readable by its owner only (systemd), a key file only the user it runs as reads (launchd, since
+    Phase 26: `launchctl` shows a job's definition to every user); nodes read `MONTAGE_FARM_KEY` when the address has
+    none. The same for `montage-cli farm-server`.
   - Coming back after a restart: a node started again with the same name gives back, two seconds after it starts, any
     job its last run left rendering (its claim token is `<name>-<digits>` from another run, the job's heartbeat standing
     still), so a crashed or killed node's job is rendered again at once rather than after the minute another node waits.

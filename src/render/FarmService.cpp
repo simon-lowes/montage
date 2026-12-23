@@ -268,7 +268,9 @@ bool writePrivateFile(const std::string& path, const QByteArray& data, bool owne
     }
     return true;
 #else
-    (void)reader;
+    // (`reader`, a user's name: the file made theirs, which only an administrator can.)
+    const passwd* owner = reader.empty() ? nullptr : getpwnam(reader.c_str());
+    if (!reader.empty() && !owner) return fail("There is no user " + reader + " on this computer");
     const mode_t mode = ownerOnly ? 0600 : 0644;
     const QByteArray target = QFile::encodeName(file);
     // One that replaces another is written whole beside it and put in its place in one step, so whoever reads it (or a
@@ -287,6 +289,7 @@ bool writePrivateFile(const std::string& path, const QByteArray& data, bool owne
     if (fd < 0) return fail("Cannot write " + path + ": " + std::strerror(errno));
     (void)::fchmod(fd, mode);  // (whatever the umask)
     int err = 0;
+    if (owner && owner->pw_uid != ::geteuid() && ::fchown(fd, owner->pw_uid, owner->pw_gid) != 0) err = errno;
     for (qsizetype done = 0; done < data.size() && !err;) {
         const ssize_t n = ::write(fd, data.constData() + done, size_t(data.size() - done));
         if (n > 0) done += qsizetype(n);
@@ -350,6 +353,13 @@ FarmServiceFiles farmServiceFiles(const FarmService& s) {
                     "  <key>ProgramArguments</key>\n  <array>\n"
                     "    <string>" + xml(s.program) + "</string>\n";
     for (const std::string& a : args) d += "    <string>" + xml(a) + "</string>\n";
+    // (Its key in a file of its own that only the user it runs as reads: launchctl shows a job's definition, its
+    // environment with it, to every user.)
+    if (!key.empty()) {
+        f.environmentWhere = (s.system ? std::string() : home) + "/Library/Application Support/Montage/Services/" + s.name + ".key";
+        f.environment = key + "\n";
+        d += "    <string>--key-file</string>\n    <string>" + xml(f.environmentWhere) + "</string>\n";
+    }
     d += "  </array>\n"
          "  <key>RunAtLoad</key><true/>\n"
          "  <key>KeepAlive</key><true/>\n"
@@ -357,7 +367,6 @@ FarmServiceFiles farmServiceFiles(const FarmService& s) {
          "  <key>ExitTimeOut</key><integer>120</integer>\n"
          "  <key>ProcessType</key><string>Background</string>\n";
     if (s.system && !s.user.empty()) d += "  <key>UserName</key><string>" + xml(s.user) + "</string>\n";
-    if (!key.empty()) d += "  <key>EnvironmentVariables</key>\n  <dict><key>MONTAGE_FARM_KEY</key><string>" + xml(key) + "</string></dict>\n";
     d += "  <key>StandardOutPath</key><string>" + xml(logs + s.name + ".log") + "</string>\n"
          "  <key>StandardErrorPath</key><string>" + xml(logs + s.name + ".log") + "</string>\n"
          "</dict>\n</plist>\n";
@@ -469,6 +478,9 @@ bool installFarmService(const FarmService& s, std::string* error, std::string* s
                 ".";
     return true;
 #elif defined(__APPLE__)
+    if (!f.environment.empty() &&
+        !writePrivateFile(f.environmentWhere, QByteArray::fromStdString(f.environment), true, true, error, s.system ? s.user : std::string()))
+        return false;
     if (!writeFile(f.where, f.definition, true, error)) return false;
     QDir().mkpath(QString::fromStdString(s.system ? "/Library/Logs/Montage" : (QDir::homePath() + "/Library/Logs/Montage").toStdString()));
     const QString domain = s.system ? QStringLiteral("system") : QStringLiteral("gui/%1").arg(getuid());

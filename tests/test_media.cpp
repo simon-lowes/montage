@@ -4,6 +4,8 @@
 #include <QElapsedTimer>
 #ifdef Q_OS_UNIX
 #include <sys/stat.h>
+#include <pwd.h>
+#include <unistd.h>
 #endif
 #include <QCryptographicHash>
 #include <QtEndian>
@@ -28087,6 +28089,7 @@ if ui["pressed"] == "add":
         QVERIFY(!runScript("import sys\nsys.modules.pop('_posixsubprocess', None)\nimport _posixsubprocess", "q.py", o, &error));
         QVERIFY2(error.contains("_posixsubprocess"), qPrintable(error));
         QVERIFY(!runScript("import os\nos.killpg(os.getpgid(0), 0)", "q.py", o, &error) && error.contains("os.killpg"));
+#if defined(Q_OS_LINUX)  // (Python has them on Linux alone)
         {
             QFile mine(dir.path() + "/mine.txt");
             QVERIFY(mine.open(QIODevice::WriteOnly));
@@ -28096,6 +28099,7 @@ if ui["pressed"] == "add":
             QVERIFY(!runScript(QStringLiteral("import os\nos.removexattr(r'%1', 'user.montage')").arg(mine.fileName()), "q.py", o, &error));
             QVERIFY2(error.contains("os.removexattr"), qPrintable(error));
         }
+#endif
         printed.clear();
         QVERIFY2(runScript("import ctypes\nprint(ctypes.sizeof(ctypes.c_int))", "q.py", o, &error), qPrintable(error));
         QCOMPARE(printed, QStringList{"4"});
@@ -38117,6 +38121,21 @@ private slots:
         QVERIFY(writePrivateFile(open.toStdString(), "[Unit]\n", false, true, &err));
         QVERIFY(stat(QFile::encodeName(open).constData(), &made) == 0);
         QCOMPARE(int(made.st_mode & 0777), 0644);
+        // Made another user's (a service's key, for the user it runs as): an administrator can, and nobody can for a
+        // user the computer does not have.
+        const std::string theirs = (dir.path() + "/private/node.key").toStdString();
+        QVERIFY(!writePrivateFile(theirs, "key\n", true, true, &err, "no-such-user-here") && err.find("no-such-user-here") != std::string::npos);
+        const passwd* nobody = getpwnam("nobody");
+        const uid_t uid = nobody ? nobody->pw_uid : 0;
+        if (uid && geteuid() == 0) {
+            QVERIFY2(writePrivateFile(theirs, "key\n", true, true, &err, "nobody"), err.c_str());
+            QVERIFY(stat(theirs.c_str(), &made) == 0);
+            QCOMPARE(int(made.st_mode & 0777), 0600);
+            QCOMPARE(made.st_uid, uid);
+        } else if (uid) {
+            QVERIFY(!writePrivateFile(theirs, "key\n", true, true, &err, "nobody"));
+            QVERIFY(!QFile::exists(QString::fromStdString(theirs)));
+        }
 #endif
         // Not replacing: one already there is left as it is.
         QVERIFY(!writePrivateFile(file.toStdString(), "other", true, false, &err));
