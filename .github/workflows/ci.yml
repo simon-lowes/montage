@@ -609,7 +609,8 @@ jobs:
         timeout-minutes: 15
         run: |
           ./scripts/setup-deps.sh
-          sudo apt-get install -y -q --no-install-recommends clang-18 libclang-rt-18-dev > /dev/null
+          # (libomp: LibRaw's pkg-config file links with -fopenmp, for which Clang looks for its own library)
+          sudo apt-get install -y -q --no-install-recommends clang-18 libclang-rt-18-dev libomp-18-dev > /dev/null
       - name: Configure
         run: |
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DMONTAGE_BUILD_APP=OFF \
