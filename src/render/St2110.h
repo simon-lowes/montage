@@ -423,6 +423,8 @@ struct SenderOptions {
     // (for tests: a packet of stream 0 video, 1 audio, 2 ancillary data or 3 fast metadata, numbered from 0 as sent, left unsent on
     // path 0 or 1 when this says so)
     std::function<bool(int stream, int path, uint64_t index)> drop;
+    // (for tests: called as each video packet is made, on the thread that makes them: a slow machine's making imitated)
+    std::function<void()> making;
     // ST 2110-21's narrow sender (VideoFormat::narrow): each video packet sent at its own time, one every TRS through
     // the frame's active lines, rather than in bursts spread over the frame (wide).
     bool narrow = false;
@@ -534,6 +536,7 @@ private:
     std::string bypassNote_;
     int64_t slips_ = 0;
     int64_t sleepMargin_ = 200000;  // (narrow pacing: how far ahead of a slot a sleep may end, in ns)
+    int64_t fieldPackets_[2] = {0, 0};  // (the last frame's packets in each field: the next one's expected)
     int64_t frames_ = 0;
     std::atomic<int64_t> skipped_{0};
 };

@@ -6,7 +6,9 @@
 #include <cerrno>
 #include <cmath>
 #include <cstdio>
+#include <condition_variable>
 #include <cstring>
+#include <deque>
 #include <mutex>
 #include <optional>
 #include <random>
@@ -1010,7 +1012,7 @@ bool packAnc(const std::vector<AncPacket>& packets, int field, uint32_t timestam
     p[4] = uint8_t(count);
     p[5] = uint8_t(field == 1 ? 0x80 : field == 2 ? 0xC0 : 0);
     p[6] = p[7] = 0;
-    std::memcpy(p + 8, b.bytes.data(), b.bytes.size());
+    if (!b.bytes.empty()) std::memcpy(p + 8, b.bytes.data(), b.bytes.size());  // (none for a frame without packets)
     ++rtp.sequence;
     return send(packet.data(), packet.size());
 }
@@ -1464,6 +1466,7 @@ bool Sender::open(const SenderOptions& o, const VideoFormat& video, const AudioF
     frameAnc_.clear();
     nextMetadata_.clear();
     frames_ = 0;
+    fieldPackets_[0] = fieldPackets_[1] = 0;
     ptpNowNs(&clock_);
     source_ = kernelBypassing() && !o.bypassSource.empty() ? o.bypassSource : sourceAddress(o.interfaceAddress, s_->video);
     source2_ = o.redundant ? sourceAddress(o.interfaceAddress2, s_->video2) : std::string();
@@ -1672,6 +1675,74 @@ bool Sender::sendFrame(const std::function<bool(int field, uint32_t ts, const Pa
             audioFifo_.insert(audioFifo_.end(), audio, audio + size_t(audioFrames) * size_t(audio_.channels));
         }
     }
+    const int fields = video_.interlaced ? 2 : 1;
+    // A field's timestamp (90 kHz): its half of the frame.
+    auto fieldTs = [&](int f) {
+        return uint32_t(video_.interlaced ? mulDiv(2 * nextFrame_ + f, 90000 * den, 2 * num) : mulDiv(nextFrame_, 90000 * den, num));
+    };
+    // The fields' packets made on a thread of their own from now, each sent once it is made and its time has come.
+    // (Made in the slot before any went, a large picture's milliseconds of making held the whole field up by as much
+    // past its offset: a narrow sender, its packets spread over all but a few percent of the frame, then started each
+    // frame later than the last, until it fell a fifth of a second behind and skipped frames.)
+    struct Made {
+        std::mutex m;
+        std::condition_variable cv;
+        std::deque<std::vector<uint8_t>> packets;  // (a deque: those already made stay where they are as more come)
+        size_t count = 0;
+        bool done = false, ok = true;
+    };
+    Made made[2];
+    std::atomic<bool> quit{false};
+    std::thread maker;
+    struct Join {
+        std::thread& t;
+        std::atomic<bool>& quit;
+        ~Join() {
+            quit = true;
+            if (t.joinable()) t.join();
+        }
+    } join{maker, quit};
+    const uint32_t tsOf[2] = {fieldTs(0), fieldTs(1)};
+    if (o_.sendVideo)
+        maker = std::thread([&, fields, tsOf] {
+            for (int f = 0; f < fields; ++f) {
+                Made& m = made[f];
+                const bool ok = !quit && pack(video_.interlaced ? f + 1 : 0, tsOf[f], [&](const uint8_t* p, size_t n) {
+                    if (o_.making) o_.making();
+                    if (quit) return false;
+                    const std::lock_guard<std::mutex> l(m.m);
+                    m.packets.emplace_back(p, p + n);
+                    ++m.count;
+                    m.cv.notify_all();
+                    return true;
+                });
+                const std::lock_guard<std::mutex> l(m.m);
+                m.ok = ok, m.done = true;
+                m.cv.notify_all();
+            }
+        });
+    // Packet `k` of field `f` once it is made (null: the field has no more, or `stop`).
+    auto packet = [&](int f, size_t k) -> const std::vector<uint8_t>* {
+        Made& m = made[f];
+        std::unique_lock<std::mutex> l(m.m);
+        while (m.count <= k && !m.done) {
+            if (stopped()) return nullptr;
+            m.cv.wait_for(l, std::chrono::milliseconds(2));
+        }
+        return k < m.count ? &m.packets[k] : nullptr;
+    };
+    // The field's packets, as many as the last frame's (those of a picture of this format, every frame), or (the first
+    // frame, or another count since) once all are made.
+    auto packetsOf = [&](int f) -> size_t {
+        Made& m = made[f];
+        std::unique_lock<std::mutex> l(m.m);
+        if (fieldPackets_[f] > 0) return size_t(fieldPackets_[f]);
+        while (!m.done) {
+            if (stopped()) return 0;
+            m.cv.wait_for(l, std::chrono::milliseconds(2));
+        }
+        return m.count;
+    };
     if (!waitUntil(start)) return false;
 
     bool ok = true;
@@ -1692,14 +1763,12 @@ bool Sender::sendFrame(const std::function<bool(int field, uint32_t ts, const Pa
             audioSample_ += per;
         }
     };
-    const int fields = video_.interlaced ? 2 : 1;
-    std::vector<std::vector<uint8_t>> packets;
     for (int f = 0; f < fields && ok; ++f) {
         const int field = video_.interlaced ? f + 1 : 0;
-        // A field's time: its half of the frame; its timestamp from it (90 kHz).
+        // A field's time: its half of the frame.
         const int64_t fStart = video_.interlaced ? mulDiv(2 * nextFrame_ + f, second * den, 2 * num) : start;
         const int64_t fEnd = video_.interlaced ? mulDiv(2 * nextFrame_ + f + 1, second * den, 2 * num) : end;
-        const uint32_t ts = uint32_t(video_.interlaced ? mulDiv(2 * nextFrame_ + f, 90000 * den, 2 * num) : mulDiv(nextFrame_, 90000 * den, num));
+        const uint32_t ts = fieldTs(f);
         if (!waitUntil(fStart)) return false;
         if (o_.sendAnc) {
             // (ST 2110-40 wants a packet each frame or field, empty when there is nothing)
@@ -1718,12 +1787,8 @@ bool Sender::sendFrame(const std::function<bool(int field, uint32_t ts, const Pa
             ok = packFastMetadata(nextMetadata_, ts, rtpMeta_, [&](const uint8_t* p, size_t n) { return s_->to(3, p, n); }, o_.maxPayload);
             nextMetadata_.clear();
         }
-        packets.clear();
-        if (ok && o_.sendVideo)
-            ok = pack(field, ts, [&](const uint8_t* p, size_t n) {
-                packets.emplace_back(p, p + n);
-                return true;
-            });
+        const size_t expected = ok && o_.sendVideo ? packetsOf(f) : 0;
+        if (stopped()) return false;
         // From ST 2110-21's default offset (43 lines of 1125 into a progressive frame, 22 into a field), spread over
         // most of what is left (a wide sender's pacing), in bursts of what is due. Late (catching up after a hold-up),
         // from now at the same pace, never faster: the sender catches up by the offset and the tenth it leaves each
@@ -1732,8 +1797,12 @@ bool Sender::sendFrame(const std::function<bool(int field, uint32_t ts, const Pa
         int64_t vStart = fStart + troffset;
         const int64_t span = (fEnd - vStart) * 9 / 10;
         if (!waitUntil(vStart)) return false;
+        // (and for its first packet: a field whose making starts late is paced from when it can start, as one made in
+        // the slot was, never sent in a catch-up burst from its first packet on)
+        if (expected > 0) packet(f, 0);
         if (const int64_t late = ptpNowNs() - vStart; late > 0) vStart += late;
-        if (video_.narrow && !packets.empty()) {
+        size_t sent = 0;
+        if (video_.narrow && expected > 0) {
             // Narrow (ST 2110-21's gapped type N): packet i at vStart + i TRS, TRS the field's active time over its
             // packets, each waited for to the microsecond (a sleep to just before it, then a spin). One held up (a busy
             // machine) goes as soon as it can and those after it catch up to their slots, no faster than ST 2110-21's
@@ -1742,7 +1811,7 @@ bool Sender::sendFrame(const std::function<bool(int field, uint32_t ts, const Pa
             // hold-up's to the last.
             // (a sleep is only ever asked for to `sleepMargin_` before the slot: that margin grows to the most a sleep
             // has been seen to overrun, so where the system's timer is coarse (Windows' 15.6 ms) the slots are spun for)
-            const double field = double(fEnd - fStart), n = double(packets.size());
+            const double field = double(fEnd - fStart), n = double(expected);
             const double trs = field * activeShare(video_) / n, drain = field / n / 1.1;
             const double most = std::max(4.0, std::floor(n / (43200 * activeShare(video_) * field / 1e9))) - 1;
             double level = 0;
@@ -1760,9 +1829,11 @@ bool Sender::sendFrame(const std::function<bool(int field, uint32_t ts, const Pa
                     }
                 }
             };
-            for (size_t k = 0; ok && k < packets.size(); ++k) {
+            for (size_t k = 0; ok; ++k) {
                 const int64_t due = vStart + int64_t(double(k) * trs);
                 if (!waitFor(due)) return false;
+                const std::vector<uint8_t>* p = packet(f, k);
+                if (!p) break;
                 if (k > 0) {
                     // (catching up: not until the bucket has room)
                     const double held = std::max(0.0, level - double(ptpNowNs() - lastSent) / drain);
@@ -1772,24 +1843,38 @@ bool Sender::sendFrame(const std::function<bool(int field, uint32_t ts, const Pa
                 if (now - due > int64_t(2 * trs)) ++slips_;
                 level = (k > 0 ? std::max(0.0, level - double(now - lastSent) / drain) : 0.0) + 1;
                 lastSent = now;
-                ok = s_->to(0, packets[k].data(), packets[k].size());
+                ok = s_->to(0, p->data(), p->size());
+                ++sent;
                 if ((k & 15) == 0) sendAudioDue(ptpNowNs());
             }
             sendAudioDue(ptpNowNs());
         }
-        size_t i = video_.narrow ? packets.size() : 0;
-        while (ok && i < packets.size()) {
+        // Wide: in bursts of what is due by now, the field's `expected` packets spread over `span` (any made beyond
+        // them as soon as they are).
+        while (ok && !video_.narrow && expected > 0) {
             const int64_t t = ptpNowNs();
-            const size_t due = std::min(packets.size(), size_t(std::max<int64_t>(1, (t - vStart) * int64_t(packets.size()) / std::max<int64_t>(1, span) + 1)));
-            for (; ok && i < due; ++i) {
-                if (stopped()) return false;
-                ok = s_->to(0, packets[i].data(), packets[i].size());
+            const size_t due = size_t(std::max<int64_t>(1, (t - vStart) * int64_t(expected) / std::max<int64_t>(1, span) + 1));
+            bool more = true;
+            while (ok && (sent < due || sent >= expected)) {
+                const std::vector<uint8_t>* p = packet(f, sent);
+                if (!p) {
+                    more = false;
+                    break;
+                }
+                ok = s_->to(0, p->data(), p->size());
+                ++sent;
             }
             sendAudioDue(t);
-            if (i < packets.size()) {
-                if (stopped()) return false;
-                std::this_thread::sleep_for(std::chrono::microseconds(200));
-            }
+            if (stopped()) return false;
+            if (!more) break;
+            std::this_thread::sleep_for(std::chrono::microseconds(200));
+        }
+        if (stopped()) return false;
+        if (ok && o_.sendVideo) {
+            // (how many the field had: the next frame's expected; false if they could not be made)
+            const std::lock_guard<std::mutex> l(made[f].m);
+            ok = made[f].ok && made[f].done;
+            fieldPackets_[f] = int64_t(made[f].count);
         }
         if (ok && o_.sendMetadata && f == 0 && end - start > second / 2) {
             // (ST 2110-41: a packet at least every 500 ms, so below two frames a second an empty one between)

@@ -469,6 +469,58 @@ private slots:
         if (bypass.udpSent >= 0) QVERIFY2(bypass.udpSent < int64_t(perFrame) * frames / 2, qPrintable(QString::number(bypass.udpSent)));
     }
 
+    void st2110NarrowKeepsTimeWhenMakingIsSlow() {
+        // A picture whose packets take 40 % of the frame to make (a large picture on a slow machine, imitated by a wait
+        // as each is made): the narrow sender, its packets spread over all but a few percent of the frame, keeps each
+        // frame in its own slot, its packets made as the slot's go. (Made in the slot before any went, every frame
+        // started some 9 ms later than the last, until it fell a fifth of a second behind and skipped frames.)
+        const int w = 640, h = 360, frames = 40;
+        std::vector<uint8_t> pic(frameBytes(PixelFormat::V210, w, h), 0x40);
+        const int perFrame = st::videoPacketCount(w, h, 10, false, 1200);
+        st::VideoFormat format;
+        format.width = w, format.height = h, format.fps = {50, 1};
+        const int64_t frameNs = 20000000, makeNs = frameNs * 2 / 5 / perFrame;
+        st::SenderOptions o;
+        o.video = {"127.0.0.1", 9};
+        o.sendAudio = o.sendAnc = false;
+        o.ttl = 1;
+        o.narrow = true;
+        std::vector<int64_t> sentAt;
+        sentAt.reserve(size_t(perFrame) * frames);
+        o.drop = [&](int stream, int, uint64_t) {
+            if (stream == 0) sentAt.push_back(steadyNs());
+            return true;  // (timed, not sent)
+        };
+        o.making = [makeNs] {
+            for (const int64_t until = steadyNs() + makeNs; steadyNs() < until;) {
+            }
+        };
+        st::Sender snd;
+        std::string why;
+        QVERIFY2(snd.open(o, format, st::AudioFormat{}, &why), why.c_str());
+        for (int k = 0; k < frames; ++k)
+            QVERIFY(snd.send(pic.data(), rowBytes(PixelFormat::V210, w), PixelFormat::V210, nullptr, 0, nullptr, {}));
+        const int64_t skipped = snd.slotsSkipped();
+        snd.close();
+        QCOMPARE(int(sentAt.size()), perFrame * frames);
+        // Each frame's first packet a frame after the last's, no later than a few milliseconds over all: from the
+        // tenth frame to the last, by the least late frame of each half of them (frames held up by the machine are not
+        // drift: the ones after come back to their slots; a sender that drifts has every frame later). (The first frame
+        // waits for all its packets, the count its slots are reckoned from, and so starts late by its making; the
+        // frames after it come back to their slots by the offset each gains, within a dozen frames.)
+        const auto first = [&](int f) { return sentAt[size_t(f) * size_t(perFrame)]; };
+        const auto leastLate = [&](int from, int to) {
+            int64_t least = INT64_MAX;
+            for (int f = from; f < to; ++f) least = std::min(least, first(f) - int64_t(f) * frameNs);
+            return least;
+        };
+        const double driftMs = double(leastLate(25, frames) - leastLate(10, 25)) / 1e6;
+        qInfo("%d frames, %d packets each made in %.1f us: %lld slots skipped, %.2f ms drift", frames, perFrame, double(makeNs) / 1000,
+              (long long)skipped, driftMs);
+        QCOMPARE(skipped, int64_t(0));
+        QVERIFY2(std::abs(driftMs) < 4, qPrintable(QString("drift %1 ms").arg(driftMs)));
+    }
+
     void st2110BypassFailureIsNotADrop() {
         // A kernel-bypass queue that cannot send (not open, no such route, a payload over its largest) says it failed,
         // not that it was full: the sender counts it as the path's error (ST 2022-7's other path going on), not as a
