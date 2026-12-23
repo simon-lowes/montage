@@ -780,6 +780,13 @@ class TestApp : public QObject {
         click.start(5);
         begin();
         click.stop();
+        // (its thread reaches the pause in its own time, later than the click on a busy machine)
+        QElapsedTimer waited;
+        waited.start();
+        for (; waited.elapsed() < 30000; QTest::qWait(5)) {
+            const auto now = jobs->tasks();
+            if (now.size() <= before || !now.back().running || now.back().paused) break;
+        }
         qunsetenv("MONTAGE_JOBS_PAUSE_AT");
         const auto tasks = jobs->tasks();
         return tasks.size() > before ? tasks.back().id : QString();
@@ -8523,6 +8530,10 @@ private slots:
         // Its dialog closed while it runs: it is listed, goes on, and writes the same keyframes as one undo step.
         QString said;
         connect(dialogs, &DialogJobs::finished, this, [&](const QString&, bool, const QString& text) { said = text; });
+        const auto unheard = qScopeGuard([&] {  // (also when a check fails: what it listens with never outlives this)
+            disconnect(dialogs, &DialogJobs::finished, this, nullptr);
+            disconnect(dialogs, &DialogJobs::offered, this, nullptr);
+        });
         QString id = startInBackground(dialogs, [&] { QCOMPARE(AutoDuckDialog::apply(state(), {music}, {0}, o, win_.get()), -1); });
         QVERIFY(!id.isEmpty());
         QCOMPARE(dialogs->tasks().size(), size_t(1));
