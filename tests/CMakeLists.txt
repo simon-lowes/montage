@@ -368,3 +368,21 @@ target_compile_definitions(test_core PRIVATE MONTAGE_FUZZ_TARGETS_LIST="${CMAKE_
 if(MONTAGE_FUZZ)
   add_subdirectory(fuzz)
 endif()
+# The stand-in plug-ins and libraries (tests/plugins) are other people's code to Montage, and some fail on purpose
+# (tests/plugins/test_fault.h): with MONTAGE_SANITIZE they are built without the sanitizers, so that what catches their
+# faults is Montage's own guard, as with a real plug-in.
+if(MONTAGE_SANITIZE)
+  get_property(montage_test_targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
+  foreach(t ${montage_test_targets})
+    get_target_property(type ${t} TYPE)
+    if(type STREQUAL "MODULE_LIBRARY")
+      foreach(p COMPILE_OPTIONS LINK_OPTIONS)
+        get_target_property(o ${t} ${p})
+        if(o)
+          list(FILTER o EXCLUDE REGEX "sanitize")
+          set_property(TARGET ${t} PROPERTY ${p} ${o})
+        endif()
+      endforeach()
+    endif()
+  endforeach()
+endif()

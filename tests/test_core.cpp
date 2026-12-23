@@ -19604,7 +19604,9 @@ private slots:
     // the user chose otherwise, or the address the user gave for a service the user started) and, when it takes edits
     // or controls, what a client must give. A listen or bind added anywhere fails here until it is added to the list.
     void threadsHandBackWhatTheyFreed() {
-#if defined(__GLIBC__)
+        // (AddressSanitizer puts an allocator of its own in glibc's place, which keeps what is freed for a while to catch
+        // its use: there is no arena to hand back in a build with it, the sanitizer job's)
+#if defined(__GLIBC__) && !defined(__SANITIZE_ADDRESS__)
         // Threads that each took and freed 20 MB in blocks of 100 KB, all alive at once so that each has an arena of its
         // own, after a large block was freed (from then on glibc keeps up to twice its size at each arena's end): what
         // they freed is resident no more once each has handed it back itself.
@@ -19630,7 +19632,7 @@ private slots:
               double(back) / 1e6);
         QVERIFY2(back - before < 16 * 1024 * 1024, qPrintable(QStringLiteral("%1 MB, then %2 MB").arg(double(before) / 1e6).arg(double(back) / 1e6)));
 #else
-        handBackFreeMemory();  // (the system's own call)
+        handBackFreeMemory();  // (the system's own call, or none)
         QVERIFY(resourceUse().residentBytes != 0);
 #endif
     }
