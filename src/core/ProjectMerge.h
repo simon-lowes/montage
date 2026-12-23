@@ -67,6 +67,10 @@ MergeResult mergeProjects(const MergeBase& base, const Project& mine, const Proj
 MergeResult mergeProjects(const Project& base, const Project& mine, const Project& theirs,
                           const std::map<std::string, MergeSide>& choices = {});
 
+// Gives what `mine` made since `base` new ids where `theirs` made something with the same ones (two copies hand out the
+// same next id), so the two can be merged by id.
+void renumberOwnNew(const Project& base, Project& mine, const Project& theirs);
+
 // The version `p` started from, kept when it was copied or merged (false when it has none or it cannot be read).
 bool mergeBaseOf(const Project& p, Project& base);
 // Gives `copy` the merge base `base` (its own merge base left out), its ids as they are.

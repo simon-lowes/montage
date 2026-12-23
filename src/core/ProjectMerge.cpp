@@ -694,6 +694,16 @@ void renumber(Project& p, const std::map<Id, Id>& map) {
 
 }  // namespace
 
+void renumberOwnNew(const Project& base, Project& mine, const Project& theirs) {
+    Id next = std::max({mine.nextId, theirs.nextId, base.nextId});
+    const std::set<Id> inBase = idsOf(base), theirIds = idsOf(theirs);
+    std::map<Id, Id> renumbered;
+    for (Id id : idsOf(mine))
+        if (!inBase.count(id) && theirIds.count(id)) renumbered[id] = next++;
+    renumber(mine, renumbered);
+    mine.nextId = std::max(mine.nextId, next);
+}
+
 MergeResult mergeProjects(const MergeBase& from, const Project& mine, const Project& theirs, const std::map<std::string, MergeSide>& choices) {
     MergeResult r;
     Project base = from.base, their = theirs;

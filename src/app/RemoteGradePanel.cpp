@@ -213,17 +213,11 @@ void RemoteGradeController::followTick() {
         // colourist's new project, not replaced by it. The playhead, the marks and the sequence in view follow the
         // colourist, so they are not the client's edits.
         ownEdits_ = ownEdits_ || state_->canUndo();
-        Project base;
-        if (ownEdits_ && !base_.empty() && projectFromJson(base_, base)) {
-            Project mine = state_->project();
-            mine.activeSequence = base.activeSequence;
-            for (Sequence& s : mine.sequences)
-                if (const Sequence* b = base.findSequence(s.id)) s.playhead = b->playhead;
+        if (ownEdits_ && !base_.empty()) {
             remote::MergedEdits m;
             Project merged;
             std::string err;
-            if (remote::mergeClientEdits(base_, projectToJson(mine), theirs, m) && projectFromJson(m.json, merged, &err)) {
-                merged.activeSequence = got.activeSequence;
+            if (remote::mergeClientProject(base_, state_->project(), theirs, merged, m, &err)) {
                 got = std::move(merged);
                 dropped_.insert(dropped_.end(), m.dropped.begin(), m.dropped.end());
                 m.json.clear();

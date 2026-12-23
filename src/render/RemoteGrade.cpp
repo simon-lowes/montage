@@ -19,6 +19,7 @@
 #include <utility>
 
 #include "core/ProjectIO.h"
+#include "core/ProjectMerge.h"
 
 extern "C" {
 #include <libavformat/avio.h>
@@ -287,6 +288,38 @@ struct Merger {
         return id.isString() ? QStringLiteral("s") + id.toString() : QStringLiteral("n") + QString::number(id.toDouble(), 'g', 17);
     }
 
+    // Whether the lists' places say which item is which: not when either side's list has a base item at another place (one
+    // was taken out before it, or put in). Only of keyframes and other items that have a place of their own: a list of
+    // plain numbers or of points is a value, of as many parts as it has.
+    static bool samePlaces(const QJsonArray& b, const QJsonArray& l, const QJsonArray& t) {
+        auto item = [](const QJsonValue& v) {
+            if (v.isObject()) return true;
+            const QJsonArray a = v.toArray();
+            return std::any_of(a.begin(), a.end(), [](const QJsonValue& e) { return e.isString(); });
+        };
+        for (const QJsonArray* side : {&l, &t})
+            for (qsizetype i = 0; i < side->size(); ++i) {
+                if (!item(side->at(i)) || side->at(i) == b.at(i)) continue;
+                for (qsizetype j = 0; j < b.size(); ++j)
+                    if (j != i && side->at(i) == b.at(j)) return false;
+            }
+        return true;
+    }
+    // Items with a time stay in its order, where the colourist's were.
+    static QJsonArray inTime(const QJsonArray& r, const QJsonArray& t) {
+        auto timed = [](const QJsonValue& v) { return v.toObject().value("t").isDouble(); };
+        auto before = [](const QJsonValue& a, const QJsonValue& c) { return a.toObject().value("t").toDouble() < c.toObject().value("t").toDouble(); };
+        std::vector<QJsonValue> v(r.begin(), r.end());
+        const std::vector<QJsonValue> theirs(t.begin(), t.end());
+        if (!std::all_of(v.begin(), v.end(), timed) || !std::all_of(theirs.begin(), theirs.end(), timed) ||
+            !std::is_sorted(theirs.begin(), theirs.end(), before))
+            return r;
+        std::stable_sort(v.begin(), v.end(), before);
+        QJsonArray sorted;
+        for (const QJsonValue& e : v) sorted.append(e);
+        return sorted;
+    }
+
     // Where the client's item `i` goes in `r`: after the nearest item before it in the client's list that `r` has (at
     // the start when it was first, at the end when none of those is left).
     template <typename Same>
@@ -327,7 +360,7 @@ struct Merger {
     }
     QJsonValue mergeArray(const QJsonArray& b, const QJsonArray& l, const QJsonArray& t) {
         if (hasIds(b) && hasIds(l) && hasIds(t)) return mergeById(b, l, t);
-        if (b.size() == l.size() && l.size() == t.size()) {
+        if (b.size() == l.size() && l.size() == t.size() && samePlaces(b, l, t)) {
             QJsonArray r;
             for (qsizetype i = 0; i < t.size(); ++i) {
                 where.push_back(label(t.at(i), i));
@@ -361,7 +394,7 @@ struct Merger {
             r.insert(after(r, l, i, [](const QJsonValue& a, const QJsonValue& c) { return a == c; }), l.at(i));
             ++out.kept;
         }
-        return r;
+        return inTime(r, t);
     }
     QJsonValue mergeById(const QJsonArray& b, const QJsonArray& l, const QJsonArray& t) {
         std::map<QString, QJsonValue> inB, inL;
@@ -432,6 +465,28 @@ bool mergeClientEdits(const std::string& base, const std::string& local, const s
     const QJsonValue r = m.merge(b.object(), l.object(), t.object(), {});
     if (!r.isObject()) return false;
     out.json = compact(r.toObject()).toStdString();
+    return true;
+}
+
+bool mergeClientProject(const std::string& base, Project mine, const std::string& theirs, Project& merged, MergedEdits& out,
+                        std::string* error) {
+    Project from, their;
+    if (!projectFromJson(base, from, error) || !projectFromJson(theirs, their, error)) return false;
+    // (what is in view follows the colourist: not the client's edits)
+    mine.activeSequence = from.activeSequence;
+    for (Sequence& s : mine.sequences)
+        if (const Sequence* b = from.findSequence(s.id)) s.playhead = b->playhead;
+    renumberOwnNew(from, mine, their);
+    const Id next = std::max(mine.nextId, their.nextId);
+    mine.nextId = from.nextId;  // (a count, not an edit)
+    if (!mergeClientEdits(base, projectToJson(mine), theirs, out)) {
+        if (error) *error = "not a project";
+        return false;
+    }
+    if (!projectFromJson(out.json, merged, error)) return false;
+    merged.nextId = std::max(merged.nextId, next);
+    merged.activeSequence = their.activeSequence;
+    out.json = projectToJson(merged);
     return true;
 }
 
