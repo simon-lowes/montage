@@ -123,7 +123,8 @@ bool runsNets(std::string* why) {
 }
 bool execute(const Frame&, Image*, QImage*, std::string*) { return false; }
 std::string mappedHardware() { return {}; }
-void loseDeviceForTesting() {}
+void loseDeviceForTesting(bool) {}
+void setStorageBufferLimitForTesting(size_t) {}
 void refuseHardwareFramesForTesting(bool) {}
 void setTextureBudgetForTesting(size_t) {}
 void setTextureLimitForTesting(size_t) {}
@@ -170,6 +171,7 @@ namespace {
 #include "shaders/GpuShaders.inc"
 
 std::atomic<bool> gRefuseHw{false};  // (tests: refuseHardwareFramesForTesting)
+std::atomic<size_t> gStorageLimit{0};  // (tests: setStorageBufferLimitForTesting)
 std::atomic<bool> gRefuseSplats{false};  // (tests: setSplatsForTesting)
 
 // Set while this thread runs a texture step for the GPU's thread (Device::callBack), which waits for it: the thread
@@ -300,7 +302,10 @@ public:
     // A network's steps run (on the GPU's thread, between frames), and whether it can.
     bool runNet(const NetProgram& program, const std::vector<std::pair<int, const float*>>& inputs,
                 const std::vector<std::pair<int, float*>>& outputs, std::string& why);
-    bool runsNets() const { return computes_; }
+    bool runsNets() const {
+        std::lock_guard lock(brokenMutex_);
+        return computes_;
+    }
     long filterPasses = 0, mixPasses = 0;  // (the last frame's)
     long textureSteps = 0;                 // (texture steps run, the last frame)
     long pictureReadBacks = 0;             // (pictures read back for steps finished from them, the last frame)
@@ -323,6 +328,7 @@ public:
     long hwImports = 0;                    // (and imported or copied for this frame, not kept from an earlier draw)
     std::string hwFallback;                // (why the last of them that could not be mapped was copied back)
     std::atomic<bool> lose{false};         // (tests: the next frame finds the device lost)
+    std::atomic<bool> loseForGood{false};  // (tests: and it cannot be set up again)
     std::atomic<size_t> budget{0};         // (tests: the bytes of textures kept that the last frame did not use; 0 for kBudget)
     // Texture memory, in bytes: what is held now, the most the last frame held at once, the filters' tables kept among
     // what is held, and why the last frame was not drawn where that was the budget.
@@ -362,6 +368,7 @@ private:
     void dropPooled(size_t i);  // (pool_[i] let go, with its target)
     size_t held() const;        // the bytes of every texture the compositor holds
     size_t cardMemory() const;  // the card's memory, where the device says (0 otherwise)
+    size_t storageBufferLimit() const;  // the most bytes a shader may read of a storage buffer, where the device says (0 otherwise)
     void countHeld();           // (heldBytes and tableBytes brought up to date, peakBytes raised)
     void release(QRhiTexture* tex);  // back to the pool, for later passes of the frame
     Target* target(QRhiTexture* tex);  // (null, and the frame failed, when the device cannot draw into it)
@@ -484,8 +491,10 @@ private:
     QRhiShaderResourceBindings *sortLayout_ = nullptr, *splatLayout_ = nullptr;
     QRhiComputePipeline* sortPs_ = nullptr;
     // The network steps' pipeline (made when first asked for), the constants uploaded (by the program's vectors, kept
-    // while they live) and the uniform buffers the steps take.
-    bool computes_ = false;
+    // while they live) and the uniform buffers the steps take; the largest storage buffer a step may bind, where the
+    // device says (0: as large as a buffer can be).
+    bool computes_ = false;  // (brokenMutex_)
+    size_t storageLimit_ = 0;
     QRhiComputePipeline* netPs_ = nullptr;
     QRhiShaderResourceBindings* netLayout_ = nullptr;
     QRhiBuffer* netDummy_ = nullptr;
@@ -979,6 +988,7 @@ bool Device::create() {
         noSplats_ = noSplats;
         computes_ = rhi_->isFeatureSupported(QRhi::Compute);
     }
+    storageLimit_ = storageBufferLimit();
     // The texture budget: the Texture budget setting's megabytes (MONTAGE_GPU_MEMORY's when set), or half the card's
     // memory where the device tells it (the rest is the decoders', the display's and other programs'), never under 256 MB.
     {
@@ -1017,7 +1027,7 @@ void Device::announceMapped() {
 bool Device::recover() {
     destroy();
     failed_ = false;
-    if (create()) return true;
+    if (!loseForGood.exchange(false) && create()) return true;
     destroy();  // (nothing half made left to draw with: frames go to the CPU)
     problem_ = "the graphics device was lost and could not be set up again";
     return false;
@@ -1060,6 +1070,7 @@ void Device::destroy() {
     {
         std::lock_guard lock(brokenMutex_);
         splats_ = false;
+        computes_ = false;  // (no device to run a network on until one is set up again)
     }
     delete colorPs_, delete compositePs_, delete outputPs_, delete output8Ps_, delete filterPs_, delete effectsPs_, delete mixPs_;
     colorPs_ = compositePs_ = outputPs_ = output8Ps_ = filterPs_ = effectsPs_ = mixPs_ = nullptr;
@@ -1186,6 +1197,29 @@ size_t Device::cardMemory() const {
         else if (current->hasExtension(QByteArrayLiteral("GL_ATI_meminfo"))) current->functions()->glGetIntegerv(0x87FC, kb);
         return kb[0] > 0 ? size_t(kb[0]) << 10 : 0;
     }
+    return 0;
+}
+
+size_t Device::storageBufferLimit() const {
+#ifdef MONTAGE_GPU_VULKAN
+    if (backend_ == QRhi::Vulkan) {
+        const auto* native = static_cast<const QRhiVulkanNativeHandles*>(rhi_->nativeHandles());
+        if (!native || !native->physDev || !vulkan_ || !vulkan_->functions()) return 0;
+        VkPhysicalDeviceProperties props{};
+        vulkan_->functions()->vkGetPhysicalDeviceProperties(native->physDev, &props);
+        return size_t(props.limits.maxStorageBufferRange);
+    }
+#endif
+    if (backend_ == QRhi::OpenGLES2) {
+        // (GL_MAX_SHADER_STORAGE_BLOCK_SIZE: at least 128 MB where there are compute shaders)
+        if (!rhi_->isFeatureSupported(QRhi::Compute) || !rhi_->makeThreadLocalNativeContextCurrent()) return 0;
+        QOpenGLContext* current = QOpenGLContext::currentContext();
+        if (!current) return 0;
+        GLint most = 0;
+        current->functions()->glGetIntegerv(0x90DE, &most);
+        return most > 0 ? size_t(most) : 0;
+    }
+    // (Direct3D and Metal: the buffers' own limits, which their devices do not tell through Qt)
     return 0;
 }
 
@@ -2036,7 +2070,14 @@ bool Device::runNet(const NetProgram& program, const std::vector<std::pair<int, 
                     const std::vector<std::pair<int, float*>>& outputs, std::string& why) {
     using B = QRhiShaderResourceBinding;
     const auto C = B::ComputeStage;
-    if (!computes_) {
+    // A device lost (between frames, or for a test) is set up again first, as a frame does; one that could not be
+    // has nothing to run on.
+    if (rhi_ && (lose.exchange(false) || rhi_->isDeviceLost())) recover();
+    if (!rhi_) {
+        why = problem_.empty() ? "the graphics device was lost" : problem_;
+        return false;
+    }
+    if (!runsNets()) {
         why = "the graphics device has no compute shaders (OpenGL below 4.3, or OpenGL ES below 3.1)";
         return false;
     }
@@ -2093,11 +2134,21 @@ bool Device::runNet(const NetProgram& program, const std::vector<std::pair<int, 
         } else {
             ++it;
         }
+    // A buffer a step binds is no larger than the device lets a shader read (past it, what the shader reads is not
+    // the buffer's): a network that needs a larger one is not run here.
+    const size_t limit = gStorageLimit ? gStorageLimit.load() : storageLimit_;
+    size_t overLimit = 0;
     std::vector<QRhiBuffer*> bufs(count, nullptr), made;
     std::vector<std::pair<QRhiBuffer*, const std::vector<float>*>> uploads;
+    // (constants uploaded for the first time: kept for later runs only once this one has run, as until then nothing
+    // says their numbers reached the device)
+    std::vector<std::pair<const std::vector<float>*, NetConstant>> fresh;
     auto newBuffer = [&](size_t floats) -> QRhiBuffer* {
         const size_t bytes = std::max<size_t>(16, (floats * 4 + 15) / 16 * 16);
-        if (bytes > size_t(std::numeric_limits<quint32>::max())) return nullptr;
+        if (bytes > size_t(std::numeric_limits<quint32>::max()) || (limit > 0 && floats * 4 > limit)) {
+            overLimit = floats * 4;
+            return nullptr;
+        }
         QRhiBuffer* b = rhi_->newBuffer(QRhiBuffer::Static, QRhiBuffer::StorageBuffer, quint32(bytes));
         if (!b->create()) {
             delete b;
@@ -2111,45 +2162,45 @@ bool Device::runNet(const NetProgram& program, const std::vector<std::pair<int, 
         frameSrbs_.clear();
         ubufUsed_ = 0;
     };
+    auto failed = [&](const char* what) {
+        cleanup();
+        for (auto& [key, k] : fresh) delete k.buf;
+        why = what;
+        if (overLimit > 0) {
+            auto size = [](size_t bytes) { return bytes >= (1 << 20) ? std::to_string(bytes >> 20) + " MB" : std::to_string(bytes >> 10) + " KB"; };
+            why = "a buffer of the network (" + size(overLimit) + ") is larger than the graphics device lets a shader read (" +
+                  (limit > 0 ? size(limit) : std::string("4 GB")) + ")";
+        }
+        return false;
+    };
     for (size_t k = 0; k < constants; ++k) {
         const auto& v = program.constants[k];
-        if (!v) {
-            why = "a constant of the program is missing";
-            cleanup();
-            return false;
-        }
+        if (!v) return failed("a constant of the program is missing");
         auto it = netConstants_.find(v.get());
         if (it != netConstants_.end() && it->second.values.lock() == v) {
             bufs[k] = it->second.buf;
             continue;
         }
         if (it != netConstants_.end()) delete it->second.buf, netConstants_.erase(it);
-        QRhiBuffer* b = newBuffer(v->size());
-        if (!b) {
-            why = "the graphics device could not hold the network's weights";
-            cleanup();
-            return false;
+        const auto twice = std::find_if(fresh.begin(), fresh.end(), [&](const auto& f) { return f.first == v.get(); });
+        if (twice != fresh.end()) {
+            bufs[k] = twice->second.buf;
+            continue;
         }
-        netConstants_[v.get()] = {v, b};
+        QRhiBuffer* b = newBuffer(v->size());
+        if (!b) return failed("the graphics device could not hold the network's weights");
+        fresh.push_back({v.get(), {v, b}});
         bufs[k] = b;
         if (!v->empty()) uploads.push_back({b, v.get()});
     }
     for (size_t k = constants; k < count; ++k) {
         QRhiBuffer* b = newBuffer(program.buffers[k - constants]);
-        if (!b) {
-            why = "the graphics device could not hold the network's working buffers";
-            cleanup();
-            return false;
-        }
+        if (!b) return failed("the graphics device could not hold the network's working buffers");
         made.push_back(b);
         bufs[k] = b;
     }
     QRhi::FrameOpResult begun = rhi_->beginOffscreenFrame(&cb_);
-    if (begun != QRhi::FrameOpSuccess) {
-        why = "the graphics device could not begin work";
-        cleanup();
-        return false;
-    }
+    if (begun != QRhi::FrameOpSuccess) return failed("the graphics device could not begin work");
     QRhiResourceUpdateBatch* u = rhi_->nextResourceUpdateBatch();
     for (const auto& [b, v] : uploads) u->uploadStaticBuffer(b, 0, quint32(v->size() * 4), v->data());
     for (const auto& [k, p] : inputs) u->uploadStaticBuffer(bufs[size_t(k)], 0, quint32(program.buffers[size_t(k) - constants] * 4), p);
@@ -2182,11 +2233,9 @@ bool Device::runNet(const NetProgram& program, const std::vector<std::pair<int, 
     }
     cb_->resourceUpdate(u);
     const bool ended = rhi_->endOffscreenFrame() == QRhi::FrameOpSuccess;  // (an offscreen frame waits for the GPU)
+    if (!ended) return failed("the graphics device failed running the network");
     cleanup();
-    if (!ended) {
-        why = "the graphics device failed running the network";
-        return false;
-    }
+    for (auto& [key, k] : fresh) netConstants_[key] = std::move(k);
     for (size_t k = 0; k < outputs.size(); ++k) {
         const size_t floats = program.buffers[size_t(outputs[k].first) - constants];
         if (size_t(reads[k].data.size()) < floats * 4) {
@@ -3138,7 +3187,9 @@ bool runsNets(std::string* why) {
         if (why) *why = "compute turned off for a test";
         return false;
     }
-    if (!d->runsNets() && why) *why = "the graphics device has no compute shaders (OpenGL below 4.3, or OpenGL ES below 3.1)";
+    // (a device lost and not set up again says so)
+    if (!d->runsNets() && why)
+        *why = !d->problem().empty() ? d->problem() : "the graphics device has no compute shaders (OpenGL below 4.3, or OpenGL ES below 3.1)";
     return d->runsNets();
 }
 
@@ -3246,10 +3297,14 @@ std::string mappedHardware() {
     return d && d->ready() ? d->mapped() : std::string();
 }
 
-void loseDeviceForTesting() {
+void loseDeviceForTesting(bool forGood) {
     DeviceLock lock;
-    if (gDevice) gDevice->lose = true;
+    if (!gDevice) return;
+    gDevice->loseForGood = forGood;
+    gDevice->lose = true;
 }
+
+void setStorageBufferLimitForTesting(size_t bytes) { gStorageLimit = bytes; }
 
 void refuseHardwareFramesForTesting(bool refuse) { gRefuseHw = refuse; }
 

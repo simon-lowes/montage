@@ -111,10 +111,12 @@ public:
     std::map<std::string, VideoDepthTensor> weights;
 
     // A weight by its name, of the shape given; where the graphs hold one tensor for several equal ones (the temporal
-    // modules' positions), another of the same name but its numbers and of that shape. Null where there is none.
+    // modules' positions, and only those: a layer's own weights are never another layer's), another of the same name
+    // but its numbers and of that shape. Null where there is none.
     Values weight(const std::string& name, std::vector<int64_t> dims, std::string* error) {
         auto it = weights.find(name);
-        if (it == weights.end()) {
+        static const std::string shared = ".pos_encoder.pe";
+        if (it == weights.end() && name.size() > shared.size() && name.compare(name.size() - shared.size(), shared.size(), shared) == 0) {
             const std::string pattern = withoutNumbers(name);
             for (auto i = weights.begin(); i != weights.end(); ++i)
                 if (i->second.dims == dims && withoutNumbers(i->first) == pattern) {
@@ -512,6 +514,13 @@ std::shared_ptr<VideoDepthStages> videoDepthGpu(const std::string& folder, std::
     auto stages = std::make_shared<GpuStages>();
     if (!videoDepthWeights(folder, stages->weights, error)) return nullptr;
     *kept = {folder, stages};
+    return stages;
+}
+
+std::shared_ptr<VideoDepthStages> videoDepthGpu(std::map<std::string, VideoDepthTensor> weights, std::string* error) {
+    if (!gpu::runsNets(error)) return nullptr;
+    auto stages = std::make_shared<GpuStages>();
+    stages->weights = std::move(weights);
     return stages;
 }
 

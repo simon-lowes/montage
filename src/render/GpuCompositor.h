@@ -326,9 +326,12 @@ Stats stats();
 void resetStats();
 // The decoding devices whose frames the GPU takes as they are ("vulkan, vaapi"; empty for none).
 std::string mappedHardware();
-// Tests: the device lost (simulated: the next frame finds it so and sets it up again), and hardware frames refused
-// (each copied back, as a mapping that fails is).
-void loseDeviceForTesting();
+// Tests: the device lost (simulated: the next frame, or network run, finds it so and sets it up again; forGood: and
+// cannot, as when the device is gone, until shutdown() and initialize()), and hardware frames refused (each copied
+// back, as a mapping that fails is).
+void loseDeviceForTesting(bool forGood = false);
+// Tests: the most bytes of a storage buffer a network's step may bind, as though the device said so (0: what it says).
+void setStorageBufferLimitForTesting(size_t bytes);
 void refuseHardwareFramesForTesting(bool refuse);
 // Tests: how many bytes of textures the last frame did not use are kept for later ones (0: the compositor's own
 // budget).
