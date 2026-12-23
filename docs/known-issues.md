@@ -4,7 +4,7 @@ What this beta of Montage does not do yet, or does only in part, as each part of
 concern other companies' products (cameras, cards, services) are left out here; the project's PROGRESS.md has
 them all. Anything else that goes wrong: see the release notes for how to report it.
 
-263 issues in all.
+281 issues in all.
 
 ## Phase 2: rival the market leaders
 
@@ -522,3 +522,38 @@ them all. Anything else that goes wrong: see the release notes for how to report
   - † Narrow timing on the wire: a user-space sender keeps it only while the machine does not hold its thread up (here most frames carry a hold-up, caught up within CMAX but past VRX_FULL); a dedicated core, or the network card's own launch-time pacing, would be needed for every frame. Not measured on macOS or Windows (the same loop, its sleep margin growing to their coarser timers, Windows' ~15.6 ms).
   - No kernel bypass on macOS or Windows (no AF_XDP); the setting is kept and falls back with the reason.
   - the review by native speakers itself needs people: no translation is marked finished, and the drafts are machine drafts (Opus-MT), often with the wrong word for an editing term; 339 texts across the seven languages still have no draft (the model's draft failed the checks or came out garbled twice; 66 garbled drafts already in the files, mostly film-dialogue lines, were taken out). The checks are Montage's reading of Qt Linguist's (Qt has no command-line validator to run them with). CI does not draft (the models are 500 MB and drafting a language takes many minutes), so a new text stays untranslated until someone runs `scripts/draft-translations.sh`; the test checks only what is in the files. At the phase's end (58d4c0c) lupdate on the committed sources found no texts newer than 22af767's, and draft-interface run again over the texts still without a draft made none (the counts above stand); every file still passes check-interface.
+
+## Phase 26
+
+- **1. Fuzzing every reader of outside files**
+  - the libFuzzer build and the CI `fuzz` job have not been run here (no Clang with libFuzzer's runtime on this machine; every local run used the GCC driver). Runs here were 30 to 60 seconds a target. Not all readers were fuzzed this way: those inside FFmpeg (its demuxers and decoders) and the other libraries' readers are fuzzed by their own projects; Montage's fuzz targets reach them only through Montage's own readers.
+- **2. Memory and undefined-behaviour checks in CI, and every listener checked**
+  - NMOS IS-10 authorization: the node's IS-04/IS-05 APIs route the output but take no key.
+  - The sanitizer job has not been run in CI yet; the same three programs ran here under GCC's ASan and UBSan.
+- **3. Undo and redo proven by random edits**
+  - Commands that open a dialog (Speed…, Project Manager…, and the like) and the inspector's own controls are not in the random set; their edits go through the same `EditorState::edit` the test drives.
+- **4. Old projects open and render as before**
+  - The stored frames are this build's renders of each phase's project, not each phase's own renders: building the old renderers was not attempted, so a change in rendering between a phase and now that is already in these references is not caught (later changes are).
+- **5. Large projects stay quick: a generated three-hour project (10,000 clips on 40 tracks, every picture clip graded with keyframed exposure, every sound clip…**
+  - saving a project this size writes 49 MB of indented JSON on the window's thread (about 3 s here), and the recovery copy kept for Project History writes it again on each save; the live autosave one second after an edit also serialises the whole project on the window's thread. These are counted (BytesWritten) and bounded by the test, not made faster. Under valgrind the test stops at its time bound on opening (no memory errors up to there).
+- **6. Long runs leak nothing**
+  - of the review's ways out, only the SRT stream's viewers are in the soak (the browser review's and Media over QUIC's are not); the eight hours are of the loop's clock, played as fast as this computer renders.
+- **7. A Linux package**
+  - the runtime's SHA-256 is not filled in (GitHub's release downloads are refused from the machine this was written on): the first Package run prints it in a warning, and a release run fails until it is set in package.yml. The Linux job has not run yet, so the whole AppImage (FFmpeg 9.1 against Ubuntu 24.04's libraries, the bundling, validators' verdicts) is unproven until it does. x86_64 only (no aarch64 AppImage); not tried on a clean other distribution; the release-13 runtime needs the system's libfuse2 (else `--appimage-extract-and-run`).
+- **8. The first run and a model manager**
+  - the transcription (whisper) models of the Transcribe dialog have their own download there and are not in the manager's list; the manager does not show download speed or time left.
+- **9. Crash reports kept on this computer, and a safe start**
+  - macOS's own crash reporter and Windows Error Reporting are not asked for their reports; Windows stacks are module+offset without symbols; a crash on a thread whose stack has overflowed (other than the main thread's) may not be written (only the main thread has a stack for the handler); no menu item or desktop action restarts in safe mode (only `--safe-mode`, Shift, or two crashes in a row).
+- **10. Accessibility and the keyboard everywhere**
+  - The panels' own keys are a table in `Keymap.cpp` kept beside the panels' key handling by hand, not read from it.
+  - Not tried with a screen reader; the names and roles are checked through Qt's accessibility interfaces.
+- **11. Live and review leftovers: Media over QUIC, Remote Grading keeping the client's own edits, project history beside the project**
+  - Media over QUIC on Windows (picoquic's Windows socket loop is not built here; the option is off there); only the group being published is kept for new subscribers (no FETCH of past groups); subscriptions are open-ended (ranges with an end are refused); no PUBLISH_NAMESPACE, relays or WebTransport (so no browser plays it); MOQT drafts change, and this speaks draft 23 only.
+- **12. Depth and GPU leftovers from Phase 25 #5**
+  - the batches were measured on software GPU drivers only (llvmpipe and lavapipe), so the time saved on a real GPU is not known.
+- **13. Nightly leftovers**
+  - the head-locked pair in an ambisonic sequence's mix (a field has no place for sound that does not turn; it is left out there, as before).
+  - a real card on Windows has not been tried (no card here)
+- **15. Beta notes and the manual in the app**
+  - the manual is English only and has no pictures.
+  - a stack overflow on a worker thread leaves no crash report (only the main thread has a stack for the handler); the farm's key proof is still version 1; PSDs over 268 million pixels are refused; model packs are hashed, and Remote Grading merged, on the window's thread.
