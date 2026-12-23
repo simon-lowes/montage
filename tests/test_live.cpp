@@ -61,6 +61,7 @@
 #include "render/St2110.h"
 #include "render/St2110Bypass.h"
 #include "render/St2110Receive.h"
+#include "render/StreamingPackage.h"
 #include "render/VideoPacking.h"
 #include "render/WebRtcReview.h"
 
@@ -1377,6 +1378,23 @@ private slots:
         QVERIFY(callRender(root.path(), QJsonObject{{"url", "testsrc2=size=160x90:rate=25"}, {"device", "lavfi"}, {"seconds", 2}, {"serve", true}})
                     .value("isError")
                     .toBool());
+        // A folder an earlier package was made in may be used again; one with anything else in it may not (all of it would
+        // be served).
+        {
+            const QDir used(root.filePath("used"));
+            QVERIFY(used.mkpath("video_0"));
+            auto put = [&](const char* name) {
+                QFile f(used.filePath(QString::fromLatin1(name)));
+                return f.open(QIODevice::WriteOnly) && f.write("x") == 1;
+            };
+            QVERIFY(streamingPackageFolder(root.filePath("not-there").toStdString()));
+            for (const char* name : {"master.m3u8", "manifest.mpd", "video_0/init.mp4", "video_0/seg1.m4s", "video_0/playlist.m3u8"}) QVERIFY(put(name));
+            QVERIFY(streamingPackageFolder(used.path().toStdString()));
+            QVERIFY(put("video_0/notes.txt"));
+            QVERIFY(!streamingPackageFolder(used.path().toStdString()));
+            QVERIFY(QFile::remove(used.filePath("video_0/notes.txt")) && put("secret.txt"));
+            QVERIFY(!streamingPackageFolder(used.path().toStdString()));
+        }
         // 0.0.0.0 refused over MCP unless MONTAGE_MCP_LIVE_ALLOW_LAN=1.
         qunsetenv("MONTAGE_MCP_LIVE_ALLOW_LAN");
         QVERIFY(callRender(root.filePath("brand-new"),
@@ -1456,6 +1474,49 @@ private slots:
                                                 "Connection: close\r\n\r\n[]");
         QVERIFY2(nullTextPost.startsWith("HTTP/1.1 403 Forbidden"), nullTextPost.constData());
         QVERIFY(!nullTextPost.contains("Access-Control-Allow-Origin"));
+        // A routing controller's page elsewhere on the local network may change connections (its browser asks first, and is
+        // told so for that page alone): by address, by a name without dots or in .local, or in the facility's domain.
+        const QByteArray controller = "http://192.168.7.20:8010";
+        const QByteArray lanPreflight = sendRaw("OPTIONS /x-nmos/connection/v1.1/single/senders/" + id +
+                                                "/staged HTTP/1.1\r\nHost: 127.0.0.1\r\nOrigin: " + controller +
+                                                "\r\nAccess-Control-Request-Method: PATCH\r\n"
+                                                "Access-Control-Request-Headers: Content-Type\r\nConnection: close\r\n\r\n");
+        QVERIFY2(lanPreflight.contains("Access-Control-Allow-Origin: " + controller + "\r\n") && lanPreflight.contains("Vary: Origin") &&
+                     lanPreflight.contains("PATCH"),
+                 lanPreflight.constData());
+        const QByteArray lanPatch = sendRaw("PATCH /x-nmos/connection/v1.1/single/senders/" + id +
+                                            "/staged HTTP/1.1\r\nHost: 127.0.0.1\r\nOrigin: " + controller +
+                                            "\r\nContent-Type: application/json\r\nContent-Length: " + QByteArray::number(body.size()) +
+                                            "\r\nConnection: close\r\n\r\n" + body);
+        QVERIFY2(lanPatch.startsWith("HTTP/1.1 200 OK") && lanPatch.contains("Access-Control-Allow-Origin: " + controller + "\r\n"),
+                 lanPatch.constData());
+        using montage::nmos::localNetworkOrigin;
+        for (const char* yes : {"http://10.1.2.3", "https://172.31.0.9:8443", "http://169.254.3.4", "http://127.0.0.1:9000", "http://localhost:3000",
+                                "http://[fd12::7]:80", "http://[fe80::1]", "http://router", "http://panel.local:8080", "https://nmos.studio.example"})
+            QVERIFY2(localNetworkOrigin(yes, "studio.example"), yes);
+        for (const char* no2 : {"http://172.32.0.9", "http://8.8.8.8", "http://192.169.0.1", "http://[2001:db8::1]", "https://attacker.example",
+                                "https://studio.example.attacker.example", "https://notstudio.example", "https://local.attacker.example", "null", "",
+                                "file://", "http://user@10.1.2.3", "http://10.1.2.3/page"})
+            QVERIFY2(!localNetworkOrigin(no2, "studio.example"), no2);
+        QVERIFY(!localNetworkOrigin("https://attacker.example", "example"));  // (a domain that is no one's own)
+        // Announced at the network's address, the APIs are also found on 127.0.0.1 by a controller on this computer.
+        for (const QHostAddress& a : QNetworkInterface::allAddresses()) {
+            if (a.protocol() != QAbstractSocket::IPv4Protocol || a.isLoopback()) continue;
+            montage::nmos::Node other;
+            no.address = a.toString();
+            QVERIFY2(other.start(no, &why), qPrintable(why));
+            for (const QHostAddress& at : {a, QHostAddress(QHostAddress::LocalHost)}) {
+                QTcpSocket s;
+                s.connectToHost(at, quint16(other.port()));
+                QVERIFY2(s.waitForConnected(5000), qPrintable(at.toString() + ": " + s.errorString()));
+                s.write("GET /x-nmos/ HTTP/1.1\r\nHost: here\r\nConnection: close\r\n\r\n");
+                QByteArray got;
+                QTRY_VERIFY_WITH_TIMEOUT((got += s.readAll()).contains("\r\n\r\n"), 5000);
+                QVERIFY2(got.startsWith("HTTP/1.1 200 OK"), got.constData());
+            }
+            other.stop();
+            break;
+        }
         // Transfer-Encoding and duplicate Content-Length are rejected with 400 Bad Request.
         const QByteArray teResp = sendRaw("GET /x-nmos/ HTTP/1.1\r\nHost: 127.0.0.1\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n");
         QVERIFY2(teResp.startsWith("HTTP/1.1 400 Bad Request"), teResp.constData());

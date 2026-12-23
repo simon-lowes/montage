@@ -29,6 +29,7 @@
 #include <fcntl.h>
 #include <unistd.h>
 #if __has_include(<execinfo.h>)
+#include <dlfcn.h>
 #include <execinfo.h>
 #define MONTAGE_CRASH_BACKTRACE 1
 #endif
@@ -293,7 +294,28 @@ void writeReport(const char* how, const char* detail, uintptr_t address, bool wi
 #ifdef MONTAGE_CRASH_BACKTRACE
     void* frames[64];
     const int n = backtrace(frames, 64);
-    if (o.fd >= 0) backtrace_symbols_fd(frames, n, o.fd);
+    // "<library's file name>+<offset> <function>+<offset>": the name alone, as a path may hold a user's or a project's.
+    for (int i = 0; i < n; ++i) {
+        o.put("  ");
+        Dl_info at{};
+        if (dladdr(frames[i], &at) && at.dli_fname) {
+            const char* base = at.dli_fname;
+            for (const char* p = base; *p; ++p)
+                if (*p == '/') base = p + 1;
+            o.put(base);
+            o.put("+");
+            o.hex(uintptr_t(frames[i]) - uintptr_t(at.dli_fbase));
+            if (at.dli_sname) {
+                o.put(" ");
+                o.put(at.dli_sname);
+                o.put("+");
+                o.hex(uintptr_t(frames[i]) - uintptr_t(at.dli_saddr));
+            }
+        } else {
+            o.hex(uintptr_t(frames[i]));
+        }
+        o.put("\n");
+    }
 #else
     o.put("  (not available on this system)\n");
 #endif

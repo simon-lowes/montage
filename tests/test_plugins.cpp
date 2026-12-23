@@ -6069,8 +6069,11 @@ private slots:
 
     void rtGuardWakeNeverLosesWakeup() {
         // Rapid producer/consumer post() + wait() stress test verifying the 3-state atomic Wake never loses wakeups.
+        // The producer waits for each to be taken, in turn with bursts: a lost wakeup leaves the consumer asleep with
+        // something to take until its wait runs out, which is counted.
         rtguard::Wake wake;
-        constexpr int kIters = 2000;
+        constexpr int kIters = 2000, kWaitMs = 10000;
+        std::atomic<int> late{0};
         std::atomic<int> produced{0};
         std::atomic<int> consumed{0};
         std::atomic<bool> done{false};
@@ -6081,18 +6084,22 @@ private slots:
                     consumed.store(target, std::memory_order_release);
                     continue;
                 }
-                wake.wait(50);
+                const auto from = std::chrono::steady_clock::now();
+                wake.wait(kWaitMs);
+                if (std::chrono::steady_clock::now() - from >= std::chrono::milliseconds(kWaitMs - 100)) ++late;
             }
         });
         for (int i = 1; i <= kIters; ++i) {
             produced.store(i, std::memory_order_release);
             wake.post();
-            if ((i & 31) == 0) std::this_thread::yield();
+            if (i & 1)
+                while (consumed.load(std::memory_order_acquire) < i && !late.load()) std::this_thread::yield();
         }
         done.store(true, std::memory_order_release);
         wake.post();
         consumer.join();
         QCOMPARE(consumed.load(), kIters);
+        QCOMPARE(late.load(), 0);
     }
 
     void sharedMemoryRejectsTruncatedOpen() {

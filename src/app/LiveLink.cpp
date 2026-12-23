@@ -107,6 +107,7 @@ constexpr qint64 kMaxRequest = 16 * 1024 * 1024;  // bytes: far beyond any tool 
 constexpr qint64 kMaxHeaderBytes = 65536;
 constexpr size_t kMaxClients = 64;
 constexpr int kIdleTimeoutMs = 15000;
+constexpr qsizetype kIdleProgressBytes = 256 << 10;  // (each this much more of a request starts the wait again)
 constexpr size_t kMaxWaiting = 256;                 // calls waiting their turn (more are refused until some have run)
 constexpr qint64 kMaxWaitingBytes = 256 * 1024 * 1024;
 
@@ -290,8 +291,11 @@ void LiveLink::onReadable(QTcpSocket* socket) {
     const auto it = buffers_.find(socket);
     if (it == buffers_.end()) return;
     QByteArray& buf = it->second;
+    const qsizetype had = buf.size();
     buf += socket->readAll();
-    if (QTimer* idle = socket->findChild<QTimer*>(QStringLiteral("liveLinkIdle")); idle && idle->isActive()) idle->start(kIdleTimeoutMs);
+    // (a large request is given longer as it comes; one trickled in a few bytes at a time is not)
+    if (had / kIdleProgressBytes != buf.size() / kIdleProgressBytes)
+        if (QTimer* idle = socket->findChild<QTimer*>(QStringLiteral("liveLinkIdle")); idle && idle->isActive()) idle->start(kIdleTimeoutMs);
     const int headerEnd = int(buf.indexOf("\r\n\r\n"));
     if (headerEnd < 0) {
         if (buf.size() > kMaxHeaderBytes) {

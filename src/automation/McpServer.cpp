@@ -2118,8 +2118,8 @@ ToolResult McpServer::Impl::renderLive(const QJsonObject& a) {
             throw ArgError{"When \"serve\" is true, the live package output folder cannot be a root or home directory"};
         if (folderInfo.exists()) {
             if (!folderInfo.isDir()) throw ArgError{"The live package output must be a folder"};
-            if (!folderDir.isEmpty(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden | QDir::System))
-                throw ArgError{"When \"serve\" is true, the live package output folder must be new or empty"};
+            if (!streamingPackageFolder(folderDir.absolutePath().toStdString()))  // (everything in it is served)
+                throw ArgError{"When \"serve\" is true, the live package output folder must be new, empty or an earlier package's"};
         }
     }
 

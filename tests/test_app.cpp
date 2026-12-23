@@ -8410,6 +8410,7 @@ private slots:
         // A stack, a frame a line.
         const qsizetype stack = report.indexOf("\nStack:\n");
         QVERIFY2(stack > 0 && report.mid(stack).count('\n') >= 5, qPrintable(report));
+        QVERIFY2(!report.mid(stack).contains('/') && !report.mid(stack).contains('\\'), qPrintable(report));  // (file names, no folders)
         // Nothing of the project: its name, its folder, its clips.
         for (const char* secret : {"Secret Holiday", "Hidden Folder Q7", "Zanzibar"}) QVERIFY2(!report.contains(secret), secret);
         // One crash in a row.
@@ -10820,6 +10821,25 @@ private slots:
         QVERIFY(QDir(there.snapshotDir("travelling")).entryList({"*.montage"}, QDir::Files).isEmpty());
         state()->newProject();
 
+        // The same as an auto-save a moment before (kept on this computer only): the save's version, and one kept under a
+        // name, are still beside the project.
+        for (const char* kind : {"saved", "named"}) {
+            loadDemo();
+            const QString justHome = dir_.filePath(QStringLiteral("beside-just-") + kind);
+            QVERIFY(QDir().mkpath(justHome));
+            const QString just = justHome + "/just" + kind + ".montage";
+            QVERIFY(state()->save(just));
+            QVERIFY(QDir(RecoveryManager::besideDir(just)).removeRecursively());
+            const QString made = rm->saveVersion("auto");
+            QCOMPARE(QFileInfo(made).absolutePath(), QFileInfo(rm->snapshotDir(QStringLiteral("just") + kind)).absoluteFilePath());
+            const QString version = rm->saveVersion(kind, QString::fromLatin1(kind) == "named" ? "Kept" : "");
+            QCOMPARE(QFileInfo(version).absolutePath(), RecoveryManager::besideDir(just));
+            QCOMPARE(QDir(RecoveryManager::besideDir(just)).entryList({"*.montage"}, QDir::Files).size(), qsizetype(1));
+            QVERIFY(rm->saveVersion("saved").isEmpty());  // (nothing new since: not kept again)
+            QCOMPARE(rm->versions().size(), qsizetype(2));
+            state()->newProject();
+        }
+
         // A folder where the history cannot be kept (its name taken by a file): the versions go to this computer's
         // recovery folder, and the history says where and why.
         loadDemo();
@@ -12385,14 +12405,17 @@ private slots:
         dlg->findChild<QComboBox*>("patchTarget")->setCurrentIndex(0);
         dlg->findChild<QLineEdit*>("probeProgram")->setText(QString::fromUtf8(MONTAGE_TEST_PROBE));
         dlg->findChild<QLineEdit*>("probeArguments")->setText(QStringLiteral("-y l"));
-        dlg->findChild<QDoubleSpinBox*>("probeSettle")->setValue(0.5);
-        auto* measure = dlg->findChild<QPushButton*>("probeMeasure");
-        QPointer<MonitorCalibrationDialog> guard(dlg);
-        measure->click();
+        dlg->findChild<QDoubleSpinBox*>("probeSettle")->setValue(5);
+        dlg->findChild<QPushButton*>("probeMeasure")->click();
         QVERIFY(dlg->measuring());
-        // Destroy directly while the probe worker thread is active and waiting on patch display / probe I/O.
+        // Destroyed while the worker waits for the first patch to settle (5 seconds): not waited for.
+        QTest::qWait(300);
+        QVERIFY(dlg->measuring());
+        QElapsedTimer took;
+        took.start();
         delete dlg;
-        QVERIFY(!guard);
+        QVERIFY2(took.elapsed() < 2500, qPrintable(QString::number(took.elapsed())));
+        appSettings().setValue(QStringLiteral("calibration/probeSettle"), 0.5);
         QCoreApplication::processEvents();
         qunsetenv("MONTAGE_TEST_PATCH");
         qunsetenv("MONTAGE_TEST_PROBE_MODE");

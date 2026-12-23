@@ -326,26 +326,36 @@ QString RecoveryManager::writeVersion(const QString& kind, const QString& name, 
     const QString projectPath = state_->filePath();
     // Nothing new since the newest version: not kept again (a name given to it instead, when one is asked for). (Each
     // is compared as it would be written where the newest is, its media named from there.)
+    // A save or a named version of a saved project belongs beside it, so one the same as an auto-save (kept on this
+    // computer only) is still written there.
+    const bool beside = kind != QLatin1String("auto") && !projectPath.isEmpty();
     const QList<Version> all = versions(projectName, projectPath);
+    bool sameHere = false;  // the newest version, in the recovery folder, is the same as this one
+    auto keptAsIs = [&]() -> QString {
+        if (kind != QLatin1String("named") || name.isEmpty()) return {};
+        renameVersion(all.first().file, name);
+        return all.first().file;
+    };
     if (!all.isEmpty()) {
         QFile newest(all.first().file);
         if (newest.open(QIODevice::ReadOnly) &&
             newest.readAll() == QByteArray::fromStdString(projectToJson(state_->project(), all.first().file.toStdString()))) {
-            if (kind == QLatin1String("named") && !name.isEmpty()) {
-                renameVersion(all.first().file, name);
-                return all.first().file;
-            }
-            return {};
+            sameHere = beside && QFileInfo(all.first().file).absolutePath() != QFileInfo(besideDir(projectPath)).absoluteFilePath();
+            if (!sameHere) return keptAsIs();
         }
     }
     // A saved project's saves, named versions and the project before a restore go beside it, so its history moves with
     // it; where that folder cannot be written, and for auto-saves of unsaved work, this computer's recovery folder.
     QStringList dirs;
-    const bool beside = kind != QLatin1String("auto") && !projectPath.isEmpty();
     if (beside) dirs << besideDir(projectPath);
     dirs << snapshotDir(projectName);
     QString why;
     for (const QString& dir : dirs) {
+        if (sameHere && dir != dirs.first()) {  // (it cannot be written beside the project: the auto-save stands for it)
+            fallbackPath_ = projectPath;
+            fallback_ = why;
+            return keptAsIs();
+        }
         if (!QDir().mkpath(dir) || !QFileInfo(dir).isDir()) {
             why = tr("Could not make the folder %1").arg(QDir::toNativeSeparators(dir));
             continue;

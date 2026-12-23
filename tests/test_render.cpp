@@ -29442,6 +29442,19 @@ colorspaces:
             std::atomic<bool> cancel{true};
             QVERIFY(!calibrateWithProbe(prog, show, none, &cancel, &err));
             QVERIFY(!none.lut && none.readings == 0);
+            // While a patch settles: at once, not when it has.
+            ProbeProgram slow = prog;
+            slow.settleSeconds = 30;
+            cancel = false;
+            QElapsedTimer took;
+            took.start();
+            std::thread later([&] {
+                std::this_thread::sleep_for(std::chrono::milliseconds(200));
+                cancel = true;
+            });
+            const bool ok = calibrateWithProbe(slow, show, none, &cancel, &err);
+            later.join();
+            QVERIFY2(!ok && err == "Cancelled" && took.elapsed() < 10000, qPrintable(QString::number(took.elapsed())));
         }
         logLines();
         qunsetenv("MONTAGE_TEST_PATCH");

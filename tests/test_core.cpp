@@ -14343,6 +14343,110 @@ private slots:
         QVERIFY(m && m->media == camB);
     }
 
+    // Nightly 23 Dec: the capture card's interfaces as Windows' driver has them: their methods alone, with no destructor
+    // (a virtual one takes two places among them, so every method after it would call another).
+    void decklinkInterfacesHaveNoDestructors() {
+        const QDir dir(QStringLiteral(MONTAGE_TEST_DATA_DIR "/../../third_party/decklink/win"));
+        const QStringList headers = dir.entryList({"*.h"}, QDir::Files);
+        QVERIFY(!headers.isEmpty());
+        int interfaces = 0;
+        for (const QString& name : headers) {
+            QFile f(dir.filePath(name));
+            QVERIFY(f.open(QIODevice::ReadOnly));
+            const QString text = QString::fromUtf8(f.readAll());
+            static const QRegularExpression destructor(QStringLiteral("virtual\\s+~"));
+            const auto found = destructor.match(text);
+            QVERIFY2(!found.hasMatch(), qPrintable(name + ": " + text.mid(found.capturedStart(), 60)));
+            interfaces += int(text.count(QStringLiteral("public IUnknown")));
+        }
+        QVERIFY2(interfaces > 20, qPrintable(QString::number(interfaces)));
+    }
+
+    // Nightly 23 Dec: the client's own edits merged with the colourist's next project. Something each made since got the
+    // same id, and became one mixed item; a list whose items had moved a place was merged place by place.
+    void remoteGradeMergeOwnItems() {
+        using namespace montage::remote;
+        Fixture f;
+        f.put(V1, 0, 100);
+        const Project base = f.p;
+        auto marked = [](FrameTime t, const char* name) {
+            Marker m;
+            m.t = t;
+            m.name = name;
+            return m;
+        };
+        auto titled = [&](const char* name, FrameTime at) {
+            Project p = base;
+            Sequence& s = *p.active();
+            Clip c = makeClip(p, *p.findMedia(f.media), TrackKind::Video, s);
+            c.name = name;
+            c.start = at;
+            c.duration = 50;
+            Effect e;
+            e.id = p.newId();
+            e.type = "colorCorrect";
+            c.effects.push_back(e);
+            trackAt(s, V1)->clips.push_back(c);
+            return std::make_pair(p, c.id);
+        };
+        auto [mine, mineClip] = titled("Mine", 200);
+        auto [theirs, theirClip] = titled("Theirs", 400);
+        QCOMPARE(mineClip, theirClip);  // (the two hand out the same ids)
+        mine.active()->playhead = 77;
+        Project merged;
+        MergedEdits m;
+        std::string error;
+        QVERIFY2(mergeClientProject(projectToJson(base), mine, projectToJson(theirs), merged, m, &error), error.c_str());
+        QVERIFY(m.overridden.empty() && m.dropped.empty() && m.kept > 0);
+        const std::vector<Clip>& clips = trackAt(*merged.active(), V1)->clips;
+        QCOMPARE(clips.size(), size_t(3));
+        std::map<std::string, const Clip*> named;
+        std::set<Id> ids;
+        for (const Clip& c : clips) {
+            named[c.name] = &c;
+            ids.insert(c.id);
+            for (const Effect& e : c.effects) ids.insert(e.id);
+        }
+        QCOMPARE(ids.size(), size_t(5));  // (each clip and effect its own)
+        QVERIFY(named.count("Mine") && named.count("Theirs"));
+        QCOMPARE(named["Mine"]->start, FrameTime(200));
+        QCOMPARE(named["Theirs"]->start, FrameTime(400));
+        QCOMPARE(named["Theirs"]->id, theirClip);  // (the colourist's keep theirs: its next edits name them)
+        QVERIFY(merged.nextId > *ids.rbegin());
+        QCOMPARE(merged.active()->playhead, theirs.active()->playhead);
+        // Nothing of the client's own: the colourist's project as it is.
+        QVERIFY(mergeClientProject(projectToJson(base), base, projectToJson(theirs), merged, m, &error));
+        QCOMPARE(m.kept, 0);
+        QCOMPARE(projectToJson(merged), projectToJson(theirs));
+
+        // Markers and keyframes (no ids): the client takes the first out and puts one in at the end, the colourist changes
+        // the second, which has moved a place in the client's list.
+        Project from = base, own = base, other = base;
+        auto fader = [&](Project& p) -> std::vector<Keyframe>& { return trackAt(*p.active(), A1)->volumeAuto.keys; };
+        from.active()->markers = {marked(10, "A"), marked(20, "B")};
+        own.active()->markers = {marked(20, "B"), marked(15, "C")};
+        other.active()->markers = {marked(10, "A"), marked(20, "B, changed")};
+        fader(from) = {{0, 0.1}, {20, 0.2}};
+        fader(own) = {{20, 0.2}, {40, 0.4}};
+        fader(other) = {{0, 0.1}, {20, 0.9}};
+        QVERIFY2(mergeClientProject(projectToJson(from), own, projectToJson(other), merged, m, &error), error.c_str());
+        const std::vector<Marker>& marks = merged.active()->markers;
+        QCOMPARE(marks.size(), size_t(2));
+        QCOMPARE(marks[0].name, std::string("C"));
+        QCOMPARE(marks[1].name, std::string("B, changed"));
+        QCOMPARE(marks[1].t, FrameTime(20));
+        const std::vector<Keyframe> k = fader(merged);
+        QCOMPARE(k.size(), size_t(2));
+        QVERIFY(k[0].t == 20 && k[0].v == 0.9 && k[1].t == 40 && k[1].v == 0.4);
+        // One item each side changed in its place is still merged as that item.
+        own = other = from;
+        own.active()->markers[1].comment = "the client's";
+        other.active()->markers[1].color = 3;
+        QVERIFY(mergeClientProject(projectToJson(from), own, projectToJson(other), merged, m, &error));
+        QCOMPARE(merged.active()->markers.size(), size_t(2));
+        QVERIFY(merged.active()->markers[1].comment == "the client's" && merged.active()->markers[1].color == 3);
+    }
+
     // Nightly 10 Nov: a track group and a take pass made on each side since the base got the same ids, so the two
     // groups became one; their side's are given new ids, the tracks and lanes following.
     void projectMergeTrackGroupsAndPasses() {
@@ -19364,6 +19468,52 @@ private slots:
             QVERIFY(QString::fromStdString(err).contains("corrupt"));
         }
 
+        // 2b. Past the largest an entry may be made: only one that grew as real sound and pictures do not is refused. A stored
+        // one, and one that packed a little, are read whatever their size.
+        {
+            QByteArray noise(65536, Qt::Uninitialized);
+            uint32_t state = 1;
+            for (char& ch : noise) {
+                state = state * 1664525u + 1013904223u;
+                ch = char((state >> 24) & 0x3f);  // (6 bits of 8: packs to about three quarters)
+            }
+            const QByteArray flat(65536, 'A');
+            QByteArray zip, cd;
+            int entries = 0;
+            auto add = [&](const std::string& name, const QByteArray& data, int method) {
+                const QByteArray body = method == 8 ? deflate(data, 9) : data;
+                const uint32_t offset = uint32_t(zip.size());
+                for (QByteArray* b : {&zip, &cd}) {
+                    const bool c = b == &cd;
+                    u32(*b, c ? 0x02014b50 : 0x04034b50);
+                    if (c) u16(*b, 20);
+                    u16(*b, 20), u16(*b, 0), u16(*b, method), u16(*b, 0), u16(*b, 0);
+                    u32(*b, crc32(data.constData(), size_t(data.size()))), u32(*b, uint32_t(body.size())), u32(*b, uint32_t(data.size()));
+                    u16(*b, int(name.size())), u16(*b, 0);
+                    if (c) u16(*b, 0), u16(*b, 0), u16(*b, 0), u32(*b, 0), u32(*b, offset);
+                    b->append(name.c_str());
+                }
+                zip += body;
+                ++entries;
+            };
+            add("stored.wav", flat, 0);
+            add("packed.wav", noise, 8);
+            add("bomb.wav", flat, 8);
+            const uint32_t cdOffset = uint32_t(zip.size());
+            zip += cd;
+            u32(zip, 0x06054b50), u16(zip, 0), u16(zip, 0), u16(zip, entries), u16(zip, entries);
+            u32(zip, uint32_t(cd.size())), u32(zip, cdOffset), u16(zip, 0);
+            ZipReader r;
+            QVERIFY(r.open(zip.toStdString()));
+            std::string got, err;
+            QVERIFY(r.read("bomb.wav", got, &err));  // (small enough)
+            r.setLargestInflated(1000);
+            QVERIFY2(r.read("stored.wav", got, &err) && got == flat.toStdString(), err.c_str());
+            QVERIFY2(r.read("packed.wav", got, &err) && got == noise.toStdString(), err.c_str());
+            QVERIFY(!r.read("bomb.wav", got, &err) && got.empty());
+            QVERIFY(QString::fromStdString(err).contains("too large"));
+        }
+
         // 3. Valid empty deflated entry (e.size == 0 and valid RFC 1951 empty deflate stream) and empty stored entry still succeed.
         // Note: Qt's qCompress(QByteArray()) returns only a 4-byte 0-length header with no zlib stream, so construct
         // the minimal RFC 1951 final fixed-Huffman end-of-block stream directly (0x03 0x00).
@@ -19507,10 +19657,11 @@ private slots:
             {"render/FarmServer.cpp", 1, "server_->listen(address", "key_"},
             // A live package's origin: 127.0.0.1 unless the user gives another address; it only serves files.
             {"render/LivePackage.cpp", 1, "server.listen(host", ""},
-            // The NMOS node of the ST 2110 output or capture the user turns on: on the address it is announced at
+            // The NMOS node of the ST 2110 output or capture the user turns on: on the address it is announced at and
+            // on 127.0.0.1, changed by no page from the internet
             // (routing the output, not editing; IS-10 authorization is not there yet). Multicast DNS on 5353 only
             // answers.
-            {"render/Nmos.cpp", 2, "server_->listen(at", ""},
+            {"render/Nmos.cpp", 3, "server_->listen(at", "localNetworkOrigin(reqOrigin"},
             // A local socket (AF_UNIX) for an OFX host's GPU child: not on the network.
             {"render/OfxGl.cpp", 1, "sockaddr_un", ""},
             // Media over QUIC: the review's publisher on the address the user gave the review, each subscription

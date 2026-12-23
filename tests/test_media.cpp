@@ -14614,6 +14614,61 @@ private slots:
             QVERIFY2(rmsOf(six, 6, ch) < 0.01 * want, qPrintable(QString("speaker %1: %2").arg(ch).arg(rmsOf(six, 6, ch))));
     }
 
+    // Nightly 23 Dec: sound that starts long after its file does (six minutes) kept only its first minutes of silence, and
+    // so played early. It starts where the file says, whether read whole or a block at a time.
+    void soundStartingLateStaysThere() {
+        const int rate = 48000;
+        const int64_t start = int64_t(360) * rate;
+        const std::string mkv = path("late-sound.mkv");
+        {
+            // Two streams of 16-bit sound: a moment of silence at 0, and a tenth of a second at half level at 360 s.
+            AVFormatContext* oc = nullptr;
+            QVERIFY(avformat_alloc_output_context2(&oc, nullptr, "matroska", mkv.c_str()) >= 0);
+            for (int s = 0; s < 2; ++s) {
+                AVStream* st = avformat_new_stream(oc, nullptr);
+                st->codecpar->codec_type = AVMEDIA_TYPE_AUDIO;
+                st->codecpar->codec_id = AV_CODEC_ID_PCM_S16LE;
+                st->codecpar->sample_rate = rate;
+                st->codecpar->bits_per_coded_sample = 16;
+                av_channel_layout_default(&st->codecpar->ch_layout, 1);
+                st->time_base = {1, rate};
+            }
+            QVERIFY(avio_open(&oc->pb, mkv.c_str(), AVIO_FLAG_WRITE) >= 0);
+            QVERIFY(avformat_write_header(oc, nullptr) >= 0);
+            for (int s = 0; s < 2; ++s) {
+                AVPacket* pkt = av_packet_alloc();
+                const int frames = rate / 10;
+                QVERIFY(av_new_packet(pkt, frames * 2) >= 0);
+                auto* d = reinterpret_cast<int16_t*>(pkt->data);
+                std::fill(d, d + frames, int16_t(s ? 16384 : 0));
+                pkt->stream_index = s;
+                pkt->pts = pkt->dts = av_rescale_q(s ? start : 0, AVRational{1, rate}, oc->streams[s]->time_base);
+                pkt->duration = av_rescale_q(frames, AVRational{1, rate}, oc->streams[s]->time_base);
+                pkt->flags |= AV_PKT_FLAG_KEY;
+                QVERIFY(av_interleaved_write_frame(oc, pkt) >= 0);
+                av_packet_free(&pkt);
+            }
+            QVERIFY(av_write_trailer(oc) >= 0);
+            avio_closep(&oc->pb);
+            avformat_free_context(oc);
+        }
+        std::string err;
+        int64_t frame = 0, first = -1;
+        QVERIFY2(decodeAudioStereoBlocks(mkv, rate, size_t(rate), [&](const std::vector<float>& s) {
+                     for (size_t i = 0; first < 0 && i < s.size(); i += 2)
+                         if (std::fabs(s[i]) > 0.1f) first = frame + int64_t(i / 2);
+                     frame += int64_t(s.size() / 2);
+                     return true;
+                 }, &err, nullptr, {1}), err.c_str());
+        QCOMPARE(first, start);
+        QCOMPARE(frame, start + rate / 10);
+        const AudioBufferPtr whole = decodeAudio(mkv, rate, &err, nullptr, {1});
+        QVERIFY2(whole, err.c_str());
+        int64_t at = 0;
+        while (at < int64_t(whole->samples.size() / 2) && std::fabs(whole->samples[size_t(at) * 2]) <= 0.1f) ++at;
+        QCOMPARE(at, start);
+    }
+
     // Nightly 20 Dec #3: a crafted Spatial Audio box whose map names channels the stream does not have. A four-channel
     // AAC file carrying a box for a six-channel field with head-locked stereo, mapped 5, 4, 3, 2 (the field) and 1, 0
     // (the pair): the box's map is checked against its own six channels, so it read as valid, and the field was taken
@@ -37566,8 +37621,8 @@ private slots:
             QVERIFY(closed(quiet, 15000));
             QVERIFY2(t.elapsed() >= 1000, qPrintable(QString::number(t.elapsed())));
         }
-        // Three waiting at once: a fourth is closed before it is even greeted; once they are let go, a client with the key
-        // gets in.
+        // Three waiting at once: a fourth is greeted in the place of the one waiting longest, and a client with the key
+        // gets in while the others still hold every place, however often they come back.
         {
             QTcpSocket a, b, c;
             for (QTcpSocket* s : {&a, &b, &c}) {
@@ -37576,11 +37631,38 @@ private slots:
             }
             QTcpSocket d;
             QVERIFY(reach(d));
-            QVERIFY(closed(d, 5000));
-            QVERIFY(!d.readAll().contains("montage-farm"));
-            for (QTcpSocket* s : {&a, &b, &c}) QVERIFY(closed(*s, 15000));
-            QTRY_VERIFY(said("Turned away a client"));
-            QVERIFY2(openFarm(server.url(), &err), err.c_str());
+            QVERIFY(d.waitForReadyRead(5000));
+            QVERIFY(d.readAll().contains("montage-farm"));
+            QVERIFY(closed(a, 1000));  // (sooner than its time is up)
+            QTcpSocket keyed;
+            QVERIFY(letIn(keyed, server));
+            keyed.abort();
+        }
+        // An address that failed its key ten times in a minute is refused there, told to come back later.
+        {
+            auto wrongKey = [&](QTcpSocket& s) {
+                if (!reach(s)) return QJsonObject{};
+                QByteArray buffer;
+                QJsonObject header;
+                QByteArray payload;
+                bool bad = false;
+                while (!farmwire::takeFrame(buffer, &header, &payload, &bad) && !bad && s.waitForReadyRead(5000)) buffer += s.readAll();
+                s.write(farmwire::frame({{"op", "auth"}, {"version", 1}, {"client", "raw"}, {"proof", QString(64, '0')}}));
+                buffer.clear();
+                header = {};
+                while (!farmwire::takeFrame(buffer, &header, &payload, &bad) && !bad && s.waitForReadyRead(5000)) buffer += s.readAll();
+                return header;
+            };
+            for (int i = 0; i < 10; ++i) {
+                QTcpSocket s;
+                const QJsonObject answer = wrongKey(s);
+                QVERIFY(answer.value("error").toString().contains("not the farm's") && !answer.value("later").toBool());
+            }
+            QTcpSocket s;
+            QVERIFY(wrongKey(s).value("later").toBool());
+            // Another address, though in the same IPv6 network, is not kept out with it; an IPv4 one is itself however written.
+            QVERIFY(farmPeerAddress(QHostAddress("2001:db8:1:2::10")) != farmPeerAddress(QHostAddress("2001:db8:1:2::11")));
+            QCOMPARE(farmPeerAddress(QHostAddress("::ffff:192.0.2.7")), farmPeerAddress(QHostAddress("192.0.2.7")));
         }
         server.stop();
         // Five let in: a sixth is closed at once, whatever it would prove.
@@ -50072,6 +50154,25 @@ private slots:
         QVERIFY(!loadModel(path("missing.obj"), cube, &err));
         writeTextFile(path("broken.gltf"), "{\"asset\": {\"version\": \"2.0\"}, \"meshes\": [}");
         QVERIFY(!loadModel(path("broken.gltf"), cube, &err));
+        // A glTF's textures in a folder beside its own ("../textures"), as many are exported, are read; one further up is not.
+        {
+            QFile fixture(QStringLiteral(MONTAGE_TEST_DATA_DIR "/models/cube.gltf"));
+            QVERIFY(fixture.open(QIODevice::ReadOnly));
+            const QByteArray gltf = fixture.readAll();
+            QVERIFY(gltf.contains("\"checker.png\""));
+            const QDir kit(QString::fromStdString(path("kit")));
+            QVERIFY(kit.mkpath("chairs/one") && kit.mkpath("chairs/textures"));
+            for (const char* to : {"chairs/textures/checker.png", "checker.png"})
+                QVERIFY(QFile::copy(QStringLiteral(MONTAGE_TEST_DATA_DIR "/models/checker.png"), kit.filePath(to)));
+            const std::string file = kit.filePath("chairs/one/cube.gltf").toStdString();
+            for (const auto& [uri, read] : {std::pair("../textures/checker.png", true), std::pair("../../checker.png", false), std::pair("../textures/../../checker.png", false)}) {
+                QByteArray text = gltf;
+                writeTextFile(file, text.replace("\"checker.png\"", QByteArray("\"") + uri + "\"").toStdString());
+                Model shared;
+                QVERIFY2(loadModel(file, shared, &err), err.c_str());
+                QVERIFY2(shared.textures.empty() != read, uri);
+            }
+        }
         QVERIFY(isModelPath("a.GLB") && isModelPath("b.obj") && !isModelPath("c.png"));
 
         // A colour texture's smaller levels are averaged in linear light: black and white make 0.5, not sRGB's 0.5.
