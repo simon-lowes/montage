@@ -1,5 +1,5 @@
 /* Montage: written by scripts/decklink-win-headers.py from the Linux header of the same name (the SDK's types
- * as Windows declares them: BOOL, BSTR, GUIDs, STDMETHODCALLTYPE). Do not edit; run the script again. */
+ * as Windows declares them: BOOL, BSTR, GUIDs, STDMETHODCALLTYPE, no destructors). Do not edit; run the script again. */
 /* -LICENSE-START-
 ** Copyright (c) 2021 Blackmagic Design
 **
@@ -116,9 +116,6 @@ public:
     virtual HRESULT STDMETHODCALLTYPE GetString (/* out */ BSTR* timecode) = 0;
     virtual BMDTimecodeFlags STDMETHODCALLTYPE GetFlags (void) = 0;
     virtual HRESULT STDMETHODCALLTYPE GetTimecodeUserBits (/* out */ BMDTimecodeUserBits* userBits) = 0;
-
-protected:
-    virtual ~IDeckLinkTimecode () {} // call Release method to drop reference count
 };
 
 /* Functions */
