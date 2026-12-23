@@ -337,6 +337,8 @@
 #include "render/ImageSubtitles.h"
 #include "render/SurfaceTrack.h"
 
+#include "FuzzReaders.h"
+
 extern "C" {
 #include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
@@ -67031,6 +67033,71 @@ private slots:
         QVERIFY(batched.depth[0] != batched.depth[N - 1]);
     }
 
+    // A run of the video depth network on the GPU that fails says why and leaves nothing behind (nightly 20 Dec #19).
+    // A buffer larger than the device lets a shader read is not bound: the run fails, naming the sizes, partway through
+    // making the weights' buffers; those it made are not kept as though their numbers were on the device, so the next
+    // run, within the limit, gives ONNX Runtime's depth. And a weight the model lacks fails the stage that needs it,
+    // naming it, rather than another layer's of the same shape and a name like it being taken in its place.
+    void gpuDepthFailedRunsSay() {
+        std::string why;
+        if (!videoDepthAvailable()) QSKIP("This build has no ONNX Runtime");
+        if (!gpu::initialize(&why)) QSKIP(why.c_str());
+        if (!gpu::runsNets(&why)) QSKIP(why.c_str());
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const std::string folder = dir.path().toStdString();
+        QVERIFY2(makeVideoDepthStandIn(folder, 9, &why), why.c_str());
+        const auto onGpu = videoDepthGpu(folder, &why);
+        QVERIFY2(onGpu, why.c_str());
+        const auto onnx = videoDepthOnnx(folder, &why);
+        QVERIFY2(onnx, why.c_str());
+        const auto back = qScopeGuard([] { gpu::setStorageBufferLimitForTesting(0); });
+        const int N = 4;
+        auto frameAt = [](int i, Image& img) {
+            img = Image(42, 28);
+            for (int y = 0; y < 28; ++y)
+                for (int x = 0; x < 42; ++x) {
+                    float* q = img.at(x, y);
+                    q[0] = float(x + 3 * i) / 54, q[1] = float(y) / 28, q[2] = 0.5f - float(x) / 100, q[3] = 1;
+                }
+            return true;
+        };
+        auto analyse = [&](VideoDepthStages& stages, std::vector<std::vector<float>>& depth) {
+            depth.assign(N, {});
+            float lo, hi;
+            return estimateVideoDepth(stages, N, frameAt, [&](int i, const DepthMap& d) { return depth[size_t(i)] = d.values, true; }, lo, hi, 42,
+                                      {}, &why);
+        };
+        std::vector<std::vector<float>> got, want;
+        gpu::setStorageBufferLimitForTesting(size_t(64) << 10);
+        QVERIFY(!analyse(*onGpu, got));
+        QVERIFY2(why.find("is larger than the graphics device lets a shader read (64 KB)") != std::string::npos, why.c_str());
+        gpu::setStorageBufferLimitForTesting(0);
+        QVERIFY2(analyse(*onGpu, got), why.c_str());
+        QVERIFY2(analyse(*onnx, want), why.c_str());
+        double worst = 0, lo = 1e300, hi = -1e300;
+        for (int i = 0; i < N; ++i) {
+            QCOMPARE(got[size_t(i)].size(), want[size_t(i)].size());
+            for (size_t k = 0; k < want[size_t(i)].size(); ++k) {
+                worst = std::max(worst, double(std::fabs(got[size_t(i)][k] - want[size_t(i)][k])));
+                lo = std::min(lo, double(want[size_t(i)][k])), hi = std::max(hi, double(want[size_t(i)][k]));
+            }
+        }
+        qInfo("after the failed run: %.3g of the range from ONNX Runtime's at worst", worst / std::max(1e-6, hi - lo));
+        QVERIFY2(worst <= 1e-3 * std::max(1e-6, hi - lo), qPrintable(QString::number(worst / std::max(1e-6, hi - lo))));
+        // A weight the model lacks, where another layer has one of its shape.
+        std::map<std::string, VideoDepthTensor> weights;
+        QVERIFY2(videoDepthWeights(folder, weights, &why), why.c_str());
+        const std::string lacking = "net.head.scratch.refinenet1.out_conv.weight", like = "net.head.scratch.refinenet2.out_conv.weight";
+        QVERIFY(weights.count(like) && weights.count(lacking) && weights[like].dims == weights[lacking].dims);
+        weights.erase(lacking);
+        const auto without = videoDepthGpu(std::move(weights), &why);
+        QVERIFY2(without, why.c_str());
+        why.clear();
+        QVERIFY(!analyse(*without, got));
+        QVERIFY2(why.find(lacking) != std::string::npos, why.c_str());
+    }
+
     // A stereo clip's two eyes, each analysed on its own, stretched over one range (nightly 20 Dec, GPU and export
     // minors): stretched each over its own, one distance is two depths; stretched over the wider of the two, it is the
     // same depth in either eye, and what was read of either before is not given again. Without an analysis of one of
@@ -68486,10 +68553,88 @@ private slots:
         QVERIFY(!validRecoverPictureSlice(0, 1, 0));
         QVERIFY(!validRecoverPictureSlice(0, 1, -10));
     }
+
+    // The inputs fuzzing found the media readers failing on (tests/data/fuzz/<target>/, tests/fuzz): each read again as
+    // its fuzz target reads it, now without a fault, and quickly.
+    void fuzzRegressionsReadSafely() {
+        const fuzz::Replayed r = fuzz::replayFound("media", MONTAGE_TEST_DATA_DIR);
+        QVERIFY2(r.error.empty(), r.error.c_str());
+        QVERIFY(r.inputs > 0);
+        QVERIFY2(r.slowestMs < 10000, qPrintable(QStringLiteral("%1 took %2 ms").arg(QString::fromStdString(r.slowest)).arg(r.slowestMs)));
+    }
 };
 
+// MONTAGE_TEST_PART=fast (the sanitizer job in .github/workflows/ci.yml): every test but the slow ones named here,
+// those that took 3 s or more each in a run without sanitizers (December 2026), which run under them several times
+// slower; test functions named on the command line run as named. Without it every test runs, as before.
+#define main montageTestMediaMain
 QTEST_MAIN(TestMedia)
+#undef main
 #include "test_media.moc"
+
+int main(int argc, char* argv[]) {
+    const QByteArray part = qgetenv("MONTAGE_TEST_PART");
+    if (part.isEmpty()) return montageTestMediaMain(argc, argv);
+    if (part != "fast") {
+        std::fprintf(stderr, "MONTAGE_TEST_PART is fast, not %s\n", part.constData());
+        return 2;
+    }
+    static const std::set<QByteArray> slow = {
+        "captureFromFeeds", "captureFromTheSameReception", "captureHdrMetadataRecorded", "captureFromOmt",
+        "captureFromSt2110", "deckControlOverTheCable", "grainOverMcp", "dialogueIntelligibility", "soundLibrary",
+        "stereoPhaseAndSpectrum", "upmixStereoToSurround", "dialogueGatedLoudness", "namedGrainProfiles",
+        "dialogueRepair", "steadyStretchMatchesWholeStretch", "learnedEffectFromAClip", "dngOpcodesCancel",
+        "extendClipPastItsEnd", "broadcastMxf", "broadcastMxfByTheBook", "readingTextInPictures",
+        "mcpStreamingPackage", "mcpLivePackage", "mcpLiveRendersShareARecording", "mcpLiveLanguagesAndCues",
+        "recoverInterruptedRecordings", "describedExportAndMcp", "aafExportWithAvidMedia", "motionDeblurring",
+        "superScaleUpscaling", "backgroundToolCalls", "backgroundJobsSideBySideAndKept", "luaShellCalls",
+        "pythonScriptEnvironments", "consolidateForFinishing", "longGopSmartRendering",
+        "joinsWaitNoLongerThanTheirReordering", "longGopBufferModel", "av1ExportStatesDecoderModel",
+        "vp9SmartRenderCopiesGops", "smartRenderingLimits", "speakerLabels", "findSimilarShotsByFrame", "depthMaps",
+        "wordsTimedFromGeneratedSpeech", "textToSpeech", "objectRemoval", "redactFacesFollowsPeople",
+        "renderFarmJobs", "renderFarmSegments", "farmMastersInSegments", "farmNotifications", "farmDatabase",
+        "autoHighlights", "makeShortsFromFootage", "objectMasksFollowAnObject", "objectMasksSeveralObjects",
+        "cameraMotionTakenUp", "polishIdeas", "ideasFromRealMedia", "simpleExportFiles", "exportVersionsWithTrims",
+        "calibrateLensFromBoards", "calibrateLensOverMcp", "cameraTrackingFootage", "cameraTrackingZoom",
+        "cameraTrackingMasked", "cameraTrackingMaskedFootage", "ografGraphics", "ografJobsKeptWhileUnchanged",
+        "ografLiveOutput", "interfaceTranslationChecksAndReview", "translation", "soundSearch", "sdhCaptionsHeard",
+        "stemSeparation", "paperworkVocalSuggestion", "imageSubtitlesInVideo", "openPbrMaterials",
+        "svgImportOpacityDashesCssText", "svgTextLengthsBaselinesAndSpans", "dialogueMusicEffectsChunks",
+        "speakerSeparation", "dubIntoEnglish", "audioRolesAndAutoMix", "gyroStabilization", "gyroLensDistortion",
+        "conformCheck", "transformMatching", "conformTakeLookup", "elasticAudio", "filmScansOnFootage",
+        "roomResponse", "dialogueMatch", "matchEqAndLevel", "dialogueMatchStereoAndTails", "beatsAndFittingMusic",
+        "noiseReductionAndVoiceIsolation", "pulldownAndFrameRates", "morePulldownCadences",
+        "speedChangeAndStandardsConversion", "steadyVideoDepth", "steadyDepthCoverage", "tapeRepairQuickWithProgress",
+        "tapeRepairInHalfTheTime", "tapeAndArchiveRepair", "speechWowAndMultichannelAzimuth", "surfaceTrackerOnAClip",
+        "followFocusOn360", "followFocusOnABall", "bandwidthExtension", "languageModelKeepsToItsGrammar",
+        "languageModelSeededVariety", "damagedFramesFoundAndRepaired", "learnedEffectNetwork",
+        "learnedEffectTraining"
+    };
+    // (the test functions as Qt Test finds them: private slots returning nothing and without arguments, in the order
+    // they are written)
+    std::vector<QByteArray> names;
+    const QMetaObject& meta = TestMedia::staticMetaObject;
+    for (int i = meta.methodOffset(); i < meta.methodCount(); ++i) {
+        const QMetaMethod m = meta.method(i);
+        const QByteArray name = m.name();
+        if (m.methodType() != QMetaMethod::Slot || m.access() != QMetaMethod::Private || m.parameterCount() != 0 ||
+            m.returnType() != QMetaType::Void)
+            continue;
+        if (name == "initTestCase" || name == "cleanupTestCase" || name == "init" || name == "cleanup" || name.endsWith("_data")) continue;
+        if (!slow.count(name)) names.push_back(name);
+    }
+    // Test functions named on the command line (a test running one of its own in another process, or a person) run
+    // as named, the slow ones too.
+    for (int i = 1; i < argc; ++i) {
+        const QByteArray given = QByteArray(argv[i]).split(':').front().split('(').front();
+        for (int m = meta.methodOffset(); m < meta.methodCount(); ++m)
+            if (meta.method(m).name() == given) return montageTestMediaMain(argc, argv);
+    }
+    std::vector<char*> args(argv, argv + argc);
+    for (QByteArray& name : names) args.push_back(name.data());
+    args.push_back(nullptr);
+    return montageTestMediaMain(int(args.size()) - 1, args.data());
+}
 
 // (AI models run on the processor in tests, so results do not depend on the machine's GPU: media/Inference.h.)
 [[maybe_unused]] static const bool kCpuInference = (qputenv("MONTAGE_INFERENCE", "cpu"), true);

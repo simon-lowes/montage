@@ -110,6 +110,7 @@
 #include "core/Surround.h"
 #include "core/Transcript.h"
 #include "core/Slate.h"
+#include "core/ResourceUse.h"
 #include "core/TranscriptEdit.h"
 #include "core/Zip.h"
 #include "core/G2p.h"
@@ -123,6 +124,19 @@
 #include "core/MidiMaps.h"
 #include "audio/Sampler.h"
 #include "render/Titles.h"
+// (the network listeners: everyListenerBoundAndGuarded)
+#include <QDirIterator>
+#include <QNetworkInterface>
+#include <QNetworkProxy>
+#include <QTcpSocket>
+#include "media/WhipEndpoint.h"
+#include "render/FarmServer.h"
+#include "render/LivePackage.h"
+#include "render/Nmos.h"
+#include "render/RemoteGrade.h"
+#include "render/RemoteReview.h"
+// (the readers fuzzed: fuzzRegressionsReadSafely)
+#include "FuzzReaders.h"
 
 using namespace montage;
 using namespace montage::edit;
@@ -5704,10 +5718,17 @@ private slots:
         // Code nested or chained past what a program needs is refused with a message, read on a thread with a small
         // stack (a worker's) without running out of it: brackets, blocks and signs 300 deep, and an expression joining
         // 5,000 terms, or 600 through a function it calls. As deep as real code goes, it reads and runs.
+        // (A worker's stack: 512 KB, as macOS gives a thread. AddressSanitizer pads every frame with its red zones,
+        // several times the frame, so a build with it, the sanitizer job's, measures the same depth in 4 times as much.)
+#if defined(__SANITIZE_ADDRESS__)
+        static constexpr unsigned kWorkerStack = 4 * 512 * 1024;
+#else
+        static constexpr unsigned kWorkerStack = 512 * 1024;
+#endif
         auto compiled = [](const std::string& body, const std::string& head = {}) {
             std::shared_ptr<const shader::Compiled> c;
             QThread* t = QThread::create([&] { c = shader::compile(head + "void main() {\n" + body + "\n}\n"); });
-            t->setStackSize(512 * 1024);
+            t->setStackSize(kWorkerStack);
             t->start();
             t->wait();
             delete t;
@@ -19427,6 +19448,218 @@ private slots:
                 if (w.find("maximum depth") != std::string::npos) sawDepthWarning = true;
             QVERIFY(sawDepthWarning);
         }
+    }
+
+    // Every network listener in Montage's sources is one this list knows: what it binds to (this computer only unless
+    // the user chose otherwise, or the address the user gave for a service the user started) and, when it takes edits
+    // or controls, what a client must give. A listen or bind added anywhere fails here until it is added to the list.
+    void threadsHandBackWhatTheyFreed() {
+#if defined(__GLIBC__)
+        // Threads that each took and freed 20 MB in blocks of 100 KB, all alive at once so that each has an arena of its
+        // own, after a large block was freed (from then on glibc keeps up to twice its size at each arena's end): what
+        // they freed is resident no more once each has handed it back itself.
+        const auto round = [](bool handBack) {
+            constexpr int threads = 6;
+            std::atomic<int> took{0};
+            std::vector<std::thread> all;
+            for (int t = 0; t < threads; ++t)
+                all.emplace_back([&] {
+                    std::vector<std::unique_ptr<std::vector<char>>> blocks;
+                    for (int i = 0; i < 200; ++i) blocks.push_back(std::make_unique<std::vector<char>>(100000, char(i)));
+                    ++took;
+                    while (took < threads) std::this_thread::yield();
+                    blocks.clear();
+                    if (handBack) handBackFreeMemory();
+                });
+            for (std::thread& t : all) t.join();
+            return resourceUse().residentBytes;
+        };
+        std::make_unique<std::vector<char>>(size_t(31) << 20, char(1)).reset();
+        const int64_t before = round(true), kept = round(false), back = round(true);
+        qInfo("resident %.1f MB, %.1f MB with what the threads freed kept, %.1f MB with it handed back", double(before) / 1e6, double(kept) / 1e6,
+              double(back) / 1e6);
+        QVERIFY2(back - before < 16 * 1024 * 1024, qPrintable(QStringLiteral("%1 MB, then %2 MB").arg(double(before) / 1e6).arg(double(back) / 1e6)));
+#else
+        handBackFreeMemory();  // (the system's own call)
+        QVERIFY(resourceUse().residentBytes != 0);
+#endif
+    }
+
+    void everyListenerBoundAndGuarded() {
+        struct Listener {
+            const char* file;   // under src/
+            int sites;          // its listen and bind calls
+            const char* bound;  // what it binds to, as the file has it
+            const char* guard;  // what a client must give, as the file has it ("" when it takes no edits)
+        };
+        // (why each binds where it does, and what it takes)
+        const Listener known[] = {
+            // The agent link: this computer only, and its token.
+            {"app/LiveLink.cpp", 1, "listen(QHostAddress::LocalHost", "token_"},
+            // OSC: this computer only unless other computers are let send, and then the key first.
+            {"app/OscControl.cpp", 1, "QHostAddress(QHostAddress::LocalHost)", "/montage/key"},
+            // An OMT output the user turns on, for receivers on the network: they subscribe and send tally, no edits.
+            {"media/OmtNet.cpp", 3, "in6addr_any", ""},
+            // A WHIP ingest: 127.0.0.1 unless the user gives another address, and off the loopback a bearer token.
+            {"media/WhipEndpoint.cpp", 1, "server.listen(host", "401"},
+            // The render farm server the user runs for nodes on the network: keyed, and keyless only on an address
+            // the user names.
+            {"render/FarmServer.cpp", 1, "server_->listen(address", "key_"},
+            // A live package's origin: 127.0.0.1 unless the user gives another address; it only serves files.
+            {"render/LivePackage.cpp", 1, "server.listen(host", ""},
+            // The NMOS node of the ST 2110 output or capture the user turns on: on the address it is announced at
+            // (routing the output, not editing; IS-10 authorization is not there yet). Multicast DNS on 5353 only
+            // answers.
+            {"render/Nmos.cpp", 2, "server_->listen(at", ""},
+            // A local socket (AF_UNIX) for an OFX host's GPU child: not on the network.
+            {"render/OfxGl.cpp", 1, "sockaddr_un", ""},
+            // Media over QUIC: the review's publisher on the address the user gave the review, each subscription
+            // giving the passphrase; and a viewer's own socket towards a publisher.
+            {"render/Moq.cpp", 2, "d.param.local_addr[0] = at", "Not this stream's passphrase"},
+            // Remote grading over SRT: listening only where the user's srt:// address says, AES-256 with the
+            // passphrase (10 characters or more), which the grade and notes it takes back need.
+            {"render/RemoteGrade.cpp", 1, "withPort(", "passphrase.size() < 10"},
+            // Remote review: an SRT stream in listener mode on the address the user gave it, encrypted with the
+            // passphrase; its marker channel on that address (on every one when the stream goes out to an address
+            // elsewhere, for reviewers to send markers back), and the passphrase.
+            {"render/RemoteReview.cpp", 2, "server.listen(host", "passphrase"},
+            // ST 2110: a sender's socket on the interface asked for, and receivers on the flows the user routes in.
+            {"render/St2110.cpp", 4, "local", ""},
+            // AF_XDP on the queue of the interface the user picked for receiving: not a listener on an address.
+            {"render/St2110Bypass.cpp", 2, "sxdp", ""},
+            // TURN: a client's own sockets towards the relay (any port), and a loopback alias for the relay's peers.
+            {"render/TurnRelay.cpp", 2, "QHostAddress::LocalHost", ""},
+            // The browser review: its page and ICE port on the address the user gave the review, and the passphrase.
+            {"render/WebRtcReview.cpp", 3, "server.listen(host", "passphrase"},
+        };
+        const QString src = QDir::cleanPath(QStringLiteral(MONTAGE_TEST_DATA_DIR "/../../src"));
+        QVERIFY(QFileInfo(src + "/core/Model.h").exists());
+        static const QRegularExpression call(QStringLiteral(
+            R"((?:\.|->)listen\(\s*(?!\[)|(?<![\w:])::(?:listen|bind)\(|(?:\.|->)bind\(\s*(?:QHostAddress|network\b)|juice_mux_listen\(|picoquic_start_network_thread\(|"listener")"));
+        QVERIFY2(call.isValid(), qPrintable(call.errorString()));
+        std::map<QString, int> found;
+        QDirIterator it(src, {"*.cpp", "*.h", "*.mm", "*.c"}, QDir::Files, QDirIterator::Subdirectories);
+        while (it.hasNext()) {
+            QFile f(it.next());
+            QVERIFY(f.open(QIODevice::ReadOnly));
+            for (const QByteArray& line : f.readAll().split('\n')) {
+                const QString l = QString::fromUtf8(line).trimmed();
+                if (!l.startsWith(QLatin1String("//")) && call.match(l).hasMatch()) ++found[QDir(src).relativeFilePath(it.filePath())];
+            }
+        }
+        for (const Listener& k : known) {
+            const QString name = QString::fromLatin1(k.file);
+            QFile f(src + "/" + name);
+            QVERIFY2(f.open(QIODevice::ReadOnly), k.file);
+            const QByteArray text = f.readAll();
+            QVERIFY2(found.count(name) && found[name] == k.sites,
+                     qPrintable(QStringLiteral("%1: %2 listen or bind calls, %3 known").arg(name).arg(found.count(name) ? found[name] : 0).arg(k.sites)));
+            QVERIFY2(text.contains(k.bound), k.file);
+            QVERIFY2(text.contains(k.guard), k.file);
+            found.erase(name);
+        }
+        for (const auto& [file, n] : found)
+            QVERIFY2(false, qPrintable(QStringLiteral("%1: %2 listen or bind calls not in this test's list (what does it bind to, "
+                                                     "and what must a client give?)").arg(file).arg(n)));
+
+        // Whether a port of this computer's can be reached at one of its addresses on the network.
+        auto fromNetwork = [](quint16 port) {
+            for (const QHostAddress& a : QNetworkInterface::allAddresses()) {
+                if (a.isLoopback() || a.protocol() != QAbstractSocket::IPv4Protocol) continue;
+                QTcpSocket s;
+                s.setProxy(QNetworkProxy::NoProxy);
+                s.connectToHost(a, port);
+                if (s.waitForConnected(1500)) return true;
+            }
+            return false;
+        };
+        auto fromHere = [](quint16 port) {
+            QTcpSocket s;
+            s.setProxy(QNetworkProxy::NoProxy);
+            s.connectToHost(QHostAddress::LocalHost, port);
+            return s.waitForConnected(5000);
+        };
+        // The NMOS APIs: on the address the node is announced at, not every one.
+        {
+            nmos::Node node;
+            nmos::NodeOptions o;
+            o.address = QStringLiteral("127.0.0.1");
+            o.discover = false;
+            o.announce = false;
+            QString why;
+            QVERIFY2(node.start(o, &why), qPrintable(why));
+            QVERIFY(node.port() > 0 && fromHere(quint16(node.port())));
+            QVERIFY(!fromNetwork(quint16(node.port())));
+            node.stop();
+            o.address = QStringLiteral("192.0.2.1");  // (no address of this computer's)
+            QVERIFY(!node.start(o, &why));
+        }
+        // A live package's origin: this computer only unless told otherwise.
+        {
+            QTemporaryDir dir;
+            LiveOrigin origin;
+            std::string why;
+            QVERIFY2(origin.start(dir.path().toStdString(), 0, {}, &why), why.c_str());
+            QVERIFY(origin.port() > 0 && fromHere(quint16(origin.port())));
+            QVERIFY(!fromNetwork(quint16(origin.port())));
+        }
+        // A WHIP ingest: this computer only unless told otherwise, and off it never without a token.
+        QCOMPARE(QString::fromStdString(whip::Settings{}.host), QStringLiteral("127.0.0.1"));
+        // The render farm server: no key only on an address the user names.
+        {
+            QTemporaryDir dir;
+            FarmServerOptions o;
+            o.database = (dir.path() + "/farm.db").toStdString();
+            o.port = 0;
+            o.open = true;
+            o.watch = false;
+            std::string why;
+            {
+                FarmServer server(o);
+                QVERIFY(!server.start(&why) && QString::fromStdString(why).contains("address"));
+            }
+            o.address = "127.0.0.1";
+            FarmServer server(o);
+            QVERIFY2(server.start(&why), why.c_str());
+            QVERIFY(!fromNetwork(quint16(server.port())));
+        }
+        // Review and grading: never without a passphrase for what reviewers send back.
+        output::StreamSettings review;
+        review.passphrase.clear();
+        QVERIFY(!output::checkStreamSettings(review).empty());
+        review.address = "https://0.0.0.0:8443";
+        QVERIFY(!output::checkStreamSettings(review).empty());
+        QVERIFY(!remote::checkGradeSettings(remote::GradeSettings{}).empty());
+    }
+
+    // Fuzzing (tests/fuzz): the fuzz targets are those tests/fuzz/targets.cmake lists, each once and in its order, and
+    // every input fuzzing found a reader of the core's failing on (tests/data/fuzz/<target>/: a crash, a hang or a
+    // read out of bounds, each fixed) is read again, at once. (test_media reads those of the media readers.)
+    void fuzzTargetsListedOnce() {
+        QFile list(QStringLiteral(MONTAGE_FUZZ_TARGETS_LIST));
+        QVERIFY(list.open(QIODevice::ReadOnly));
+        const QString text = QString::fromUtf8(list.readAll());
+        const qsizetype from = text.indexOf(QLatin1String("set(MONTAGE_FUZZ_TARGETS")), to = text.indexOf(QLatin1Char(')'), from);
+        QVERIFY(from >= 0 && to > from);
+        QStringList listed = text.mid(from, to - from).split(QRegularExpression(QStringLiteral("\\s+")), Qt::SkipEmptyParts);
+        listed.removeFirst();  // ("set(MONTAGE_FUZZ_TARGETS")
+        QStringList targets;
+        for (const fuzz::Target& t : fuzz::targets()) {
+            targets << QString::fromLatin1(t.name);
+            QVERIFY2(QByteArray(t.suite) == "core" || QByteArray(t.suite) == "media", t.name);
+            QVERIFY2(t.read && *t.what, t.name);
+            QCOMPARE(fuzz::target(t.name), &t);
+        }
+        QCOMPARE(listed, targets);
+        QCOMPARE(int(QSet<QString>(targets.begin(), targets.end()).size()), int(targets.size()));
+        QVERIFY(!fuzz::target("nothing"));
+    }
+
+    void fuzzRegressionsReadSafely() {
+        const fuzz::Replayed r = fuzz::replayFound("core", MONTAGE_TEST_DATA_DIR);
+        QVERIFY2(r.error.empty(), r.error.c_str());
+        QVERIFY(r.inputs > 0);
+        QVERIFY2(r.slowestMs < 10000, qPrintable(QStringLiteral("%1 took %2 ms").arg(QString::fromStdString(r.slowest)).arg(r.slowestMs)));
     }
 };
 

@@ -354,3 +354,16 @@ foreach(large test_media test_render test_app)
     endif()
   endif()
 endforeach()
+# The network listeners' audit (test_core's everyListenerBoundAndGuarded) connects to them.
+target_link_libraries(test_core PRIVATE Qt6::Network)
+# The readers the fuzz targets feed (tests/fuzz/FuzzReaders.cpp), read again in test_core and test_media from the inputs
+# fuzzing found them failing on (tests/data/fuzz/<target>/): fuzzRegressionsReadSafely.
+foreach(t test_core test_media)
+  target_sources(${t} PRIVATE fuzz/FuzzReaders.cpp)
+  target_include_directories(${t} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/fuzz)
+endforeach()
+target_compile_definitions(test_core PRIVATE MONTAGE_FUZZ_TARGETS_LIST="${CMAKE_CURRENT_SOURCE_DIR}/fuzz/targets.cmake")
+# The fuzz targets (tests/fuzz, MONTAGE_FUZZ).
+if(MONTAGE_FUZZ)
+  add_subdirectory(fuzz)
+endif()

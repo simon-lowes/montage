@@ -314,14 +314,14 @@ public:
         }
         TUID cid;
         fuid.toTUID(cid);
-        host_ = owned(new HostApplication());
+        host_ = std::make_unique<HostApplication>();
         IComponent* comp = nullptr;
         if (module_->factory->createInstance(cid, IComponent::iid, reinterpret_cast<void**>(&comp)) != kResultOk || !comp) {
             if (error) *error = "the plugin could not be created";
             return false;
         }
         component_ = owned(comp);
-        if (component_->initialize(host_) != kResultOk) {
+        if (component_->initialize(host_.get()) != kResultOk) {
             if (error) *error = "the plugin failed to initialise";
             return false;
         }
@@ -340,7 +340,7 @@ public:
                 module_->factory->createInstance(ccid, IEditController::iid, reinterpret_cast<void**>(&ctrl)) == kResultOk && ctrl) {
                 controller_ = owned(ctrl);
                 separateController_ = true;
-                if (controller_->initialize(host_) != kResultOk) controller_ = nullptr;
+                if (controller_->initialize(host_.get()) != kResultOk) controller_ = nullptr;
             }
         }
         if (controller_ && separateController_) {
@@ -706,7 +706,8 @@ private:
     PlugFrame frame_;
     IPtr<IPlugView> view_;
     std::shared_ptr<Vst3Module> module_;
-    IPtr<HostApplication> host_;
+    // (owned here, not counted: the SDK's HostApplication answers addRef and release with 1 and is never deleted by them)
+    std::unique_ptr<HostApplication> host_;
     IPtr<IComponent> component_;
     IPtr<IAudioProcessor> processor_;
     IPtr<IEditController> controller_;

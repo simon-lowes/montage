@@ -561,3 +561,74 @@ jobs:
           name: wayland-hdr-qt-logs
           path: ${{ runner.temp }}/wayland-hdr-qt
           if-no-files-found: ignore
+
+  # The libraries under AddressSanitizer and UndefinedBehaviorSanitizer (GCC's; MONTAGE_SANITIZE), running the core and
+  # plug-in tests and the fast part of the media tests (MONTAGE_TEST_PART=fast in tests/test_media.cpp): any report
+  # fails the job, but leaks in the third-party libraries tests/sanitizer/lsan.supp names, each with its reason. The
+  # stand-in plug-ins are built without the sanitizers (tests/CMakeLists.txt), and test_plugins runs with ASan's own
+  # SIGSEGV and SIGBUS handlers off, as some of those plug-ins crash on purpose and it is Montage's guard, as with a
+  # real plug-in, that must catch them.
+  sanitizers:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150  # (the build about 60 minutes, the tests about 40)
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        timeout-minutes: 15
+        run: ./scripts/setup-deps.sh
+      - name: Configure
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DMONTAGE_BUILD_APP=OFF \
+            -DMONTAGE_SANITIZE=address,undefined "-DCMAKE_CXX_FLAGS_RELWITHDEBINFO=-O1 -g1 -DNDEBUG" \
+            "-DCMAKE_C_FLAGS_RELWITHDEBINFO=-O1 -g1 -DNDEBUG"
+      - name: Build the core, plug-in and media tests
+        run: cmake --build build --target test_core test_plugins test_media
+      - name: Core, plug-in and the fast part of the media tests
+        env:
+          QT_QPA_PLATFORM: offscreen
+          QTEST_FUNCTION_TIMEOUT: "900000"
+          ASAN_OPTIONS: "detect_leaks=1:abort_on_error=1"
+          LSAN_OPTIONS: "suppressions=tests/sanitizer/lsan.supp:print_suppressions=0"
+          UBSAN_OPTIONS: "print_stacktrace=1"
+        run: |
+          build/tests/test_core || failed=1
+          ASAN_OPTIONS="$ASAN_OPTIONS:handle_segv=0:handle_sigbus=0" build/tests/test_plugins || failed=1
+          MONTAGE_TEST_PART=fast build/tests/test_media || failed=1
+          exit "${failed:-0}"
+
+  # Every reader of outside files fuzzed for a minute each (tests/fuzz, MONTAGE_FUZZ) with libFuzzer, under ASan and
+  # UBSan, from its seeds and the inputs earlier runs found (tests/data/fuzz). Clang 18 and its runtime libraries come
+  # from Ubuntu's packages. A find fails the job and is kept as an artifact: keep it in tests/data/fuzz/<target>/ with
+  # the fix.
+  fuzz:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150  # (the build about 50 minutes, the 57 targets about 60)
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        timeout-minutes: 15
+        run: |
+          ./scripts/setup-deps.sh
+          sudo apt-get install -y -q --no-install-recommends clang-18 libclang-rt-18-dev > /dev/null
+      - name: Configure
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DMONTAGE_BUILD_APP=OFF \
+            -DCMAKE_C_COMPILER=clang-18 -DCMAKE_CXX_COMPILER=clang++-18 -DMONTAGE_FUZZ=ON \
+            -DMONTAGE_SANITIZE=address,undefined "-DCMAKE_CXX_FLAGS_RELWITHDEBINFO=-O1 -g1 -DNDEBUG" \
+            "-DCMAKE_C_FLAGS_RELWITHDEBINFO=-O1 -g1 -DNDEBUG"
+      - name: Build the fuzz targets
+        run: cmake --build build --target montage_fuzz montage_fuzz_seeds
+      - name: Fuzz every reader for a minute
+        env:
+          QT_QPA_PLATFORM: offscreen
+          ASAN_OPTIONS: "detect_leaks=1:abort_on_error=1"
+          LSAN_OPTIONS: "suppressions=tests/sanitizer/lsan.supp:print_suppressions=0"
+          UBSAN_OPTIONS: "print_stacktrace=1"
+        run: tests/fuzz/run-fuzz.sh build 60
+      - name: What fuzzing found
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-finds
+          path: build/fuzz-finds
+          if-no-files-found: ignore

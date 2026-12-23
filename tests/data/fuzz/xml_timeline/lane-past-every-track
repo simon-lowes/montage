@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE fcpxml>
+<fcpxml version="1.15">
+    <resources>
+        <format id="r1" frameDuration="1/25s" width="1920" height="1080"/>
+        <asset id="r2" name="jfk.wav" start="0s" duration="11s" hasVideo="0" hasAudio="1" audioSources="1" audioChannels="1" audioRate="16000">
+            <media-rep kind="original-media" src="file:///tmp/claude-0/-home-user/a9c3eea5-8e62-578c-8fd0-90ebe510438a/scratchpad/p26-A/tree/tests/data/jfk.wav"/>
+        </asset>
+        <effect id="r3" name="Custom" uid=".../Generators.localized/Solids.localized/Custom.localized/Custom.motn"/>
+    </resources>
+    <library>
+        <event name="Montage">
+            <project name="Sequence 1">
+                <sequence format="r1" duration="11s" tcStart="1e308s" tcFormat="NDF" audioLayout="stereo" audioRate="48k">
+                    <spine>
+                        <video ref="r3" offset="0s" name="Color Matte" start="0s" duration="2s">
+                            <audio ref="r2" lane="-2147483647" offset="0s" name="jfk.wav" start="0s" duration="11s">
+                                <marker start="2/5s" duration="1/5s" value="Intro, part 1"/>
+                                <marker start="12/5s" duration="1/25s" value="Chapter two"/>
+                            </audio>
+                            <caption lane="3" offset="65535s" name="Ask not what your country" duration="1s" role="Subtitles?captionFormat=ITT.en">
+                                <text>
+                                    <text-style ref="tsc1">Ask not what your country
+can do for you</text-style>
+                                </text>
+                                <text-style-def id="tsc1">
+                                    <text-style font="Sans Serif"/>
+                                </text-style-def>
+                            </caption>
+                            <caption lane="3" offset="6/5s" name="but what you can do" duration="6/5s" role="Subtitles?captionFormat=ITT.en">
+                                <text>
+                                    <text-style ref="tsc2">but what you can do</text-style>
+                                </text>
+                                <text-style-def id="tsc2">
+                                   3  <text-style font="Sans Serif" italic="1"/>
+                                </text-style-def>
+                            </caption>
+                        </video>
+                        offset="2s" name="Color Matte" start="0s" duration="1s"/>
+                    </spine>
+                </sequence>
+            </project>
+        </event>
+    </library>
+</fcpxml>

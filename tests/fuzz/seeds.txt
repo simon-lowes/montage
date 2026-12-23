@@ -1,0 +1,20 @@
+# Seeds for each fuzz target from tests/data (globs from the repository's root), beside what montage_fuzz_seeds writes
+# with Montage's own writers (SeedWriter.cpp) and the inputs earlier runs found (tests/data/fuzz/<target>/).
+# <target>: <glob> ...
+project: tests/data/projects/*.montage tests/data/ideas/*.json
+xml_timeline: tests/data/interchange/*.fcpxml tests/data/interchange/*.xml
+avid_bin: tests/data/avb/*.avb
+cdl: tests/data/amf/*.ccc
+clf: tests/data/clf/*.clf tests/data/amf/*.clf
+amf: tests/data/amf/*.amf
+fdl: tests/data/fdl/*.fdl
+mlv: tests/data/mlv/*.bin
+bwf: tests/data/jfk.wav
+zip: tests/data/sofa/small.zip
+dcp_security: tests/data/c2pa/*.pem
+gltf: tests/data/models/*.gltf
+usd: tests/data/models/*.usda tests/data/usd-arcs/*.usda
+svg: tests/data/svg/*.svg
+ograf: tests/data/ograf/*/*.ograf.json
+lottie: tests/data/ograf/*/*.ograf.json
+gain_map: tests/data/faces/*.jpg

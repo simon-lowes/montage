@@ -892,6 +892,28 @@ if(MONTAGE_WITH_SPATIAL_VIDEO)
   add_dependencies(montage_x265 montage_x265_build)
 endif()
 
+# Sanitizers on Montage's own code: its libraries, programs, test programs and fuzz targets (everything below), while
+# the third-party libraries above are built as they are. Every report stops the program, so a test or a fuzz run fails
+# on it. CI's sanitizer job builds with "address,undefined" (GCC or Clang).
+set(MONTAGE_SANITIZE "" CACHE STRING "Build Montage's own code with these sanitizers, e.g. address,undefined (GCC or Clang)")
+if(MONTAGE_SANITIZE)
+  if(MSVC)
+    message(FATAL_ERROR "MONTAGE_SANITIZE is for GCC and Clang")
+  endif()
+  add_compile_options(-fsanitize=${MONTAGE_SANITIZE} -fno-sanitize-recover=all -fno-omit-frame-pointer)
+  add_link_options(-fsanitize=${MONTAGE_SANITIZE})
+endif()
+# Fuzz targets for every reader of files from outside (tests/fuzz). With Clang they are libFuzzer's, and Montage's
+# code is built with its coverage counters; with another compiler each gets a standalone driver of the same command
+# line (tests/fuzz/StandaloneDriver.cpp) that replays a corpus and mutates it, led by GCC's coverage of Montage's code.
+option(MONTAGE_FUZZ "Fuzz targets for every reader of outside files (tests/fuzz)" OFF)
+if(MONTAGE_FUZZ AND CMAKE_CXX_COMPILER_ID MATCHES "Clang" AND NOT CMAKE_CXX_COMPILER_ID STREQUAL "AppleClang")
+  set(MONTAGE_FUZZ_LIBFUZZER ON)
+  add_compile_options(-fsanitize=fuzzer-no-link)
+else()
+  set(MONTAGE_FUZZ_LIBFUZZER OFF)
+endif()
+
 add_subdirectory(src)
 
 if(MONTAGE_BUILD_TESTS)

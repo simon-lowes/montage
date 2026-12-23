@@ -1,0 +1,12 @@
+# LeakSanitizer suppressions for the sanitizer job (.github/workflows/ci.yml): third-party code only, each with why.
+#
+# libx265 (Ubuntu 24.04's 3.5, through libavcodec): the 10-bit encoder's SAO buffers that FrameFilter::init makes
+# (SAO::create) are not all freed when the encoder is closed. The codec context and everything Montage makes are freed
+# (none of it is reported); only x265's own allocations are left.
+leak:libx265.so
+
+# libproxy 0.5 (Ubuntu 24.04), through Qt's lookup of the system's proxy (QNetworkProxyFactory::systemProxyForQuery,
+# made by any connection that does not set its own proxy): what libproxy's backend makes in its PxManager (its
+# configuration list and its strings) is still held, unreachable, when the program ends. Nothing of Qt's or Montage's
+# is reported.
+leak:libpxbackend-1.0.so

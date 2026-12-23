@@ -1168,7 +1168,8 @@ bool readBwfInfo(const std::string& path, BwfInfo& info, std::string* error) {
             info.axml = body.toStdString();
         }
     }
-    if (info.channels > 0 && info.bits > 0) info.frames = int64_t(dataBytes / (uint64_t(info.channels) * uint64_t(info.bits / 8)));
+    // (each sample in whole bytes, as WAVE stores one of 1 to 7 bits, or 20, in the next whole number of them)
+    if (info.channels > 0 && info.bits > 0) info.frames = int64_t(dataBytes / (uint64_t(info.channels) * uint64_t((info.bits + 7) / 8)));
     if (info.channels <= 0) return fail("No format chunk");
     return true;
 }
