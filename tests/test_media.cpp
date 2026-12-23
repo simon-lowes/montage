@@ -48694,6 +48694,23 @@ private slots:
 </context></TS>)";
         QVERIFY(repairInterfaceDrafts(arabic, again));
         QVERIFY2(again.find("<translation type=\"unfinished\">&amp;احفظها؟</translation>") != std::string::npos, again.c_str());
+        // A text without words is not the model's to translate: what it made up goes back to the source, and the
+        // language's own way of writing the signs stays. An untranslated one is its own draft, never asked for.
+        auto signs = [](const char* source, const char* draft) {
+            return std::string("<TS version=\"2.1\" language=\"fr\"><context><name>X</name>\n    <message>\n        <source>") + source +
+                   "</source>\n        <translation type=\"unfinished\">" + draft + "</translation>\n    </message>\n</context></TS>";
+        };
+        for (const auto& [source, draft, expected] : std::vector<std::array<const char*, 3>>{
+                 {"°", "° ° ° °", "°"}, {"%1 “%2”", "%1 -%2 -%", "%1 “%2”"}, {"1/16", "16页", "1/16"}, {" (%1)", " %1", " (%1)"},
+                 {"−", "-", "−"}, {"“%1”", "« %1 »", "« %1 »"}, {"%1: %2", "%1 : %2", "%1 : %2"}, {"%1 (%2, %3)", "%1（%2，%3）", "%1（%2，%3）"}}) {
+            QVERIFY(repairInterfaceDrafts(signs(source, draft), again));
+            QCOMPARE(again, signs(source, expected));
+        }
+        QVERIFY(draftInterfaceTranslation(signs("%1 → %2", ""), [](const std::vector<std::string>& in, std::vector<std::string>& o) {
+            o.assign(in.size(), "%1 ≥ %2");
+            return true;
+        }, again));
+        QCOMPARE(again, signs("%1 → %2", "%1 → %2"));
 
         // The review sheet: each unfinished text (a plural a row a form), in a spreadsheet's CSV; a text that starts
         // like a formula behind an apostrophe.

@@ -4,7 +4,7 @@
 // Each text with no translation yet gets one, still marked unfinished so Qt Linguist lists it for review; finished
 // translations are left as they are. A draft is kept only when it keeps every placeholder (%1, %L2, %n), and the
 // keyboard mnemonic (&File) is put back on its first letter. Rich text is translated a run of words at a time, its tags
-// kept as they are; a plural ("%n clip(s)") gets the plural's draft in each of the language's forms, for the translator
+// kept as they are; a text without words ("%1 → %2") is its own draft; a plural ("%n clip(s)") gets the plural's draft in each of the language's forms, for the translator
 // to put right.
 //
 // Then Qt Linguist's own checks of each translated text (accelerators, surrounding whitespace, ending punctuation,
@@ -47,7 +47,7 @@ std::vector<InterfaceIssue> checkInterfaceTranslation(const std::string& ts);
 
 // Puts right what can be put right in the drafts (never a finished translation): the source's whitespace around the
 // text, its ending punctuation in the language's own form, the accelerator on the first letter or a superfluous one
-// taken off. A draft without the source's place markers is taken out, so the text stays in English until translated.
+// taken off; a text without words ("°", "%1 (%2)") is the source's again when its draft changed the signs. A draft without the source's place markers is taken out, so the text stays in English until translated.
 struct InterfaceRepairStats {
     int repaired = 0;  // drafts put right
     int cleared = 0;   // drafts taken out

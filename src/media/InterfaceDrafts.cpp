@@ -270,6 +270,34 @@ QSet<int> placeMarkers(const QString& s) {
     return out;
 }
 
+// Whether a text holds no word, only signs, figures and place markers ("°", "%1 → %2", "1/16"). There is nothing in it
+// to translate, and a model asked to makes something up ("°" as a row of them).
+bool wordless(QString s) {
+    static const QRegularExpression re(QStringLiteral("%(L?\\d+|n)"));
+    s.remove(re);
+    return std::none_of(s.begin(), s.end(), [](QChar c) { return c.isLetter(); });
+}
+
+// Whether two such texts are the same but for the language's own way of writing the signs: its quotes, full-width
+// brackets and commas, the Arabic comma and question mark, spaces before or after them.
+bool sameSigns(const QString& a, const QString& b) {
+    auto plain = [](const QString& s) {
+        QString out;
+        for (const QChar c : s.normalized(QString::NormalizationForm_KC)) {
+            if (c.isSpace()) continue;
+            switch (c.unicode()) {
+            case 0x00AB: case 0x00BB: case 0x201C: case 0x201D: case 0x201E: out += '"'; break;
+            case 0x060C: case 0x3001: out += ','; break;
+            case 0x061B: out += ';'; break;
+            case 0x061F: out += '?'; break;
+            default: out += c;
+            }
+        }
+        return out;
+    };
+    return plain(a) == plain(b);
+}
+
 QStringList problems(const QString& source, const QString& translation) {
     QStringList out;
     const bool s = acceleratorAt(source) >= 0, t = acceleratorAt(translation) >= 0;
@@ -519,6 +547,13 @@ bool draftInterfaceTranslation(const std::string& ts, const std::function<bool(c
     };
     std::vector<Job> jobs;
     std::vector<std::string> texts;
+    std::vector<std::pair<size_t, std::string>> edits;
+    auto keep = [&](size_t message, const QString& d) {
+        const Message& m = msgs[message];
+        std::vector<QString> forms(m.numerus ? std::max<size_t>(1, m.forms.size()) : 1, d);
+        edits.push_back({message, translationElement(m, forms, false, indentAt(ts, m.elementStart))});
+        ++st.drafted;
+    };
     for (size_t i = 0; i < msgs.size(); ++i) {
         const Message& m = msgs[i];
         if (m.vanished || hasText(m)) continue;
@@ -527,7 +562,11 @@ bool draftInterfaceTranslation(const std::string& ts, const std::function<bool(c
             ++st.skipped;
             continue;
         }
-        if (limit > 0 && int(jobs.size()) >= limit) continue;
+        if (limit > 0 && int(jobs.size() + edits.size()) >= limit) continue;
+        if (wordless(src)) {
+            keep(i, src);
+            continue;
+        }
         Job job;
         job.message = i;
         if (src.contains('<')) {
@@ -614,17 +653,10 @@ bool draftInterfaceTranslation(const std::string& ts, const std::function<bool(c
         // And what Qt Linguist checks: the source's ending punctuation and whitespace, its accelerator, its markers.
         return ok && repaired(source, d, language);
     };
-    std::vector<std::pair<size_t, std::string>> edits;
-    auto keep = [&](const Job& job, const QString& d) {
-        const Message& m = msgs[job.message];
-        std::vector<QString> forms(m.numerus ? std::max<size_t>(1, m.forms.size()) : 1, d);
-        edits.push_back({job.message, translationElement(m, forms, false, indentAt(ts, m.elementStart))});
-        ++st.drafted;
-    };
     std::vector<Job> again;
     for (const Job& job : jobs) {
         QString d;
-        if (draftOf(job, d)) keep(job, d);
+        if (draftOf(job, d)) keep(job.message, d);
         else if (!job.rich && placeholders(job.plain).size() > 0) again.push_back(job);
         else ++st.skipped;
     }
@@ -661,12 +693,12 @@ bool draftInterfaceTranslation(const std::string& ts, const std::function<bool(c
         }
         for (const Job& job : again) {
             QString d;
-            if (draftOf(job, d)) keep(job, d);
+            if (draftOf(job, d)) keep(job.message, d);
             else ++st.skipped;
         }
-        // (written back from the end, so the earlier positions stay where they were)
-        std::sort(edits.begin(), edits.end(), [](const auto& x, const auto& y) { return x.first < y.first; });
     }
+    // (written back from the end, so the earlier positions stay where they were)
+    std::sort(edits.begin(), edits.end(), [](const auto& x, const auto& y) { return x.first < y.first; });
     out = ts;
     for (auto it = edits.rbegin(); it != edits.rend(); ++it) {
         const Message& m = msgs[it->first];
@@ -709,6 +741,10 @@ bool repairInterfaceDrafts(const std::string& ts, std::string& out, InterfaceRep
         for (const std::string& t : texts) {
             QString f = QString::fromStdString(t);
             changed = writeEntities(f) || changed;
+            if (!t.empty() && wordless(source) && !sameSigns(source, f)) {
+                f = source;
+                changed = true;
+            }
             if (!t.empty() && garbledDraft(m.source, f.toStdString())) {
                 failed = changed = true;
             } else if (!t.empty() && !problems(source, f).isEmpty()) {
