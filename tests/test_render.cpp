@@ -40245,7 +40245,10 @@ colorspaces:
         clock.start();
         QVERIFY2(analyse(viaGpu, lo1, hi1), why.c_str());
         const qint64 gpuMs = clock.elapsed();
-        QVERIFY(gpu::stats().netRuns >= 40 + 2 + 64);  // (each frame encoded, each window's temporal pass, each frame decoded)
+        // (all of it on the GPU, in batches of 8: the first window's frames encoded, the first on its own, in 5 runs and the
+        // second's 22 new ones in 3; each window's temporal pass; each window's 32 frames decoded in 4)
+        QCOMPARE(videoDepthBatch(), 8);
+        QCOMPARE(gpu::stats().netRuns, 5L + 3 + 2 + 2 * 4);
         gpu::setSplatsForTesting(false);  // (compute refused: the analysis on ONNX Runtime)
         const auto computeBack = qScopeGuard([] { gpu::setSplatsForTesting(true); });
         gpu::resetStats();

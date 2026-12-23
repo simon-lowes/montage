@@ -419,7 +419,18 @@ private slots:
         // up fitting both narrow models; at least one such frame (a machine that holds up every frame cannot show it).
         auto keepsNarrow = [](int all, int steady, int fit, int within) { return all > 0 && within == all && steady > 0 && fit == steady; };
 
-        const Run narrow = run(true, "127.0.0.1", false, {});
+        // (Sent again, up to eight times, while the machine held up every frame: there was nothing to see the timing on. A
+        // frame out of its bounds is never sent again.)
+        auto runNarrow = [&](const std::string& dest, bool bypass, const std::string& source) {
+            Run r = run(true, dest, bypass, source);
+            for (int again = 0; again < 7 && r.sentFrames > 0 && r.sentSteady == 0 && r.sentWithin == r.sentFrames; ++again) {
+                qInfo("every frame held up by the machine: sent again");
+                r = run(true, dest, bypass, source);
+            }
+            return r;
+        };
+
+        const Run narrow = runNarrow("127.0.0.1", false, {});
         QVERIFY2(narrow.sdp.find("TP=2110TPN") != std::string::npos, narrow.sdp.c_str());
         QVERIFY2(narrow.sentFrames == frames && keepsNarrow(narrow.sentFrames, narrow.sentSteady, narrow.sentFit, narrow.sentWithin), qPrintable(summary(narrow)));
         if (TimedSocket::kernelTimes)
@@ -447,7 +458,7 @@ private slots:
             // Where kernel bypass is not to be had, or there is no address but the loopback's (asked for on an
             // interface there is none of): the sender says why and sends through its sockets, here to the loopback
             // address (Windows sends nothing from a socket on the loopback interface to another of its addresses).
-            const Run fallback = run(true, "127.0.0.1", true, dest.empty() ? "192.0.2.254" : "203.0.113.7");
+            const Run fallback = runNarrow("127.0.0.1", true, dest.empty() ? "192.0.2.254" : "203.0.113.7");
             QVERIFY2(!fallback.bypassing && !fallback.note.empty(), qPrintable(summary(fallback)));
             QVERIFY2(fallback.received >= frames - 2 && fallback.exact == fallback.received, qPrintable(summary(fallback)));
             if (!allowed) {

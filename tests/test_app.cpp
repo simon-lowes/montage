@@ -23098,16 +23098,23 @@ const auto seq = [this] { return state()->sequence(); };
 
         // About Montage: the version and the build.
         QString about;
-        whenModal<QMessageBox>(this, [&](QMessageBox* box) {
-            about = box->text();
-            box->accept();
+        QTimer closeAbout;  // (macOS shows it without holding the application, as every application's there)
+        connect(&closeAbout, &QTimer::timeout, this, [&about] {
+            for (QWidget* w : QApplication::topLevelWidgets())
+                if (auto* box = qobject_cast<QMessageBox*>(w); box && box->isVisible()) {
+                    about = box->text();
+                    box->accept();
+                }
         });
         win_->findChild<QAction*>("showManual")->trigger();
         QVERIFY(manual->isVisible());
         manual->hide();
+        closeAbout.start(50);
         for (QAction* a : win_->findChildren<QAction*>())
             if (a->text() == QStringLiteral("&About Montage")) a->trigger();
-        QVERIFY(about.contains(QStringLiteral(MONTAGE_VERSION)));
+        QTRY_VERIFY(!about.isEmpty());
+        closeAbout.stop();
+        QVERIFY2(about.contains(QStringLiteral(MONTAGE_VERSION)), qPrintable(about));
         QVERIFY2(about.contains(QString::fromLatin1(build::commit())) && about.contains(QString::fromLatin1(build::type())), qPrintable(about));
         QVERIFY(QString::fromLatin1(build::compiler()) != QLatin1String("unknown"));
         QVERIFY(QString::fromLatin1(build::arch()) != QLatin1String("unknown"));
@@ -34006,10 +34013,14 @@ print("added " + ui["name"])
                 for (QMessageBox* box : panel->findChildren<QMessageBox*>("farmWarning")) box->close();
             }
         } restore{panel, panel->farmFolder()};
-        // (a box that would hold the test, closed as it opens)
+        // (a box that would hold the test, closed as it opens, and what it said kept)
+        QStringList boxes;
         QTimer closer;
-        QObject::connect(&closer, &QTimer::timeout, [] {
-            if (QWidget* w = QApplication::activeModalWidget()) w->close();
+        QObject::connect(&closer, &QTimer::timeout, [&boxes] {
+            if (QWidget* w = QApplication::activeModalWidget()) {
+                if (auto* box = qobject_cast<QMessageBox*>(w)) boxes << box->text();
+                w->close();
+            }
         });
         closer.start(100);
         panel->setFarmFolder(farm);
@@ -34065,12 +34076,7 @@ print("added " + ui["name"])
         QVERIFY(panel->sendToFarm(after));
         QVERIFY2(t.elapsed() < 1500, qPrintable(QString::number(t.elapsed())));
         QVERIFY(!panel->sendToFarm(after));  // (on its way already)
-        auto said = [&] {
-            QStringList all;
-            for (QMessageBox* box : panel->findChildren<QMessageBox*>("farmWarning")) all << box->text();
-            return all.join('\n');
-        };
-        QTRY_VERIFY_WITH_TIMEOUT(said().contains("Not sent to the render farm"), 30000);
+        QTRY_VERIFY_WITH_TIMEOUT(boxes.join('\n').contains("Not sent to the render farm"), 30000);
         QVERIFY(queue->job(after));  // (still on the queue: the server never had it)
         queue->remove(after);
     }
@@ -34091,7 +34097,8 @@ print("added " + ui["name"])
 #if defined(Q_OS_WIN)
         QVERIFY2(unit.contains("--service"), qPrintable(unit));
 #elif defined(Q_OS_MACOS)
-        QVERIFY2(unit.contains("<key>KeepAlive</key><true/>") && unit.contains("<string>node</string>") && unit.contains("MONTAGE_FARM_KEY"),
+        QVERIFY2(unit.contains("<key>KeepAlive</key><true/>") && unit.contains("<string>node</string>") &&
+                     unit.contains("<string>montage-farm://farm.example:7451</string>") && unit.contains("<string>--key-file</string>") && !unit.contains("sEcReTkEy"),
                  qPrintable(unit));
 #else
         QVERIFY2(unit.contains("Restart=always") && unit.contains("KillSignal=SIGINT") && unit.contains("ExecStart=\"") &&
@@ -40280,8 +40287,12 @@ print("added " + ui["name"])
                     Project back;
                     std::string why;
                     QVERIFY2(loadProject(copy.toStdString(), back, &why), why.c_str());
-                    QVERIFY2(savedForm(back, copy) == savedForm(state()->project(), copy),
-                             qPrintable(QStringLiteral("seed %1 step %2: saving and reading again changed the project").arg(seed).arg(step)));
+                    const std::string saved = savedForm(state()->project(), copy), again = savedForm(back, copy);
+                    // (what changed: the first line that differs)
+                    const size_t off = size_t(std::mismatch(saved.begin(), saved.end(), again.begin(), again.end()).first - saved.begin());
+                    const size_t line = off ? saved.rfind('\n', off - 1) + 1 : 0;
+                    QVERIFY2(again == saved, qPrintable(QStringLiteral("seed %1 step %2: saving and reading again changed the project: %3 became %4")
+                                                            .arg(seed).arg(step).arg(QString::fromStdString(saved.substr(line, 200)), QString::fromStdString(again.substr(line, 200)))));
                     ++roundTrips;
                 }
                 const Sequence& s = *state()->sequence();
@@ -40314,16 +40325,19 @@ print("added " + ui["name"])
                     const FrameTime at = pick(int(length)), d = FrameTime(pick(41)) - 20;
                     const int op = pick(18);
                     what = QStringLiteral("operation %1").arg(op);
+                    // (one at a time: a call's arguments are worked out in an order of the compiler's choosing, and each
+                    // seed is the same edits everywhere)
+                    const int first = pick(12), second = pick(12), third = pick(12);
                     state()->apply(what, [&](Project& p, Sequence& q) -> edit::Result {
                         switch (op) {
                         case 0: return edit::razor(p, q, t, at);
                         case 1: return edit::removeClips(p, q, {c}, pick(2));
-                        case 2: return edit::moveClips(p, q, chosen.empty() ? std::vector<Id>{c} : chosen, d, pick(3) - 1, pick(3) - 1, pick(2));
-                        case 3: return edit::trim(p, q, c, pick(2) ? edit::Edge::In : edit::Edge::Out, d, pick(2) ? edit::TrimMode::Ripple : edit::TrimMode::Normal);
+                        case 2: return edit::moveClips(p, q, chosen.empty() ? std::vector<Id>{c} : chosen, d, first % 3 - 1, second % 3 - 1, third % 2);
+                        case 3: return edit::trim(p, q, c, first % 2 ? edit::Edge::In : edit::Edge::Out, d, second % 2 ? edit::TrimMode::Ripple : edit::TrimMode::Normal);
                         case 4: return edit::slip(p, q, c, d);
                         case 5: return edit::slide(p, q, c, d);
-                        case 6: return edit::setSpeed(p, q, c, 0.5 + pick(7) * 0.25, pick(2), pick(4) == 0);
-                        case 7: return edit::addTransition(p, q, c, pick(2) ? edit::Edge::In : edit::Edge::Out, transitions[pick(5)], 4 + pick(12));
+                        case 6: return edit::setSpeed(p, q, c, 0.5 + first % 7 * 0.25, second % 2, third % 4 == 0);
+                        case 7: return edit::addTransition(p, q, c, first % 2 ? edit::Edge::In : edit::Edge::Out, transitions[second % 5], 4 + third);
                         case 8: return edit::insertGap(p, q, t, at, 1 + pick(10));
                         case 9: return edit::closeGap(p, q, t, at);
                         case 10: return edit::liftRange(p, q, at, at + 1 + pick(15), {t});
