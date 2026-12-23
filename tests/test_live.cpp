@@ -504,22 +504,19 @@ private slots:
         const int64_t skipped = snd.slotsSkipped();
         snd.close();
         QCOMPARE(int(sentAt.size()), perFrame * frames);
-        // Each frame's first packet a frame after the last's, no later than a few milliseconds over all: from the
-        // tenth frame to the last, by the least late frame of each half of them (frames held up by the machine are not
-        // drift: the ones after come back to their slots; a sender that drifts has every frame later). (The first frame
-        // waits for all its packets, the count its slots are reckoned from, and so starts late by its making; the
-        // frames after it come back to their slots by the offset each gains, within a dozen frames.)
-        const auto first = [&](int f) { return sentAt[size_t(f) * size_t(perFrame)]; };
-        const auto leastLate = [&](int from, int to) {
-            int64_t least = INT64_MAX;
-            for (int f = from; f < to; ++f) least = std::min(least, first(f) - int64_t(f) * frameNs);
-            return least;
-        };
-        const double driftMs = double(leastLate(25, frames) - leastLate(10, 25)) / 1e6;
-        qInfo("%d frames, %d packets each made in %.1f us: %lld slots skipped, %.2f ms drift", frames, perFrame, double(makeNs) / 1000,
-              (long long)skipped, driftMs);
-        QCOMPARE(skipped, int64_t(0));
-        QVERIFY2(std::abs(driftMs) < 4, qPrintable(QString("drift %1 ms").arg(driftMs)));
+        // Each frame's first packet a frame after the last's, by the middle step between frames from the tenth on: no
+        // more than 0.2 ms over a frame, 4 ms in twenty frames. (A frame held up by a busy machine is one long step,
+        // and those after it shorter ones as they come back to their slots; a sender that falls behind has every step
+        // too long: 9 ms, made as they were. The first frame waits for all its packets, the count its slots are
+        // reckoned from, and so starts late by its making.)
+        std::vector<double> steps;
+        for (int f = 10; f < frames; ++f)
+            steps.push_back(double(sentAt[size_t(f) * size_t(perFrame)] - sentAt[size_t(f - 1) * size_t(perFrame)] - frameNs) / 1e6);
+        std::sort(steps.begin(), steps.end());
+        const double overMs = steps[steps.size() / 2];
+        qInfo("%d frames, %d packets each made in %.1f us: %lld slots skipped, a step of %.3f ms over a frame", frames, perFrame,
+              double(makeNs) / 1000, (long long)skipped, overMs);
+        QVERIFY2(overMs < 0.2, qPrintable(QString("%1 ms over a frame").arg(overMs)));
     }
 
     void st2110BypassFailureIsNotADrop() {

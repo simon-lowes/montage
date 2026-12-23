@@ -5478,7 +5478,8 @@ private slots:
 #endif
         std::mutex m;
         auto misbehave = [&] {
-            std::vector<float>* v = new std::vector<float>(4096);
+            // (volatile: the compiler may leave out a new and its delete that it can see both of)
+            std::vector<float>* volatile v = new std::vector<float>(4096);
             {
                 std::lock_guard<std::mutex> lock(m);
                 v->at(0) = 1;
