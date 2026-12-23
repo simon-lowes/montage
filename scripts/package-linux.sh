@@ -38,9 +38,18 @@ APPIMAGE="dist/Montage-$VERSION-linux-$ARCH.AppImage"
 PATCHELF=${PATCHELF:-patchelf}
 
 command -v "$PATCHELF" > /dev/null || { echo "patchelf not found" >&2; exit 1; }
+command -v readelf > /dev/null || { echo "readelf not found (binutils)" >&2; exit 1; }
 [ -f "$BUILD/CMakeCache.txt" ] || { echo "No CMake build at $BUILD" >&2; exit 1; }
 cache_value() { sed -n "s/^$1:[A-Z]*=//p" "$BUILD/CMakeCache.txt" | head -1; }
 is_elf() { [ "$(head -c 4 "$1" 2> /dev/null | od -An -c | tr -d ' ')" = '177ELF' ]; }
+
+# The libraries a file asks for itself (not those they ask for in turn), each with where the loader finds it: "<name>
+# <path>", the path "not" when it finds none.
+asks_for() {
+  local own
+  own=" $(readelf -d "$1" 2> /dev/null | sed -n 's/.*(NEEDED).*\[\(.*\)\].*/\1/p' | tr '\n' ' ' || true)"
+  { ldd "$1" 2> /dev/null || true; } | awk -v own="$own" '$2 == "=>" && index(own, " " $1 " ") { print $1, $3 }'
+}
 
 # What comes from the system: the C library, the C++ and GCC runtime, GL, EGL, Vulkan, GBM and DRM (the drivers' own),
 # X11's and Wayland's client libraries, fontconfig, FreeType and HarfBuzz (with the system's font settings), ALSA and
@@ -138,26 +147,28 @@ if [ -n "$ORT_LIB" ] && [ -e "$ORT_LIB" ]; then
   fi
 fi
 
-# Every library the programs, the plug-ins and the libraries themselves load, but the system's: ldd lists each file's
-# dependencies; repeat until nothing new appears. Qt's, FFmpeg's and ONNX Runtime's folders are searched first, so a
-# plug-in's Qt libraries are those of the Qt it came with, not a Qt the system also has.
+# Every library the programs, the plug-ins and the bundled libraries themselves ask for, but the system's: those of
+# each file, then of each library copied for it, until none is new. What the system's own libraries ask for in turn is
+# the system's too (X11's libbsd, say): they find theirs, never ours. Qt's, FFmpeg's and ONNX Runtime's folders are
+# searched first, so a plug-in's Qt libraries are those of the Qt it came with, not a Qt the system also has.
 avcodec=$(cache_value pkgcfg_lib_FFMPEG_avcodec)
 FFPREFIX=$(dirname "$(dirname "$avcodec")")
 # (FFmpeg's first: the FFmpeg Montage was built against, whatever FFmpeg Qt's own folder carries)
 export LD_LIBRARY_PATH="$FFPREFIX/lib:$QT_LIBS${ORT_DIR:+:$ORT_DIR}"
-for _ in 1 2 3 4 5 6 7 8; do
-  new=0
+todo=$(find "$USR/bin" "$USR/lib" "$USR/plugins" -type f)
+while [ -n "$todo" ]; do
+  copied=""
   while read -r name path; do
     is_system "$name" && continue
     [ -e "$USR/lib/$name" ] && continue
     cp -L "$path" "$USR/lib/$name"
     chmod u+w "$USR/lib/$name"
     echo "$name $path" >> "$origins"
-    new=1
-  done < <(find "$USR/bin" "$USR/lib" "$USR/plugins" -type f | while read -r f; do
-             if is_elf "$f"; then ldd "$f" 2> /dev/null || true; fi
-           done | awk '$2 == "=>" && $3 ~ /^\// { print $1, $3 }' | sort -u)
-  [ "$new" = 0 ] && break
+    copied+="$USR/lib/$name"$'\n'
+  done < <(while read -r f; do
+             if [ -n "$f" ] && is_elf "$f"; then asks_for "$f"; fi
+           done <<< "$todo" | awk '$2 ~ /^\//' | sort -u)
+  todo=$copied
 done
 unset LD_LIBRARY_PATH
 
@@ -166,12 +177,11 @@ find "$USR/bin" -type f | while read -r f; do if is_elf "$f"; then "$PATCHELF" -
 find "$USR/lib" -maxdepth 1 -type f | while read -r f; do if is_elf "$f"; then "$PATCHELF" --set-rpath '$ORIGIN' "$f"; fi; done
 find "$USR/plugins" -type f -name '*.so' | while read -r f; do "$PATCHELF" --set-rpath '$ORIGIN/../../lib' "$f"; done
 
-# Every library a file loads must now be in the folder or be one of the system's own (or the folder only works on
-# this machine), and nothing may be missing.
+# Every library a file here asks for must now be in the folder or be one of the system's own (or the folder only works
+# on this machine), and nothing may be missing.
 problems=$(find "$USR" -type f | while read -r f; do
   is_elf "$f" || continue
-  ldd "$f" 2> /dev/null | while read -r name arrow path _; do
-    [ "$arrow" = "=>" ] || continue
+  asks_for "$f" | while read -r name path; do
     case "$path" in
       not) echo "$f -> $name (not found)" ;;
       "$(pwd)/$USR"/* | "$USR"/*) ;;
