@@ -96,23 +96,6 @@ bool validServiceName(const std::string& name) {
     return out;
 }
 
-bool validServiceConfig(const FarmService& s, std::string* error) {
-    auto fail = [&](const std::string& why) {
-        if (error) *error = why;
-        return false;
-    };
-    if (!validServiceName(s.name))
-        return fail("Invalid service name \"" + s.name + "\": use letters, digits, '.', '_' or '-' (no paths or '..')");
-    if (hasLineBreakOrNul(s.description)) return fail("Service description cannot contain line breaks or NUL");
-    if (hasLineBreakOrNul(s.program)) return fail("Service program path cannot contain line breaks or NUL");
-    for (const std::string& a : s.arguments)
-        if (hasLineBreakOrNul(a)) return fail("Service arguments cannot contain line breaks or NUL");
-    std::string key;
-    withoutKey(s.arguments, &key);
-    if (hasLineBreakOrNul(key)) return fail("Farm key cannot contain line breaks or NUL");
-    return true;
-}
-
 // systemd's quoting of one word of ExecStart: in double quotes, with \, " escaped, and its specifiers (%) and
 // variables ($) doubled. Rejects CR, LF, and NUL to prevent systemd unit directive injection.
 [[maybe_unused]] bool systemdWord(const std::string& w, std::string* out) {
@@ -234,6 +217,23 @@ void WINAPI serviceMain(DWORD, LPWSTR*) {
 #endif
 
 }  // namespace
+
+bool validServiceConfig(const FarmService& s, std::string* error) {
+    auto fail = [&](const std::string& why) {
+        if (error) *error = why;
+        return false;
+    };
+    if (!validServiceName(s.name))
+        return fail("Invalid service name \"" + s.name + "\": use letters, digits, '.', '_' or '-' (no paths or '..')");
+    if (hasLineBreakOrNul(s.description)) return fail("Service description cannot contain line breaks or NUL");
+    if (hasLineBreakOrNul(s.program)) return fail("Service program path cannot contain line breaks or NUL");
+    for (const std::string& a : s.arguments)
+        if (hasLineBreakOrNul(a)) return fail("Service arguments cannot contain line breaks or NUL");
+    std::string key;
+    withoutKey(s.arguments, &key);
+    if (hasLineBreakOrNul(key)) return fail("Farm key cannot contain line breaks or NUL");
+    return true;
+}
 
 bool writePrivateFile(const std::string& path, const QByteArray& data, bool ownerOnly, bool replace, std::string* error, const std::string& reader) {
     auto fail = [&](const std::string& e) {
