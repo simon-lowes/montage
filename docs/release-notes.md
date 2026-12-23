@@ -35,7 +35,7 @@ needs: keep copies of projects that matter, and report what goes wrong.
 
 - **macOS**: a disk image; open it and drag Montage to Applications.
 - **Windows**: an installer.
-- **Linux**: an AppImage for x86_64 (make it executable and run it; it needs FUSE 2, or run it with
+- **Linux**: an AppImage for x86_64 (make it executable and run it; it needs the `fuse3` package, or run it with
   `--appimage-extract-and-run`), and the same files as a `.tar.xz` to unpack anywhere.
 
 Each package carries the licences of everything in it, and the source of what it was built from is published beside it.

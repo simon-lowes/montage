@@ -110,6 +110,13 @@ one with its exact version, licence and source.
   (BSD-2-Clause), [libjxl](https://github.com/libjxl/libjxl) (BSD-3-Clause, with the royalty-free patent grant in its
   `PATENTS` file; JPEG XL in and out) with Highway (Apache-2.0 or BSD-3-Clause), Brotli (MIT) and Little CMS (MIT; also used directly, to convert
   JPEG XL colour profiles), and [OpenSSL](https://www.openssl.org) 3 (Apache-2.0; encrypted DCPs, signatures and KDMs).
+- The Linux AppImage starts with the AppImage project's [type2-runtime](https://github.com/AppImage/type2-runtime)
+  20251108 (MIT, Copyright (c) 2004-23 probonopd), linked with [libfuse](https://github.com/libfuse/libfuse) 3.15.0
+  (LGPL-2.1, with the runtime's change to it), [squashfuse](https://github.com/vasi/squashfuse) 0.5.2 (BSD-2-Clause,
+  Copyright (c) 2012 Dave Vasilevsky and Phillip Lougher), [Zstandard](https://github.com/facebook/zstd) (BSD-3-Clause),
+  [zlib](https://zlib.net) (Zlib), [mimalloc](https://github.com/microsoft/mimalloc) (MIT) and
+  [musl](https://musl.libc.org) (MIT). Their licences are in `packaging/linux/appimage-runtime`. The runtime's source has
+  its change to libfuse and the scripts that build it, so you may link it with your own libfuse.
 
 ## Not included
 

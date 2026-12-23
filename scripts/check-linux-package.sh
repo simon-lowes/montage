@@ -32,11 +32,11 @@ run() {
   case "$KIND" in
     folder | appimage)
       local fuse=()
-      # (an AppImage mounts itself with FUSE 2: its libfuse.so.2 and fusermount; where the machine has not got them
-      # it unpacks itself instead, as MONTAGE_CHECK_EXTRACT=1 asks)
+      # (an AppImage mounts itself with the system's fusermount3, or fusermount; where the machine has not
+      # got one it unpacks itself instead, as MONTAGE_CHECK_EXTRACT=1 asks)
       if [ "$KIND" = appimage ]; then
-        if [ -n "${MONTAGE_CHECK_EXTRACT:-}" ] || [ ! -e /dev/fuse ] || ! command -v fusermount > /dev/null ||
-          ! /sbin/ldconfig -p 2> /dev/null | grep -q 'libfuse\.so\.2 '; then
+        if [ -n "${MONTAGE_CHECK_EXTRACT:-}" ] || [ ! -e /dev/fuse ] ||
+          { ! command -v fusermount3 > /dev/null && ! command -v fusermount > /dev/null; }; then
           fuse=(APPIMAGE_EXTRACT_AND_RUN=1)
         fi
       fi

@@ -4,11 +4,12 @@
 # the Flatpak bundle from the same folder.
 #
 #   scripts/package-linux.sh [build-dir]   -> dist/Montage/ and dist/Montage-<version>-linux-<arch>.tar.xz
-#   MONTAGE_APPIMAGE_RUNTIME=<file> scripts/package-linux.sh [build-dir]
+#   MONTAGE_APPIMAGE_RUNTIME=<file> MONTAGE_APPIMAGE_RUNTIME_VERSION=<release> scripts/package-linux.sh [build-dir]
 #                                          -> also dist/Montage-<version>-linux-<arch>.AppImage
 #
-# The AppImage runtime is the ELF program an AppImage starts with (CI fetches AppImageKit's, at a pinned release, and
-# checks its SHA-256: .github/workflows/package.yml); the folder follows it as a SquashFS image, compressed with
+# The AppImage runtime is the ELF program an AppImage starts with (CI fetches the AppImage project's type2-runtime,
+# at a pinned release, and checks its SHA-256: .github/workflows/package.yml); its parts' licences and sources go into
+# the licences folder like a bundled library's (packaging/linux/appimage-runtime). The folder follows it as a SquashFS image, compressed with
 # MONTAGE_APPIMAGE_COMPRESSION (gzip unless set: the one every runtime reads). Before packing, the folder's desktop
 # entry, the .montage file type and the icons are checked.
 #
@@ -362,6 +363,29 @@ getattr(lib, "u_getVersion_" + sys.argv[2])(v); print("%d.%d" % (v[0], v[1]))' "
   esac
 done
 [ -z "$SOURCES" ] || rm -f "$SOURCES"/*.done
+
+# The AppImage's runtime, with what is linked into it. libfuse's licence, the LGPL, asks for its source and a way to
+# link the runtime with a changed one: the runtime's own source has its change to libfuse and its build scripts.
+if [ -n "${MONTAGE_APPIMAGE_RUNTIME:-}" ]; then
+  rtversion=${MONTAGE_APPIMAGE_RUNTIME_VERSION:?the release MONTAGE_APPIMAGE_RUNTIME is of}
+  mkdir -p "$LIC/appimage-runtime"
+  cp packaging/linux/appimage-runtime/* "$LIC/appimage-runtime/"
+  rtsource="https://github.com/AppImage/type2-runtime/archive/refs/tags/$rtversion.tar.gz"
+  fusesource=https://github.com/libfuse/libfuse/releases/download/fuse-3.15.0/fuse-3.15.0.tar.xz
+  squashfusesource=https://github.com/vasi/squashfuse/archive/refs/tags/0.5.2.tar.gz
+  {
+    echo "appimage-runtime $rtversion (the program the AppImage starts with; not in the .tar.xz): MIT (appimage-runtime/LICENSE)"
+    echo "  linked into it: libfuse 3.15.0 with the runtime's change to it (LGPL-2.1), squashfuse 0.5.2 (BSD-2-Clause),"
+    echo "  Zstandard (BSD-3-Clause), zlib (Zlib), mimalloc (MIT) and musl (MIT)"
+    echo "  source: $rtsource (its scripts build it, with your own libfuse if you like),"
+    echo "  $fusesource, $squashfusesource"
+  } >> "$index"
+  if [ -n "$SOURCES" ]; then
+    curl -fsSL --retry 3 --max-time 900 -o "$SOURCES/type2-runtime-$rtversion.tar.gz" "$rtsource"
+    curl -fsSL --retry 3 --max-time 900 -o "$SOURCES/fuse-3.15.0.tar.xz" "$fusesource"
+    curl -fsSL --retry 3 --max-time 900 -o "$SOURCES/squashfuse-0.5.2.tar.gz" "$squashfusesource"
+  fi
+fi
 
 # Every bundled library is named in the index.
 for f in "$USR/lib"/*; do

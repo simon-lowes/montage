@@ -5134,13 +5134,12 @@ Beta hardening, after the seven phases of `docs/research/phase19-25-roadmap.md` 
       one it refuses is not leaked.
   - Each input that failed is kept in `tests/data/fuzz/<target>/` (19 inputs in 14 targets, each named for what it
     did) and is read again by the ordinary tests.
-  - CI: the `fuzz` job builds the targets with Clang 18 (Ubuntu's `clang-18` and `libclang-rt-18-dev`), ASan and
+  - CI: the `fuzz` job builds the targets with Clang 18 (Ubuntu's `clang-18`, `libclang-rt-18-dev` and `libomp-18-dev`), ASan and
     UBSan, and runs each for 60 seconds. A find fails the job and is uploaded as the `fuzz-finds` artifact.
   - Tests: test_core `fuzzTargetsListedOnce` (the targets are the ones targets.cmake lists, each once and in its order)
     and `fuzzRegressionsReadSafely` (the core readers' found inputs are read again, none slower than 10 s); test_media
     `fuzzRegressionsReadSafely` (the media readers' inputs). Run under ASan and UBSan and plain.
-  - Not done: the libFuzzer build and the CI `fuzz` job have not been run here (no Clang with libFuzzer's runtime on
-    this machine; every local run used the GCC driver). Runs here were 30 to 60 seconds a target. Not all readers were
+  - Not done: a run is 30 to 60 seconds a target, here with the GCC driver and in CI with libFuzzer. Not all readers were
     fuzzed this way: those inside FFmpeg (its demuxers and decoders) and the other libraries' readers are fuzzed by
     their own projects; Montage's fuzz targets reach them only through Montage's own readers.
 - [x] 2. Memory and undefined-behaviour checks in CI, and every listener checked **Done.**
@@ -5185,7 +5184,6 @@ Beta hardening, after the seven phases of `docs/research/phase19-25-roadmap.md` 
     - The sanitizer job's three test programs.
   - Not done:
     - NMOS IS-10 authorization: the node's IS-04/IS-05 APIs route the output but take no key.
-    - The sanitizer job has not been run in CI yet; the same three programs ran here under GCC's ASan and UBSan.
 - [x] 3. Undo and redo proven by random edits **Done.**
   - `tests/EveryKindProject.h` `testing::everyKindProject(data)`: one 192×108, 25 fps sequence with every kind of track
     and clip (colour, gradient, bars, a title, a still, a nested sequence, an adjustment layer, a switched-off clip, a
@@ -5263,8 +5261,10 @@ Beta hardening, after the seven phases of `docs/research/phase19-25-roadmap.md` 
     the self-contained folder, `Montage-<version>-linux-x86_64.tar.xz` and `Montage-<version>-linux-x86_64.AppImage`
     (licences folder with BUNDLED.txt as before; on a release, deb-src is turned on so every bundled Debian package's
     source, Qt's and the FFmpeg tarball go into `montage-linux-sources`). The release job now needs all three.
-  - The AppImage runtime is AppImageKit's release 13 `runtime-x86_64`, fetched by the job (not kept in the tree) and
-    checked against `APPIMAGE_RUNTIME_SHA256` in package.yml; package-linux.sh also checks it is an ELF type 2 AppImage
+  - The AppImage runtime is the AppImage project's type2-runtime, release 20251108, fetched by the job (not kept in the
+    tree) and checked against `APPIMAGE_RUNTIME_SHA256` in package.yml. FUSE is linked into it, so the system needs only
+    `fusermount3` (the `fuse3` package). Its parts' licences are in `packaging/linux/appimage-runtime` and go into the
+    package's licences folder, their sources beside a release's (libfuse is under the LGPL); package-linux.sh also checks it is an ELF type 2 AppImage
     runtime (magic `AI\x02` at byte 8). The image is SquashFS, gzip unless `MONTAGE_APPIMAGE_COMPRESSION` says.
   - Before packing, package-linux.sh checks the folder's desktop entry (`Exec=montage %F`, its icon, the
     `application/x-montage-project` MIME type; `desktop-file-validate` where present), the `.montage` MIME XML (type and
@@ -5274,17 +5274,14 @@ Beta hardening, after the seven phases of `docs/research/phase19-25-roadmap.md` 
     checks both `montage --version` and `montage-cli --version` say exactly `Montage <version>` (the version in
     CMakeLists.txt), renders a frame through montage-cli (PSNR against the system FFmpeg's), starts the editor under
     Xvfb on the package's own xcb plug-in and saves its window, uploaded as `screenshot-linux` (montage-linux.png). It
-    mounts the AppImage with FUSE 2 where the machine has /dev/fuse, fusermount and libfuse.so.2, else runs it with
+    mounts the AppImage with FUSE where the machine has /dev/fuse and fusermount3 (or fusermount), else runs it with
     APPIMAGE_EXTRACT_AND_RUN.
   - **Tests:** the Package workflow's Linux job (`--version`, launch, screenshot). Locally: `bash -n` on every changed
     script; package-linux.sh's new checks on a made-up folder (passes; a missing icon or MIME type fails it); the
     runtime check on a made-up ELF with and without the magic; package.yml parsed with PyYAML (four jobs, release needs
     macos, windows and linux; the macOS and Windows jobs unchanged).
-  - Not done: the runtime's SHA-256 is not filled in (GitHub's release downloads are refused from the machine this was
-    written on): the first Package run prints it in a warning, and a release run fails until it is set in package.yml.
-    The Linux job has not run yet, so the whole AppImage (FFmpeg 9.1 against Ubuntu 24.04's libraries, the bundling,
-    validators' verdicts) is unproven until it does. x86_64 only (no aarch64 AppImage); not tried on a clean other
-    distribution; the release-13 runtime needs the system's libfuse2 (else `--appimage-extract-and-run`).
+  - Not done: x86_64 only (no aarch64 AppImage); tried on Ubuntu 24.04 only, not on a clean other distribution; a system
+    without the `fuse3` package needs `--appimage-extract-and-run`.
 - [x] 8. The first run and a model manager **Done.**
   - First run: the Start window, the first time only (until `welcome/seen`), has a "Before you start" section: where
     projects go (new setting `projects/folder`, General; a Montage folder in Documents by default, where Open and Save
@@ -5454,7 +5451,7 @@ Beta hardening, after the seven phases of `docs/research/phase19-25-roadmap.md` 
     Notes and Help › Known Issues. `HelpManual`: the pages, a search box (pages without every word hidden, the words
     marked, Enter for the next, across pages), offline.
   - Release notes for the 0.1.0 beta (`docs/release-notes.md`): what Montage is, what is new, the packages (the Linux
-    AppImage needing FUSE 2 or `--appimage-extract-and-run`), and where to report problems.
+    AppImage needing the `fuse3` package or `--appimage-extract-and-run`), and where to report problems.
   - Known issues: `scripts/known-issues.py` gathers every phase's Not done from PROGRESS.md into `docs/known-issues.md`
     (263 issues from the phases so far, by phase and item); `--check` fails when the file is out of date, `--stdout`
     prints it. Clauses naming other vendors' products are left out, and an item whose title names one is shown by its

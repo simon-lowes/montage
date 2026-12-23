@@ -4,7 +4,7 @@ What this beta of Montage does not do yet, or does only in part, as each part of
 concern other companies' products (cameras, cards, services) are left out here; the project's PROGRESS.md has
 them all. Anything else that goes wrong: see the release notes for how to report it.
 
-281 issues in all.
+280 issues in all.
 
 ## Phase 2: rival the market leaders
 
@@ -526,10 +526,9 @@ them all. Anything else that goes wrong: see the release notes for how to report
 ## Phase 26
 
 - **1. Fuzzing every reader of outside files**
-  - the libFuzzer build and the CI `fuzz` job have not been run here (no Clang with libFuzzer's runtime on this machine; every local run used the GCC driver). Runs here were 30 to 60 seconds a target. Not all readers were fuzzed this way: those inside FFmpeg (its demuxers and decoders) and the other libraries' readers are fuzzed by their own projects; Montage's fuzz targets reach them only through Montage's own readers.
+  - a run is 30 to 60 seconds a target, here with the GCC driver and in CI with libFuzzer. Not all readers were fuzzed this way: those inside FFmpeg (its demuxers and decoders) and the other libraries' readers are fuzzed by their own projects; Montage's fuzz targets reach them only through Montage's own readers.
 - **2. Memory and undefined-behaviour checks in CI, and every listener checked**
   - NMOS IS-10 authorization: the node's IS-04/IS-05 APIs route the output but take no key.
-  - The sanitizer job has not been run in CI yet; the same three programs ran here under GCC's ASan and UBSan.
 - **3. Undo and redo proven by random edits**
   - Commands that open a dialog (Speed…, Project Manager…, and the like) and the inspector's own controls are not in the random set; their edits go through the same `EditorState::edit` the test drives.
 - **4. Old projects open and render as before**
@@ -539,7 +538,7 @@ them all. Anything else that goes wrong: see the release notes for how to report
 - **6. Long runs leak nothing**
   - of the review's ways out, only the SRT stream's viewers are in the soak (the browser review's and Media over QUIC's are not); the eight hours are of the loop's clock, played as fast as this computer renders.
 - **7. A Linux package**
-  - the runtime's SHA-256 is not filled in (GitHub's release downloads are refused from the machine this was written on): the first Package run prints it in a warning, and a release run fails until it is set in package.yml. The Linux job has not run yet, so the whole AppImage (FFmpeg 9.1 against Ubuntu 24.04's libraries, the bundling, validators' verdicts) is unproven until it does. x86_64 only (no aarch64 AppImage); not tried on a clean other distribution; the release-13 runtime needs the system's libfuse2 (else `--appimage-extract-and-run`).
+  - x86_64 only (no aarch64 AppImage); tried on Ubuntu 24.04 only, not on a clean other distribution; a system without the `fuse3` package needs `--appimage-extract-and-run`.
 - **8. The first run and a model manager**
   - the transcription (whisper) models of the Transcribe dialog have their own download there and are not in the manager's list; the manager does not show download speed or time left.
 - **9. Crash reports kept on this computer, and a safe start**

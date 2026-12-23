@@ -540,7 +540,7 @@ The [Package workflow](.github/workflows/package.yml) builds installers on every
 
 - **macOS** (Apple Silicon, macOS 15 or later): `Montage-<version>-macos-arm64.dmg`. Open it and drag Montage to Applications. The app is not notarised, so the first launch is blocked: open System Settings › Privacy & Security and choose **Open Anyway**.
 - **Windows** (x64, Windows 10 or later): `Montage-<version>-windows-x64-setup.exe` installs Montage, adds it to the Start menu and opens `.montage` projects on double-click. `Montage-<version>-windows-x64.zip` is the same app without installing. The installer is not code-signed, so SmartScreen warns: choose **More info › Run anyway**.
-- **Linux** (x86_64, glibc 2.39 or later: Ubuntu 24.04, Debian 13, Fedora 40 and newer): `Montage-<version>-linux-x86_64.AppImage`. Make it executable (`chmod +x`) and run it. It needs the system's libfuse2; without it, start it with `--appimage-extract-and-run`. `Montage-<version>-linux-x86_64.tar.xz` is the same as a folder.
+- **Linux** (x86_64, glibc 2.39 or later: Ubuntu 24.04, Debian 13, Fedora 40 and newer): `Montage-<version>-linux-x86_64.AppImage`. Make it executable (`chmod +x`) and run it. It mounts itself with the system's `fusermount3` (the `fuse3` package, on most desktops already); without it, start it with `--appimage-extract-and-run`. `Montage-<version>-linux-x86_64.tar.xz` is the same as a folder.
 
 All include `montage-cli`: inside `Montage.app/Contents/MacOS/` on macOS, next to `montage.exe` on Windows.
 

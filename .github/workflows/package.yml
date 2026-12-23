@@ -385,20 +385,22 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 150  # (a cold run builds FFmpeg, the C2PA library and Montage; a stuck mirror should not hold the runner)
     env:
-      # The AppImage runtime (the ELF program an AppImage starts with), from AppImageKit's last release. Its SHA-256 is
-      # checked: until it is filled in, each run prints the one it got and a release run fails.
-      APPIMAGE_RUNTIME_URL: https://github.com/AppImage/AppImageKit/releases/download/13/runtime-x86_64
-      APPIMAGE_RUNTIME_SHA256: ""
+      # The AppImage runtime (the ELF program an AppImage starts with), a dated release of the AppImage project's
+      # type2-runtime, with FUSE built in. Its SHA-256 is checked. A later one: its licences are kept in
+      # packaging/linux/appimage-runtime, and scripts/package-linux.sh names its parts' sources.
+      MONTAGE_APPIMAGE_RUNTIME_VERSION: "20251108"
+      APPIMAGE_RUNTIME_URL: https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64
+      APPIMAGE_RUNTIME_SHA256: 2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d
     steps:
       - uses: actions/checkout@v4
       - name: Install dependencies
         timeout-minutes: 20
         # setup-deps.sh's packages (Qt, ONNX Runtime...), then what packaging needs (patchelf, squashfs-tools, the
-        # desktop entry's and metadata's validators, FUSE 2 for the AppImage) and the libraries FFmpeg is built with.
+        # desktop entry's and metadata's validators, FUSE's fusermount3 for the AppImage) and the libraries FFmpeg is built with.
         run: |
           ./scripts/setup-deps.sh
           sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends \
-            patchelf squashfs-tools desktop-file-utils appstream libfuse2t64 \
+            patchelf squashfs-tools desktop-file-utils appstream fuse3 \
             libx264-dev libx265-dev libvpx-dev libsvtav1enc-dev libdav1d-dev libopus-dev libmp3lame-dev libopenjp2-7-dev \
             libsrt-gnutls-dev librist-dev libgnutls28-dev nasm
       - name: FFmpeg's libraries (part of its cache key)
