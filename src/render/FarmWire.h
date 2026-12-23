@@ -1,7 +1,7 @@
 // Montage — how a farm server (render/FarmServer.h) and its clients (render/FarmStore.h) talk over TCP. Each message is
 // a frame: four bytes (big-endian) giving the length of a JSON header, the header, four bytes giving the length of a
 // payload (a file's bytes), the payload. The server speaks first, with a random nonce; the client answers with its own
-// id and HMAC-SHA256(key, nonce + id), so the key never crosses the network. Every request carries the client's id and
+// id and HMAC-SHA256(key, nonce + "|" + id), so the key never crosses the network. Every request carries the client's id and
 // a number; a change asked again with the same number (after a lost connection) is answered from the server's memory
 // of its last answer to that client, never made twice.
 #pragma once
@@ -19,9 +19,11 @@ constexpr quint16 kDefaultPort = 7451;
 constexpr int kVersion = 1;
 constexpr qint64 kMaxHeader = 16 << 20;    // (a tree's listing of many jobs)
 constexpr qint64 kMaxPayload = 1ll << 30;  // (a job's project)
-// What a client may send before it has proved it holds the key: its answer to the server's hello, a few hundred bytes.
-// Anything larger is refused before it is read in, so no one without the key can make the server hold much memory.
-constexpr qint64 kMaxHelloHeader = 4096;
+// What a client may send before it has proved it holds the key: its answer to the server's hello, a few hundred bytes
+// with no payload. Anything larger is refused before it is read in, so no one without the key can make the server hold
+// much memory.
+constexpr qint64 kMaxPreAuthHeader = 4 << 10;
+constexpr qint64 kMaxPreAuthPayload = 0;
 
 inline QByteArray frame(const QJsonObject& header, const QByteArray& payload = {}) {
     const QByteArray h = QJsonDocument(header).toJson(QJsonDocument::Compact);
@@ -60,7 +62,7 @@ inline bool takeFrame(QByteArray& buffer, QJsonObject* header, QByteArray* paylo
 }
 
 inline QByteArray proof(const QByteArray& key, const QByteArray& nonce, const QByteArray& client) {
-    return QMessageAuthenticationCode::hash(nonce + client, key, QCryptographicHash::Sha256).toHex();
+    return QMessageAuthenticationCode::hash(nonce + '|' + client, key, QCryptographicHash::Sha256).toHex();
 }
 
 }  // namespace montage::farmwire

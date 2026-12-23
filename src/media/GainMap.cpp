@@ -792,10 +792,16 @@ bool readAvifFile(QFile& f, AvifFile& out) {
         if (at + idBytes > iloc->end()) return false;
         const uint64_t count = beN(meta, at, idBytes);
         at += idBytes;
+        constexpr uint64_t kMaxAvifTotalExtentBytes = uint64_t(64) << 20;  // 64 MiB
+        const uint64_t fileLimit = f.size() > 0 ? uint64_t(f.size()) : 0;
+        const uint64_t idatLimit = uint64_t(out.idat.size());
+        const uint64_t combinedLimit = fileLimit > kMaxAvifTotalExtentBytes - idatLimit ? kMaxAvifTotalExtentBytes : fileLimit + idatLimit;
+        const uint64_t totalBudget = std::min(kMaxAvifTotalExtentBytes, combinedLimit <= kMaxAvifTotalExtentBytes / 2 ? combinedLimit * 2 : kMaxAvifTotalExtentBytes);
+        uint64_t totalExtentBytes = 0;
         for (uint64_t i = 0; i < count; ++i) {
             if (at + idBytes + (v >= 1 ? 2 : 0) + 2 + baseSize + 2 > iloc->end()) return false;
             AvifItem* found = byId(uint32_t(beN(meta, at, idBytes)));
-            if (!found) return false;
+            if (!found || !found->extents.empty()) return false;
             AvifItem& item = *found;
             at += idBytes;
             if (v >= 1) item.method = int(beN(meta, at, 2) & 15), at += 2;
@@ -805,11 +811,20 @@ bool readAvifFile(QFile& f, AvifFile& out) {
             at += baseSize;
             const uint64_t extents = beN(meta, at, 2);
             at += 2;
+            const uint64_t sourceLimit = item.method == 1 ? idatLimit : fileLimit;
+            const uint64_t itemCap = std::min(kMaxAvifTotalExtentBytes, sourceLimit);
+            uint64_t itemBytes = 0;
             for (uint64_t e = 0; e < extents; ++e) {
                 if (at + indexSize + offsetSize + lengthSize > iloc->end()) return false;
                 at += indexSize;
                 const uint64_t offset = beN(meta, at, offsetSize), length = beN(meta, at + offsetSize, lengthSize);
                 at += offsetSize + lengthSize;
+                if (item.method == 0 || item.method == 1) {
+                    if (length > itemCap || itemBytes > itemCap - length) return false;
+                    if (length > totalBudget || totalExtentBytes > totalBudget - length) return false;
+                    itemBytes += length;
+                    totalExtentBytes += length;
+                }
                 item.extents.push_back({offset, length});
             }
         }
@@ -862,18 +877,27 @@ bool readAvifFile(QFile& f, AvifFile& out) {
     return true;
 }
 
-// An item's data, its extents joined (up to 1 GiB).
-QByteArray itemData(QFile& f, const AvifFile& a, const AvifItem& item) {
+constexpr uint64_t kMaxAvifItemBytes = uint64_t(64) << 20;  // 64 MiB
+constexpr uint64_t kMaxAvifTmapBytes = uint64_t(64) << 10;  // 64 KiB
+constexpr uint64_t kMaxAvifGridBytes = uint64_t(1) << 10;   // 1 KiB
+
+// An item's data, its extents joined (capped by `maxBytes` and the backing source size).
+QByteArray itemData(QFile& f, const AvifFile& a, const AvifItem& item, uint64_t maxBytes = kMaxAvifItemBytes) {
+    const uint64_t sourceSize = item.method == 1 ? uint64_t(a.idat.size())
+                              : item.method == 0 ? (f.size() > 0 ? uint64_t(f.size()) : 0)
+                                                 : 0;
+    if (sourceSize == 0) return {};
+    const uint64_t cap = std::min(maxBytes, sourceSize);
     QByteArray out;
     for (const auto& [offset, length] : item.extents) {
-        if (length > (1u << 30) || uint64_t(out.size()) + length > (1u << 30)) return {};
-        // (Within `limit`, without overflowing.)
+        if (length > cap || uint64_t(out.size()) > cap - length) return {};
+        // (Within `sourceSize`, without overflowing.)
         auto within = [&](uint64_t limit) { return item.base <= limit && offset <= limit - item.base && length <= limit - item.base - offset; };
         if (item.method == 1) {
-            if (!within(uint64_t(a.idat.size()))) return {};
+            if (!within(sourceSize)) return {};
             out += a.idat.mid(qsizetype(item.base + offset), qsizetype(length));
         } else if (item.method == 0) {
-            if (!within(uint64_t(f.size())) || !f.seek(qint64(item.base + offset))) return {};
+            if (!within(sourceSize) || !f.seek(qint64(item.base + offset))) return {};
             const QByteArray part = f.read(qint64(length));
             if (part.size() != qint64(length)) return {};
             out += part;
@@ -1004,7 +1028,7 @@ QImage decodeCoded(const AvifFile& a, const AvifItem& item, const QByteArray& da
 // A grid item's output size, its rows and columns of tiles and their size; false when it is not one Montage reads: its
 // tiles AV1 or HEVC, all of one size (their ispe) and just covering the output.
 bool gridLayout(QFile& f, const AvifFile& a, const AvifItem& item, int& width, int& height, int& rows, int& columns, QSize* tile = nullptr) {
-    const QByteArray g = itemData(f, a, item);
+    const QByteArray g = itemData(f, a, item, kMaxAvifGridBytes);
     if (g.size() < 8 || g[0] != 0) return false;  // (version 0)
     const bool wide = uint8_t(g[1]) & 1;
     if (g.size() < (wide ? 12 : 8)) return false;
@@ -1162,7 +1186,7 @@ bool findGainMap(QFile& f, const AvifFile& a, GainMapAvif& out) {
         }
     auto coded = [](const AvifItem* i) { return i && (i->type == "av01" || i->type == "hvc1" || i->type == "grid"); };
     if (!out.tmap || !coded(out.base) || !coded(out.map)) return false;
-    const QByteArray data = itemData(f, a, *out.tmap);
+    const QByteArray data = itemData(f, a, *out.tmap, kMaxAvifTmapBytes);
     if (data.size() < 2 || data[0] != 0 || !readIsoMetadata(data, 1, data.size(), out.meta) || out.meta.baseIsHdr) return false;  // (version 0)
     ItemColour base;
     if (!itemColour(a, *out.base, base)) base.primaries = 1, base.transfer = 13;  // (unstated: sRGB)

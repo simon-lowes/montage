@@ -20,8 +20,6 @@ namespace montage {
 
 namespace {
 
-// The most pixels a picture, a layer or a mask is read with (8 bytes each as RGBA): larger is refused, not allocated.
-constexpr int64_t kMaxPixels = int64_t(1) << 27;
 // The farthest a layer's or a mask's edge lies from the picture's corner; a rectangle beyond it is damage.
 constexpr int64_t kMaxEdge = int64_t(1) << 29;
 
@@ -90,6 +88,10 @@ bool longKey(const std::string& key) {
     return keys.count(key) > 0;
 }
 
+constexpr int kMaxPsdDimension = 300000;
+constexpr size_t kMaxPsdPixels = size_t(1) << 28;
+constexpr int kMaxPsdChannels = 56;
+
 bool parse(const std::vector<uint8_t>& bytes, Parsed& out, std::string* error) {
     Reader r{bytes.data(), bytes.size()};
     if (r.str(4) != "8BPS") return fail(error, "Not a Photoshop file");
@@ -99,19 +101,28 @@ bool parse(const std::vector<uint8_t>& bytes, Parsed& out, std::string* error) {
     info.psb = version == 2;
     r.skip(6);
     info.channels = r.u16();
-    info.height = int(r.u32());
-    info.width = int(r.u32());
+    const uint32_t rawHeight = r.u32();
+    const uint32_t rawWidth = r.u32();
     info.depth = r.u16();
     info.mode = r.u16();
-    if (r.bad || info.width <= 0 || info.height <= 0) return fail(error, "The Photoshop file is cut short");
+    if (r.bad || rawWidth == 0 || rawHeight == 0) return fail(error, "The Photoshop file is cut short");
+    if (rawWidth > uint32_t(kMaxPsdDimension) || rawHeight > uint32_t(kMaxPsdDimension) ||
+        uint64_t(rawWidth) * uint64_t(rawHeight) > kMaxPsdPixels)
+        return fail(error, "The Photoshop file is larger than Montage can read");
+    info.height = int(rawHeight);
+    info.width = int(rawWidth);
+    if (info.channels <= 0 || info.channels > kMaxPsdChannels)
+        return fail(error, "The Photoshop file has an unsupported channel count");
     if (info.mode != 1 && info.mode != 3 && info.mode != 4) return fail(error, "Only RGB, greyscale and CMYK Photoshop files can be read");
     if (info.depth != 8 && info.depth != 16) return fail(error, "Only 8- and 16-bit Photoshop files can be read in layers");
     r.skip(r.u32());  // colour mode data
     r.skip(r.u32());  // image resources
     const uint64_t sectionLength = r.len(info.psb);
+    if (r.bad || sectionLength > uint64_t(r.n - r.pos)) return fail(error, "The Photoshop file is cut short");
     const size_t sectionEnd = r.pos + size_t(sectionLength);
     if (sectionLength > 0) {
         const uint64_t layersLength = r.len(info.psb);
+        if (r.bad || layersLength > uint64_t(sectionEnd - r.pos)) return fail(error, "The Photoshop file is cut short");
         const size_t layersEnd = r.pos + size_t(layersLength);
         if (layersLength > 0) {
             const int count = std::abs(int(r.s16()));
@@ -124,13 +135,13 @@ bool parse(const std::vector<uint8_t>& bytes, Parsed& out, std::string* error) {
                               std::abs(int64_t(l.right))}) > kMaxEdge)
                     return fail(error, "A layer of the Photoshop file lies too far outside the picture");
                 const int nch = r.u16();
-                for (int c = 0; c < nch; ++c) {
+                for (int c = 0; c < nch && !r.bad; ++c) {
                     Channel ch;
                     ch.id = r.s16();
                     ch.size = size_t(r.len(info.psb));
                     rec.channels.push_back(ch);
                 }
-                if (r.str(4) != "8BIM") return fail(error, "The Photoshop file's layers are damaged");
+                if (r.bad || r.str(4) != "8BIM") return fail(error, "The Photoshop file's layers are damaged");
                 l.blend = r.str(4);
                 l.opacity = r.u8() / 255.0;
                 l.clipped = r.u8() != 0;
@@ -138,10 +149,12 @@ bool parse(const std::vector<uint8_t>& bytes, Parsed& out, std::string* error) {
                 l.visible = !(flags & 0x02);
                 r.skip(1);
                 const uint32_t extra = r.u32();
-                const size_t extraEnd = r.pos + extra;
+                if (r.bad || size_t(extra) > r.n - r.pos) return fail(error, "The Photoshop file's layers are damaged");
+                const size_t extraEnd = r.pos + size_t(extra);
                 // The layer mask.
                 const uint32_t maskLength = r.u32();
-                const size_t maskEnd = r.pos + maskLength;
+                if (r.bad || size_t(maskLength) > extraEnd - r.pos) return fail(error, "The Photoshop file's layers are damaged");
+                const size_t maskEnd = r.pos + size_t(maskLength);
                 if (maskLength >= 18) {
                     rec.maskTop = r.s32(), rec.maskLeft = r.s32(), rec.maskBottom = r.s32(), rec.maskRight = r.s32();
                     if (std::max({std::abs(int64_t(rec.maskTop)), std::abs(int64_t(rec.maskLeft)), std::abs(int64_t(rec.maskBottom)),
@@ -151,7 +164,7 @@ bool parse(const std::vector<uint8_t>& bytes, Parsed& out, std::string* error) {
                     const uint8_t maskFlags = r.u8();
                     rec.maskOn = !(maskFlags & 0x02) && rec.maskRight > rec.maskLeft && rec.maskBottom > rec.maskTop;
                 }
-                r.pos = std::min(maskEnd, r.n);
+                r.pos = std::min(maskEnd, extraEnd);
                 r.skip(r.u32());  // blending ranges
                 const int nameLength = r.u8();
                 l.name = r.str(size_t(nameLength));
@@ -162,7 +175,10 @@ bool parse(const std::vector<uint8_t>& bytes, Parsed& out, std::string* error) {
                     const std::string sig = r.str(4);
                     if (sig != "8BIM" && sig != "8B64") break;
                     const std::string key = r.str(4);
-                    const uint64_t length = info.psb && longKey(key) ? r.be(8) : r.u32();
+                    const size_t lenBytes = info.psb && longKey(key) ? 8 : 4;
+                    if (lenBytes > extraEnd - r.pos) return fail(error, "The Photoshop file's layers are damaged");
+                    const uint64_t length = lenBytes == 8 ? r.be(8) : r.u32();
+                    if (r.bad || length > uint64_t(extraEnd - r.pos)) return fail(error, "The Photoshop file's layers are damaged");
                     const size_t start = r.pos, end = start + size_t(length);
                     if (key == "luni" && length >= 4) {
                         const uint32_t chars = r.u32();
@@ -183,10 +199,10 @@ bool parse(const std::vector<uint8_t>& bytes, Parsed& out, std::string* error) {
                                                                            "SoCo", "GdFl", "PtFl", "blwh"};
                         if (adjustments.count(key)) l.adjustment = true;
                     }
-                    r.pos = std::min(end, r.n);
+                    r.pos = end;
                 }
                 l.opacity *= fill;
-                r.pos = std::min(extraEnd, r.n);
+                r.pos = extraEnd;
                 out.records.push_back(std::move(rec));
             }
             // Each layer's channel data, in order.
@@ -196,9 +212,9 @@ bool parse(const std::vector<uint8_t>& bytes, Parsed& out, std::string* error) {
                     r.skip(ch.size);
                 }
         }
-        r.pos = std::min(layersEnd, r.n);
+        r.pos = layersEnd;
     }
-    r.pos = std::min(sectionEnd, r.n);
+    r.pos = sectionEnd;
     out.merged = r.pos;
     if (r.bad) return fail(error, "The Photoshop file is cut short");
     // Groups: a group's own record comes above (after) its layers, the record closing it below (before) them.
@@ -227,14 +243,20 @@ bool loadFile(const std::string& path, std::vector<uint8_t>& bytes, std::string*
 // One channel's samples (w x h, big-endian 8 or 16 bits as 16-bit values) from its compression word onwards.
 bool decodeChannel(const std::vector<uint8_t>& bytes, size_t offset, size_t size, int w, int h, int depth, bool psb,
                    std::vector<uint16_t>& out, std::string* error) {
-    out.clear();
-    if (w <= 0 || h <= 0) return true;
-    if (int64_t(w) * h > kMaxPixels) return fail(error, "A layer of the Photoshop file is too large (over 134 million pixels)");
-    const size_t bps = size_t(depth / 8), rowBytes = size_t(w) * bps, total = rowBytes * size_t(h);
-    out.assign(size_t(w) * size_t(h), 0);
-    Reader r{bytes.data(), std::min(bytes.size(), offset + size)};
+    if (w <= 0 || h <= 0) {
+        out.clear();
+        return true;
+    }
+    if (depth != 8 && depth != 16) return fail(error, "Unsupported Photoshop channel depth");
+    if (size_t(w) > kMaxPsdPixels / size_t(h)) return fail(error, "A layer of the Photoshop file is too large");
+    const size_t pixels = size_t(w) * size_t(h);
+    const size_t bps = size_t(depth / 8), rowBytes = size_t(w) * bps, total = pixels * bps;
+    if (offset > bytes.size() || size > bytes.size() - offset) return fail(error, "A layer of the Photoshop file is cut short");
+    out.assign(pixels, 0);
+    Reader r{bytes.data(), offset + size};
     r.pos = offset;
     const int compression = r.u16();
+    if (r.bad) return fail(error, "A layer of the Photoshop file is cut short");
     std::vector<uint8_t> raw;
     if (compression == 0) {
         if (!r.need(total)) return fail(error, "A layer of the Photoshop file is cut short");
@@ -242,16 +264,22 @@ bool decodeChannel(const std::vector<uint8_t>& bytes, size_t offset, size_t size
     } else if (compression == 1) {
         std::vector<size_t> counts(static_cast<size_t>(h));
         for (int y = 0; y < h; ++y) counts[size_t(y)] = psb ? r.u32() : r.u16();
+        if (r.bad) return fail(error, "A layer of the Photoshop file is damaged");
         raw.reserve(total);
         for (int y = 0; y < h && !r.bad; ++y) {
+            if (counts[size_t(y)] > r.n - r.pos) {
+                r.bad = true;
+                break;
+            }
             const size_t rowEnd = r.pos + counts[size_t(y)], before = raw.size();
             while (r.pos < rowEnd && !r.bad && raw.size() - before < rowBytes) {
                 const int8_t n = int8_t(r.u8());
                 if (n >= 0) {
-                    for (int k = 0; k <= n && r.pos < rowEnd; ++k) raw.push_back(r.u8());
+                    for (int k = 0; k <= n && r.pos < rowEnd && raw.size() - before < rowBytes; ++k) raw.push_back(r.u8());
                 } else if (n != -128) {
                     const uint8_t v = r.u8();
-                    raw.insert(raw.end(), size_t(1 - n), v);
+                    const size_t run = std::min(size_t(1 - int(n)), rowBytes - (raw.size() - before));
+                    raw.insert(raw.end(), run, v);
                 }
             }
             raw.resize(before + rowBytes, 0);
@@ -262,7 +290,7 @@ bool decodeChannel(const std::vector<uint8_t>& bytes, size_t offset, size_t size
         // zlib: a two-byte header before the DEFLATE data.
         if (!r.need(2) || size < 4) return fail(error, "A layer of the Photoshop file is damaged");
         std::string inflated;
-        if (!inflateRaw(r.p + r.pos + 2, size - 4, inflated, total) || inflated.size() < total)
+        if (!inflateRaw(r.p + r.pos + 2, size - 4, inflated, total, total) || inflated.size() < total)
             return fail(error, "A compressed layer of the Photoshop file could not be read");
         raw.assign(inflated.begin(), inflated.begin() + std::ptrdiff_t(total));
         if (compression == 3)  // each sample stored as the difference from the one before it on the row
@@ -312,25 +340,31 @@ bool readPsdPixels(const std::string& path, int layer, PsdInfo& info, std::vecto
     if (!loadFile(path, bytes, error) || !parse(bytes, parsed, error)) return false;
     info = parsed.info;
     const int W = info.width, H = info.height;
-    if (int64_t(W) * H > kMaxPixels) return fail(error, "The Photoshop picture is too large (over 134 million pixels)");
+    const size_t expectedPixels = size_t(W) * size_t(H);
     const int colours = info.mode == 1 ? 1 : info.mode == 4 ? 4 : 3;
-    rgba.assign(size_t(W) * size_t(H) * 4, 0);
+    rgba.assign(expectedPixels * 4, 0);
     if (layer < 0) {
         // The merged picture: every channel's rows one after another.
         Reader r{bytes.data(), bytes.size()};
         r.pos = parsed.merged;
         const int compression = r.u16();
-        const size_t planeBytes = size_t(W) * size_t(H) * size_t(info.depth / 8);
+        if (r.bad) return fail(error, "The Photoshop file is cut short");
+        const size_t planeBytes = expectedPixels * size_t(info.depth / 8);
         std::vector<std::vector<uint16_t>> planes(size_t(info.channels));
         if (compression == 1) {
             // Row byte counts for every row of every channel first, then the rows: decode each plane as one channel.
             const size_t countBytes = size_t(info.psb ? 4 : 2);
             std::vector<size_t> rows(size_t(info.channels) * size_t(H));
             for (size_t& c : rows) c = info.psb ? r.u32() : r.u16();
+            if (r.bad) return fail(error, "The Photoshop file is cut short");
             size_t data = r.pos;
-            for (int c = 0; c < info.channels && !r.bad; ++c) {
+            for (int c = 0; c < info.channels; ++c) {
                 size_t length = 0;
-                for (int y = 0; y < H; ++y) length += rows[size_t(c) * size_t(H) + size_t(y)];
+                for (int y = 0; y < H; ++y) {
+                    const size_t rowLen = rows[size_t(c) * size_t(H) + size_t(y)];
+                    if (rowLen > bytes.size() - data - length) return fail(error, "The Photoshop file is cut short");
+                    length += rowLen;
+                }
                 // Rebuild a stand-alone channel (compression word, its counts, its rows) to decode.
                 std::vector<uint8_t> one = {0, 1};
                 for (int y = 0; y < H; ++y) {
@@ -338,7 +372,6 @@ bool readPsdPixels(const std::string& path, int layer, PsdInfo& info, std::vecto
                     if (countBytes == 4) one.push_back(uint8_t(n >> 24)), one.push_back(uint8_t(n >> 16));
                     one.push_back(uint8_t(n >> 8)), one.push_back(uint8_t(n));
                 }
-                if (data + length > bytes.size()) return fail(error, "The Photoshop file is cut short");
                 one.insert(one.end(), bytes.begin() + std::ptrdiff_t(data), bytes.begin() + std::ptrdiff_t(data + length));
                 if (!decodeChannel(one, 0, one.size(), W, H, info.depth, info.psb, planes[size_t(c)], error)) return false;
                 data += length;
@@ -346,18 +379,22 @@ bool readPsdPixels(const std::string& path, int layer, PsdInfo& info, std::vecto
         } else if (compression == 0) {
             for (int c = 0; c < info.channels; ++c) {
                 std::vector<uint8_t> one = {0, 0};
+                if (planeBytes == 0 || size_t(c) > (bytes.size() - r.pos) / planeBytes)
+                    return fail(error, "The Photoshop file is cut short");
                 const size_t at = r.pos + size_t(c) * planeBytes;
-                if (at + planeBytes > bytes.size()) return fail(error, "The Photoshop file is cut short");
+                if (planeBytes > bytes.size() - at) return fail(error, "The Photoshop file is cut short");
                 one.insert(one.end(), bytes.begin() + std::ptrdiff_t(at), bytes.begin() + std::ptrdiff_t(at + planeBytes));
                 if (!decodeChannel(one, 0, one.size(), W, H, info.depth, info.psb, planes[size_t(c)], error)) return false;
             }
         } else {
             return fail(error, "The Photoshop file's merged picture uses an unknown compression");
         }
+        for (int c = 0; c < info.channels; ++c)
+            if (planes[size_t(c)].size() != expectedPixels) return fail(error, "The Photoshop file is cut short");
         std::vector<const std::vector<uint16_t>*> colour;
         for (int c = 0; c < colours && c < info.channels; ++c) colour.push_back(&planes[size_t(c)]);
         const std::vector<uint16_t>* alpha = info.channels > colours ? &planes[size_t(colours)] : nullptr;
-        for (size_t i = 0; i < size_t(W) * size_t(H); ++i) {
+        for (size_t i = 0; i < expectedPixels; ++i) {
             toRgb(info, colour, i, &rgba[i * 4]);
             rgba[i * 4 + 3] = alpha ? (*alpha)[i] : 65535;
         }
@@ -367,27 +404,42 @@ bool readPsdPixels(const std::string& path, int layer, PsdInfo& info, std::vecto
     const Record& rec = parsed.records[size_t(layer)];
     const PsdLayer& l = rec.layer;
     if (!l.hasPixels()) return true;  // nothing to draw
-    const int w = l.right - l.left, h = l.bottom - l.top;
+    const int64_t lw = int64_t(l.right) - int64_t(l.left);
+    const int64_t lh = int64_t(l.bottom) - int64_t(l.top);
+    if (lw <= 0 || lh <= 0) return true;
+    if (lw > kMaxPsdDimension || lh > kMaxPsdDimension || uint64_t(lw) * uint64_t(lh) > kMaxPsdPixels)
+        return fail(error, "A layer of the Photoshop file is too large");
+    const int w = int(lw), h = int(lh);
+    const int64_t mlw = int64_t(rec.maskRight) - int64_t(rec.maskLeft);
+    const int64_t mlh = int64_t(rec.maskBottom) - int64_t(rec.maskTop);
+    const bool validMask = rec.maskOn && mlw > 0 && mlh > 0 && mlw <= kMaxPsdDimension && mlh <= kMaxPsdDimension &&
+                           uint64_t(mlw) * uint64_t(mlh) <= kMaxPsdPixels;
     std::map<int, std::vector<uint16_t>> ch;
     for (const Channel& c : rec.channels) {
         if (c.id < -2) continue;  // a vector mask's pixels
-        const bool mask = c.id == -2;
-        const int cw = mask ? rec.maskRight - rec.maskLeft : w, chh = mask ? rec.maskBottom - rec.maskTop : h;
+        const bool isMask = c.id == -2;
+        if (isMask && !validMask) continue;
+        const int cw = isMask ? int(mlw) : w, chh = isMask ? int(mlh) : h;
         if (!decodeChannel(bytes, c.offset, c.size, cw, chh, info.depth, info.psb, ch[c.id], error)) return false;
     }
+    const size_t layerPixels = size_t(w) * size_t(h);
     std::vector<const std::vector<uint16_t>*> colour;
-    for (int c = 0; c < colours; ++c) colour.push_back(ch.count(c) ? &ch[c] : nullptr);
-    const std::vector<uint16_t>* alpha = ch.count(-1) ? &ch[-1] : nullptr;
-    const std::vector<uint16_t>* mask = rec.maskOn && ch.count(-2) ? &ch[-2] : nullptr;
-    const int mw = rec.maskRight - rec.maskLeft;
+    for (int c = 0; c < colours; ++c) colour.push_back(ch.count(c) && ch[c].size() == layerPixels ? &ch[c] : nullptr);
+    const std::vector<uint16_t>* alpha = ch.count(-1) && ch[-1].size() == layerPixels ? &ch[-1] : nullptr;
+    const size_t maskPixels = validMask ? size_t(mlw) * size_t(mlh) : 0;
+    const std::vector<uint16_t>* mask = validMask && ch.count(-2) && ch[-2].size() == maskPixels ? &ch[-2] : nullptr;
+    const int mw = validMask ? int(mlw) : 0;
     for (int y = std::max(0, l.top); y < std::min(H, l.bottom); ++y)
         for (int x = std::max(0, l.left); x < std::min(W, l.right); ++x) {
-            const size_t i = size_t(y - l.top) * size_t(w) + size_t(x - l.left), o = (size_t(y) * size_t(W) + size_t(x)) * 4;
+            const size_t i = size_t(int64_t(y) - int64_t(l.top)) * size_t(w) + size_t(int64_t(x) - int64_t(l.left));
+            const size_t o = (size_t(y) * size_t(W) + size_t(x)) * 4;
             toRgb(info, colour, i, &rgba[o]);
             uint32_t a = alpha ? (*alpha)[i] : 65535;
             if (mask) {
                 const bool inside = x >= rec.maskLeft && x < rec.maskRight && y >= rec.maskTop && y < rec.maskBottom;
-                const uint32_t m = inside ? (*mask)[size_t(y - rec.maskTop) * size_t(mw) + size_t(x - rec.maskLeft)] : uint32_t(rec.maskDefault * 257);
+                const uint32_t m =
+                    inside ? (*mask)[size_t(int64_t(y) - int64_t(rec.maskTop)) * size_t(mw) + size_t(int64_t(x) - int64_t(rec.maskLeft))]
+                           : uint32_t(rec.maskDefault * 257);
                 a = a * m / 65535;
             }
             rgba[o + 3] = uint16_t(a);

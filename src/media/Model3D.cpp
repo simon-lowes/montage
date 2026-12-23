@@ -265,6 +265,65 @@ thread_local std::vector<std::string>* filesRead = nullptr;
 // The sizes of the buffer files read for a glTF, by where they were put (to check them against what the file says).
 thread_local std::map<const void*, size_t>* buffersRead = nullptr;
 
+// Canonical parent directory of the glTF currently loading external buffers (readFile enforces containment within it).
+thread_local QString* gltfBaseDir = nullptr;
+
+bool hasUriScheme(const std::string& uri) {
+    if (uri.find("://") != std::string::npos) return true;
+    const size_t sep = uri.find_first_of("/\\?#");
+    const size_t colon = uri.find(':');
+    return colon != std::string::npos && (sep == std::string::npos || colon < sep);
+}
+
+bool isSafeRelativeGltfUri(const std::string& decodedUri) {
+    if (decodedUri.empty() || decodedUri.find('\0') != std::string::npos) return false;
+    if (decodedUri[0] == '/' || decodedUri[0] == '\\') return false;
+    if (hasUriScheme(decodedUri)) return false;
+    size_t pos = 0;
+    while (pos <= decodedUri.size()) {
+        const size_t next = decodedUri.find_first_of("/\\", pos);
+        const size_t len = (next == std::string::npos ? decodedUri.size() : next) - pos;
+        if (len == 2 && decodedUri[pos] == '.' && decodedUri[pos + 1] == '.') return false;
+        if (next == std::string::npos) break;
+        pos = next + 1;
+    }
+    return true;
+}
+
+QString resolveContainedPath(const QString& baseDirCanonical, const QString& candidatePath) {
+    if (baseDirCanonical.isEmpty() || candidatePath.isEmpty()) return {};
+    const QString resolved = QFileInfo(candidatePath).canonicalFilePath();
+    if (resolved.isEmpty()) return {};
+    const QString prefix = baseDirCanonical.endsWith('/') ? baseDirCanonical : baseDirCanonical + '/';
+    if (!resolved.startsWith(prefix)) return {};
+    return resolved;
+}
+
+QString resolveGltfUri(const QString& baseDirCanonical, const char* rawUri) {
+    if (!rawUri || !*rawUri || baseDirCanonical.isEmpty()) return {};
+    const std::string raw(rawUri);
+    if (hasUriScheme(raw)) return {};
+    std::string decoded = raw;
+    decoded.resize(cgltf_decode_uri(decoded.data()));
+    if (!isSafeRelativeGltfUri(decoded)) return {};
+    const QString candidate = QDir(baseDirCanonical).filePath(QString::fromUtf8(decoded.data(), qsizetype(decoded.size())));
+    return resolveContainedPath(baseDirCanonical, candidate);
+}
+
+struct GltfLoadScope {
+    std::map<const void*, size_t>* prevBuffers;
+    QString* prevBaseDir;
+    GltfLoadScope(std::map<const void*, size_t>* sizes, QString* baseDir)
+        : prevBuffers(buffersRead), prevBaseDir(gltfBaseDir) {
+        buffersRead = sizes;
+        gltfBaseDir = baseDir;
+    }
+    ~GltfLoadScope() {
+        buffersRead = prevBuffers;
+        gltfBaseDir = prevBaseDir;
+    }
+};
+
 // The largest file a model reads (its .gltf, .bin, .obj, .mtl or a texture), and the most values it may unpack.
 constexpr qint64 kMaxModelFile = qint64(1) << 30;
 constexpr cgltf_size kMaxAccessorValues = cgltf_size(1) << 26, kMaxModelValues = cgltf_size(1) << 28;
@@ -379,7 +438,10 @@ void finish(Model& m) {
 // ---- glTF ----------------------------------------------------------------------------------------------------------
 
 cgltf_result readFile(const cgltf_memory_options*, const cgltf_file_options*, const char* path, cgltf_size* size, void** data) {
-    const QByteArray bytes = readWhole(QString::fromUtf8(path));
+    if (!path || !gltfBaseDir || gltfBaseDir->isEmpty()) return cgltf_result_file_not_found;
+    const QString resolved = resolveContainedPath(*gltfBaseDir, QString::fromUtf8(path));
+    if (resolved.isEmpty()) return cgltf_result_file_not_found;
+    const QByteArray bytes = readWhole(resolved);
     if (bytes.isEmpty()) return cgltf_result_file_not_found;
     void* p = std::malloc(size_t(bytes.size()));
     if (!p) return cgltf_result_out_of_memory;
@@ -415,10 +477,19 @@ bool loadGltf(const std::string& path, const QByteArray& bytes, Model& out, std:
     if (cgltf_parse(&options, bytes.constData(), cgltf_size(bytes.size()), &data) != cgltf_result_success)
         return fail(path + " is not a glTF model Montage can read");
     if (!buffersCanBeMade(data)) return fail("The buffers of " + path + " cannot be read");
+    QString baseDirCanonical = QFileInfo(QString::fromStdString(path)).absoluteDir().canonicalPath();
+    for (cgltf_size i = 0; i < data->buffers_count; ++i) {
+        const char* uri = data->buffers[i].uri;
+        if (!uri || std::strncmp(uri, "data:", 5) == 0) continue;
+        if (resolveGltfUri(baseDirCanonical, uri).isEmpty())
+            return fail("A buffer URI of " + path + " is outside its directory");
+    }
     std::map<const void*, size_t> sizes;
-    buffersRead = &sizes;
-    const cgltf_result loaded = cgltf_load_buffers(&options, data, path.c_str());
-    buffersRead = nullptr;
+    cgltf_result loaded = cgltf_result_file_not_found;
+    {
+        GltfLoadScope scope(&sizes, &baseDirCanonical);
+        loaded = cgltf_load_buffers(&options, data, path.c_str());
+    }
     if (loaded != cgltf_result_success) return fail("The buffers of " + path + " cannot be read");
     // cgltf keeps the size the model gives each buffer, not its file's: a file shorter than that is refused (its
     // views would be read past its end).
@@ -433,7 +504,6 @@ bool loadGltf(const std::string& path, const QByteArray& bytes, Model& out, std:
         if (data->accessors[i].count > kMaxAccessorValues || n > kMaxAccessorValues || (values += n) > kMaxModelValues)
             return fail(path + " is larger than Montage can load");
     }
-    const QDir dir = QFileInfo(QString::fromStdString(path)).absoluteDir();
 
     // Textures: one for each image and colour use (base colour and emissive are sRGB, the rest linear).
     // (Keyed by the image, so one picture used by several textures is decoded once.)
@@ -451,9 +521,8 @@ bool loadGltf(const std::string& path, const QByteArray& bytes, Model& out, std:
             const char* comma = std::strchr(im->uri, ',');
             if (comma && std::strstr(im->uri, ";base64,")) b = QByteArray::fromBase64(QByteArray(comma + 1));
         } else if (im->uri) {
-            std::string uri = im->uri;
-            uri.resize(cgltf_decode_uri(uri.data()));
-            b = readWhole(dir.filePath(QString::fromStdString(uri)));
+            const QString resolved = resolveGltfUri(baseDirCanonical, im->uri);
+            if (!resolved.isEmpty()) b = readWhole(resolved);
         }
         ModelTexture tex;
         int id = -1;
@@ -892,10 +961,19 @@ bool loadGltfSplats(const std::string& path, SplatCloud& out, std::string* error
     if (cgltf_parse(&options, bytes.constData(), cgltf_size(bytes.size()), &data) != cgltf_result_success)
         return fail(path + " is not a glTF file Montage can read");
     if (!buffersCanBeMade(data)) return fail("The buffers of " + path + " cannot be read");
+    QString baseDirCanonical = QFileInfo(QString::fromStdString(path)).absoluteDir().canonicalPath();
+    for (cgltf_size i = 0; i < data->buffers_count; ++i) {
+        const char* uri = data->buffers[i].uri;
+        if (!uri || std::strncmp(uri, "data:", 5) == 0) continue;
+        if (resolveGltfUri(baseDirCanonical, uri).isEmpty())
+            return fail("A buffer URI of " + path + " is outside its directory");
+    }
     std::map<const void*, size_t> sizes;
-    buffersRead = &sizes;
-    const cgltf_result loaded = cgltf_load_buffers(&options, data, path.c_str());
-    buffersRead = nullptr;
+    cgltf_result loaded = cgltf_result_file_not_found;
+    {
+        GltfLoadScope scope(&sizes, &baseDirCanonical);
+        loaded = cgltf_load_buffers(&options, data, path.c_str());
+    }
     if (loaded != cgltf_result_success) return fail("The buffers of " + path + " cannot be read");
     for (cgltf_size i = 0; i < data->buffers_count; ++i)
         if (const auto it = sizes.find(data->buffers[i].data); it != sizes.end() && it->second < data->buffers[i].size)

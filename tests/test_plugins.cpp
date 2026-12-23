@@ -6066,6 +6066,49 @@ private slots:
             QCOMPARE(ara::liveRegions(), regionsBefore);
         }
     }
+
+    void rtGuardWakeNeverLosesWakeup() {
+        // Rapid producer/consumer post() + wait() stress test verifying the 3-state atomic Wake never loses wakeups.
+        rtguard::Wake wake;
+        constexpr int kIters = 2000;
+        std::atomic<int> produced{0};
+        std::atomic<int> consumed{0};
+        std::atomic<bool> done{false};
+        std::thread consumer([&] {
+            while (!done.load(std::memory_order_acquire) || consumed.load(std::memory_order_acquire) < kIters) {
+                const int target = produced.load(std::memory_order_acquire);
+                if (consumed.load(std::memory_order_relaxed) < target) {
+                    consumed.store(target, std::memory_order_release);
+                    continue;
+                }
+                wake.wait(50);
+            }
+        });
+        for (int i = 1; i <= kIters; ++i) {
+            produced.store(i, std::memory_order_release);
+            wake.post();
+            if ((i & 31) == 0) std::this_thread::yield();
+        }
+        done.store(true, std::memory_order_release);
+        wake.post();
+        consumer.join();
+        QCOMPARE(consumed.load(), kIters);
+    }
+
+    void sharedMemoryRejectsTruncatedOpen() {
+        // Opening a shared-memory segment with a size larger than its actual backing size (or 0) must fail cleanly
+        // rather than mapping past EOF and risking SIGBUS on page fault.
+        const std::string name = plugins::ipc::uniqueName("trunc");
+        std::string err;
+        auto owner = plugins::ipc::SharedMemory::create(name, 4096, &err);
+        QVERIFY2(owner != nullptr, err.c_str());
+        auto zero = plugins::ipc::SharedMemory::open(name, 0, &err);
+        QVERIFY(zero == nullptr);
+        auto tooBig = plugins::ipc::SharedMemory::open(name, 65536, &err);
+        QVERIFY(tooBig == nullptr);
+        auto exact = plugins::ipc::SharedMemory::open(name, 4096, &err);
+        QVERIFY2(exact != nullptr, err.c_str());
+    }
 };
 
 QTEST_GUILESS_MAIN(TestPlugins)

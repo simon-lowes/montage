@@ -73,15 +73,41 @@ const char* reasonPhrase(int code) {
         case 202: return "Accepted";
         case 204: return "No Content";
         case 400: return "Bad Request";
+        case 403: return "Forbidden";
         case 404: return "Not Found";
         case 405: return "Method Not Allowed";
         case 409: return "Conflict";
         case 413: return "Payload Too Large";
         case 423: return "Locked";
+        case 431: return "Request Header Fields Too Large";
         case 500: return "Internal Server Error";
         case 501: return "Not Implemented";
     }
     return "Unknown";
+}
+
+bool isAsciiDigits(const QByteArray& s) {
+    return !s.isEmpty() && std::all_of(s.begin(), s.end(), [](unsigned char c) { return c >= '0' && c <= '9'; });
+}
+
+bool isJsonContentType(const QByteArray& raw) {
+    const QByteArray mediaType = raw.split(';').value(0).trimmed().toLower();
+    return mediaType == "application/json";
+}
+
+bool isSameNmosOrigin(const QByteArray& rawOrigin, const QString& serverAddr, quint16 serverPort) {
+    if (rawOrigin.isEmpty() || rawOrigin.contains('\r') || rawOrigin.contains('\n') || rawOrigin.contains('\0') || rawOrigin.contains('@'))
+        return false;
+    const QUrl u(QString::fromLatin1(rawOrigin), QUrl::StrictMode);
+    if (!u.isValid() || u.scheme() != QLatin1String("http") || !u.userInfo().isEmpty() || !u.path().isEmpty() || u.hasQuery() || u.hasFragment())
+        return false;
+    if (u.port(80) != int(serverPort)) return false;
+    const QString host = u.host().toLower();
+    if (host.isEmpty()) return false;
+    if (host == serverAddr.toLower()) return true;
+    const QHostAddress addr(serverAddr);
+    if (!addr.isNull() && addr.isLoopback()) return host == QLatin1String("127.0.0.1") || host == QLatin1String("localhost");
+    return false;
 }
 
 bool isIpv4(const QString& s) {
@@ -312,6 +338,7 @@ bool Node::start(const NodeOptions& o, QString* error) {
                     else quietest->disconnectFromHost();
                 }
             }
+            s->setReadBufferSize(kMaxHeader + kMaxBody + 4096);
             auto buffer = std::make_shared<QByteArray>();
             (*clients)[s] = {peer, clock->elapsed(), buffer, ++*arrivals};
             auto retire = std::make_shared<bool>(false);
@@ -349,19 +376,37 @@ bool Node::start(const NodeOptions& o, QString* error) {
                     const QList<QByteArray> lines = buffer->left(end).split('\n');
                     const QList<QByteArray> request = lines.value(0).trimmed().split(' ');
                     qsizetype length = 0;
-                    bool close = request.value(2) == "HTTP/1.0", lengthOk = true;
+                    bool close = request.value(2) == "HTTP/1.0", lengthOk = true, seenContentLength = false;
+                    QByteArray reqOrigin, reqCorsMethod, reqContentType;
                     for (qsizetype i = 1; i < lines.size(); ++i) {
                         const int colon = lines[i].indexOf(':');
                         if (colon < 0) continue;
                         const QByteArray name = lines[i].left(colon).trimmed().toLower(), value = lines[i].mid(colon + 1).trimmed();
-                        if (name == "content-length") {
-                            const qlonglong n = value.toLongLong(&lengthOk);
-                            lengthOk = lengthOk && n >= 0 && n <= kMaxBody;
-                            length = lengthOk ? qsizetype(n) : 0;
+                        if (name == "transfer-encoding") {
+                            // Reject Transfer-Encoding to prevent HTTP request smuggling on keep-alive connections.
+                            lengthOk = false;
+                        } else if (name == "content-length") {
+                            if (seenContentLength || !isAsciiDigits(value)) {
+                                lengthOk = false;
+                            } else {
+                                bool ok = false;
+                                const qlonglong n = value.toLongLong(&ok);
+                                lengthOk = lengthOk && ok && n >= 0 && n <= kMaxBody;
+                                length = lengthOk ? qsizetype(n) : 0;
+                            }
+                            seenContentLength = true;
+                        } else if (name == "connection") {
+                            for (const QByteArray& tok : value.toLower().split(','))
+                                if (tok.trimmed() == "close") close = true;
+                        } else if (name == "origin") {
+                            reqOrigin = value;
+                        } else if (name == "access-control-request-method") {
+                            reqCorsMethod = value;
+                        } else if (name == "content-type") {
+                            reqContentType = value;
                         }
-                        if (name == "connection") close = value.toLower() == "close";
                     }
-                    if (!lengthOk) {  // (a length that cannot be one: refused, and the connection closed)
+                    if (!lengthOk) {  // (a length or framing that cannot be one: refused, and the connection closed)
                         s->write("HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
                         s->disconnectFromHost();
                         buffer->clear();
@@ -374,15 +419,48 @@ bool Node::start(const NodeOptions& o, QString* error) {
                     if (auto c = clients->find(s); c != clients->end()) c->second.lastRequest = clock->elapsed();
                     close = close || *retire;
                     const QByteArray method = request.value(0);
-                    Response r = request.size() < 3 ? errorResponse(400, QStringLiteral("Not an HTTP request"))
-                                                    : handle(method, QUrl::fromPercentEncoding(request.value(1)), body);
+                    const QByteArray hostPart =
+                        (address_.contains(':') && !address_.startsWith('[')) ? ("[" + address_.toLatin1() + "]") : address_.toLatin1();
+                    const QByteArray selfOrigin =
+                        "http://" + hostPart + (server_->serverPort() == 80 ? QByteArray() : ":" + QByteArray::number(server_->serverPort()));
+                    const bool sameOrigin = isSameNmosOrigin(reqOrigin, address_, server_->serverPort());
+                    const bool nullOrigin = reqOrigin.toLower() == "null";
+                    const bool mutating = method == "PUT" || method == "POST" || method == "PATCH" || method == "DELETE";
+                    Response r;
+                    if (request.size() < 3) {
+                        r = errorResponse(400, QStringLiteral("Not an HTTP request"));
+                    } else if (mutating && !reqOrigin.isEmpty() && !sameOrigin && !(nullOrigin && isJsonContentType(reqContentType))) {
+                        // Cross-origin writes from web origins are refused. Non-browser NMOS tools (including AMWA's
+                        // nmos-testing suite) send Origin: null with Content-Type: application/json; browsers must
+                        // preflight non-simple JSON/PUT/PATCH/DELETE requests first, and preflight never grants '*' or
+                        // 'null' for writes, while simple non-JSON POSTs from sandboxed iframes fail the JSON check.
+                        r = errorResponse(403, QStringLiteral("Cross-origin write refused"));
+                    } else {
+                        r = handle(method, QUrl::fromPercentEncoding(request.value(1)), body);
+                    }
                     QByteArray out = "HTTP/1.1 " + QByteArray::number(r.code) + " " + reasonPhrase(r.code) + "\r\n";
                     if (!r.body.isEmpty() || r.code != 204) out += "Content-Type: " + r.contentType + "\r\n";
                     out += "Content-Length: " + QByteArray::number(r.body.size()) + "\r\n";
-                    out += "Access-Control-Allow-Origin: *\r\n"
-                           "Access-Control-Allow-Methods: GET, PUT, POST, PATCH, HEAD, OPTIONS, DELETE\r\n"
-                           "Access-Control-Allow-Headers: Content-Type, Accept\r\n"
-                           "Access-Control-Max-Age: 3600\r\n";
+                    const QByteArray askMethod = reqCorsMethod.toUpper();
+                    const bool readOnlyPreflight = askMethod.isEmpty() || askMethod == "GET" || askMethod == "HEAD" || askMethod == "OPTIONS";
+                    const QByteArray allowOrigin = sameOrigin ? reqOrigin : selfOrigin;
+                    if (method == "GET" || method == "HEAD" || (method == "OPTIONS" && readOnlyPreflight && !sameOrigin && !nullOrigin)) {
+                        out += "Access-Control-Allow-Origin: *\r\n"
+                               "Access-Control-Allow-Methods: GET, HEAD, OPTIONS\r\n"
+                               "Access-Control-Allow-Headers: Content-Type, Accept\r\n"
+                               "Access-Control-Max-Age: 3600\r\n";
+                    } else if (method == "OPTIONS" && (sameOrigin || nullOrigin)) {
+                        // Advertise full NMOS methods/headers for same-origin and AMWA's Origin: null conformance
+                        // checks while pinning Allow-Origin to selfOrigin so browsers never allow sandboxed writes.
+                        out += "Access-Control-Allow-Origin: " + allowOrigin + "\r\n"
+                               "Vary: Origin\r\n"
+                               "Access-Control-Allow-Methods: GET, PUT, POST, PATCH, HEAD, OPTIONS, DELETE\r\n"
+                               "Access-Control-Allow-Headers: Content-Type, Accept\r\n"
+                               "Access-Control-Max-Age: 3600\r\n";
+                    } else if (mutating && r.code != 403 && (sameOrigin || nullOrigin)) {
+                        out += "Access-Control-Allow-Origin: " + allowOrigin + "\r\n"
+                               "Vary: Origin\r\n";
+                    }
                     for (const auto& [name, value] : r.headers) out += name + ": " + value + "\r\n";
                     if (close) out += "Connection: close\r\n";
                     out += "\r\n";

@@ -95,10 +95,17 @@ Id TimelineBuilder::media(const std::string& path, const std::string& name, bool
     return m.id;
 }
 
+bool TimelineBuilder::roomForClip() {
+    if (res_.clips < kMaxClips) return true;
+    if (!clipsCut_) warn("The timeline has more than " + std::to_string(kMaxClips) + " clips: those after them were left out");
+    clipsCut_ = true;
+    return false;
+}
+
 Clip* TimelineBuilder::addClip(TrackKind kind, int trackIndex, Id mediaId, FrameTime start, FrameTime duration,
                                double sourceIn, const std::string& name) {
     const MediaItem* m = p_.findMedia(mediaId);
-    if (!m || duration <= 0) return nullptr;
+    if (!m || duration <= 0 || !roomForClip()) return nullptr;
     Clip c = makeClip(p_, *m, kind, seq_);
     c.start = start;
     c.duration = duration;
@@ -112,7 +119,7 @@ Clip* TimelineBuilder::addClip(TrackKind kind, int trackIndex, Id mediaId, Frame
 
 Clip* TimelineBuilder::addGenerator(int trackIndex, const std::string& type, FrameTime start, FrameTime duration,
                                     const std::string& name) {
-    if (duration <= 0 || !findEffectInfo(type)) return nullptr;
+    if (duration <= 0 || !findEffectInfo(type) || !roomForClip()) return nullptr;
     Clip c = makeGeneratorClip(p_, type, duration);
     c.start = start;
     if (!name.empty()) c.name = name;

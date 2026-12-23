@@ -22,6 +22,8 @@ public:
     // Track `index` of a kind, adding tracks up to it. An index a file gives past the last of kMaxTracks (or below the
     // first) is that last (or first) track, said once in the warnings.
     static constexpr int kMaxTracks = 1000;
+    // The most clips a file brings in: those after them are left out, said once in the warnings.
+    static constexpr int kMaxClips = 100000;
     Track& track(TrackKind kind, int index);
     // The media item for a file: the project's own if it already has the path,
     // else probed (or added offline with the details given). `seconds` is
@@ -47,7 +49,8 @@ private:
     Sequence seq_;
     ImportResult res_;
     std::map<std::string, Id> byPath_;
-    bool trackClamped_ = false;
+    bool trackClamped_ = false, clipsCut_ = false;
+    bool roomForClip();
 };
 
 }  // namespace montage

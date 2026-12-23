@@ -51526,6 +51526,91 @@ private slots:
         QVERIFY2(spread(got) > 0.2, "a nested sequence");
         QVERIFY2(mean < 0.02 && worst < 0.12, qPrintable(QString("a nested sequence: %1 on average, %2 at worst").arg(mean).arg(worst)));
     }
+
+    void cubeLutParserSecurity() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        auto writeCube = [&](const QString& name, const std::string& content) {
+            const std::string p = (dir.path() + "/" + name).toStdString();
+            std::ofstream f(p, std::ios::binary);
+            f << content;
+            return p;
+        };
+        std::string err;
+
+        // 3D size wraparound (2^22 -> expected == 0 mod 2^64) and out-of-range sizes must be rejected.
+        QVERIFY(!loadCubeLut(writeCube("wrap.cube", "LUT_3D_SIZE 4194304\n"), &err));
+        QVERIFY(!err.empty());
+        QVERIFY(!loadCubeLut(writeCube("huge3d.cube", "LUT_3D_SIZE 257\n"), &err));
+        QVERIFY(!loadCubeLut(writeCube("huge1d.cube", "LUT_1D_SIZE 65537\n"), &err));
+        QVERIFY(!loadCubeLut(writeCube("tiny.cube", "LUT_3D_SIZE 1\n0 0 0\n"), &err));
+        QVERIFY(!loadCubeLut(writeCube("dup.cube", "LUT_3D_SIZE 2\nLUT_3D_SIZE 2\n"), &err));
+
+        // Malformed floats and non-finite entries must fail cleanly without throwing std::invalid_argument / std::out_of_range.
+        QVERIFY(!loadCubeLut(writeCube("dashes.cube", "LUT_3D_SIZE 2\n--- 0 0\n"), &err));
+        QVERIFY(!loadCubeLut(writeCube("dot.cube", "LUT_3D_SIZE 2\n. 0 0\n"), &err));
+        QVERIFY(!loadCubeLut(writeCube("overflow.cube", "LUT_3D_SIZE 2\n1e999 0 0\n"), &err));
+        QVERIFY(!loadCubeLut(writeCube("nan1.cube", "LUT_3D_SIZE 2\nNaN 0 0\n"), &err));
+        QVERIFY(!loadCubeLut(writeCube("nan2.cube", "LUT_3D_SIZE 2\n0.5 NaN 0.5\n"), &err));
+        QVERIFY(!loadCubeLut(writeCube("inf.cube", "LUT_3D_SIZE 2\n-inf 0 0\n"), &err));
+        QVERIFY(!loadCubeLut(writeCube("baddom.cube",
+                                       "LUT_3D_SIZE 2\nDOMAIN_MIN 1 0 0\nDOMAIN_MAX 0 1 1\n"
+                                       "0 0 0\n1 0 0\n0 1 0\n1 1 0\n0 0 1\n1 0 1\n0 1 1\n1 1 1\n"),
+                             &err));
+        QVERIFY(!loadCubeLut(writeCube("excess.cube",
+                                       "LUT_3D_SIZE 2\n"
+                                       "0 0 0\n1 0 0\n0 1 0\n1 1 0\n0 0 1\n1 0 1\n0 1 1\n1 1 1\n0 0 0\n"),
+                             &err));
+
+        // Valid 2x2x2 3D LUT and 1D LUT still load and apply accurately.
+        const std::string valid3d = writeCube("valid3d.cube",
+                                              "TITLE \"valid\"\nLUT_3D_SIZE 2\nDOMAIN_MIN 0 0 0\nDOMAIN_MAX 1 1 1\n"
+                                              "0 0 0\n1 0 0\n0 1 0\n1 1 0\n0 0 1\n1 0 1\n0 1 1\n1 1 1\n");
+        auto lut3 = loadCubeLut(valid3d, &err);
+        QVERIFY2(lut3, err.c_str());
+        float r = 0.25f, g = 0.5f, b = 0.75f;
+        lut3->apply(r, g, b);
+        QVERIFY(near(r, 0.25f, 1e-4f) && near(g, 0.5f, 1e-4f) && near(b, 0.75f, 1e-4f));
+
+        const std::string valid1d = writeCube("valid1d.cube", "LUT_1D_SIZE 2\n0 0 0\n0.5 0.5 0.5\n");
+        auto lut1 = loadCubeLut(valid1d, &err);
+        QVERIFY2(lut1, err.c_str());
+        r = 1.0f, g = 0.5f, b = 0.0f;
+        lut1->apply(r, g, b);
+        QVERIFY(near(r, 0.5f, 1e-4f) && near(g, 0.25f, 1e-4f) && near(b, 0.0f, 1e-4f));
+
+        // Defensive Lut3D::apply() against manually malformed structs and NaN inputs.
+        Lut3D bad;
+        bad.size = 4194304;
+        r = 0.5f, g = 0.5f, b = 0.5f;
+        bad.apply(r, g, b);
+        QCOMPARE(r, 0.5f);
+        bad.size = 4;
+        bad.data = {0, 0, 0};
+        bad.apply(r, g, b);
+        QCOMPARE(r, 0.5f);
+        r = std::numeric_limits<float>::quiet_NaN();
+        g = std::numeric_limits<float>::infinity();
+        b = -std::numeric_limits<float>::infinity();
+        lut3->apply(r, g, b);
+        QVERIFY(std::isfinite(r) && std::isfinite(g) && std::isfinite(b));
+
+        // Bounded LUT cache evicts old entries once more than 64 distinct LUTs are loaded.
+        const std::string lutBody = "LUT_3D_SIZE 2\n0 0 0\n1 0 0\n0 1 0\n1 1 0\n0 0 1\n1 0 1\n0 1 1\n1 1 1\n";
+        const std::string firstPath = writeCube("evict_0.cube", lutBody);
+        QVERIFY(loadCubeLut(firstPath, &err));
+        for (int i = 1; i <= 65; ++i) {
+            const std::string p = writeCube(QStringLiteral("evict_%1.cube").arg(i), lutBody);
+            QVERIFY(loadCubeLut(p, &err));
+        }
+        // Overwrite evict_0.cube without calling forgetCubeLut: eviction forces a fresh load from disk.
+        writeCube("evict_0.cube", "LUT_3D_SIZE 2\n1 1 1\n1 1 1\n1 1 1\n1 1 1\n1 1 1\n1 1 1\n1 1 1\n1 1 1\n");
+        auto reloaded = loadCubeLut(firstPath, &err);
+        QVERIFY(reloaded);
+        r = 0.0f, g = 0.0f, b = 0.0f;
+        reloaded->apply(r, g, b);
+        QVERIFY(near(r, 1.0f, 1e-4f) && near(g, 1.0f, 1e-4f) && near(b, 1.0f, 1e-4f));
+    }
 };
 
 // Run by ctest in two parts (tests/CMakeLists.txt), each its own process with its own time limit: with

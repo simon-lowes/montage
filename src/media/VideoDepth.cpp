@@ -60,6 +60,7 @@ const ModelPack& videoDepthModel() {
         ModelPack p;
         p.id = "video-depth";
         p.title = "video depth model";
+        p.licence = "Apache-2.0";
         p.directoryEnv = "MONTAGE_VIDEO_DEPTH_MODEL";
         p.urlEnv = "MONTAGE_VIDEO_DEPTH_MODEL_URL";
         // The authors' release of the Small model (the only one under Apache-2.0; Base and Large are not for commercial use).
@@ -86,6 +87,7 @@ const Graph kGraphs[3] = {{"vda-small-encoder.onnx", kVdaEncoderGraph, kVdaEncod
                           {"vda-small-decoder.onnx", kVdaDecoderGraph, kVdaDecoderGraphSize}};
 
 bool writeGraph(const QString& path, const Graph& g) {
+    if (QFileInfo(path).isSymLink()) return false;
     const QByteArray bytes = QByteArray::fromRawData(reinterpret_cast<const char*>(g.bytes), qsizetype(g.size));
     QFile f(path);
     if (f.open(QIODevice::ReadOnly) && f.readAll() == bytes) return true;
@@ -98,24 +100,31 @@ bool writeGraph(const QString& path, const Graph& g) {
 // are rewritten when they differ.
 bool unpack(std::string* error) {
     const ModelPack& pack = videoDepthModel();
+    if (!modelPackChecked(pack, error)) return false;
     const QString dir = QString::fromStdString(pack.directory());
-    const QString stamp = dir + "/data/unpacked-" + QString::fromStdString(pack.files[0].sha256.substr(0, 12));
+    const QString dataDir = dir + "/data";
+    const QString stamp = dataDir + "/unpacked-" + QString::fromStdString(pack.files[0].sha256.substr(0, 12));
     if (!QFile::exists(stamp)) {
         ZipReader zip;
         if (!zip.openFile(pack.path(pack.files[0]))) {
             if (error) *error = "The video depth download is damaged";
             return false;
         }
-        QDir().mkpath(dir + "/data");
+        if (!QDir().mkpath(dataDir)) {
+            if (error) *error = "Cannot unpack the video depth model";
+            return false;
+        }
         int written = 0;
         for (const ZipReader::Entry& e : zip.entries()) {
             const size_t at = e.name.find("/data/");
             if (at == std::string::npos) continue;
+            std::string targetPath;
+            if (!resolveModelUnpackPath(dataDir.toStdString(), e.name.substr(at + 6), targetPath, error)) return false;
             std::string bytes;
             if (!zip.read(e, bytes, error)) return false;
-            QFile f(dir + "/data/" + QString::fromStdString(e.name.substr(at + 6)));
-            if (!f.open(QIODevice::WriteOnly) || f.write(bytes.data(), qint64(bytes.size())) != qint64(bytes.size())) {
-                if (error) *error = "Cannot write " + f.fileName().toStdString();
+            QFile f(QString::fromStdString(targetPath));
+            if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate) || f.write(bytes.data(), qint64(bytes.size())) != qint64(bytes.size())) {
+                if (error) *error = "Cannot write " + targetPath;
                 return false;
             }
             ++written;
@@ -131,8 +140,12 @@ bool unpack(std::string* error) {
             return false;
         }
     if (!QFile::exists(stamp)) {
+        if (QFileInfo(stamp).isSymLink()) {
+            if (error) *error = "Cannot unpack the video depth model";
+            return false;
+        }
         QFile s(stamp);
-        s.open(QIODevice::WriteOnly);
+        s.open(QIODevice::WriteOnly | QIODevice::Truncate);
     }
     return true;
 }
@@ -260,10 +273,7 @@ size_t elements(const std::vector<int64_t>& dims) {
 
 std::string videoDepthFolder(std::string* error) {
     const ModelPack& pack = videoDepthModel();
-    if (!pack.installed()) {
-        if (error) *error = "The video depth model is not downloaded";
-        return {};
-    }
+    if (!modelPackChecked(pack, error)) return {};
     static std::mutex m;
     std::lock_guard lock(m);
     if (!unpack(error)) return {};

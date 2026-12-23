@@ -85,9 +85,17 @@ std::shared_ptr<const Hrirs> readSofa(const std::string& path, double sampleRate
     if ((err = mysofa_check(h)) != MYSOFA_OK)
         return fail("Not head-related impulse responses (SimpleFreeFieldHRIR) libmysofa accepts (error " + std::to_string(err) + ")");
     if (h->R != 2 || h->M < 1 || h->N < 1) return fail("Not two ears' impulse responses");
-    const double sr = sampleRate > 0 ? sampleRate : 48000;
-    if (h->DataSamplingRate.elements < 1 || std::fabs(h->DataSamplingRate.values[0] - sr) > 0.5)
+    const double sr = std::isfinite(sampleRate) && sampleRate > 0 ? std::clamp(sampleRate, 8000.0, 384000.0) : 48000.0;
+    if (!h->DataSamplingRate.values || h->DataSamplingRate.elements < 1 || !std::isfinite(h->DataSamplingRate.values[0]) ||
+        std::fabs(h->DataSamplingRate.values[0] - sr) > 0.5)
         if ((err = mysofa_resample(h, float(sr))) != MYSOFA_OK) return fail("Cannot resample the responses (error " + std::to_string(err) + ")");
+    if (h->R != 2 || h->M < 1 || h->N < 1) return fail("Not two ears' impulse responses");
+    constexpr uint32_t kMaxSofaMeasurements = uint32_t(1) << 20;
+    constexpr uint32_t kMaxSofaSamples = uint32_t(1) << 20;
+    if (h->M > kMaxSofaMeasurements || h->N > kMaxSofaSamples) return fail("SOFA dimensions are larger than Montage can read");
+    const size_t M = size_t(h->M), N = size_t(h->N);
+    if (!h->SourcePosition.values || size_t(h->SourcePosition.elements) < M * 3) return fail("SOFA source positions are truncated");
+    if (!h->DataIR.values || size_t(h->DataIR.elements) < M * 2 * N) return fail("SOFA impulse responses are truncated");
     // As mysofa_open does: the level that of the front, and the positions as unit vectors (X ahead, Y left, Z up).
     mysofa_loudness(h);
     mysofa_tocartesian(h);
@@ -96,42 +104,52 @@ std::shared_ptr<const Hrirs> readSofa(const std::string& path, double sampleRate
     const char* listener = mysofa_getAttribute(h->attributes, const_cast<char*>("ListenerShortName"));
     out->name = title && *title ? title : listener && *listener ? listener : "SOFA";
     out->sampleRate = sr;
-    const int n = int(h->N);
+    const size_t cap = std::max<size_t>(1, size_t(std::lround(512.0 * sr / 48000.0)));
     // Delays (one per ear, or per measurement and ear) become leading zeros.
-    auto delayOf = [&](unsigned m, int ear) {
-        const unsigned e = h->DataDelay.elements;
-        if (e == 2) return h->DataDelay.values[ear];
-        if (e == 2 * h->M) return h->DataDelay.values[m * 2 + unsigned(ear)];
+    auto delayOf = [&](size_t m, size_t ear) -> float {
+        if (!h->DataDelay.values || ear >= 2) return 0.0f;
+        const size_t elems = size_t(h->DataDelay.elements);
+        if (elems == 2) return h->DataDelay.values[ear];
+        if (elems == M * 2 && m < M) return h->DataDelay.values[m * 2 + ear];
         return 0.0f;
     };
-    int lead = 0;
-    for (unsigned m = 0; m < h->M; ++m)
-        for (int e = 0; e < 2; ++e) lead = std::max(lead, int(std::lround(std::max(0.0f, delayOf(m, e)))));
-    const int cap = int(std::lround(512 * sr / 48000));
-    out->length = std::min(n + lead, cap);
+    auto delaySamples = [&](size_t m, size_t ear) -> size_t {
+        const float d = delayOf(m, ear);
+        if (!std::isfinite(d) || d <= 0.0f) return 0;
+        if (double(d) >= double(cap)) return cap;
+        return std::min<size_t>(cap, size_t(std::llround(double(d))));
+    };
+    size_t lead = 0;
+    for (size_t m = 0; m < M; ++m)
+        for (size_t e = 0; e < 2; ++e) lead = std::max(lead, delaySamples(m, e));
+    const size_t outLen = N >= cap || lead >= cap - N ? cap : N + lead;
+    out->length = int(outLen);
     for (const auto& d : binauralDirections()) {
         const double az = -d[0] * M_PI / 180, el = d[1] * M_PI / 180;
         const double want[3] = {std::cos(az) * std::cos(el), std::sin(az) * std::cos(el), std::sin(el)};
-        unsigned best = 0;
+        size_t best = 0;
         double bestDot = -2;
-        for (unsigned m = 0; m < h->M; ++m) {
+        for (size_t m = 0; m < M; ++m) {
             const float* p = &h->SourcePosition.values[m * 3];
             const double len = std::sqrt(double(p[0]) * p[0] + double(p[1]) * p[1] + double(p[2]) * p[2]);
-            if (len <= 0) continue;
+            if (!std::isfinite(len) || len <= 0) continue;
             const double dot = (p[0] * want[0] + p[1] * want[1] + p[2] * want[2]) / len;
             if (dot > bestDot) bestDot = dot, best = m;
         }
         out->directions.push_back(d);
-        for (int e = 0; e < 2; ++e) {
+        for (size_t e = 0; e < 2; ++e) {
             std::vector<float>& ir = e == 0 ? out->left : out->right;
             const size_t at = ir.size();
-            ir.resize(at + size_t(out->length), 0.0f);
-            const int shift = int(std::lround(std::max(0.0f, delayOf(best, e))));
-            const float* src = &h->DataIR.values[(size_t(best) * 2 + size_t(e)) * size_t(n)];
-            for (int i = 0; i < n && shift + i < out->length; ++i) ir[at + size_t(shift + i)] = src[i];
+            ir.resize(at + outLen, 0.0f);
+            const size_t shift = delaySamples(best, e);
+            const float* src = &h->DataIR.values[(best * 2 + e) * N];
+            const size_t count = shift < outLen ? std::min(N, outLen - shift) : 0;
+            for (size_t i = 0; i < count; ++i) ir[at + shift + i] = src[i];
             // Cut short: the last 32 taps faded out.
-            if (n + shift > out->length)
-                for (int i = 0; i < 32 && i < out->length; ++i) ir[at + size_t(out->length - 1 - i)] *= float(i) / 32;
+            if (shift > outLen || N > outLen - shift) {
+                const size_t fade = std::min<size_t>(32, outLen);
+                for (size_t i = 0; i < fade; ++i) ir[at + (outLen - 1 - i)] *= float(i) / 32;
+            }
         }
     }
     return out;

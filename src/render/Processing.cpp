@@ -49,15 +49,18 @@
 
 #include <QFileInfo>
 #include <algorithm>
+#include <array>
+#include <atomic>
+#include <cctype>
 #include <cmath>
 #include <cstdlib>
-#include <limits>
+#include <deque>
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <limits>
+#include <locale>
 #include <map>
-#include <array>
-#include <atomic>
 #include <mutex>
 #include <sstream>
 
@@ -2795,18 +2798,75 @@ void applyEffectUnmasked(const Effect& e, FrameTime t, Image& img, double pixelS
 // ---------------------------------------------------------------------------
 // LUTs
 
+namespace {
+constexpr int kMaxCubeLut3DSize = 256;
+constexpr int kMaxCubeLut1DSize = 65536;
+constexpr size_t kMaxLutCacheEntries = 64;
+
+std::mutex gLutMutex;
+std::map<std::string, std::shared_ptr<const Lut3D>> gLutCache;
+std::deque<std::string> gLutCacheOrder;
+
+bool parseCubeInt(const std::string& tok, int& out) {
+    if (tok.empty()) return false;
+    size_t i = 0;
+    if (tok[0] == '+') i = 1;
+    if (i >= tok.size()) return false;
+    int64_t val = 0;
+    for (; i < tok.size(); ++i) {
+        const unsigned char c = static_cast<unsigned char>(tok[i]);
+        if (c < '0' || c > '9') return false;
+        val = val * 10 + (c - '0');
+        if (val > kMaxCubeLut1DSize) return false;
+    }
+    out = int(val);
+    return true;
+}
+
+bool parseCubeFloat(std::istringstream& ts, const std::string& tok, float& out) {
+    if (tok.empty()) return false;
+    const char c0 = tok[0];
+    if (!(std::isdigit(static_cast<unsigned char>(c0)) || c0 == '-' || c0 == '+' || c0 == '.')) return false;
+    if (tok.size() >= 2 && (tok[1] == 'x' || tok[1] == 'X')) return false;
+    if (tok.size() >= 3 && (c0 == '-' || c0 == '+') && (tok[2] == 'x' || tok[2] == 'X')) return false;
+    ts.clear();
+    ts.str(tok);
+    double v = 0.0;
+    ts >> v;
+    if (!ts || !ts.eof()) return false;
+    if (!std::isfinite(v) || std::fabs(v) > double(std::numeric_limits<float>::max())) return false;
+    out = float(v);
+    return std::isfinite(out);
+}
+
+bool isNonFiniteCubeToken(const std::string& tok) {
+    std::string low;
+    low.reserve(tok.size());
+    for (unsigned char c : tok) low.push_back(char(std::tolower(c)));
+    return low == "nan" || low == "+nan" || low == "-nan" || low == "inf" || low == "+inf" || low == "-inf" ||
+           low == "infinity" || low == "+infinity" || low == "-infinity";
+}
+}  // namespace
+
 void Lut3D::apply(float& r, float& g, float& b) const {
     if (size < 2) return;
+    if (is1D) {
+        if (size > kMaxCubeLut1DSize || data.size() < size_t(size) * 3) return;
+    } else {
+        if (size > kMaxCubeLut3DSize) return;
+        const size_t n = size_t(size);
+        if (data.size() < n * n * n * 3) return;
+    }
     float in[3] = {r, g, b};
     float u[3];
     for (int i = 0; i < 3; ++i) {
         float span = domainMax[i] - domainMin[i];
-        u[i] = clamp01(span > 0 ? (in[i] - domainMin[i]) / span : in[i]) * float(size - 1);
+        u[i] = clamp01(std::isfinite(span) && span > 0 ? (in[i] - domainMin[i]) / span : in[i]) * float(size - 1);
     }
     if (is1D) {
         float out[3];
         for (int c = 0; c < 3; ++c) {
-            int i0 = std::min(size - 2, int(u[c]));
+            int i0 = std::clamp(int(u[c]), 0, size - 2);
             float f = u[c] - float(i0);
             out[c] = data[size_t(i0) * 3 + size_t(c)] * (1 - f) + data[size_t(i0 + 1) * 3 + size_t(c)] * f;
         }
@@ -2815,7 +2875,8 @@ void Lut3D::apply(float& r, float& g, float& b) const {
         b = out[2];
         return;
     }
-    int x0 = std::min(size - 2, int(u[0])), y0 = std::min(size - 2, int(u[1])), z0 = std::min(size - 2, int(u[2]));
+    int x0 = std::clamp(int(u[0]), 0, size - 2), y0 = std::clamp(int(u[1]), 0, size - 2),
+        z0 = std::clamp(int(u[2]), 0, size - 2);
     float fx = u[0] - float(x0), fy = u[1] - float(y0), fz = u[2] - float(z0);
     auto at = [&](int x, int y, int z) { return &data[((size_t(z) * size_t(size) + size_t(y)) * size_t(size) + size_t(x)) * 3]; };
     // Tetrahedral: the cube cut into six tetrahedra along its grey diagonal, so a grey is interpolated from greys only
@@ -2840,14 +2901,11 @@ void Lut3D::apply(float& r, float& g, float& b) const {
     b = out[2];
 }
 
-namespace {
-std::mutex gLutMutex;
-std::map<std::string, std::shared_ptr<const Lut3D>> gLutCache;
-}  // namespace
-
 void forgetCubeLut(const std::string& path) {
     std::lock_guard lock(gLutMutex);
-    gLutCache.erase(path);
+    if (gLutCache.erase(path) > 0) {
+        gLutCacheOrder.erase(std::remove(gLutCacheOrder.begin(), gLutCacheOrder.end(), path), gLutCacheOrder.end());
+    }
 }
 
 std::shared_ptr<const Lut3D> loadCubeLut(const std::string& path, std::string* error) {
@@ -2856,8 +2914,16 @@ std::shared_ptr<const Lut3D> loadCubeLut(const std::string& path, std::string* e
     {
         std::lock_guard lock(m);
         auto it = cache.find(path);
-        if (it != cache.end()) return it->second;
+        if (it != cache.end()) {
+            gLutCacheOrder.erase(std::remove(gLutCacheOrder.begin(), gLutCacheOrder.end(), path), gLutCacheOrder.end());
+            gLutCacheOrder.push_back(path);
+            return it->second;
+        }
     }
+    auto fail = [&]() -> std::shared_ptr<const Lut3D> {
+        if (error) *error = "Malformed .cube LUT";
+        return nullptr;
+    };
     // Paths are UTF-8; a u8string path opens non-ASCII names on Windows too.
     std::ifstream in(std::filesystem::path(std::u8string(path.begin(), path.end())));
     if (!in) {
@@ -2866,48 +2932,101 @@ std::shared_ptr<const Lut3D> loadCubeLut(const std::string& path, std::string* e
     }
     auto lut = std::make_shared<Lut3D>();
     std::string line;
+    std::istringstream ls;
+    ls.imbue(std::locale::classic());
+    std::istringstream ts;
+    ts.imbue(std::locale::classic());
+    bool haveSize = false;
+    bool firstLine = true;
     size_t expected = 0;
     while (std::getline(in, line)) {
+        if (firstLine) {
+            firstLine = false;
+            if (line.size() >= 3 && static_cast<unsigned char>(line[0]) == 0xEF &&
+                static_cast<unsigned char>(line[1]) == 0xBB && static_cast<unsigned char>(line[2]) == 0xBF) {
+                line.erase(0, 3);
+            }
+        }
         auto hash = line.find('#');
         if (hash != std::string::npos) line.resize(hash);
-        std::istringstream ls(line);
+        ls.clear();
+        ls.str(line);
         std::string first;
         if (!(ls >> first)) continue;
         if (first == "TITLE") continue;
         if (first == "LUT_3D_SIZE") {
-            ls >> lut->size;
+            if (haveSize) return fail();
+            std::string tok, extra;
+            int sz = 0;
+            if (!(ls >> tok) || (ls >> extra) || !parseCubeInt(tok, sz) || sz < 2 || sz > kMaxCubeLut3DSize) return fail();
+            haveSize = true;
+            lut->size = sz;
             lut->is1D = false;
-            expected = size_t(lut->size) * size_t(lut->size) * size_t(lut->size) * 3;
+            expected = size_t(sz) * size_t(sz) * size_t(sz) * 3;
         } else if (first == "LUT_1D_SIZE") {
-            ls >> lut->size;
+            if (haveSize) return fail();
+            std::string tok, extra;
+            int sz = 0;
+            if (!(ls >> tok) || (ls >> extra) || !parseCubeInt(tok, sz) || sz < 2 || sz > kMaxCubeLut1DSize) return fail();
+            haveSize = true;
+            lut->size = sz;
             lut->is1D = true;
-            expected = size_t(lut->size) * 3;
+            expected = size_t(sz) * 3;
         } else if (first == "DOMAIN_MIN") {
-            ls >> lut->domainMin[0] >> lut->domainMin[1] >> lut->domainMin[2];
+            std::string t0, t1, t2, extra;
+            float d0 = 0, d1 = 0, d2 = 0;
+            if (!(ls >> t0 >> t1 >> t2) || (ls >> extra) || !parseCubeFloat(ts, t0, d0) ||
+                !parseCubeFloat(ts, t1, d1) || !parseCubeFloat(ts, t2, d2))
+                return fail();
+            lut->domainMin[0] = d0;
+            lut->domainMin[1] = d1;
+            lut->domainMin[2] = d2;
         } else if (first == "DOMAIN_MAX") {
-            ls >> lut->domainMax[0] >> lut->domainMax[1] >> lut->domainMax[2];
-        } else if (std::isdigit(static_cast<unsigned char>(first[0])) || first[0] == '-' || first[0] == '.') {
-            // (a number a float holds, whole: "1e99", "-" or "nan" make the file malformed, not a throw or a NaN)
-            char* end = nullptr;
-            const double rd = std::strtod(first.c_str(), &end);
-            float r = float(rd), g = 0, b = 0;
-            ls >> g >> b;
-            if (*end || !std::isfinite(rd) || std::fabs(rd) > double(std::numeric_limits<float>::max()) || !std::isfinite(g) ||
-                !std::isfinite(b)) {
-                if (error) *error = "Malformed .cube LUT";
-                return nullptr;
-            }
+            std::string t0, t1, t2, extra;
+            float d0 = 0, d1 = 0, d2 = 0;
+            if (!(ls >> t0 >> t1 >> t2) || (ls >> extra) || !parseCubeFloat(ts, t0, d0) ||
+                !parseCubeFloat(ts, t1, d1) || !parseCubeFloat(ts, t2, d2))
+                return fail();
+            lut->domainMax[0] = d0;
+            lut->domainMax[1] = d1;
+            lut->domainMax[2] = d2;
+        } else if (isNonFiniteCubeToken(first)) {
+            return fail();
+        } else if (std::isdigit(static_cast<unsigned char>(first[0])) || first[0] == '-' || first[0] == '+' || first[0] == '.') {
+            if (!haveSize || lut->data.size() + 3 > expected) return fail();
+            std::string second, third, extra;
+            float r = 0, g = 0, b = 0;
+            if (!(ls >> second >> third) || (ls >> extra) || !parseCubeFloat(ts, first, r) ||
+                !parseCubeFloat(ts, second, g) || !parseCubeFloat(ts, third, b))
+                return fail();
             lut->data.push_back(r);
             lut->data.push_back(g);
             lut->data.push_back(b);
+        } else if (!lut->data.empty()) {
+            return fail();
         }
     }
-    if (lut->size < 2 || lut->data.size() != expected) {
-        if (error) *error = "Malformed .cube LUT";
-        return nullptr;
+    if (!haveSize || lut->size < 2 || lut->data.size() != expected) return fail();
+    for (int i = 0; i < 3; ++i) {
+        const float span = lut->domainMax[i] - lut->domainMin[i];
+        if (!std::isfinite(lut->domainMin[i]) || !std::isfinite(lut->domainMax[i]) || !(lut->domainMin[i] < lut->domainMax[i]) ||
+            !std::isfinite(span))
+            return fail();
     }
     std::lock_guard lock(m);
-    cache[path] = lut;
+    auto it = cache.find(path);
+    if (it != cache.end()) {
+        it->second = lut;
+        gLutCacheOrder.erase(std::remove(gLutCacheOrder.begin(), gLutCacheOrder.end(), path), gLutCacheOrder.end());
+        gLutCacheOrder.push_back(path);
+    } else {
+        while (cache.size() >= kMaxLutCacheEntries && !gLutCacheOrder.empty()) {
+            cache.erase(gLutCacheOrder.front());
+            gLutCacheOrder.pop_front();
+        }
+        cache[path] = lut;
+        gLutCacheOrder.push_back(path);
+    }
     return lut;
 }
 

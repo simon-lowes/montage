@@ -1646,6 +1646,11 @@ struct FcpxReader {
     std::vector<Deferred> deferred;
     // The sound of split edits (a J or L cut: audioStart or audioDuration), which may overlap the sound beside it.
     std::set<Id> splitSounds;
+    static constexpr int kMaxFcpxDepth = 64;
+    static constexpr int kMaxFcpxLane = TimelineBuilder::kMaxTracks - 1;
+    static constexpr int kMaxFcpxElements = 100000;
+    int recursionDepth = 0;
+    int elementsProcessed = 0;
 
     FcpxReader(Project& pr, TimelineBuilder& bu, double rate, const MediaProber& pb) : p(pr), b(&bu), fps(rate), probe(pb) {}
     FrameTime frames(double seconds) const { return FrameTime(std::llround(seconds * fps)); }
@@ -1747,7 +1752,7 @@ struct FcpxReader {
             for (auto k = moved.rbegin(); k != moved.rend(); ++k) t.clips.erase(t.clips.begin() + std::ptrdiff_t(*k));
             for (Clip& c : going) {
                 size_t k = i + 1;
-                while (!fits(k, c.start, c.end())) ++k;
+                while (k < size_t(kMaxFcpxLane) && !fits(k, c.start, c.end())) ++k;
                 if (k >= spans.size()) spans.resize(k + 1);
                 spans[k].insert(std::upper_bound(spans[k].begin(), spans[k].end(), std::make_pair(c.start, c.end())), {c.start, c.end()});
                 b->track(TrackKind::Audio, int(k)).clips.push_back(std::move(c));
@@ -2213,6 +2218,20 @@ struct FcpxReader {
 
     // `parent`: the clip of the element it is connected to (0 for none, or a gap).
     void element(const QDomElement& e, double at, int vTrack, int aTrack, Id& lastPrimary, double& pendingDissolve, Id parent = 0) {
+        if (recursionDepth >= kMaxFcpxDepth) {
+            warnOnce("The FCPXML nesting exceeded the maximum depth and deeper elements were skipped");
+            return;
+        }
+        if (elementsProcessed >= kMaxFcpxElements) {
+            warnOnce("The FCPXML exceeded the maximum element count and remaining elements were skipped");
+            return;
+        }
+        ++elementsProcessed;
+        struct DepthGuard {
+            int& d;
+            explicit DepthGuard(int& depth) : d(depth) { ++d; }
+            ~DepthGuard() { --d; }
+        } depthGuard{recursionDepth};
         const QString tag = e.tagName();
         const double start = parseFcpTime(e.attribute("start", "0s"));
         const double dur = parseFcpTime(e.attribute("duration", "0s"));
@@ -2324,7 +2343,7 @@ struct FcpxReader {
         } else if (tag == "clip" || tag == "sync-clip") {
             // A container: its own story inside, shown from `start`.
             for (QDomElement k = e.firstChildElement(); !k.isNull(); k = k.nextSiblingElement()) {
-                if (k.attribute("lane").toInt() != 0 || (k.tagName() != "video" && k.tagName() != "audio" && k.tagName() != "asset-clip"))
+                if (lane(k) != 0 || (k.tagName() != "video" && k.tagName() != "audio" && k.tagName() != "asset-clip"))
                     continue;
                 const double kOffset = parseFcpTime(k.attribute("offset", "0s"));
                 Id dummy = 0;
@@ -2418,8 +2437,10 @@ struct FcpxReader {
         }
         // Connected clips, positioned in this element's own time.
         for (QDomElement k = e.firstChildElement(); !k.isNull(); k = k.nextSiblingElement()) {
-            const int l = lane(k);
-            if (l == 0) continue;
+            const long long rl = rawLane(k);
+            if (rl == 0) continue;
+            const int l = int(std::clamp<long long>(rl, -kMaxFcpxLane, kMaxFcpxLane));
+            if (rl != l) warnOnce("A lane number outside the supported range was clamped");
             const double kAt = at + (parseFcpTime(k.attribute("offset", "0s")) - start) / std::max(0.01, speed);
             if (k.tagName() == "caption") {
                 if (!inAngle) readCaption(k, kAt);
@@ -2433,6 +2454,7 @@ struct FcpxReader {
             Id ignore = 0;
             double none = 0;
             // Lane n > 0 is V(n + 1); lane -n is A(n + 1) (A1 carries the storyline's own sound).
+            // `l` is clamped to [-kMaxFcpxLane, kMaxFcpxLane], so `-l` cannot overflow INT_MIN.
             element(k, kAt, l > 0 ? l : -1, l < 0 ? -l : -1, ignore, none, placed);
         }
         for (const char* tag : {"marker", "chapter-marker"})
@@ -2445,8 +2467,14 @@ struct FcpxReader {
                 b->sequence().markers.push_back(mk);
             }
     }
-    // (as far as tracks go, TimelineBuilder::kMaxTracks: never a number whose negative an int cannot hold)
-    static int lane(const QDomElement& e) { return std::clamp(e.attribute("lane", "0").toInt(), -TimelineBuilder::kMaxTracks, TimelineBuilder::kMaxTracks); }
+    static long long rawLane(const QDomElement& e) {
+        if (!e.hasAttribute("lane")) return 0;
+        bool ok = false;
+        const long long v = e.attribute("lane").toLongLong(&ok);
+        return ok ? v : 0;
+    }
+    // (as far as tracks go: never a number whose negative an int cannot hold)
+    static int lane(const QDomElement& e) { return int(std::clamp<long long>(rawLane(e), -kMaxFcpxLane, kMaxFcpxLane)); }
 };
 
 ImportResult importFcpx(Project& p, const QDomDocument& doc, const MediaProber& probe) {

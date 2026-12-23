@@ -8261,14 +8261,23 @@ private slots:
         const QString tmp = dir_.filePath(QStringLiteral("crash-helper-tmp"));
         QDir().mkpath(tmp);
         for (const char* name : {"TMPDIR", "TEMP", "TMP"}) env.insert(name, tmp);  // (a crashed helper's are left here)
+        const QString log = dir_.filePath(QStringLiteral("crash-helper-%1.txt").arg(mode));
+        QFile::remove(log);
         p.setProcessEnvironment(env);
         p.setProcessChannelMode(QProcess::MergedChannels);
-        p.start(QCoreApplication::applicationFilePath(), {"crashHelper"});
+        // (Qt Test's console output does not reach a pipe on Windows: write its log to a file.)
+        p.start(QCoreApplication::applicationFilePath(), {"-o", log + ",txt", "crashHelper"});
         if (!p.waitForFinished(300000)) {
             p.kill();
             p.waitForFinished();
         }
-        if (output) *output = QString::fromLocal8Bit(p.readAll());
+        if (output) {
+            const QString raw = QString::fromLocal8Bit(p.readAll());
+            QString logged;
+            QFile f(log);
+            if (f.open(QIODevice::ReadOnly)) logged = QString::fromUtf8(f.readAll());
+            *output = logged.isEmpty() ? raw : (raw.isEmpty() ? logged : logged + "\n" + raw);
+        }
         return p.exitStatus() == QProcess::CrashExit;
     }
 
@@ -8374,6 +8383,7 @@ private slots:
         QFile f(reports.front().absoluteFilePath());
         QVERIFY(f.open(QIODevice::ReadOnly));
         const QString report = QString::fromUtf8(f.readAll());
+        f.close();
         QVERIFY2(report.startsWith("Montage crash report\n"), qPrintable(report));
 #ifdef MONTAGE_VERSION
         QVERIFY2(report.contains(QStringLiteral("Version: " MONTAGE_VERSION "\n")), qPrintable(report));
@@ -8406,6 +8416,7 @@ private slots:
         QFile streak(recovery + "/crashes/in-a-row");
         QVERIFY(streak.open(QIODevice::ReadOnly));
         QCOMPARE(streak.readAll().trimmed(), QByteArray("1"));
+        streak.close();  // (Windows refuses to remove a file while another process holds it open)
         // The next start offers it: shown and copied as it is (the helper checks), and then not again.
         QVERIFY2(!crashHelperRun("offer", recovery, settings, &out), qPrintable(out));
         QVERIFY2(out.contains("PASS   : TestApp::crashHelper()") && !out.contains("FAIL!"), qPrintable(out));
@@ -8435,6 +8446,7 @@ private slots:
         QFile streak(recovery + "/crashes/in-a-row");
         QVERIFY(streak.open(QIODevice::ReadOnly));
         QCOMPARE(streak.readAll().trimmed(), QByteArray("2"));
+        streak.close();  // (the helper removes in-a-row on a normal close: Windows refuses while still open here)
         for (const char* mode : {"safe", "normal"}) {
             QVERIFY2(!crashHelperRun(mode, recovery, settings, &out), qPrintable(out));
             QVERIFY2(out.contains("PASS   : TestApp::crashHelper()") && !out.contains("FAIL!"), qPrintable(QString(mode) + ": " + out));
@@ -10643,6 +10655,7 @@ private slots:
             return true;
         }));
         // An auto-save from before the history kept an index: listed by the time in its name.
+        QVERIFY(QDir().mkpath(rm->snapshotDir("history")));
         QVERIFY(QFile::copy(firstFile, rm->snapshotDir("history") + "/history 2020-01-02 10-00-00.montage"));
 
         ProjectHistoryDialog dlg(state(), rm, win_.get());
@@ -12355,6 +12368,32 @@ private slots:
         cal.setLutPath(screenTarget, QString());
         QFile::remove(lut);
         dlg->close();
+        qunsetenv("MONTAGE_TEST_PATCH");
+        qunsetenv("MONTAGE_TEST_PROBE_MODE");
+    }
+
+    void monitorCalibrationDialogDestroysCleanlyDuringProbe() {
+        // Destroying MonitorCalibrationDialog while a probe measurement is in flight must wake the worker immediately
+        // via its condition variable and join cleanly without pumping processEvents() in ~MonitorCalibrationDialog().
+        QTemporaryDir dir;
+        const QString patchFile = dir.filePath(QStringLiteral("patch.txt"));
+        qputenv("MONTAGE_TEST_PATCH", patchFile.toLocal8Bit());
+        qputenv("MONTAGE_TEST_PROBE_MODE", "");
+        win_->findChild<QAction*>("monitorCalibrationAction")->trigger();
+        auto* dlg = win_->findChild<MonitorCalibrationDialog*>("monitorCalibration");
+        QVERIFY(dlg);
+        dlg->findChild<QComboBox*>("patchTarget")->setCurrentIndex(0);
+        dlg->findChild<QLineEdit*>("probeProgram")->setText(QString::fromUtf8(MONTAGE_TEST_PROBE));
+        dlg->findChild<QLineEdit*>("probeArguments")->setText(QStringLiteral("-y l"));
+        dlg->findChild<QDoubleSpinBox*>("probeSettle")->setValue(0.5);
+        auto* measure = dlg->findChild<QPushButton*>("probeMeasure");
+        QPointer<MonitorCalibrationDialog> guard(dlg);
+        measure->click();
+        QVERIFY(dlg->measuring());
+        // Destroy directly while the probe worker thread is active and waiting on patch display / probe I/O.
+        delete dlg;
+        QVERIFY(!guard);
+        QCoreApplication::processEvents();
         qunsetenv("MONTAGE_TEST_PATCH");
         qunsetenv("MONTAGE_TEST_PROBE_MODE");
     }

@@ -9,6 +9,7 @@
 #include <QXmlStreamReader>
 #include <algorithm>
 #include <cctype>
+#include <climits>
 #include <cmath>
 #include <cstring>
 #include <tuple>
@@ -362,9 +363,14 @@ public:
         const AVCodec* codec = avcodec_find_decoder(AV_CODEC_ID_AAC);
         if (!codec) return false;
         ctx_ = avcodec_alloc_context3(codec);
-        ctx_->extradata = static_cast<uint8_t*>(av_mallocz(size_t(a.extradata.size()) + AV_INPUT_BUFFER_PADDING_SIZE));
-        std::memcpy(ctx_->extradata, a.extradata.constData(), size_t(a.extradata.size()));
-        ctx_->extradata_size = int(a.extradata.size());
+        if (!ctx_) return false;
+        if (a.extradata.size() > INT_MAX - AV_INPUT_BUFFER_PADDING_SIZE) return false;
+        if (!a.extradata.isEmpty()) {
+            ctx_->extradata = static_cast<uint8_t*>(av_mallocz(size_t(a.extradata.size()) + AV_INPUT_BUFFER_PADDING_SIZE));
+            if (!ctx_->extradata) return false;
+            std::memcpy(ctx_->extradata, a.extradata.constData(), size_t(a.extradata.size()));
+            ctx_->extradata_size = int(a.extradata.size());
+        }
         if (a.rate > 0) ctx_->sample_rate = a.rate;
         if (a.channels > 0) av_channel_layout_default(&ctx_->ch_layout, a.channels);
         ctx_->err_recognition = AV_EF_EXPLODE | AV_EF_BITSTREAM | AV_EF_BUFFER;
@@ -375,6 +381,7 @@ public:
         return pkt_ && frame_;
     }
     bool decodes(const u8* data, int len) {
+        if (!data || len <= 0 || len > INT_MAX - AV_INPUT_BUFFER_PADDING_SIZE) return false;
         avcodec_flush_buffers(ctx_);
         buf_.assign(size_t(len) + AV_INPUT_BUFFER_PADDING_SIZE, 0);
         std::memcpy(buf_.data(), data, size_t(len));
@@ -1122,14 +1129,25 @@ struct CodedPicture {
     int64_t offset = 0, size = 0;
     bool key = false;
 };
-std::vector<int> decodeOrderRanks(AVCodecID id, const QByteArray& extradata, const u8* d, const std::vector<CodedPicture>& pictures,
-                                  const std::function<bool(double)>& progress, bool* cancelled) {
+std::vector<int> decodeOrderRanks(AVCodecID id, const QByteArray& extradata, const u8* d, int64_t fileSize,
+                                  const std::vector<CodedPicture>& pictures, const std::function<bool(double)>& progress,
+                                  bool* cancelled) {
     std::vector<int> ranks;
+    if (!d || fileSize <= 0) return ranks;
     const AVCodec* codec = avcodec_find_decoder(id);
     if (!codec) return ranks;
     AVCodecContext* ctx = avcodec_alloc_context3(codec);
+    if (!ctx) return ranks;
     if (!extradata.isEmpty()) {
+        if (extradata.size() > INT_MAX - AV_INPUT_BUFFER_PADDING_SIZE) {
+            avcodec_free_context(&ctx);
+            return ranks;
+        }
         ctx->extradata = static_cast<uint8_t*>(av_mallocz(size_t(extradata.size()) + AV_INPUT_BUFFER_PADDING_SIZE));
+        if (!ctx->extradata) {
+            avcodec_free_context(&ctx);
+            return ranks;
+        }
         std::memcpy(ctx->extradata, extradata.constData(), size_t(extradata.size()));
         ctx->extradata_size = int(extradata.size());
     }
@@ -1140,7 +1158,8 @@ std::vector<int> decodeOrderRanks(AVCodecID id, const QByteArray& extradata, con
     AVPacket* pkt = av_packet_alloc();
     AVFrame* frame = av_frame_alloc();
     std::vector<int64_t> order;
-    if (avcodec_open2(ctx, codec, nullptr) >= 0) {
+    bool invalidPicture = false;
+    if (pkt && frame && avcodec_open2(ctx, codec, nullptr) >= 0) {
         auto drain = [&] {
             while (avcodec_receive_frame(ctx, frame) == 0) {
                 order.push_back(frame->pts != AV_NOPTS_VALUE ? frame->pts : frame->best_effort_timestamp);
@@ -1152,7 +1171,14 @@ std::vector<int> decodeOrderRanks(AVCodecID id, const QByteArray& extradata, con
                 *cancelled = true;
                 break;
             }
-            if (av_new_packet(pkt, int(pictures[i].size)) < 0) break;
+            if (!validRecoverPictureSlice(pictures[i].offset, pictures[i].size, fileSize)) {
+                invalidPicture = true;
+                break;
+            }
+            if (av_new_packet(pkt, int(pictures[i].size)) < 0) {
+                invalidPicture = true;
+                break;
+            }
             std::memcpy(pkt->data, d + pictures[i].offset, size_t(pictures[i].size));
             pkt->pts = pkt->dts = int64_t(i);
             if (pictures[i].key) pkt->flags |= AV_PKT_FLAG_KEY;
@@ -1167,7 +1193,7 @@ std::vector<int> decodeOrderRanks(AVCodecID id, const QByteArray& extradata, con
     av_frame_free(&frame);
     av_packet_free(&pkt);
     avcodec_free_context(&ctx);
-    if (order.size() != pictures.size()) return ranks;
+    if (invalidPicture || order.size() != pictures.size()) return ranks;
     ranks.assign(pictures.size(), -1);
     for (size_t k = 0; k < order.size(); ++k) {
         if (order[k] < 0 || order[k] >= int64_t(ranks.size()) || ranks[size_t(order[k])] >= 0) return {};
@@ -1177,12 +1203,13 @@ std::vector<int> decodeOrderRanks(AVCodecID id, const QByteArray& extradata, con
 }
 
 // The presentation order of a movie's pictures (decode order in, rank out); empty when the decoder does not give it.
-std::vector<int> presentationRanks(const RefTrack& v, const u8* d, const std::vector<Item>& items,
+std::vector<int> presentationRanks(const RefTrack& v, const u8* d, int64_t fileSize, const std::vector<Item>& items,
                                    const std::function<bool(double)>& progress, bool* cancelled) {
     std::vector<CodedPicture> pictures;
     for (const Item& it : items)
         if (it.kind == KVideo) pictures.push_back({it.offset, int64_t(it.size), bool(it.key)});
-    return decodeOrderRanks(v.codec == Codec::Hevc ? AV_CODEC_ID_HEVC : AV_CODEC_ID_H264, v.extradata, d, pictures, progress, cancelled);
+    return decodeOrderRanks(v.codec == Codec::Hevc ? AV_CODEC_ID_HEVC : AV_CODEC_ID_H264, v.extradata, d, fileSize, pictures, progress,
+                            cancelled);
 }
 
 class Mapped {
@@ -1290,7 +1317,7 @@ bool repairMovie(const QString& damaged, const QString& reference, const QString
     int64_t delay = 0;
     if (v && v->ctts && (v->codec == Codec::H264 || v->codec == Codec::Hevc)) {
         bool cancelled = false;
-        ranks = presentationRanks(*v, d, items, [&](double f) { return !progress || progress(0.7 + 0.2 * f); }, &cancelled);
+        ranks = presentationRanks(*v, d, n, items, [&](double f) { return !progress || progress(0.7 + 0.2 * f); }, &cancelled);
         if (cancelled) return *error = QObject::tr("Cancelled"), false;
         if (ranks.empty())
             report.notes << QObject::tr("The pictures' display order could not be found; they play in decode order");
@@ -1582,12 +1609,12 @@ struct Klv {
 };
 // The KLV at p; false when it does not fit in the file.
 bool klvAt(const u8* d, int64_t n, int64_t p, Klv& k) {
-    if (p + 17 > n) return false;
+    if (p < 0 || n < 0 || p > n || n - p < 17) return false;
     uint64_t len = d[p + 16];
     int64_t v = p + 17;
     if (len & 0x80) {
         const int bytes = int(len & 0x7f);
-        if (bytes == 0 || bytes > 8 || v + bytes > n) return false;
+        if (bytes == 0 || bytes > 8 || bytes > n - v) return false;
         len = 0;
         for (int i = 0; i < bytes; ++i) len = len << 8 | d[v + i];
         v += bytes;
@@ -1719,6 +1746,9 @@ bool readMxf(const u8* d, int64_t n, MxfLayout& m, QString* error) {
             break;
         }
         if (isPartition(key)) {
+            constexpr int64_t kMaxPartitionPackBytes = 16LL << 20;
+            if (k.end - p <= 0 || k.end - p > kMaxPartitionPackBytes)
+                return *error = QObject::tr("The MXF header cannot be read"), false;
             MxfPartition part;
             part.at = p;
             part.packEnd = k.end;
@@ -1776,11 +1806,14 @@ bool readMxf(const u8* d, int64_t n, MxfLayout& m, QString* error) {
             if (!comps.empty()) sequenceOfComponent[uid] = uid;
             for (int64_t at : here) durs.push_back({at, uid});
             if (container >= 0) durs.push_back({container, uid, sn > 0 ? sn : -1, sd > 0 ? sd : 1});
-        } else if (isEssence(key) || isSystemItem(key)) {
+        } else if ((isEssence(key) || isSystemItem(key)) && !m.parts.empty()) {
             MxfPartition& part = m.parts.back();
             if (part.essence < 0) {
-                const int64_t counted = part.packEnd + int64_t(part.headerBytes + part.indexBytes);
-                part.essence = counted > part.packEnd && counted <= p ? counted : p;
+                const uint64_t avail = p >= part.packEnd ? uint64_t(p - part.packEnd) : 0;
+                if (part.headerBytes <= avail && part.indexBytes <= avail - part.headerBytes && (part.headerBytes + part.indexBytes) > 0)
+                    part.essence = part.packEnd + int64_t(part.headerBytes + part.indexBytes);
+                else
+                    part.essence = p;
                 if (!m.bodySid) m.bodySid = part.bodySid;
             }
             const QByteArray thisKey(reinterpret_cast<const char*>(key), 16);
@@ -1892,15 +1925,17 @@ int avcSliceType(const u8* v, int64_t len) {
     return type % 5 == 2 || type % 5 == 4 ? 1 : type % 5 == 1 ? 3 : 2;  // (I and SI; B; P and SP)
 }
 
-std::vector<UnitIndex> indexUnits(const u8* d, const MxfLayout& m, const std::function<bool(double)>& progress, bool* cancelled) {
+std::vector<UnitIndex> indexUnits(const u8* d, int64_t fileSize, const MxfLayout& m, const std::function<bool(double)>& progress,
+                                  bool* cancelled) {
     const size_t n = m.units.size();
     std::vector<UnitIndex> out(n);
     std::vector<int> tref(n, -1);
     std::vector<bool> intra(n, true), sequence(n, false);
     bool coded = false, closedGop = false, anyMpeg2 = false, anyAvcB = false;  // (closedGop: until a P picture, after which it no longer matters)
     for (size_t i = 0; i < n; ++i) {
-        const int64_t p = m.picture[i], len = std::min<int64_t>(m.pictureLen[i], 8192);
-        if (p < 0) continue;
+        const int64_t p = m.picture[i];
+        if (p < 0 || m.pictureLen[i] <= 0 || p > fileSize || m.pictureLen[i] > fileSize - p) continue;
+        const int64_t len = std::min<int64_t>(m.pictureLen[i], 8192);
         const u8* v = d + p;
         bool mpeg2 = false, avc = false, closed = false, entry = false;  // entry: an SPS or a recovery point before the slice
         bool sps = false, idr = false;
@@ -1953,7 +1988,7 @@ std::vector<UnitIndex> indexUnits(const u8* d, const MxfLayout& m, const std::fu
     if (anyAvcB && std::all_of(m.picture.begin(), m.picture.end(), [](int64_t p) { return p >= 0; })) {
         std::vector<CodedPicture> pictures;
         for (size_t i = 0; i < n; ++i) pictures.push_back({m.picture[i], m.pictureLen[i], intra[i]});
-        const std::vector<int> ranks = decodeOrderRanks(AV_CODEC_ID_H264, {}, d, pictures, progress, cancelled);
+        const std::vector<int> ranks = decodeOrderRanks(AV_CODEC_ID_H264, {}, d, fileSize, pictures, progress, cancelled);
         for (size_t j = 0; j < ranks.size(); ++j) out[size_t(ranks[j])].temporal = int8_t(std::clamp<int64_t>(int64_t(j) - ranks[j], -128, 127));
     }
     // MPEG-2 reordering: the entry at a display slot names where that picture is stored (each GOP's pictures by their
@@ -2047,7 +2082,7 @@ bool repairMxf(const QString& damaged, const QString& output, RepairReport& repo
         segment(0, units, {});
     } else {
         bool cancelled = false;
-        const std::vector<UnitIndex> flags = indexUnits(d, m, [&](double) { return !progress || progress(0); }, &cancelled);
+        const std::vector<UnitIndex> flags = indexUnits(d, f.size(), m, [&](double) { return !progress || progress(0); }, &cancelled);
         if (cancelled) return *error = QObject::tr("Cancelled"), false;
         for (int64_t s = m.indexed; s < units; s += 4096) {
             QByteArray entries;
@@ -2304,6 +2339,14 @@ bool repairRecording(const QString& damaged, const QString& reference, const QSt
         return false;
     }
     return ok;
+}
+
+bool validRecoverPictureSlice(int64_t offset, int64_t size, int64_t fileSize) {
+    static_assert(kMaxRecoverPictureBytes > 0 && kMaxRecoverPictureBytes <= int64_t(INT_MAX) - AV_INPUT_BUFFER_PADDING_SIZE);
+    if (fileSize <= 0 || offset < 0 || size <= 0) return false;
+    if (size > kMaxRecoverPictureBytes) return false;
+    if (size > int64_t(INT_MAX) - AV_INPUT_BUFFER_PADDING_SIZE) return false;
+    return offset <= fileSize && size <= fileSize - offset;
 }
 
 }  // namespace montage

@@ -4,6 +4,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QProcess>
+#include <QRandomGenerator>
 #include <QStandardPaths>
 #include <QUrl>
 #include <atomic>
@@ -23,11 +24,19 @@
 #pragma comment(lib, "advapi32.lib")
 #endif
 #elif defined(__APPLE__)
+#include <cerrno>
+#include <cstring>
+#include <fcntl.h>
 #include <pwd.h>
+#include <sys/stat.h>
 #include <sys/sysctl.h>
 #include <unistd.h>
 #else
+#include <cerrno>
+#include <cstring>
+#include <fcntl.h>
 #include <pwd.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #endif
 
@@ -54,6 +63,23 @@ namespace {
 
 QString qs(const std::string& s) { return QString::fromStdString(s); }
 
+bool hasLineBreakOrNul(const std::string& s) {
+    for (char c : s)
+        if (c == '\r' || c == '\n' || c == '\0') return true;
+    return false;
+}
+
+bool validServiceName(const std::string& name) {
+    if (name.empty() || name.size() > 128) return false;
+    if (name.front() == '.' || name.front() == '-') return false;
+    if (name.find("..") != std::string::npos) return false;
+    for (unsigned char c : name) {
+        const bool ok = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-';
+        if (!ok) return false;
+    }
+    return true;
+}
+
 // The arguments with a farm server's key taken out of its address (kept for the environment instead).
 [[maybe_unused]] std::vector<std::string> withoutKey(const std::vector<std::string>& args, std::string* key) {
     std::vector<std::string> out;
@@ -70,17 +96,36 @@ QString qs(const std::string& s) { return QString::fromStdString(s); }
     return out;
 }
 
+bool validServiceConfig(const FarmService& s, std::string* error) {
+    auto fail = [&](const std::string& why) {
+        if (error) *error = why;
+        return false;
+    };
+    if (!validServiceName(s.name))
+        return fail("Invalid service name \"" + s.name + "\": use letters, digits, '.', '_' or '-' (no paths or '..')");
+    if (hasLineBreakOrNul(s.description)) return fail("Service description cannot contain line breaks or NUL");
+    if (hasLineBreakOrNul(s.program)) return fail("Service program path cannot contain line breaks or NUL");
+    for (const std::string& a : s.arguments)
+        if (hasLineBreakOrNul(a)) return fail("Service arguments cannot contain line breaks or NUL");
+    std::string key;
+    withoutKey(s.arguments, &key);
+    if (hasLineBreakOrNul(key)) return fail("Farm key cannot contain line breaks or NUL");
+    return true;
+}
+
 // systemd's quoting of one word of ExecStart: in double quotes, with \, " escaped, and its specifiers (%) and
-// variables ($) doubled.
-[[maybe_unused]] std::string systemdWord(const std::string& w) {
-    std::string out = "\"";
+// variables ($) doubled. Rejects CR, LF, and NUL to prevent systemd unit directive injection.
+[[maybe_unused]] bool systemdWord(const std::string& w, std::string* out) {
+    if (hasLineBreakOrNul(w)) return false;
+    std::string quoted = "\"";
     for (char c : w) {
-        if (c == '\\' || c == '"') out += '\\';
-        if (c == '%') out += '%';
-        if (c == '$') out += '$';
-        out += c;
+        if (c == '\\' || c == '"') quoted += '\\';
+        if (c == '%') quoted += '%';
+        if (c == '$') quoted += '$';
+        quoted += c;
     }
-    return out + "\"";
+    *out = quoted + "\"";
+    return true;
 }
 [[maybe_unused]] std::string xml(const std::string& t) {
     return QString(qs(t)).toHtmlEscaped().toStdString();
@@ -197,8 +242,8 @@ bool writePrivateFile(const std::string& path, const QByteArray& data, bool owne
     };
     const QString file = qs(path);
     if (!QDir().mkpath(QFileInfo(file).absolutePath())) return fail("Cannot make the folder of " + path);
-    if (replace && QFileInfo(file).exists() && !QFile::remove(file)) return fail("Cannot replace " + path);
 #if defined(_WIN32)
+    if (replace && QFileInfo(file).exists() && !QFile::remove(file)) return fail("Cannot replace " + path);
     // (The system, administrators and the file's owner; everyone to read where it is not private; `reader` to read.)
     std::wstring sddl = L"D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;FA;;;OW)";
     if (!ownerOnly) sddl += L"(A;;FR;;;WD)";
@@ -224,16 +269,36 @@ bool writePrivateFile(const std::string& path, const QByteArray& data, bool owne
     return true;
 #else
     (void)reader;
-    QFile f(file);
-    const QFileDevice::Permissions perms = ownerOnly ? QFileDevice::ReadOwner | QFileDevice::WriteOwner
-                                                     : QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ReadGroup | QFileDevice::ReadOther;
-    if (!f.open(QIODevice::WriteOnly | QIODevice::NewOnly, perms))
-        return fail("Cannot write " + path + (f.errorString().isEmpty() ? std::string() : ": " + f.errorString().toStdString()));
-    const bool ok = f.write(data) == data.size();
-    f.close();
-    if (!ok) {
-        f.remove();
-        return fail("Cannot write " + path);
+    const mode_t mode = ownerOnly ? 0600 : 0644;
+    const QByteArray target = QFile::encodeName(file);
+    // One that replaces another is written whole beside it and put in its place in one step, so whoever reads it (or a
+    // power cut) finds the old one or the new one, never none or part of one.
+    QByteArray made = target;
+    int fd = -1;
+    if (!replace) {
+        fd = ::open(made.constData(), O_WRONLY | O_CREAT | O_EXCL, mode);
+    } else {
+        for (int attempt = 0; attempt < 16 && fd < 0; ++attempt) {
+            made = QFile::encodeName(file + QStringLiteral(".partial.%1.%2").arg(qint64(::getpid())).arg(QRandomGenerator::system()->generate64(), 0, 16));
+            fd = ::open(made.constData(), O_WRONLY | O_CREAT | O_EXCL, mode);
+            if (fd < 0 && errno != EEXIST) break;
+        }
+    }
+    if (fd < 0) return fail("Cannot write " + path + ": " + std::strerror(errno));
+    (void)::fchmod(fd, mode);  // (whatever the umask)
+    int err = 0;
+    for (qsizetype done = 0; done < data.size() && !err;) {
+        const ssize_t n = ::write(fd, data.constData() + done, size_t(data.size() - done));
+        if (n > 0) done += qsizetype(n);
+        else if (n == 0) err = EIO;
+        else if (errno != EINTR) err = errno;
+    }
+    if (!err && ::fsync(fd) != 0) err = errno;
+    if (::close(fd) != 0 && !err) err = errno;
+    if (!err && replace && ::rename(made.constData(), target.constData()) != 0) err = errno;
+    if (err) {
+        ::unlink(made.constData());
+        return fail("Cannot write " + path + ": " + std::strerror(err));
     }
     return true;
 #endif
@@ -271,6 +336,7 @@ std::string farmServiceUser(const std::string& name, const std::string& asked, s
 
 FarmServiceFiles farmServiceFiles(const FarmService& s) {
     FarmServiceFiles f;
+    if (!validServiceConfig(s, nullptr)) return f;
     std::string key;
     const std::vector<std::string> args = withoutKey(s.arguments, &key);
 #if defined(__APPLE__)
@@ -312,8 +378,14 @@ FarmServiceFiles farmServiceFiles(const FarmService& s) {
 #else
     const QString config = qEnvironmentVariableIsEmpty("XDG_CONFIG_HOME") ? QDir::homePath() + QStringLiteral("/.config") : qEnvironmentVariable("XDG_CONFIG_HOME");
     f.where = s.system ? "/etc/systemd/system/" + s.name + ".service" : (config + QStringLiteral("/systemd/user/")).toStdString() + s.name + ".service";
-    std::string exec = systemdWord(s.program);
-    for (const std::string& a : args) exec += " " + systemdWord(a);
+    if (hasLineBreakOrNul(f.where)) return {};
+    std::string exec;
+    if (!systemdWord(s.program, &exec)) return {};
+    for (const std::string& a : args) {
+        std::string quoted;
+        if (!systemdWord(a, &quoted)) return {};
+        exec += " " + quoted;
+    }
     std::string d = "[Unit]\n"
                     "Description=" + s.description + "\n"
                     "After=network-online.target\n"
@@ -330,8 +402,10 @@ FarmServiceFiles farmServiceFiles(const FarmService& s) {
                     "Environment=QT_QPA_PLATFORM=offscreen\n";
     if (!key.empty()) {
         f.environmentWhere = s.system ? "/etc/montage/" + s.name + ".env" : (config + QStringLiteral("/montage/")).toStdString() + s.name + ".env";
+        std::string envWord;
+        if (!systemdWord(f.environmentWhere, &envWord)) return {};
         f.environment = "MONTAGE_FARM_KEY=" + key + "\n";
-        d += "EnvironmentFile=" + systemdWord(f.environmentWhere) + "\n";
+        d += "EnvironmentFile=" + envWord + "\n";
     }
     d += "\n[Install]\nWantedBy=" + std::string(s.system ? "multi-user.target" : "default.target") + "\n";
     f.definition = d;
@@ -340,7 +414,12 @@ FarmServiceFiles farmServiceFiles(const FarmService& s) {
 }
 
 bool installFarmService(const FarmService& s, std::string* error, std::string* said) {
+    if (!validServiceConfig(s, error)) return false;
     const FarmServiceFiles f = farmServiceFiles(s);
+    if (f.where.empty() || f.definition.empty()) {
+        if (error) *error = "Invalid service configuration";
+        return false;
+    }
 #if defined(_WIN32)
     SC_HANDLE scm = OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CREATE_SERVICE);
     if (!scm) {
@@ -420,6 +499,10 @@ bool installFarmService(const FarmService& s, std::string* error, std::string* s
 }
 
 bool removeFarmService(const std::string& name, bool system, std::string* error) {
+    if (!validServiceName(name)) {
+        if (error) *error = "Invalid service name \"" + name + "\": use letters, digits, '.', '_' or '-' (no paths or '..')";
+        return false;
+    }
 #if defined(_WIN32)
     (void)system;
     SC_HANDLE scm = OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT);
@@ -443,6 +526,10 @@ bool removeFarmService(const std::string& name, bool system, std::string* error)
     s.system = system;
     s.arguments = {"montage-farm://key@host"};  // (so the environment file's place is worked out too)
     const FarmServiceFiles f = farmServiceFiles(s);
+    if (f.where.empty()) {
+        if (error) *error = "Invalid service name \"" + name + "\"";
+        return false;
+    }
 #if defined(__APPLE__)
     const QString domain = system ? QStringLiteral("system") : QStringLiteral("gui/%1").arg(getuid());
     run(QStringLiteral("/bin/launchctl"), {QStringLiteral("bootout"), domain + '/' + qs(name)}, nullptr);
@@ -466,6 +553,7 @@ bool removeFarmService(const std::string& name, bool system, std::string* error)
 
 bool runAsWindowsService(const std::string& name, const std::function<int(const std::function<bool()>&)>& body, int* exitCode) {
 #if defined(_WIN32)
+    if (!validServiceName(name)) return false;
     gServiceName = wide(name);
     gBody = body;
     SERVICE_TABLE_ENTRYW table[] = {{gServiceName.data(), serviceMain}, {nullptr, nullptr}};

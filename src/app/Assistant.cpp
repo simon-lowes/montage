@@ -5,6 +5,7 @@
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
+#include <QPointer>
 #include <QUrl>
 #include <set>
 
@@ -506,8 +507,9 @@ void AssistantSession::runCalls(QList<Call> calls, QJsonArray results) {
     const QJsonObject msg{{"jsonrpc", "2.0"}, {"id", ++nextId}, {"method", "tools/call"},
                           {"params", QJsonObject{{"name", call.name}, {"arguments", call.input}}}};
     const int generation = generation_;
-    auto answered = [this, call, name, calls, results, generation, openai](QByteArray answer) mutable {
-        if (generation != generation_) return;
+    QPointer<AssistantSession> self(this);
+    auto answered = [self, call, name, calls, results, generation, openai](QByteArray answer) mutable {
+        if (!self || generation != self->generation_) return;
         const QJsonObject reply = QJsonDocument::fromJson(answer).object();
         const QJsonObject result = reply.value("result").toObject();
         bool isError = result.value("isError").toBool() || reply.contains("error");
@@ -527,8 +529,8 @@ void AssistantSession::runCalls(QList<Call> calls, QJsonArray results) {
             text += "\n" + QString::fromUtf8(QJsonDocument(result.value("structuredContent").toObject()).toJson(QJsonDocument::Compact));
         if (text.size() > kMaxResultChars) text = text.left(kMaxResultChars) + "\n[cut short]";
         if (text.isEmpty()) text = isError ? QStringLiteral("Failed") : QStringLiteral("Done");
-        emit toolFinished(name, summary, isError);
-        if (generation != generation_) return;  // (stopped meanwhile: the calls after it are not made)
+        emit self->toolFinished(name, summary, isError);
+        if (!self || generation != self->generation_) return;  // (stopped meanwhile: the calls after it are not made)
         if (openai) {
             results.append(QJsonObject{{"role", "tool"}, {"tool_call_id", call.id}, {"content", text}});
         } else {
@@ -537,7 +539,7 @@ void AssistantSession::runCalls(QList<Call> calls, QJsonArray results) {
             if (isError) r["is_error"] = true;
             results.append(r);
         }
-        runCalls(calls, results);
+        self->runCalls(calls, results);
     };
     // Plan first: the plan is taken here, and nothing that changes the project runs until the editor approves (the
     // context tool only moves the playhead or selection, which are not changes to the project).

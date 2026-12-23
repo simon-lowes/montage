@@ -29,8 +29,10 @@
 #include <windns.h>
 #elif defined(__APPLE__)
 #include <arpa/inet.h>
+#include <cerrno>
+#include <climits>
 #include <dns_sd.h>
-#include <sys/select.h>
+#include <poll.h>
 #endif
 
 namespace montage::omt {
@@ -429,15 +431,19 @@ bool dnsSdHere(std::string* why) {
 // The system's DNS-SD: the results a request's socket has within `ms`, handled.
 bool processFor(DNSServiceRef ref, int ms, const std::function<bool()>& done) {
     const int fd = DNSServiceRefSockFD(ref);
+    if (fd < 0) return false;
     const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(ms);
     while (!done()) {
-        const auto left = std::chrono::duration_cast<std::chrono::microseconds>(until - std::chrono::steady_clock::now()).count();
-        if (left <= 0) return false;
-        fd_set set;
-        FD_ZERO(&set);
-        FD_SET(fd, &set);
-        timeval tv{long(left / 1000000), int(left % 1000000)};
-        if (select(fd + 1, &set, nullptr, nullptr, &tv) <= 0) return false;
+        const auto leftUs = std::chrono::duration_cast<std::chrono::microseconds>(until - std::chrono::steady_clock::now()).count();
+        if (leftUs <= 0) return false;
+        const int waitMs = int(std::min<int64_t>((leftUs + 999) / 1000, INT_MAX));
+        pollfd pfd{};
+        pfd.fd = fd;
+        pfd.events = POLLIN;
+        int r;
+        do r = ::poll(&pfd, 1, waitMs);
+        while (r < 0 && errno == EINTR);
+        if (r <= 0 || (pfd.revents & POLLNVAL)) return false;
         if (DNSServiceProcessResult(ref) != kDNSServiceErr_NoError) return false;
     }
     return true;
