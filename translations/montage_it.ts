@@ -67,6 +67,26 @@
             <numerusform>, %n clip selezionate</numerusform>
         </translation>
     </message>
+    <message>
+        <source>%1 “%2”</source>
+        <translation type="unfinished">%1 “%2”</translation>
+    </message>
+    <message>
+        <source>output off</source>
+        <translation type="unfinished">uscita off</translation>
+    </message>
+    <message>
+        <source>muted</source>
+        <translation type="unfinished">muta</translation>
+    </message>
+    <message>
+        <source>solo</source>
+        <translation type="unfinished">solo</translation>
+    </message>
+    <message>
+        <source>locked</source>
+        <translation type="unfinished">bloccato</translation>
+    </message>
 </context>
 <context>
     <name>AutoMix</name>
@@ -8168,6 +8188,10 @@ Download it now?</source>
         <source>The reference clip&apos;s index gives a track no time scale; choose a clip that plays</source>
         <translation type="unfinished">L&apos;indice del clip di riferimento non dà una scala temporale alla traccia; scegli un clip che riproduca</translation>
     </message>
+    <message>
+        <source>Montage could not reach %1 to download the %2: this computer seems to be offline. What was downloaded is kept, and the download carries on from there once you are connected and try again.</source>
+        <translation type="unfinished">Il montaggio non è riuscito a raggiungere %1 per scaricare %2: questo computer sembra essere offline. Ciò che è stato scaricato viene mantenuto e il download continua da lì una volta connesso e riprova.</translation>
+    </message>
 </context>
 <context>
     <name>TangentControl</name>
@@ -8838,6 +8862,10 @@ Download it now?</source>
     <message>
         <source>Revert Assistant Plan</source>
         <translation type="unfinished">Inverti piano assistente</translation>
+    </message>
+    <message>
+        <source>A step of an earlier plan (%1) could not be taken out: %2</source>
+        <translation type="unfinished">Non è stato possibile eliminare un passo di un piano precedente (%1): %2</translation>
     </message>
 </context>
 <context>
@@ -12324,6 +12352,10 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
         <source>The tape&apos;s In is not a timecode</source>
         <translation type="unfinished">Il nastro non è un timecode</translation>
     </message>
+    <message>
+        <source>Deck activity</source>
+        <translation type="unfinished">Attività sul ponte</translation>
+    </message>
 </context>
 <context>
     <name>montage::DialogJobs</name>
@@ -12659,6 +12691,18 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
             <numerusform>Auto Duck è stato fatto di nuovo e mantenuto %n keyframe spostato a mano</numerusform>
             <numerusform>Auto Duck è stato fatto di nuovo e mantenuto %n keyframe spostato a mano</numerusform>
         </translation>
+    </message>
+    <message>
+        <source>A newer version of Montage saved this project: Save As to edit a copy in this version&apos;s format</source>
+        <translation type="unfinished">Una versione più recente di Montage ha salvato questo progetto: Salva come per modificare una copia nel formato di questa versione</translation>
+    </message>
+    <message>
+        <source>Opened read-only: a newer version of Montage saved this project. Save As keeps a copy in this version&apos;s format.</source>
+        <translation type="unfinished">Aperto in sola lettura: una versione più recente di Montage ha salvato questo progetto. Salva come mantiene una copia nel formato di questa versione.</translation>
+    </message>
+    <message>
+        <source>Opened read-only: a newer version of Montage saved this project, and saving it here would lose what this version does not know (%1). Save As keeps a copy without it.</source>
+        <translation type="unfinished">Aperto in sola lettura: una versione più recente di Montage ha salvato questo progetto e salvarlo qui perderebbe ciò che questa versione non sa (%1). Salva come mantiene una copia senza di esso.</translation>
     </message>
 </context>
 <context>
@@ -15320,6 +15364,36 @@ Projects it was inserted into play its pictures from there, so they would need r
     </message>
 </context>
 <context>
+    <name>montage::HelpManual</name>
+    <message>
+        <source>Montage Manual</source>
+        <translation type="unfinished">Manuale di montaggio</translation>
+    </message>
+    <message>
+        <source>Search the manual</source>
+        <translation type="unfinished">Cerca nel manuale</translation>
+    </message>
+    <message>
+        <source>Pages</source>
+        <translation type="unfinished">Pagine</translation>
+    </message>
+    <message>
+        <source>Manual page</source>
+        <translation type="unfinished">Pagina manuale</translation>
+    </message>
+    <message>
+        <source>Nothing found</source>
+        <translation type="unfinished">Non è stato trovato nulla</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n page(s)</source>
+        <translation type="unfinished">
+            <numerusform>%n pagine</numerusform>
+            <numerusform>%n pagine</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
     <name>montage::IdeaCard</name>
     <message>
         <source>Previous idea</source>
@@ -16518,7 +16592,7 @@ Drag the corners onto it in the Program monitor first; the clip beneath this one
     </message>
     <message>
         <source>−</source>
-        <translation type="unfinished">-</translation>
+        <translation type="unfinished">−</translation>
     </message>
     <message>
         <source>Add an object to cut out of the mask</source>
@@ -23839,10 +23913,6 @@ Export the stereo bed anyway?</source>
         <translation type="unfinished">Accetta messaggi da altri computer</translation>
     </message>
     <message>
-        <source>Otherwise only this computer can send. Anyone on the network could then play, edit with menu commands and, if allowed, run agent tools</source>
-        <translation type="unfinished">Altrimenti solo questo computer può inviare. Chiunque sulla rete potrebbe quindi giocare, modificare con i comandi del menu e, se consentito, eseguire gli strumenti dell&apos;agente</translation>
-    </message>
-    <message>
         <source>Allow agent tools (/montage/tool/...)</source>
         <translation type="unfinished">Permetti agli agenti di utilizzare strumenti (/montaggio/utensile/...)</translation>
     </message>
@@ -26358,47 +26428,103 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>asked for as Montage started</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">richiesto come Montaggio iniziato</translation>
     </message>
     <message>
         <source>Shift was held as Montage started</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Il turno si è tenuto mentre il montaggio è iniziato</translation>
     </message>
     <message>
         <source>Montage closed unexpectedly twice in a row</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Montaggio chiuso inaspettatamente due volte di fila</translation>
     </message>
     <message>
         <source>Safe mode (%1): plug-ins, GPU rendering, the saved window layout and control surfaces are off until Montage starts again</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Modalità sicura (%1): plugin, rendering GPU, la disposizione della finestra salvata e le superfici di controllo sono spente fino a quando Montage riavvia</translation>
     </message>
     <message>
         <source>safe mode; it is used again when Montage next starts</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Modalità sicura; viene riutilizzata quando il montaggio successivo inizia</translation>
     </message>
     <message>
         <source> (Safe Mode)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished"> (Modalità di sicurezza)</translation>
     </message>
     <message>
         <source>Crash Report</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Relazione sull&apos;impatto</translation>
     </message>
     <message>
         <source>Montage closed unexpectedly. A report of the crash was kept on this computer: Montage’s version, this computer’s system, how it ended, the last commands and the plug-ins loaded. It holds no project content, and nothing was sent anywhere.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Montage chiuso inaspettatamente. Un rapporto del crash è stato mantenuto su questo computer: Montage versione di match, questo sistema di computer, come è finito, gli ultimi comandi e i plug-in caricati. Non contiene contenuto del progetto, e nulla è stato inviato da nessuna parte.</translation>
     </message>
     <message>
         <source>Show Report</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Mostra report</translation>
     </message>
     <message>
         <source>Copy Report</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Copia rapporto</translation>
     </message>
     <message>
         <source>Crash report copied</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Rapporto di Crash copiato</translation>
+    </message>
+    <message>
+        <source>Cut to multicam angle %1</source>
+        <translation type="unfinished">Taglia all&apos; angolo multicam %1</translation>
+    </message>
+    <message>
+        <source>Cut to multicam angle %1 at the playhead</source>
+        <translation type="unfinished">Taglia all&apos; angolo multicam %1 alla testata</translation>
+    </message>
+    <message>
+        <source>Multicam bank %1</source>
+        <translation type="unfinished">Banca multicam %1</translation>
+    </message>
+    <message>
+        <source>Printer lights, all three (Colour workspace)</source>
+        <translation type="unfinished">Stampante luci, tutte e tre (Spazio di lavoro a colori)</translation>
+    </message>
+    <message>
+        <source>Printer lights (Colour workspace), else a multicam angle</source>
+        <translation type="unfinished">Stampante (spazio di lavoro a colori), altrimenti un angolo multicam</translation>
+    </message>
+    <message>
+        <source>&amp;Manual</source>
+        <translation type="unfinished">&amp;Manuale</translation>
+    </message>
+    <message>
+        <source>Manual for This &amp;Panel</source>
+        <translation type="unfinished">&amp;Manuale per questo pannello</translation>
+    </message>
+    <message>
+        <source>&amp;Release Notes</source>
+        <translation type="unfinished">&amp;Note di rilascio</translation>
+    </message>
+    <message>
+        <source>Known &amp;Issues</source>
+        <translation type="unfinished">&amp;Problemi noti</translation>
+    </message>
+    <message>
+        <source>DCP %1 made in 4K 3D, outside DCI (which defines 3D at 2K): many cinema servers refuse it</source>
+        <translation type="unfinished">DCP %1 realizzato in 3D 4K, fuori DCI (che definisce 3D a 2K): molti server cinematografici lo rifiutano</translation>
+    </message>
+    <message>
+        <source>Otherwise only this computer can send. Other computers send /montage/key with the key below first; then they can play, edit with menu commands and, if allowed, run agent tools</source>
+        <translation type="unfinished">Altrimenti solo questo computer può inviare. Altri computer inviano /montaggio/chiave con la chiave sotto prima; poi possono giocare, modificare con i comandi del menu e, se consentito, eseguire gli strumenti agente</translation>
+    </message>
+    <message>
+        <source>Senders on other computers send /montage/key with this first; nothing else they send is done until they have</source>
+        <translation type="unfinished">I mittenti su altri computer inviano /montaggio/chiave con questo primo; nient&apos;altro che inviano è fatto fino a quando non hanno</translation>
+    </message>
+    <message>
+        <source>Only for messages from other computers</source>
+        <translation type="unfinished">Solo per i messaggi da altri computer</translation>
+    </message>
+    <message>
+        <source>&lt;p&gt;Beta. Build %1.&lt;/p&gt;</source>
+        <translation type="unfinished">&lt;p&gt;Beta. Costruisci %1.&lt;/p&gt;</translation>
     </message>
 </context>
 <context>
@@ -28311,6 +28437,381 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
 </context>
 <context>
+    <name>montage::ModelManager</name>
+    <message>
+        <source>Pictures</source>
+        <translation type="unfinished">Foto</translation>
+    </message>
+    <message>
+        <source>Sound</source>
+        <translation type="unfinished">Suono</translation>
+    </message>
+    <message>
+        <source>Speech and text</source>
+        <translation type="unfinished">Discorso e testo</translation>
+    </message>
+    <message>
+        <source>Translation</source>
+        <translation type="unfinished">Traduzione</translation>
+    </message>
+    <message>
+        <source>Object model (EdgeTAM)</source>
+        <translation type="unfinished">Modello di oggetto (EdgeTAM)</translation>
+    </message>
+    <message>
+        <source>Object Mask: picks out an object with a click and follows it through the shot.</source>
+        <translation type="unfinished">Maschera di oggetto: sceglie un oggetto con un clic e lo segue attraverso il colpo.</translation>
+    </message>
+    <message>
+        <source>Visual search model (CLIP)</source>
+        <translation type="unfinished">Modello di ricerca visiva (CLIP)</translation>
+    </message>
+    <message>
+        <source>Find Shots: finds shots by what they show; Simple mode&apos;s themes.</source>
+        <translation type="unfinished">Trova Shots: trova scatti da ciò che mostrano; Semplice modalità di temi.</translation>
+    </message>
+    <message>
+        <source>Super Scale model (Real-ESRGAN)</source>
+        <translation type="unfinished">Modello Super Scale (Real-ESRGAN)</translation>
+    </message>
+    <message>
+        <source>Super Scale: enlarges pictures with detail made to fit.</source>
+        <translation type="unfinished">Super Scale: ingrandisce le immagini con dettagli realizzati per adattarsi.</translation>
+    </message>
+    <message>
+        <source>Motion Deblur model (NAFNet)</source>
+        <translation type="unfinished">Modello di motion deblur (NAFNet)</translation>
+    </message>
+    <message>
+        <source>Motion Deblur: takes the smear of movement out of a frame.</source>
+        <translation type="unfinished">Motion Deblur: toglie lo striscio di movimento da una cornice.</translation>
+    </message>
+    <message>
+        <source>Face models (YuNet, SFace and a face mesh)</source>
+        <translation type="unfinished">Modelli facciali (YuNet, SFace e una maglia facciale)</translation>
+    </message>
+    <message>
+        <source>Find People, Face Refinement, Blemish Remover, Redact Faces, Nearest Face, Face Shape, Look at Lens and Lip Sync: finds faces, tells them apart and fits a mesh of 478 points to each.</source>
+        <translation type="unfinished">Trova persone, Affinamento del volto, Rimozione delle imperfezioni, Volti rossi, Viso più vicino, Forma del volto, Guarda Lens e Lip Sync: trova volti, li distingue e si adatta a una maglia di 478 punti a ciascuno.</translation>
+    </message>
+    <message>
+        <source>Depth model (Depth Anything V2 Small)</source>
+        <translation type="unfinished">Modello di profondità (Profondità Qualsiasi cosa V2 Piccolo)</translation>
+    </message>
+    <message>
+        <source>Depth Blur, Depth Fog, Depth Map, Relight and depth masks: how near each part of the picture is.</source>
+        <translation type="unfinished">Profondità Maschera, profondità Maschera, profondità Map: quanto vicino ogni parte dell&apos;immagine è.</translation>
+    </message>
+    <message>
+        <source>Video depth model (Video Depth Anything Small)</source>
+        <translation type="unfinished">Modello di profondità video (Video Profondità Qualsiasi cosa piccola)</translation>
+    </message>
+    <message>
+        <source>Steady depth: depth that holds still as the camera moves.</source>
+        <translation type="unfinished">Profondità costante: profondità che si ferma mentre la fotocamera si muove.</translation>
+    </message>
+    <message>
+        <source>Frame interpolation model (RIFE 4.26)</source>
+        <translation type="unfinished">Modello di interpolazione del telaio (RIFE 4.26)</translation>
+    </message>
+    <message>
+        <source>AI frames for slow motion and frame rate changes.</source>
+        <translation type="unfinished">IF per il movimento lento e le modifiche del frame rate.</translation>
+    </message>
+    <message>
+        <source>Background removal model (MODNet)</source>
+        <translation type="unfinished">Modello di rimozione dello sfondo (MODNet)</translation>
+    </message>
+    <message>
+        <source>Remove Background, people masks and Behind People.</source>
+        <translation type="unfinished">Rimuovere sfondo, persone maschere e dietro le persone.</translation>
+    </message>
+    <message>
+        <source>Object removal model (LaMa)</source>
+        <translation type="unfinished">Modello di rimozione degli oggetti (LaMa)</translation>
+    </message>
+    <message>
+        <source>Object Removal: fills what you mask.</source>
+        <translation type="unfinished">Rimozione oggetto: riempie ciò che si maschera.</translation>
+    </message>
+    <message>
+        <source>Text reading model (PP-OCR)</source>
+        <translation type="unfinished">Modello di lettura dei testi (PP-OCR)</translation>
+    </message>
+    <message>
+        <source>Reads the text in pictures, for search and captions.</source>
+        <translation type="unfinished">Leggi il testo nelle immagini, per la ricerca e didascalie.</translation>
+    </message>
+    <message>
+        <source>Picture description model</source>
+        <translation type="unfinished">Modello di descrizione dell&apos;immagine</translation>
+    </message>
+    <message>
+        <source>Simple mode: describes each shot in a sentence, for themes and titles.</source>
+        <translation type="unfinished">Modalità semplice: descrive ogni scatto in una frase, per i temi e titoli.</translation>
+    </message>
+    <message>
+        <source>Lens profiles (lensfun)</source>
+        <translation type="unfinished">Profili lenti (lensfun)</translation>
+    </message>
+    <message>
+        <source>Lens Correction: the distortion, vignetting and colour fringes of known lenses.</source>
+        <translation type="unfinished">Correzione delle lenti: distorsione, vignettatura e frange di colore delle lenti conosciute.</translation>
+    </message>
+    <message>
+        <source>Lip sync model (MuseTalk 1.5)</source>
+        <translation type="unfinished">Modello di sincronizzazione labbra (MuseTalk 1.5)</translation>
+    </message>
+    <message>
+        <source>Lip Sync: redraws a speaker&apos;s mouth to say another track&apos;s sound.</source>
+        <translation type="unfinished">Lip Sync: ridisegna la bocca di un altoparlante per dire il suono di un&apos;altra traccia.</translation>
+    </message>
+    <message>
+        <source>Speech enhancement model (DeepFilterNet3)</source>
+        <translation type="unfinished">Modello di miglioramento vocale (DeepFilterNet3)</translation>
+    </message>
+    <message>
+        <source>Enhance Speech: takes noise and room out of voices.</source>
+        <translation type="unfinished">Migliora il linguaggio: toglie il rumore e lo spazio dalle voci.</translation>
+    </message>
+    <message>
+        <source>Sound search model (CLAP)</source>
+        <translation type="unfinished">Modello di ricerca sonora (CLAP)</translation>
+    </message>
+    <message>
+        <source>What&apos;s Heard: finds sounds by words.</source>
+        <translation type="unfinished">Cosa si sente: trova suoni di parole.</translation>
+    </message>
+    <message>
+        <source>%1-stem separation model (Spleeter)</source>
+        <translation type="unfinished">Modello di separazione %1 (Spleeter)</translation>
+    </message>
+    <message>
+        <source>Separate Stems: music split into %1 parts.</source>
+        <translation type="unfinished">Steli separati: la musica si è divisa in %1.</translation>
+    </message>
+    <message>
+        <source>Two-speaker separation model (Conv-TasNet)</source>
+        <translation type="unfinished">Modello di separazione a due altoparlanti (Conv-TasNet)</translation>
+    </message>
+    <message>
+        <source>Separate Stems: two voices speaking at once, each on its own.</source>
+        <translation type="unfinished">Steli separati: due voci che parlano contemporaneamente, ciascuna da sola.</translation>
+    </message>
+    <message>
+        <source>Dialogue, music and effects model (Bandit v2, %1)</source>
+        <translation type="unfinished">Modello di dialogo, musica ed effetti (Bandit v2, %1)</translation>
+    </message>
+    <message>
+        <source>Separate Stems: a mix split into its dialogue, music and effects.</source>
+        <translation type="unfinished">Steli separati: un mix diviso in dialogo, musica ed effetti.</translation>
+    </message>
+    <message>
+        <source>Speech bandwidth model (AP-BWE, %1 to %2 kHz)</source>
+        <translation type="unfinished">Modello di banda passante per il linguaggio (AP-BWE, da %1 a %2 kHz)</translation>
+    </message>
+    <message>
+        <source>Bandwidth Extension: rebuilds the top of speech recorded through a phone or a call.</source>
+        <translation type="unfinished">Estensione larghezza di banda: ricostruisce la parte superiore del discorso registrato attraverso un telefono o una chiamata.</translation>
+    </message>
+    <message>
+        <source>Head-related impulse responses (SADIE II KU100)</source>
+        <translation type="unfinished">Risposte agli impulsi correlate alla testa (SADIE II KU100)</translation>
+    </message>
+    <message>
+        <source>Binaural sound from ambisonics, for headphones.</source>
+        <translation type="unfinished">Suono binaurale da ambisonics, per le cuffie.</translation>
+    </message>
+    <message>
+        <source>Speech recognition model (Whisper base)</source>
+        <translation type="unfinished">Modello di riconoscimento vocale (base Whisper)</translation>
+    </message>
+    <message>
+        <source>Transcripts and captions from speech in 99 languages; Simple mode&apos;s ideas.</source>
+        <translation type="unfinished">Trascrizione e didascalie dal discorso in 99 lingue; idee della modalità semplice.</translation>
+    </message>
+    <message>
+        <source>Speaker model (pyannote and CAM++)</source>
+        <translation type="unfinished">Modello di diffusore (pyannote e CAM++)</translation>
+    </message>
+    <message>
+        <source>Speaker labels in transcripts: who says what.</source>
+        <translation type="unfinished">Etichette dei relatori nelle trascrizioni: chi dice cosa.</translation>
+    </message>
+    <message>
+        <source>Speech search model (MiniLM)</source>
+        <translation type="unfinished">Modello di ricerca vocale (MiniLM)</translation>
+    </message>
+    <message>
+        <source>Find What&apos;s Said: finds passages by what they mean.</source>
+        <translation type="unfinished">Trova quello che dice: trova passaggi con ciò che intendono.</translation>
+    </message>
+    <message>
+        <source>Language model</source>
+        <translation type="unfinished">Modello linguistico</translation>
+    </message>
+    <message>
+        <source>Simple mode: names ideas and suggests themes in words.</source>
+        <translation type="unfinished">Modalità semplice: nomi idee e suggerisce temi a parole.</translation>
+    </message>
+    <message>
+        <source>Voice model (Kokoro)</source>
+        <translation type="unfinished">Modello vocale (Kokoro)</translation>
+    </message>
+    <message>
+        <source>Generate Voiceover: speech from text.</source>
+        <translation type="unfinished">Generare Voce: discorso dal testo.</translation>
+    </message>
+    <message>
+        <source>Voice cloning model (Chatterbox Multilingual)</source>
+        <translation type="unfinished">Modello di clonazione vocale (Chatterbox multilingue)</translation>
+    </message>
+    <message>
+        <source>Cloned voices, with their owner&apos;s consent.</source>
+        <translation type="unfinished">Voci clonate, con il consenso del proprietario.</translation>
+    </message>
+    <message>
+        <source>Translation model (%1 to %2)</source>
+        <translation type="unfinished">Modello di traduzione (%1 a %2)</translation>
+    </message>
+    <message>
+        <source>Translate Captions and Transcript (Opus-MT).</source>
+        <translation type="unfinished">Traduci didascalie e trascrizione (Opus-MT).</translation>
+    </message>
+    <message>
+        <source>not stated</source>
+        <translation type="unfinished">non indicato</translation>
+    </message>
+    <message>
+        <source> and </source>
+        <translation type="unfinished"> e </translation>
+    </message>
+    <message>
+        <source> or </source>
+        <translation type="unfinished"> oppure </translation>
+    </message>
+    <message>
+        <source>%1 at %2</source>
+        <translation type="unfinished">%1 a %2</translation>
+    </message>
+    <message>
+        <source>%1, release %2</source>
+        <translation type="unfinished">%1, rilascia %2</translation>
+    </message>
+    <message>
+        <source>%1, record %2</source>
+        <translation type="unfinished">%1, record %2</translation>
+    </message>
+    <message>
+        <source>The models Montage&apos;s features can use. Each runs on this computer, and is downloaded once from the source shown, pinned to that revision and checked before it is used.</source>
+        <translation type="unfinished">Le funzionalità di Montage dei modelli possono essere utilizzate. Ognuno viene eseguito su questo computer e viene scaricato una volta dalla sorgente mostrata, fissato a quella revisione e controllato prima di essere utilizzato.</translation>
+    </message>
+    <message>
+        <source>Models</source>
+        <translation type="unfinished">Modelli</translation>
+    </message>
+    <message>
+        <source>Model</source>
+        <translation type="unfinished">Modello</translation>
+    </message>
+    <message>
+        <source>For</source>
+        <translation type="unfinished">Per</translation>
+    </message>
+    <message>
+        <source>Size</source>
+        <translation type="unfinished">Dimensione</translation>
+    </message>
+    <message>
+        <source>Licence</source>
+        <translation type="unfinished">Licenza</translation>
+    </message>
+    <message>
+        <source>Source</source>
+        <translation type="unfinished">Fonte</translation>
+    </message>
+    <message>
+        <source>On this computer</source>
+        <translation type="unfinished">Su questo computer</translation>
+    </message>
+    <message>
+        <source>Download progress</source>
+        <translation type="unfinished">Scarica i progressi</translation>
+    </message>
+    <message>
+        <source>Download</source>
+        <translation type="unfinished">Scarica</translation>
+    </message>
+    <message>
+        <source>Stop</source>
+        <translation type="unfinished">Ferma</translation>
+    </message>
+    <message>
+        <source>Remove</source>
+        <translation type="unfinished">Rimuovi</translation>
+    </message>
+    <message>
+        <source>Downloading…</source>
+        <translation type="unfinished">Scaricamento…</translation>
+    </message>
+    <message>
+        <source>Partly downloaded: %1 of %2</source>
+        <translation type="unfinished">Scaricato parzialmente: %1 di %2</translation>
+    </message>
+    <message>
+        <source>Not downloaded (this build cannot run it)</source>
+        <translation type="unfinished">Non scaricato (questa build non può essere eseguita)</translation>
+    </message>
+    <message>
+        <source>Not downloaded</source>
+        <translation type="unfinished">Non scaricato</translation>
+    </message>
+    <message>
+        <source>On this computer, in %1</source>
+        <translation type="unfinished">Su questo computer, in %1</translation>
+    </message>
+    <message>
+        <source>The %1 cannot be downloaded here: this build of Montage cannot run it.</source>
+        <translation type="unfinished">Il %1 non può essere scaricato qui: questa build di Montage non può essere eseguita.</translation>
+    </message>
+    <message>
+        <source>Every model chosen is on this computer.</source>
+        <translation type="unfinished">Ogni modello scelto è su questo computer.</translation>
+    </message>
+    <message>
+        <source>Stopped. What was downloaded is kept, and the download carries on from there next time.</source>
+        <translation type="unfinished">Fermato. Quello che è stato scaricato è mantenuto, e il download continua da lì la prossima volta.</translation>
+    </message>
+    <message>
+        <source>Done: each file is checked and on this computer.</source>
+        <translation type="unfinished">Fatto: ogni file viene controllato e su questo computer.</translation>
+    </message>
+    <message>
+        <source>Downloading the %1…</source>
+        <translation type="unfinished">Scaricamento del %1…</translation>
+    </message>
+    <message>
+        <source>%1: %2</source>
+        <translation type="unfinished">%1: %2</translation>
+    </message>
+    <message>
+        <source>The %1 is being downloaded: stop it first.</source>
+        <translation type="unfinished">Il %1 è in fase di download: fermalo prima.</translation>
+    </message>
+    <message>
+        <source>The %1 is in a folder of your own (%2): remove it there.</source>
+        <translation type="unfinished">Il %1 è in una cartella tua (%2): rimuoverlo lì.</translation>
+    </message>
+    <message>
+        <source>Removed the %1.</source>
+        <translation type="unfinished">Rimosso il %1.</translation>
+    </message>
+    <message>
+        <source>Some of the %1&apos;s files could not be removed.</source>
+        <translation type="unfinished">Alcuni file di %1 non possono essere rimossi.</translation>
+    </message>
+</context>
+<context>
     <name>montage::ModelOfferDialog</name>
     <message>
         <source>Get more ideas</source>
@@ -28398,6 +28899,14 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message>
         <source>Cannot save %1</source>
         <translation type="unfinished">Impossibile salvare %1</translation>
+    </message>
+    <message>
+        <source>The connection to %1 was lost. What was downloaded is kept, and the download carries on from there when you try again.</source>
+        <translation type="unfinished">La connessione a %1 è stata persa. Ciò che è stato scaricato viene mantenuto e il download continua da lì quando si prova di nuovo.</translation>
+    </message>
+    <message>
+        <source>The download of %1 stopped early. What was downloaded is kept, and the download carries on from there when you try again.</source>
+        <translation type="unfinished">Il download di %1 si è fermato presto. Ciò che è stato scaricato viene mantenuto e il download continua da lì quando si prova di nuovo.</translation>
     </message>
 </context>
 <context>
@@ -29978,6 +30487,18 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
         <source>Audio object %1 has no surround panner</source>
         <translation type="unfinished">L&apos; oggetto audio %1 non ha un pannello surround</translation>
     </message>
+    <message>
+        <source>OSC from other computers needs a key</source>
+        <translation type="unfinished">OSC da altri computer ha bisogno di una chiave</translation>
+    </message>
+    <message>
+        <source>Send /montage/key with this computer&apos;s OSC key first</source>
+        <translation type="unfinished">Inviare /montaggio/chiave con la chiave OSC di questo computer prima</translation>
+    </message>
+    <message>
+        <source>That is not this computer&apos;s OSC key</source>
+        <translation type="unfinished">Non e&apos; la chiave OSC di questo computer</translation>
+    </message>
 </context>
 <context>
     <name>montage::PaintOverlay</name>
@@ -31120,6 +31641,22 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
         <source>How many graphics devices draw frames at once when rendering: each graphics card one, and further ones share the cards there are.</source>
         <translation type="unfinished">Quanti dispositivi grafici disegnare i quadri in una volta quando il rendering: ogni scheda grafica uno, e altri condividere le schede ci sono.</translation>
     </message>
+    <message>
+        <source>Projects folder</source>
+        <translation type="unfinished">Cartella dei progetti</translation>
+    </message>
+    <message>
+        <source>Where a new project is saved first; a Montage folder in your documents unless one is chosen.</source>
+        <translation type="unfinished">Dove viene salvato un nuovo progetto; una cartella Montaggio nei documenti a meno che non sia scelto uno.</translation>
+    </message>
+    <message>
+        <source>Cache folder</source>
+        <translation type="unfinished">Cartella cache</translation>
+    </message>
+    <message>
+        <source>Where Montage keeps what it can make again: rendered frames, analyses, proxies and beats; the system&apos;s cache folder unless one is chosen.</source>
+        <translation type="unfinished">Dove Montage conserva ciò che può fare di nuovo: frame resi, analisi, proxy e battute; la cartella cache del sistema a meno che non sia stata scelta.</translation>
+    </message>
 </context>
 <context>
     <name>montage::PreferencesDialog</name>
@@ -31519,15 +32056,15 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Kept on this computer, in %1, until the project is saved.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Tieni questo computer, in %1, fino a che il progetto non viene salvato.</translation>
     </message>
     <message>
         <source>Kept on this computer, in %1, as the folder beside the project could not be used (%2).</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Kept su questo computer, in %1, poiché la cartella accanto al progetto non può essere usata (%2).</translation>
     </message>
     <message>
         <source>Kept beside the project, in %1, so it moves with it. Auto-saves stay on this computer.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Restando accanto al progetto, in %1, si muove con esso. I salvataggi automatici rimangono su questo computer.</translation>
     </message>
 </context>
 <context>
@@ -32938,36 +33475,36 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>all of your own changes (they could not be merged: %1)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">tutte le modifiche (non possono essere fuse: %1)</translation>
     </message>
     <message numerus="yes">
         <source>; %n change(s) of your own kept</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>; %n modifiche proprie mantenute</numerusform>
+            <numerusform>; %n modifiche proprie mantenute</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source> (%n the colourist also changed: yours shown)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform> (%n il colorista anche cambiato: il tuo mostrato)</numerusform>
+            <numerusform> (%n il colorista anche cambiato: il tuo mostrato)</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>; %n of yours could not be kept (the colourist removed what they changed)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>; %n del tuo non può essere mantenuto (il colorista rimosso ciò che hanno cambiato)</numerusform>
+            <numerusform>; %n del tuo non può essere mantenuto (il colorista rimosso ciò che hanno cambiato)</numerusform>
         </translation>
     </message>
     <message>
         <source>Only while following a colourist (join first)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Solo se si segue un colorista (unirsi prima)</translation>
     </message>
     <message>
         <source>action is status, host, join, note, take_theirs or stop</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">azione è stato, host, unirsi, notare, prendere_loro o fermare</translation>
     </message>
 </context>
 <context>
@@ -33058,25 +33595,25 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Take the Colourist&apos;s</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Prendi il Colorist</translation>
     </message>
     <message>
         <source>Let your own changes go and show the colourist&apos;s project as it is</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Lasciate andare i vostri cambiamenti e mostrate il progetto del colorista così com&apos;è</translation>
     </message>
     <message>
         <source>Your changes:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Le modifiche:</translation>
     </message>
     <message>
         <source>Your project is replaced by the colourist&apos;s while you follow (your media files are kept); changes you make are kept with theirs as they go on. Alt+click the Program monitor to point at something.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Il progetto viene sostituito dal colore del colore mentre si segue (i file multimediali sono conservati); le modifiche apportate vengono mantenute con i loro mentre vanno avanti. Alt + fare clic sul monitor del programma per puntare qualcosa.</translation>
     </message>
     <message numerus="yes">
         <source>%n kept with the colourist&apos;s</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n mantenuto con il colore</numerusform>
+            <numerusform>%n mantenuto con il colore</numerusform>
         </translation>
     </message>
     <message>
@@ -33085,11 +33622,11 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Also changed by the colourist (yours shown): %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Cambiato anche dal colorista (i tuoi visualizzati): %1</translation>
     </message>
     <message>
         <source>Could not be kept: %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Impossibile mantenere: %1</translation>
     </message>
 </context>
 <context>
@@ -33247,16 +33784,23 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
         <source>action is status, start, stop or bring_back</source>
         <translation type="unfinished">azione è stato, start, stop o reporta_back</translation>
     </message>
+    <message numerus="yes">
+        <source>%n viewer(s) subscribed over Media over QUIC: %1, %2 Mb/s</source>
+        <translation type="unfinished">
+            <numerusform>%n visualizzatori iscritti su Media su QUIC: %1, %2 Mb/s</numerusform>
+            <numerusform>%n visualizzatori iscritti su Media su QUIC: %1, %2 Mb/s</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Waiting for viewers at %1: %2</source>
+        <translation type="unfinished">In attesa di visualizzatori a %1: %2</translation>
+    </message>
 </context>
 <context>
     <name>montage::RemoteReviewPanel</name>
     <message>
         <source>Remote Review</source>
         <translation type="unfinished">Recensione remota</translation>
-    </message>
-    <message>
-        <source>srt://0.0.0.0:9000 listens on every network address of this computer; srt://server:port?streamid=… calls a relay; udp://host:port sends unencrypted on a local network</source>
-        <translation type="unfinished">srt://0.0.0.0:9000 ascolta su ogni indirizzo di rete di questo computer; srt://server:port?streamid=... chiama un relè; udp://host:port invia non cifrato su una rete locale</translation>
     </message>
     <message>
         <source>Address:</source>
@@ -33664,6 +34208,10 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
         <source>Show this reviewer the live picture again</source>
         <translation type="unfinished">Mostra di nuovo a questo recensore la foto dal vivo</translation>
     </message>
+    <message>
+        <source>srt://0.0.0.0:9000 listens on every network address of this computer; srt://server:port?streamid=… calls a relay; udp://host:port sends unencrypted on a local network; moqt://0.0.0.0:4443/montage/review serves the stream over Media over QUIC to any number of viewers</source>
+        <translation type="unfinished">srt://0.0.0.0:9000 ascolta su ogni indirizzo di rete di questo computer; srt://server:port?streamid=... chiama un relè; udp://host:port invia non cifrato su una rete locale; moqt://0.0.0.0:4443/montage/review serve lo stream su Media su QUIC a qualsiasi numero di visualizzatori</translation>
+    </message>
 </context>
 <context>
     <name>montage::RenderQueue</name>
@@ -33957,6 +34505,10 @@ montage-cli farm-server --database FILE, which prints its address with its key</
     <message>
         <source>Waiting: %1</source>
         <translation type="unfinished">In attesa: %1</translation>
+    </message>
+    <message>
+        <source>The farm server&apos;s key could not be kept for next time: %1</source>
+        <translation type="unfinished">La chiave del server della fattoria non può essere mantenuta per la prossima volta: %1</translation>
     </message>
 </context>
 <context>
@@ -34811,6 +35363,10 @@ wheel of the colours pressed. Escape gives a drag up.</source>
 
 Install them now?</source>
         <translation type="unfinished">%1 ha bisogno di questi pacchetti Python, installati in un ambiente proprio (il Python del computer e altri script sono lasciati così come sono): %2 Installarli ora?</translation>
+    </message>
+    <message>
+        <source>the script console was closed</source>
+        <translation type="unfinished">la console script è stata chiusa</translation>
     </message>
 </context>
 <context>
@@ -36662,7 +37218,7 @@ Sounds Like: what it sounds like (&quot;a heavy wooden door creaking&quot;), by 
     </message>
     <message>
         <source>%1 – %2</source>
-        <translation type="unfinished">%1 και %2</translation>
+        <translation type="unfinished">%1 – %2</translation>
     </message>
 </context>
 <context>
@@ -36702,6 +37258,42 @@ Sounds Like: what it sounds like (&quot;a heavy wooden door creaking&quot;), by 
     <message>
         <source>Show this window when Montage starts</source>
         <translation type="unfinished">Mostra questa finestra quando il montaggio inizia</translation>
+    </message>
+    <message>
+        <source>Before you start</source>
+        <translation type="unfinished">Prima di iniziare</translation>
+    </message>
+    <message>
+        <source>New projects are saved in</source>
+        <translation type="unfinished">Nuovi progetti sono salvati in</translation>
+    </message>
+    <message>
+        <source>What Montage can make again is kept in</source>
+        <translation type="unfinished">Quello che il montaggio può fare di nuovo è conservato in</translation>
+    </message>
+    <message>
+        <source>Downloaded models are kept in</source>
+        <translation type="unfinished">I modelli scaricati sono conservati in</translation>
+    </message>
+    <message>
+        <source>Change…</source>
+        <translation type="unfinished">Cambia…</translation>
+    </message>
+    <message>
+        <source>Choose a Folder</source>
+        <translation type="unfinished">Scegli una cartella</translation>
+    </message>
+    <message>
+        <source>Montage works without downloading anything. Some features use a model (for masks, speech, sound, translation…): each offers to download its own the first time, or download them all now, see their sizes and licences, and remove them from the model manager. Everything you change here is in Preferences too.</source>
+        <translation type="unfinished">Il montaggio funziona senza scaricare nulla. Alcune caratteristiche utilizzano un modello (per maschere, discorso, suono, traduzione...): ognuno offre di scaricare il proprio la prima volta, o scaricare tutti ora, vedere le loro dimensioni e licenze, e rimuoverli dal gestore del modello. Tutto ciò che si cambia qui è in Preferenze anche.</translation>
+    </message>
+    <message>
+        <source>Manage Models…</source>
+        <translation type="unfinished">Gestisci modelli…</translation>
+    </message>
+    <message>
+        <source>A change is used from the next time Montage starts</source>
+        <translation type="unfinished">Una modifica viene usata dalla prossima volta che il montaggio inizia</translation>
     </message>
 </context>
 <context>
@@ -38003,7 +38595,7 @@ Right-click: width, LFE, height and audio object.</source>
     </message>
     <message>
         <source>%1 % | %2 %</source>
-        <translation type="unfinished">%1 % % %2 %</translation>
+        <translation type="unfinished">%1 % | %2 %</translation>
     </message>
     <message>
         <source>Pin Track</source>
@@ -39502,6 +40094,85 @@ so the jump in the picture morphs across instead of cutting</source>
     </message>
 </context>
 <context>
+    <name>montage::keymap</name>
+    <message>
+        <source>Window</source>
+        <translation type="unfinished">Finestra</translation>
+    </message>
+    <message>
+        <source>Keyframes panel</source>
+        <translation type="unfinished">Pannello keyframe</translation>
+    </message>
+    <message>
+        <source>Delete the selected keys</source>
+        <translation type="unfinished">Elimina le chiavi selezionate</translation>
+    </message>
+    <message>
+        <source>Move the selected keys a frame earlier</source>
+        <translation type="unfinished">Sposta i tasti selezionati in precedenza</translation>
+    </message>
+    <message>
+        <source>Move the selected keys a frame later</source>
+        <translation type="unfinished">Sposta i tasti selezionati in un fotogramma più tardi</translation>
+    </message>
+    <message>
+        <source>Move the selected keys ten frames earlier</source>
+        <translation type="unfinished">Sposta i tasti selezionati dieci fotogrammi prima</translation>
+    </message>
+    <message>
+        <source>Move the selected keys ten frames later</source>
+        <translation type="unfinished">Sposta i tasti selezionati dieci fotogrammi dopo</translation>
+    </message>
+    <message>
+        <source>The key before</source>
+        <translation type="unfinished">La chiave prima</translation>
+    </message>
+    <message>
+        <source>The key after</source>
+        <translation type="unfinished">La chiave dopo</translation>
+    </message>
+    <message>
+        <source>The row above</source>
+        <translation type="unfinished">La riga sopra</translation>
+    </message>
+    <message>
+        <source>The row below</source>
+        <translation type="unfinished">La riga sottostante</translation>
+    </message>
+    <message>
+        <source>Add a key at the playhead</source>
+        <translation type="unfinished">Aggiungere una chiave alla playhead</translation>
+    </message>
+    <message>
+        <source>Media panel</source>
+        <translation type="unfinished">Pannello multimediale</translation>
+    </message>
+    <message>
+        <source>Move in the bin</source>
+        <translation type="unfinished">Sposta nel cestino</translation>
+    </message>
+    <message>
+        <source>The first item</source>
+        <translation type="unfinished">Il primo punto</translation>
+    </message>
+    <message>
+        <source>The last item</source>
+        <translation type="unfinished">L&apos;ultimo punto</translation>
+    </message>
+    <message>
+        <source>A page up</source>
+        <translation type="unfinished">Una pagina in su</translation>
+    </message>
+    <message>
+        <source>A page down</source>
+        <translation type="unfinished">Una pagina in basso</translation>
+    </message>
+    <message>
+        <source>Open in the Source monitor</source>
+        <translation type="unfinished">Apri nel monitor sorgente</translation>
+    </message>
+</context>
+<context>
     <name>montage::keymap::Dialog</name>
     <message>
         <source>Keyboard Shortcuts</source>
@@ -39580,16 +40251,48 @@ so the jump in the picture morphs across instead of cutting</source>
         <translation type="unfinished">Impossibile leggere %1</translation>
     </message>
     <message>
-        <source>Shortcut in Use</source>
-        <translation type="unfinished">Scorciatoia in uso</translation>
-    </message>
-    <message>
-        <source>%1 is used by “%2”. Give it to “%3” instead?</source>
-        <translation type="unfinished">%1 è usato da%2Dare a%3Invece?</translation>
-    </message>
-    <message>
         <source>“%1” no longer has a shortcut.</source>
         <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Also Used</source>
+        <translation type="unfinished">Usato anche</translation>
+    </message>
+    <message>
+        <source>Commands and their shortcuts</source>
+        <translation type="unfinished">Comandi e loro scorciatoie</translation>
+    </message>
+    <message>
+        <source>Take It Over</source>
+        <translation type="unfinished">Prendilo</translation>
+    </message>
+    <message>
+        <source>Give the key to this command, taking it from the command that has it</source>
+        <translation type="unfinished">Dare la chiave a questo comando, prendendolo dal comando che lo ha</translation>
+    </message>
+    <message>
+        <source>%1 (fixed keys)</source>
+        <translation type="unfinished">%1 (tasti fissi)</translation>
+    </message>
+    <message>
+        <source>Conflicts with %1</source>
+        <translation type="unfinished">Conflitti con %1</translation>
+    </message>
+    <message>
+        <source>%1 is already the shortcut for “%2”: choose another key, or Take It Over.</source>
+        <translation type="unfinished">%1 è già la scorciatoia per%2• Scegli un&apos;altra chiave o prendila.</translation>
+    </message>
+    <message>
+        <source>%1 is kept for %2: choose another key.</source>
+        <translation type="unfinished">%1 è mantenuto per %2: scegli un&apos; altra chiave.</translation>
+    </message>
+    <message>
+        <source>%1 is used for %2 until a command is given it.</source>
+        <translation type="unfinished">%1 è usato per %2 fino a quando non viene dato un comando.</translation>
+    </message>
+    <message>
+        <source>In the %1, %2 does something of its own (%3): there it will not run this command.</source>
+        <translation type="unfinished">Nella %1, %2 fa qualcosa di suo (%3): lì non eseguirà questo comando.</translation>
     </message>
 </context>
 <context>
