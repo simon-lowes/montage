@@ -1,5 +1,6 @@
 #include "render/RemoteReview.h"
 
+#include "core/ResourceUse.h"
 #include "render/Moq.h"
 #include "render/TurnRelay.h"
 #include "render/WebRtcReview.h"
@@ -1536,7 +1537,10 @@ struct ReviewReceiver::Impl {
         avcodec_free_context(&vdec);
         avcodec_free_context(&adec);
         avformat_close_input(&ic);
-            freeQuicIo();
+        freeQuicIo();
+        // (what this thread and the decoders' freed, handed back: a viewer joining again and again would otherwise hold
+        // more each time, glibc keeping it in those threads' arenas)
+        handBackFreeMemory();
         fail(why);
     }
 

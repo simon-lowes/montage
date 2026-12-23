@@ -40,6 +40,7 @@
 #include "automation/McpServer.h"
 #include "core/ClipAnimation.h"
 #include "core/Zip.h"
+#include "core/ResourceUse.h"
 #include "core/ColorGroups.h"
 #include "core/GradeVersions.h"
 #include "core/GradeGraph.h"
@@ -29727,6 +29728,231 @@ colorspaces:
         host.stop();
     }
 
+    // Phase 26 #6: a long session hands back what each part of it took. Playback looped for eight hours of its clock,
+    // a long export, viewers joining and leaving the review stream, a farm node taking job after job: after each, the
+    // memory the program has from its allocator, the files (and sockets, pipes) it has open and its threads, all counted
+    // by the program itself, are back where they were once that part had run once (its first run fills the caches a
+    // second keeps using and starts the threads that stay). Whatever grew each time would have grown hundreds of times.
+    void soakLeavesNoGrowth() {
+        QTemporaryDir dir;
+        const auto file = [&](const char* name) { return dir.filePath(QString::fromLatin1(name)).toStdString(); };
+        // Threads and files end a moment after their owner lets them go: asked again until they have, for a while.
+        auto settled = [](const ResourceUse& was) {
+            ResourceUse now = resourceUse();
+            for (int i = 0; i < 200 && (now.openFiles > was.openFiles || now.threads > was.threads); ++i) {
+                QThread::msleep(25);
+                QCoreApplication::processEvents();
+                now = resourceUse();
+            }
+            return now;
+        };
+        // Back where it was: no more files or threads, and the allocator's memory grown by less than `slack` bytes.
+        auto backAsItWas = [&](const char* part, const ResourceUse& was, int64_t slack, QString& why) {
+            const ResourceUse now = settled(was);
+            qInfo("%s: before %s; after %s", part, describe(was).c_str(), describe(now).c_str());
+            if (was.openFiles < 0 || was.threads < 0 || was.heapBytes < 0) {
+                why = QStringLiteral("%1: this system did not say what it holds").arg(QLatin1String(part));
+                return false;
+            }
+            why = QStringLiteral("%1: %2, then %3").arg(QLatin1String(part), QString::fromStdString(describe(was)), QString::fromStdString(describe(now)));
+            return now.openFiles <= was.openFiles && now.threads <= was.threads && now.heapBytes - was.heapBytes < slack;
+        };
+        QString why;
+
+        // ---- The source: ten seconds of a colour matte fading across bars, and speech, written as H.264 with a
+        // keyframe each second (a jump in it decodes from the keyframe before), and its sound as AAC.
+        Project p = makeDefaultProject();
+        Sequence& s = *p.active();
+        s.width = 160, s.height = 90, s.fps = {24, 1}, s.sampleRate = 48000;
+        {
+            Clip bars = makeGeneratorClip(p, "bars", 240);
+            s.videoTracks[0].clips.push_back(bars);
+            Clip matte = colorClip(p, 0.9f, 0.3f, 0.1f, 0, 240);
+            matte.motion.params["opacity"].keys = {Keyframe{0, 0}, Keyframe{239, 100}};
+            s.videoTracks[1].clips.push_back(matte);
+            MediaItem speech;
+            std::string err;
+            QVERIFY2(probeMedia(MONTAGE_TEST_DATA_DIR "/jfk.wav", speech, &err), err.c_str());
+            speech.id = p.newId();
+            p.media.push_back(speech);
+            QVERIFY(edit::placeMedia(p, s, speech.id, 0, 0, 240, {TrackKind::Video, 0}, {TrackKind::Audio, 0}, false, false, true).ok);
+        }
+        ExportSettings source;
+        source.path = file("source.mp4");
+        source.gop = 24;
+        std::string err;
+        QVERIFY2(exportSequence(p, s, source, {}, nullptr, &err), err.c_str());
+
+        // ---- Playback: a sequence of the source looped over two seconds, played for eight hours of its clock (14,400
+        // times round) by a player that cannot keep up: each time round it shows two frames from where it has got to and
+        // jumps on (a seek, as at the loop's end), the sound mixed afresh from each jump.
+        Project play = makeDefaultProject();
+        Sequence& ps = *play.active();
+        ps.width = 160, ps.height = 90, ps.fps = {24, 1}, ps.sampleRate = 48000;
+        MediaItem footage;
+        QVERIFY2(probeMedia(source.path, footage, &err), err.c_str());
+        footage.id = play.newId();
+        play.media.push_back(footage);
+        QVERIFY(edit::placeMedia(play, ps, footage.id, 0, 0, 240, {TrackKind::Video, 0}, {TrackKind::Audio, 0}, false).ok);
+        Clip title = makeGeneratorClip(play, "title", 240);
+        ps.videoTracks[1].clips.push_back(title);
+        RenderOptions ro;
+        AudioMixer mixer;
+        std::vector<float> sound(2000 * 2);
+        const int loop = 48, spf = 48000 / 24;
+        double heard = 0;
+        auto playRound = [&](int round) {
+            const FrameTime at = FrameTime((round * 29) % loop);
+            for (FrameTime t : {at, (at + 1) % loop}) {
+                const Image img = renderProgramFrame(play, ps, t, ro);
+                if (img.width != 160) return false;
+            }
+            mixer.reset();
+            mixer.mix(play, ps, int64_t(at) * spf, 2000, sound.data());
+            for (float v : sound) heard = std::max(heard, double(std::fabs(v)));
+            return true;
+        };
+        for (int round = 0; round < 400; ++round) QVERIFY(playRound(round));
+        const ResourceUse beforePlaying = settled(resourceUse());
+        for (int round = 400; round < 14400; ++round) QVERIFY(playRound(round));
+        QVERIFY(heard > 0.01);  // (the speech was heard)
+        QVERIFY2(backAsItWas("playback", beforePlaying, 512 * 1024, why), qPrintable(why));
+
+        // ---- A long export: two minutes of the looped source, made twice (the first fills what the second uses again).
+        Project longer = play;
+        Sequence& ls = *longer.active();
+        for (int k = 1; k < 12; ++k)
+            QVERIFY(edit::placeMedia(longer, ls, footage.id, FrameTime(k) * 240, 0, 240, {TrackKind::Video, 0}, {TrackKind::Audio, 0}, false).ok);
+        QCOMPARE(ls.duration(), FrameTime(2880));
+        ExportSettings full;
+        full.path = file("long.mp4");
+        QVERIFY2(exportSequence(longer, ls, full, {}, nullptr, &err), err.c_str());
+        const ResourceUse beforeExport = settled(resourceUse());
+        full.path = file("long-again.mp4");
+        QVERIFY2(exportSequence(longer, ls, full, {}, nullptr, &err), err.c_str());
+        MediaItem written;
+        QVERIFY2(probeMedia(full.path, written, &err) && written.duration > 119, err.c_str());
+        QVERIFY2(backAsItWas("long export", beforeExport, 512 * 1024, why), qPrintable(why));
+
+        // ---- A farm node taking one job after another, twelve of them, until there are none.
+        const std::string farm = file("farm");
+        auto sendJobs = [&](int n) {
+            for (int k = 0; k < n; ++k) {
+                ExportSettings st;
+                st.path = file("farm-out") + "/job-" + std::to_string(k) + ".mp4";
+                st.audioCodec = "none";
+                std::string id;
+                if (!submitFarmJob(farm, "Job " + std::to_string(k), play, ps.id, st, 0, &id, &err)) return false;
+            }
+            return true;
+        };
+        auto runNode = [&](int expect) {
+            FarmNodeOptions o;
+            o.farm = farm;
+            o.name = "Soak";
+            o.once = true;
+            o.pollMs = 50;
+            int rendered = 0;
+            return runFarmNode(o, &rendered, &err) && rendered == expect;
+        };
+        QVERIFY2(sendJobs(1) && runNode(1), err.c_str());
+        const ResourceUse beforeFarm = settled(resourceUse());
+        QVERIFY2(sendJobs(12) && runNode(12), err.c_str());
+        for (const FarmJob& j : farmJobs(farm)) QVERIFY2(j.state == FarmState::Done, j.error.c_str());
+        QVERIFY2(backAsItWas("farm node", beforeFarm, 512 * 1024, why), qPrintable(why));
+
+        // ---- The review stream: viewers joining, watching and leaving, one after another.
+        using namespace montage::output;
+        StreamBackend probe;
+        if (!probe.available(&err)) {
+            qInfo("The review stream was not tried: %s", err.c_str());  // (built without SRT or x265)
+            return;
+        }
+        auto freePort = [](bool udp) {
+            if (udp) {
+                QUdpSocket u;
+                u.bind(QHostAddress::LocalHost, 0);
+                return int(u.localPort());
+            }
+            QTcpServer t;
+            t.listen(QHostAddress::LocalHost, 0);
+            return int(t.serverPort());
+        };
+        auto picture = std::make_shared<Image>(160, 90);
+        for (size_t i = 0; i < picture->px.size(); i += 4) picture->px[i] = picture->px[i + 1] = picture->px[i + 2] = picture->px[i + 3] = 0.5f;
+        const std::shared_ptr<const Image> shown = picture;
+        ResourceUse beforeViewers;
+        {
+            auto stream = std::make_shared<StreamBackend>();
+            StreamSettings srt;
+            srt.address = "srt://127.0.0.1:" + std::to_string(freePort(true));
+            srt.passphrase = generatePassphrase();
+            srt.hardware = false;
+            srt.bitrateKbps = 2000;
+            srt.markersPort = freePort(false);
+            stream->setSettings(srt);
+            stream->setSequence(ps.id);
+            Scheduler sched(stream);
+            Config cfg;
+            cfg.depth = 8;
+            cfg.audioChannels = 2;
+            QVERIFY2(sched.start(stream->devices()[0], Mode{"stream", 160, 90, {24, 1}, false, 0}, ps, cfg, &err), err.c_str());
+            sched.setAudioSource([](int64_t, int frames, int channels, float* out) { std::fill(out, out + size_t(frames) * size_t(channels), 0.0f); });
+            FrameTime submitted = -1;
+            QElapsedTimer clock;
+            clock.start();
+            // Plays (pictures sent in real time) until `done`, for at most 20 seconds.
+            auto playUntil = [&](const std::function<bool()>& done) {
+                QElapsedTimer t;
+                t.start();
+                while (!done() && t.elapsed() < 20000) {
+                    const FrameTime now = clock.elapsed() * 24 / 1000;
+                    sched.setPosition(now, 1);
+                    while (submitted < now + 3) sched.submit(++submitted, shown);
+                    QThread::msleep(5);
+                }
+                return done();
+            };
+            auto viewer = [&] {
+                ReviewReceiver rx;
+                if (!rx.start(srt.address, srt.passphrase, 120, false, &err)) return false;
+                if (!playUntil([&] { return rx.status().pictures >= 10; })) {
+                    err = rx.status().error;
+                    return false;
+                }
+                return true;
+            };
+            // The first viewers fill what later ones use again (1.5 MB here, by the second viewer, or the fourth where
+            // the allocator places things otherwise): viewers come and go until one has left the allocator's memory
+            // as it found it, then eight more.
+            beforeViewers = settled(resourceUse());
+            for (int warm = 0; warm < 6; ++warm) {
+                QVERIFY2(viewer(), err.c_str());
+                QVERIFY(playUntil([&] { return stream->receivers() == 0; }));
+                const ResourceUse now = settled(beforeViewers);
+                const bool same = now.heapBytes - beforeViewers.heapBytes < 64 * 1024;
+                beforeViewers = now;
+                if (same) break;
+            }
+            for (int k = 0; k < 8; ++k) {
+                QVERIFY2(viewer(), err.c_str());
+                QVERIFY(playUntil([&] { return stream->receivers() == 0; }));
+            }
+            QVERIFY(playUntil([&] { return stream->receivers() == 0; }));
+            QVERIFY2(backAsItWas("review viewers", beforeViewers, 512 * 1024, why), qPrintable(why));
+#if defined(__GLIBC__)
+            // And what their threads freed handed back to the system (as a receiver's thread ends): glibc keeps it, resident,
+            // in the arenas of the threads that freed it, 17 to 33 MB more with each viewer here before it was asked for it.
+            // (The receiver's own thread hands its arena back whole; its decoders' and SRT's threads leave about 1 MB at the
+            // end of theirs, once for each arena, of which there are at most eight a core: 4 MB a viewer is room for it.)
+            const ResourceUse now = resourceUse();
+            QVERIFY2(now.residentBytes - beforeViewers.residentBytes < 8 * (int64_t(4) << 20),
+                     qPrintable(QStringLiteral("resident %1 MB, then %2 MB").arg(beforeViewers.residentBytes / 1e6).arg(now.residentBytes / 1e6)));
+#endif
+            sched.stop();
+        }
+    }
+
     void remoteReviewStream() {
         using namespace montage::output;
         // Settings: SRT needs a passphrase of 10 to 79 characters, and so do markers; addresses need a port.
@@ -39800,6 +40026,87 @@ colorspaces:
         QVERIFY2(most <= size_t(FrameSpread::kDevicesKept) + 16, qPrintable(QString::number(most)));
         for (FrameTime f = 20000 - FrameSpread::kDevicesKept; f < 20000; ++f) QVERIFY(spread.deviceOf(f) == 0 || spread.deviceOf(f) == 1);
         QCOMPARE(spread.deviceOf(0), -1);
+    }
+
+    // A GPU device lost while depth is analysed on it (nightly 20 Dec #4). Lost between two runs, the next run finds it
+    // so, sets it up again and gives the same depth (the weights uploaded to the new device). Lost for good, whether a
+    // frame finds it so or the network's own run does, no network is run (there is no device to run it on): the
+    // compositor says why, the analysis fails with that, and nothing crashes. Started again, the compositor runs the
+    // network once more, with the same depth.
+    void gpuDepthAfterLostDevice() {
+        std::string why;
+        if (!videoDepthAvailable()) QSKIP("This build has no ONNX Runtime");
+        if (!gpu::initialize(&why)) QSKIP(why.c_str());
+        if (!gpu::runsNets(&why)) QSKIP(why.c_str());
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        QVERIFY2(makeVideoDepthStandIn(dir.path().toStdString(), 7, &why), why.c_str());
+        const auto onGpu = videoDepthGpu(dir.path().toStdString(), &why);
+        QVERIFY2(onGpu, why.c_str());
+        const auto restart = qScopeGuard([] {
+            std::string whyNot;
+            gpu::shutdown();
+            gpu::initialize(&whyNot);
+        });
+        const int N = 6;
+        auto frameAt = [](int i, Image& img) {
+            img = Image(28, 28);
+            for (int y = 0; y < 28; ++y)
+                for (int x = 0; x < 28; ++x) {
+                    float* q = img.at(x, y);
+                    q[0] = float(x + i) / 34, q[1] = float(y) / 28, q[2] = 0.3f, q[3] = 1;
+                }
+            return true;
+        };
+        auto analyse = [&](std::vector<std::vector<float>>& depth) {
+            depth.assign(N, {});
+            float lo, hi;
+            return estimateVideoDepth(*onGpu, N, frameAt, [&](int i, const DepthMap& d) { return depth[size_t(i)] = d.values, true; }, lo, hi, 28,
+                                      {}, &why);
+        };
+        auto same = [](const std::vector<std::vector<float>>& a, const std::vector<std::vector<float>>& b) {
+            double worst = 0, lo = 1e300, hi = -1e300;
+            for (size_t i = 0; i < a.size(); ++i) {
+                if (a[i].size() != b[i].size() || a[i].empty()) return false;
+                for (size_t k = 0; k < a[i].size(); ++k) {
+                    worst = std::max(worst, double(std::fabs(a[i][k] - b[i][k])));
+                    lo = std::min(lo, double(a[i][k])), hi = std::max(hi, double(a[i][k]));
+                }
+            }
+            return worst <= 1e-5 * std::max(1e-6, hi - lo);
+        };
+        std::vector<std::vector<float>> first, again;
+        QVERIFY2(analyse(first), why.c_str());
+        gpu::loseDeviceForTesting();
+        QVERIFY2(analyse(again), why.c_str());
+        QVERIFY(same(first, again));
+        // Lost for good, found by a frame drawn on it.
+        Project p = makeDefaultProject();
+        Sequence& s = *p.active();
+        s.width = 64, s.height = 36;
+        QVERIFY(edit::overwrite(p, s, {TrackKind::Video, 0}, colorClip(p, 0.8f, 0.4f, 0.2f, 0, 4)).ok);
+        RenderOptions o;
+        o.gpu = true;
+        QVERIFY(!renderProgramFrame(p, s, 0, o).empty());
+        gpu::loseDeviceForTesting(true);
+        QVERIFY(!renderProgramFrame(p, s, 1, o).empty());  // (on the processor)
+        QVERIFY(!gpu::runsNets(&why));
+        QVERIFY2(why.find("lost") != std::string::npos, why.c_str());
+        why.clear();
+        QVERIFY(!analyse(again));
+        QVERIFY2(why.find("lost") != std::string::npos, why.c_str());
+        // Started again: the network runs on the new device.
+        gpu::shutdown();
+        QVERIFY2(gpu::initialize(&why), why.c_str());
+        QVERIFY2(gpu::runsNets(&why), why.c_str());
+        QVERIFY2(analyse(again), why.c_str());
+        QVERIFY(same(first, again));
+        // Lost for good, found by the network's own run.
+        gpu::loseDeviceForTesting(true);
+        why.clear();
+        QVERIFY(!analyse(again));
+        QVERIFY2(why.find("lost") != std::string::npos, why.c_str());
+        QVERIFY(!gpu::runsNets(&why));
     }
 
     // Nightly 20 Dec #5: a frame that throws while it is made across devices. FrameSpread swallowed the exception into
