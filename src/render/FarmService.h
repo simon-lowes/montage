@@ -44,7 +44,8 @@ struct FarmServiceFiles {
     std::string definition, where;
     std::string environment, environmentWhere;
 };
-FarmServiceFiles farmServiceFiles(const FarmService& service);
+FarmServiceFiles farmServiceFiles(const FarmService& service);  // (empty when it cannot be one: validServiceConfig)
+bool validServiceConfig(const FarmService& service, std::string* error);
 // Written and started (systemctl, launchctl, the service manager); false with `error`, which says what to run by hand
 // when the system's own tool failed. `said`: what was done, and what else may be wanted (a user's systemd services
 // starting before anyone logs in).

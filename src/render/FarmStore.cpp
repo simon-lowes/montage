@@ -277,7 +277,7 @@ private:
         }
         if (!answer.value("ok").toBool()) {
             *why = "The farm server " + shown_ + " refused this computer: " + answer.value("error").toString().toStdString();
-            *refused = true;
+            *refused = !answer.value("later").toBool();  // (asked to wait: tried again for the patience)
             l.socket.reset();
             return false;
         }

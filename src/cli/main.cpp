@@ -915,6 +915,10 @@ int serviceCommand(const ServiceAsk& ask, const std::string& description, const 
     svc.user = ask.user;
     std::string err, said;
     if (ask.print) {
+        if (!validServiceConfig(svc, &err)) {
+            std::fprintf(stderr, "error: %s\n", err.c_str());
+            return 2;
+        }
         const FarmServiceFiles f = farmServiceFiles(svc);
         std::printf("# %s\n%s", f.where.c_str(), f.definition.c_str());
         if (!f.definition.empty() && f.definition.back() != '\n') std::printf("\n");

@@ -31,8 +31,9 @@ namespace {
 
 int64_t clockMs() { return QDateTime::currentMSecsSinceEpoch(); }
 
-// Whom failed keys are counted against: an IPv4 address, or an IPv6 one's network (/64: one computer has all of it).
-QString peerBucket(const QHostAddress& address) {
+// Whom the connections not let in yet are counted to: an IPv4 address, or an IPv6 one's network (/64: one computer can
+// have many addresses in it).
+QString peerNetwork(const QHostAddress& address) {
     bool v4 = false;
     const quint32 ip4 = address.toIPv4Address(&v4);
     if (v4) return QHostAddress(ip4).toString();
@@ -182,7 +183,8 @@ private:
 
     struct Client {
         QByteArray buffer, nonce, id;
-        QString peer;
+        QString peer, network;  // (failed keys and waiting connections are counted by these)
+        uint64_t order = 0;     // (when it came, among the others)
         QTimer* idle = nullptr;
         bool in = false;
         bool closing = false;  // refused: what it sends from now on is dropped unread
@@ -238,9 +240,26 @@ private:
     void accept() {
         while (QTcpSocket* s = server_->nextPendingConnection()) {
             s->setParent(nullptr);
-            // (Clients not let in yet, and all clients, counted: past either limit a connection is closed at once, so no
-            // one without the key holds more than a few kilobytes of the server's memory for a few seconds each.)
-            const qsizetype waiting = std::count_if(clients_.begin(), clients_.end(), [](const auto& c) { return !c.second.in; });
+            // (Clients not let in yet, and all clients, counted, so no one without the key holds more than a few kilobytes
+            // of the server's memory for a few seconds each. When all the places for those not let in yet are taken, a
+            // newcomer takes that of the one waiting longest in the network with the most waiting: proving a key takes a
+            // moment, so a computer holding idle connections keeps no node out. Past all clients' limit it is closed.)
+            std::map<QString, int> from;
+            qsizetype waiting = 0;
+            for (const auto& [socket, c] : clients_)
+                if (!c.in) ++waiting, ++from[c.network];
+            if (waiting >= o_.maxWaiting && qsizetype(clients_.size()) - 1 < o_.maxClients) {
+                QTcpSocket* longest = nullptr;
+                std::pair<int, uint64_t> at;
+                for (const auto& [socket, c] : clients_) {
+                    const std::pair<int, uint64_t> key{c.in ? 1 : -from[c.network], c.order};
+                    if (!longest || key < at) longest = socket, at = key;
+                }
+                if (longest && at.first < 0) {
+                    letGo(longest);
+                    --waiting;
+                }
+            }
             if (qsizetype(clients_.size()) >= o_.maxClients || waiting >= o_.maxWaiting) {
                 if (clockMs() - busySaid_ > 60000) {
                     busySaid_ = clockMs();
@@ -254,7 +273,9 @@ private:
             s->setSocketOption(QAbstractSocket::LowDelayOption, 1);
             s->setReadBufferSize(kMaxPreAuthBuffer);  // (until it is let in)
             Client& c = clients_[s];
-            c.peer = peerBucket(s->peerAddress());
+            c.peer = farmPeerAddress(s->peerAddress());
+            c.network = peerNetwork(s->peerAddress());
+            c.order = ++arrivals_;
             // A client that has not proved it holds the key in time, or is silent long after, is let go.
             c.idle = new QTimer(s);
             c.idle->setSingleShot(true);
@@ -302,7 +323,7 @@ private:
                     log("Rate-limited a client at " + s->peerAddress().toString().toStdString() + ": too many failed key attempts");
                     c.closing = true;
                     c.buffer.clear();
-                    s->write(farmwire::frame({{"ok", false}, {"error", "too many failed key attempts; try again later"}}));
+                    s->write(farmwire::frame({{"ok", false}, {"error", "too many failed key attempts; try again later"}, {"later", true}}));
                     s->flush();
                     s->disconnectFromHost();
                     return;
@@ -564,6 +585,7 @@ private:
     std::string key_;
     std::map<QTcpSocket*, Client> clients_;
     std::map<QByteArray, Last> last_;
+    uint64_t arrivals_ = 0;
     int64_t busySaid_ = 0;  // when turning a client away was last said in the log
     bool light_ = false;    // the change being made is not waited onto the disk
     const int64_t started_ = clockMs();  // (nothing was written while the server was down)
@@ -571,6 +593,12 @@ private:
 };
 
 int64_t farmServerSyncedChanges() { return gSyncedChanges.load(); }
+
+QString farmPeerAddress(const QHostAddress& address) {
+    bool v4 = false;
+    const quint32 ip4 = address.toIPv4Address(&v4);
+    return v4 ? QHostAddress(ip4).toString() : address.toString();
+}
 
 bool farmServerKey(const std::string& file, std::string* key, std::string* error, bool* made) {
     if (made) *made = false;

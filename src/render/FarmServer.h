@@ -16,7 +16,9 @@
 // stalled one notified even when no other node is running.
 #pragma once
 
+#include <QHostAddress>
 #include <QObject>
+#include <QString>
 #include <atomic>
 #include <cstdint>
 #include <functional>
@@ -35,7 +37,8 @@ struct FarmServerOptions {
     bool watch = true;     // hand back silent nodes' jobs and send stalled notifications itself
     int64_t staleMs = 60000;  // a node silent this long has its job handed back (as FarmNodeOptions::staleMs)
     // Before a client has proved it holds the key it may send only its short answer to the hello, and must do so within
-    // `helloMs`; at most `maxWaiting` such clients, and `maxClients` in all, are let in at once (more are closed at once).
+    // `helloMs`; at most `maxWaiting` such clients, and `maxClients` in all, are let in at once (a
+    // newcomer past the first takes the place of one waiting long; past the second it is closed at once).
     int helloMs = 10000;
     int maxWaiting = 32;
     int maxClients = 512;
@@ -47,6 +50,10 @@ struct FarmServerOptions {
 
 // The key in `file`: read, or made (32 random bytes as base64url, the file readable by its owner only) when missing.
 bool farmServerKey(const std::string& file, std::string* key, std::string* error = nullptr, bool* made = nullptr);
+// Whom failed keys are counted against: the address itself. (Not its IPv6 /64 network: every farm node of an office is
+// in the same one, and one computer with an old key would keep them all out. Keys are 32 random bytes, so a stranger with
+// many addresses gains nothing by them.)
+QString farmPeerAddress(const QHostAddress& address);
 // The changes farm servers in this process have waited onto the disk before answering (all but nodes' heartbeats and
 // renders' progress), since it started.
 int64_t farmServerSyncedChanges();
