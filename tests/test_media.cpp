@@ -28091,7 +28091,9 @@ if ui["pressed"] == "add":
         // is refused, its memory calls with it; a fresh ctypes is refused as a module that is not there.
         QVERIFY(!runScript("import sys\nsys.modules.pop('_posixsubprocess', None)\nimport _posixsubprocess", "q.py", o, &error));
         QVERIFY2(error.contains("_posixsubprocess"), qPrintable(error));
+#if !defined(Q_OS_WIN)  // (Windows has no process groups to signal, nor Python a call for them there)
         QVERIFY(!runScript("import os\nos.killpg(os.getpgid(0), 0)", "q.py", o, &error) && error.contains("os.killpg"));
+#endif
 #if defined(Q_OS_LINUX)  // (Python has them on Linux alone)
         {
             QFile mine(dir.path() + "/mine.txt");
