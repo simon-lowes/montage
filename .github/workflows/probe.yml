@@ -1,0 +1,95 @@
+name: Probe (temporary)
+
+# Not to be merged: names what leaves handles open on Windows as review viewers come and go, then goes away again.
+on:
+  pull_request:
+    paths: [".github/probe/**", ".github/workflows/probe.yml"]
+concurrency:
+  group: probe-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 100
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: zip curl jq make diffutils git zstd
+          # FFmpeg itself is built below, from the libraries it uses (Qt Multimedia still pulls in MSYS2's, which
+          # this build replaces).
+          pacboy: >-
+            gcc:p cmake:p ninja:p pkgconf:p nasm:p
+            qt6-base:p qt6-multimedia:p qt6-shadertools:p qt6-tools:p qt6-translations:p opencolorio:p lilv:p libraw:p openjpeg2:p libjxl:p libmysofa:p onnxruntime:p openssl:p rust:p expat:p
+            x264:p x265:p libvpx:p svt-av1:p dav1d:p opus:p lame:p srt:p librist:p gnutls:p amf-headers:p ffnvcodec-headers:p libvpl:p
+      - name: The tracing, tried
+        run: |
+          g++ -std=c++20 -O1 -o selftest.exe .github/probe/selftest.cpp -lpsapi && ./selftest.exe
+      - name: The abseil DLLs MSYS2's ONNX Runtime was built with
+        # MSYS2 moves to a new abseil (its DLLs named for the release) before rebuilding every package on it; until
+        # it rebuilds ONNX Runtime, the release that one needs is put back beside the new one, or nothing starts.
+        run: |
+          missing=$(grep -aoE 'libabsl_[a-z0-9_]+-[0-9]+\.0\.0\.dll' /ucrt64/bin/onnxruntime.dll | sort -u | while read -r d; do [ -f "/ucrt64/bin/$d" ] || echo "$d"; done)
+          [ -z "$missing" ] && exit 0
+          lts=$(echo "$missing" | head -n 1 | sed -E 's/.*-([0-9]+)\.0\.0\.dll/\1/')
+          pkg=$(curl -sSfL https://repo.msys2.org/mingw/ucrt64/ | grep -oE "mingw-w64-ucrt-x86_64-abseil-cpp-20${lts}[0-9.]*-[0-9]+-any\.pkg\.tar\.zst" | sort -uV | tail -n 1)
+          file="$(cygpath -u "$RUNNER_TEMP")/abseil.pkg.tar.zst"
+          curl -sSfL -o "$file" "https://repo.msys2.org/mingw/ucrt64/$pkg"
+          tar -C / --zstd -xf "$file" --wildcards 'ucrt64/bin/libabsl_*.dll'
+          echo "::warning::ONNX Runtime still needs abseil $lts: its DLLs taken from $pkg"
+      - name: FFmpeg's libraries (part of its cache key)
+        id: ffdeps
+        run: echo "versions=$(pacman -Q $(printf 'mingw-w64-ucrt-x86_64-%s ' x264 x265 libvpx svt-av1 dav1d opus lame openjpeg2 srt librist gnutls amf-headers ffnvcodec-headers libvpl) | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+      - name: FFmpeg from the cache
+        id: ffcache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/ffmpeg-stage
+          key: ffmpeg-${{ runner.os }}-ucrt64-${{ hashFiles('scripts/build-ffmpeg.sh') }}-${{ steps.ffdeps.outputs.versions }}
+      - name: FFmpeg
+        # Installed in /ucrt64 in place of MSYS2's FFmpeg, so Qt Multimedia's FFmpeg plugin loads this one too.
+        run: |
+          stage="$(cygpath -u "$RUNNER_TEMP")/ffmpeg-stage"
+          scripts/build-ffmpeg.sh /ucrt64 "$stage"
+          # Qt Multimedia's FFmpeg plugin is built against MSYS2's FFmpeg, so it only loads this build while both
+          # are the same release.
+          want=$(sed -n 's/^VERSION=//p' scripts/build-ffmpeg.sh)
+          have=$(pacman -Q mingw-w64-ucrt-x86_64-ffmpeg | cut -d' ' -f2)
+          case "$have" in
+            "$want"-*) ;;
+            *) echo "MSYS2 has FFmpeg $have but scripts/build-ffmpeg.sh builds $want: update VERSION and SHA256 there" >&2; exit 1 ;;
+          esac
+          pacman -Rdd --noconfirm mingw-w64-ucrt-x86_64-ffmpeg
+          cp -R "$stage/ucrt64/." /ucrt64/
+          echo "MONTAGE_TEST_OAPV=$(cygpath -m "$stage/oapv-apps")" >> "$GITHUB_ENV"  # OpenAPV's apps, for the APV test
+      - name: Save FFmpeg in the cache
+        if: steps.ffcache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/ffmpeg-stage
+          key: ${{ steps.ffcache.outputs.cache-primary-key }}
+      - name: Configure
+        run: |
+          printf '%s\n' 'add_executable(viewers .github/probe/viewers.cpp)' 'target_link_libraries(viewers PRIVATE montage_engine Qt6::Network psapi)' >> CMakeLists.txt
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DMONTAGE_BUILD_APP=OFF -DMONTAGE_BUILD_TESTS=OFF -DMONTAGE_WITH_RNNOISE=OFF -DMONTAGE_WITH_SPATIAL_VIDEO=OFF
+      - name: Build
+        run: cmake --build build --target viewers
+      - name: Viewers come and go
+        run: |
+          exe=$(find build -name viewers.exe | head -n 1)
+          for n in 1 2; do
+            QT_QPA_PLATFORM=offscreen "$exe" 72 > out.txt 2> err.txt || echo "exit $?"
+            tail -n 20 err.txt
+            # (this program's own addresses, named from its symbols)
+            tr -d '\r' < out.txt | while IFS= read -r line; do
+              case $line in
+                *viewers.exe+0x*) rva=${line##*viewers.exe+}; rva=${rva%% *}; echo "$line  $(addr2line -f -C -e "$exe" "$(printf '0x%x' $((0x140000000 + rva)))" | head -n 1 | cut -c1-140)" ;;
+                *) printf '%s\n' "$line" ;;
+              esac
+            done
+          done
