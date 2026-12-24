@@ -8303,6 +8303,7 @@ private slots:
         return p.exitStatus() == QProcess::CrashExit;
     }
 
+private:  // (not a slot: Qt Test would run it as a test)
     // A crash. (Both volatile: the address read as it runs, so the compiler cannot make the write a trap of its own, and
     // the write not one it may leave out as nobody reads it.)
     static void writeNowhere() {
@@ -8325,11 +8326,13 @@ private slots:
 #pragma GCC diagnostic pop
 #endif
 
+private slots:
     void crashHelper() {
         // Does nothing by itself. crashReportWrittenAndOffered and safeModeAfterTwoCrashes run this binary again with
         // this as its only test, as Montage started again and again, MONTAGE_TEST_CRASH_HELPER saying what to do:
         // "crash" (a project open, commands run, a library loaded, then a crash; refused in safe mode), "deep-..." and
-        // "two-crashes" (crashes on other threads, crashReportFromAnyThread), "offer" (the report offered, shown and copied), "safe" (in safe mode after two crashes, then closed), "normal" (not).
+        // "two-crashes" (crashes on other threads, crashReportFromAnyThread), "offer" (the report offered, shown and
+        // copied), "safe" (in safe mode after two crashes, then closed), "normal" (not).
         const QString mode = qEnvironmentVariable("MONTAGE_TEST_CRASH_HELPER");
         if (mode.isEmpty()) return;
         const crash::SafeStart safe = crash::safeStart();
