@@ -37,8 +37,9 @@ needs: keep copies of projects that matter, and report what goes wrong.
 
 - **macOS**: a disk image; open it and drag Montage to Applications.
 - **Windows**: an installer.
-- **Linux**: an AppImage for x86_64 (make it executable and run it; it needs the `fuse3` package, or run it with
-  `--appimage-extract-and-run`), and the same files as a `.tar.xz` to unpack anywhere.
+- **Linux**: an AppImage for x86_64 and one for aarch64 (make it executable and run it), and the same files as a
+  `.tar.xz` to unpack anywhere. They need glibc 2.39 or later: Ubuntu 24.04, Debian 13, Fedora 40, openSUSE Leap 16
+  and newer. Without the `fuse3` package the AppImage unpacks itself at each start, which takes a little longer.
 
 Each package carries the licences of everything in it, and the source of what it was built from is published beside it.
 

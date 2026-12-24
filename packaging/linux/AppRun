@@ -8,6 +8,30 @@
 # The programs find the libraries beside them by their own run paths and Qt finds its plug-ins by usr/bin/qt.conf,
 # so nothing is added to the environment that programs Montage starts would inherit.
 HERE=$(dirname "$(readlink -f "$0")")
+# A system whose C library is older than Montage was built for cannot start it, and the loader's own words for that
+# ("version `GLIBC_2.39' not found") help nobody: it is said here, in a window too when it was started without a terminal.
+if [ -r "$HERE/usr/share/montage/glibc" ]; then
+  read -r needs < "$HERE/usr/share/montage/glibc"
+  has=$(getconf GNU_LIBC_VERSION 2> /dev/null)
+  has=${has#glibc }
+  case "$has" in
+    [0-9]*.[0-9]*)
+      minor=${has#*.}
+      minor=${minor%%[!0-9]*}
+      if [ "${has%%.*}" -lt "${needs%%.*}" ] || { [ "${has%%.*}" -eq "${needs%%.*}" ] && [ "$minor" -lt "${needs#*.}" ]; }; then
+        say="Montage needs glibc $needs or later, and this system has $has. It runs on Ubuntu 24.04, Debian 13, Fedora 40, openSUSE Leap 16 and later releases; on an older one, build it from source."
+        echo "$say" >&2
+        if [ ! -t 2 ] && [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then
+          if command -v zenity > /dev/null; then zenity --error --title=Montage --text="$say" 2> /dev/null
+          elif command -v kdialog > /dev/null; then kdialog --title Montage --error "$say" 2> /dev/null
+          elif command -v xmessage > /dev/null; then xmessage "$say" 2> /dev/null
+          fi
+        fi
+        exit 1
+      fi
+      ;;
+  esac
+fi
 case "$(basename "${ARGV0:-$0}")" in
   montage-cli*) exec "$HERE/usr/bin/montage-cli" "$@" ;;
 esac
