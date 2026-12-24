@@ -4,7 +4,7 @@ What this beta of Montage does not do yet, or does only in part, as each part of
 concern other companies' products (cameras, cards, services) are left out here; the project's PROGRESS.md has
 them all. Anything else that goes wrong: see the release notes for how to report it.
 
-280 issues in all.
+282 issues in all.
 
 ## Phase 2: rival the market leaders
 
@@ -556,3 +556,10 @@ them all. Anything else that goes wrong: see the release notes for how to report
 - **15. Beta notes and the manual in the app**
   - the manual is English only and has no pictures.
   - a stack overflow on a worker thread leaves no crash report (only the main thread has a stack for the handler); the farm's key proof is still version 1; PSDs over 268 million pixels are refused; model packs are hashed, and Remote Grading merged, on the window's thread.
+
+## Phase 27
+
+- **1. The window fits the screen**
+  - dialogs (item 10); a window narrower than 1,280 pixels is not tested.
+- **3. Controls that can be seen**
+  - in right-to-left languages the arrow of a button with a menu has its room on the right.

@@ -5512,3 +5512,34 @@ Nightly fixes (23 December review of `main` after pull requests #87 to #92, 11 f
 What the nightly fixes leave: farm traffic after the key exchange is not encrypted (use it on a network you trust); the farm server's own Windows service runs as the system account; each segment of a segmented job keeps a copy of the project on the farm.
 
 Fixes made on `main` beside this phase (pull requests #87 to #92: file readers, network services, window lifetimes, sound threads and the Windows build) are merged here. Where both had bounded the same reader or server, the stricter check was kept, except the number of tracks an imported timeline may have: 1,000, not 256, so large sessions come in whole. An import holds at most 100,000 clips.
+
+# Phase 27
+
+In an editor's hands: Montage used as an editor would on an ordinary laptop, with ordinary footage, and what got in the way put right. Each item is measured or tested, on the fonts CI has as well as this machine's.
+
+- [x] 1. The window fits the screen **Done.**
+  - The smallest the window goes was 1,675 to 1,869 pixels wide in the built-in workspaces, wider than most laptops' screens; it is now at most 852 by 608 (Editing 612 by 608, Colour 852 by 490), and at most 1,087 wide in the longest language with CI's wider font.
+  - `app/OverflowBar`: a row of controls that keeps to its panel's width. Those it has no room for go behind a » button at its end, in the order given (what is used least first), and work there as they do in the row. The monitors' transport and the Media panel's row are such rows; the other panels' rows wrap (`app/FlowLayout`, right to left too, each label kept with its field), and ADR, Sampler, Trims and Render Queue scroll when they are too short.
+  - The first window fills a laptop's screen, and takes nine tenths of a larger one, up to 2400×1400.
+  - Tests: test_app `workspacesFitALaptop` (every workspace at 1280×680: its least size, and room for the timeline and the Program picture), `controlsWithoutRoomGoBehindTheMoreButton`.
+  - Not done: dialogs (item 10); a window narrower than 1,280 pixels is not tested.
+- [x] 2. The default layouts in proportion **Done.**
+  - The built-in workspaces take shares of the window instead of fixed sizes, so the timeline and the pictures keep most of it on a laptop as on a large display. The meters are a narrow strip with their readings beneath (`app/MetersPanel`).
+  - A timeline too short for its tracks opens where V1 meets A1, and stays where it is put once it is scrolled up or down.
+  - Tests: test_app `workspacesFitALaptop`, `workspaces`.
+- [x] 3. Controls that can be seen **Done.**
+  - Check boxes, radio buttons, number boxes' arrows and the arrows of buttons with menus are drawn by Montage's own style, with an outline and tick at 3:1 or more against the panel in both themes. Folders, home, play, pause and stop are Montage's icons in place of the system's coloured ones.
+  - Test: test_app `controlsStandOutOnThePanel` (contrast measured from the pixels drawn, both themes).
+  - Not done: in right-to-left languages the arrow of a button with a menu has its room on the right.
+- [ ] 4. The interface's main words right in every drafted language: menus, panels, workspaces, tools, tracks, meters and transport read through one by one against how editors in that language say them, kept in a table a test holds the translations to.
+- [ ] 5. The Colour workspace opens ready to grade: wheels, curves and scopes in sight for the clip at the playhead, the grade made with the first touch, and none made by only looking.
+- [ ] 6. Playback told and kept smooth: frames shown, late and skipped are counted and can be shown over the picture; "Automatic" playback resolution lowers itself while frames are late and comes back when they are not; time from pressing play to the first frame is measured and bounded.
+- [ ] 7. Saving never holds the window: Save, the recovery copy and history versions are written on a worker from one copy of the project; what closes the window or opens another project waits for them; a full disk or a crash part-way leaves the last good file.
+- [ ] 8. A quick start: the time from launch to a window that answers is measured by part, and what is not needed yet is left until it is.
+- [ ] 9. Everyday footage: phone clips with a variable frame rate, turned on their side, in 10-bit HEVC and HLG; drone and action camera files; screen recordings with long still stretches. Picture and sound stay together from first frame to last, checked with files made for it; the first clip sets the sequence.
+- [ ] 10. Every dialog fits a 1280×680 screen, in every language, with its buttons in sight.
+- [ ] 11. The export dialog leads with what most people need: a few presets, the size the file is likely to be and how long is left; everything else is still there, beneath.
+- [ ] 12. A manual with pictures: made by a script from the app itself, so they never fall behind it, in both themes, each with a text description.
+- [ ] 13. The Linux package tried on other distributions in containers (Debian, Fedora, openSUSE, Arch), and built for aarch64 too.
+- [ ] 14. Crash reports from any thread, and the transcription models in the model manager with download speed and time left.
+- [ ] 15. What this phase and the nightly reviews leave.
