@@ -195,6 +195,47 @@ std::string openFileKinds() {
 #endif
 }
 
+std::string threadKinds() {
+#if defined(_WIN32)
+    // (NtQueryInformationThread's Win32 start address of each thread, looked up, and the module that address is in)
+    using AskFn = LONG(WINAPI*)(HANDLE, int, void*, ULONG, ULONG*);
+    static AskFn ask = reinterpret_cast<AskFn>(reinterpret_cast<void*>(GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "NtQueryInformationThread")));
+    const HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
+    if (snap == INVALID_HANDLE_VALUE) return {};
+    std::map<std::string, int> kinds;
+    THREADENTRY32 te{};
+    te.dwSize = sizeof te;
+    const DWORD self = GetCurrentProcessId();
+    for (BOOL more = ask ? Thread32First(snap, &te) : FALSE; more; more = Thread32Next(snap, &te)) {
+        if (te.th32OwnerProcessID != self) continue;
+        std::string kind = "unknown";
+        if (const HANDLE thread = OpenThread(THREAD_QUERY_INFORMATION, FALSE, te.th32ThreadID)) {
+            void* start = nullptr;
+            HMODULE owner = nullptr;
+            wchar_t path[MAX_PATH];
+            if (ask(thread, 9, &start, sizeof start, nullptr) >= 0 && start &&
+                GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                                   reinterpret_cast<LPCWSTR>(start), &owner)) {
+                const DWORD n = GetModuleFileNameW(owner, path, MAX_PATH);
+                kind.clear();
+                for (DWORD i = 0; i < n; ++i) {
+                    if (path[i] == L'\\') kind.clear();
+                    else kind += path[i] < 128 ? char(path[i]) : '?';
+                }
+            }
+            CloseHandle(thread);
+        }
+        ++kinds[kind];
+    }
+    CloseHandle(snap);
+    std::string out;
+    for (const auto& [kind, count] : kinds) out += (out.empty() ? "" : ", ") + kind + " " + std::to_string(count);
+    return out;
+#else
+    return {};
+#endif
+}
+
 std::string describe(const ResourceUse& r) {
     char buf[160];
     std::snprintf(buf, sizeof buf, "heap %.1f MB, resident %.1f MB, %d open files, %d threads", double(r.heapBytes) / 1e6,

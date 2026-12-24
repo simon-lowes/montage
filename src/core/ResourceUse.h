@@ -28,5 +28,9 @@ std::string describe(const ResourceUse& r);
 // What the open files counted are, by kind ("Event 812, File 40, ..."): Windows counts every handle among them. ""
 // elsewhere, where they are files, sockets and pipes.
 std::string openFileKinds();
+// What the threads counted began in ("Qt6Core.dll 4, ntdll.dll 9, ..."): on Windows the system runs threads of its own
+// here (ntdll's), which it starts and ends as it likes. "" elsewhere, where every thread is one Montage or a library
+// it uses started.
+std::string threadKinds();
 
 }  // namespace montage

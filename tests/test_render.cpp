@@ -29771,6 +29771,23 @@ colorspaces:
             return now.openFiles <= was.openFiles && now.threads <= was.threads && now.heapBytes - was.heapBytes < slack;
         };
         QString why;
+        // One part tried until it leaves everything as it was, four times at most. (What it took and kept each time would
+        // be kept every time. A lock the system makes the first time two threads meet at it, a block its allocator sets
+        // aside for a size, or a thread Windows starts for its own pool comes once, whenever that is.)
+        auto leavesNoGrowth = [&](const char* part, const std::function<bool()>& once) {
+            ResourceUse was = settled(resourceUse());
+            for (int round = 0; round < 4; ++round) {
+                const std::string threads = threadKinds();
+                if (!once()) {
+                    why = QStringLiteral("%1 failed").arg(QLatin1String(part));
+                    return false;
+                }
+                if (backAsItWas(part, was, 512 * 1024, why)) return true;
+                if (!threads.empty()) qInfo("threads: %s; then %s", threads.c_str(), threadKinds().c_str());
+                was = settled(was);
+            }
+            return false;
+        };
 
         // ---- The source: ten seconds of a colour matte fading across bars, and speech, written as H.264 with a
         // keyframe each second (a jump in it decodes from the keyframe before), and its sound as AAC.
@@ -29826,10 +29843,13 @@ colorspaces:
             return true;
         };
         for (int round = 0; round < 400; ++round) QVERIFY(playRound(round));
-        const ResourceUse beforePlaying = settled(resourceUse());
-        for (int round = 400; round < 14400; ++round) QVERIFY(playRound(round));
+        const bool played = leavesNoGrowth("playback", [&] {
+            for (int round = 400; round < 14400; ++round)
+                if (!playRound(round)) return false;
+            return true;
+        });
+        QVERIFY2(played, qPrintable(why));
         QVERIFY(heard > 0.01);  // (the speech was heard)
-        QVERIFY2(backAsItWas("playback", beforePlaying, 512 * 1024, why), qPrintable(why));
 
         // ---- A long export: two minutes of the looped source, made twice (the first fills what the second uses again).
         Project longer = play;
@@ -29840,12 +29860,12 @@ colorspaces:
         ExportSettings full;
         full.path = file("long.mp4");
         QVERIFY2(exportSequence(longer, ls, full, {}, nullptr, &err), err.c_str());
-        const ResourceUse beforeExport = settled(resourceUse());
         full.path = file("long-again.mp4");
-        QVERIFY2(exportSequence(longer, ls, full, {}, nullptr, &err), err.c_str());
-        MediaItem written;
-        QVERIFY2(probeMedia(full.path, written, &err) && written.duration > 119, err.c_str());
-        QVERIFY2(backAsItWas("long export", beforeExport, 512 * 1024, why), qPrintable(why));
+        const bool exported = leavesNoGrowth("long export", [&] {
+            MediaItem written;
+            return exportSequence(longer, ls, full, {}, nullptr, &err) && probeMedia(full.path, written, &err) && written.duration > 119;
+        });
+        QVERIFY2(exported, qPrintable(why + QStringLiteral(" ") + QString::fromStdString(err)));
 
         // ---- A farm node taking one job after another, twelve of them, until there are none.
         const std::string farm = file("farm");
@@ -29869,10 +29889,9 @@ colorspaces:
             return runFarmNode(o, &rendered, &err) && rendered == expect;
         };
         QVERIFY2(sendJobs(1) && runNode(1), err.c_str());
-        const ResourceUse beforeFarm = settled(resourceUse());
-        QVERIFY2(sendJobs(12) && runNode(12), err.c_str());
+        const bool farmed = leavesNoGrowth("farm node", [&] { return sendJobs(12) && runNode(12); });
+        QVERIFY2(farmed, qPrintable(why + QStringLiteral(" ") + QString::fromStdString(err)));
         for (const FarmJob& j : farmJobs(farm)) QVERIFY2(j.state == FarmState::Done, j.error.c_str());
-        QVERIFY2(backAsItWas("farm node", beforeFarm, 512 * 1024, why), qPrintable(why));
 
         // ---- The review stream: viewers joining, watching and leaving, one after another.
         using namespace montage::output;
