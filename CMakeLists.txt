@@ -99,6 +99,16 @@ if(MONTAGE_WITH_WHISPER)
   set(WHISPER_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
   set(WHISPER_BUILD_SERVER OFF CACHE BOOL "" FORCE)
   set(GGML_NATIVE OFF CACHE BOOL "" FORCE)
+  # whisper.cpp asks for CMake 3.5, so on a first configure its option(BUILD_SHARED_LIBS ...) would take the OFF below
+  # away and cache its own default: shared libraries but on MinGW, which packages then lack. With that default cached
+  # beforehand a first configure is as every later one: the OFF below holds, and what comes after sees the same cache.
+  if(NOT DEFINED CACHE{BUILD_SHARED_LIBS})
+    if(MINGW)
+      set(BUILD_SHARED_LIBS OFF CACHE BOOL "build shared libraries")
+    else()
+      set(BUILD_SHARED_LIBS ON CACHE BOOL "build shared libraries")
+    endif()
+  endif()
   set(MONTAGE_SAVED_BUILD_SHARED_LIBS ${BUILD_SHARED_LIBS})
   set(BUILD_SHARED_LIBS OFF)
   FetchContent_Declare(whisper
