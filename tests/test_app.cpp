@@ -34093,6 +34093,9 @@ print("added " + ui["name"])
         QVERIFY(!panel->sendToFarm(after));  // (on its way already)
         QTRY_VERIFY_WITH_TIMEOUT(boxes.join('\n').contains("Not sent to the render farm"), 30000);
         QVERIFY(queue->job(after));  // (still on the queue: the server never had it)
+        // The cancel is answered too, before or after the job: were its box left to open later, it would hold the window,
+        // and its keys, in the tests that follow.
+        QTRY_VERIFY2_WITH_TIMEOUT(boxes.size() == 2 && !QApplication::activeModalWidget(), qPrintable(boxes.join('\n')), 30000);
         queue->remove(after);
     }
 
