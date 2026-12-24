@@ -205,7 +205,7 @@ int usage() {
                  "                     [--repeats 3] [--no-playback] [--no-render] [--folder DIR]   (4K real-time budgets: record\n"
                  "                     measures the 4K workload's playback and render by stage and files it as this computer's budget;\n"
                  "                     check measures again and exits 1 when the frame or a stage is slower than the budget by more\n"
-                 "                     than the margin (%), naming the stage; 2 when there is no budget to check against)\n"
+                 "                     than the margin (%%), naming the stage; 2 when there is no budget to check against)\n"
                  "  montage-cli transcribe <media> [--model base.en|PATH] [--language auto|en|...] [--translate] [--speakers [N]]\n"
                  "                     [--srt out.srt] [--vtt out.vtt] [--json out.json] [--txt out.txt]\n"
                  "  montage-cli models\n"

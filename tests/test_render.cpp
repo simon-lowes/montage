@@ -12208,7 +12208,7 @@ colorspaces:
         auto texture = [&](double shift) {
             std::vector<float> v(size_t(W) * H);
             auto at = [](int x, int y) {
-                uint32_t k = uint32_t(x * 73856093) ^ uint32_t(y * 19349663);
+                uint32_t k = uint32_t(x) * 73856093u ^ uint32_t(y) * 19349663u;
                 k ^= k >> 13, k *= 0x5bd1e995u, k ^= k >> 15;
                 return (double(k & 0xffff) / 65535.0 - 0.5) * 3.46;
             };
