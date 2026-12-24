@@ -2715,10 +2715,11 @@ bool LoadObj(attrib_t *attrib, std::vector<shape_t> *shapes,
         // TODO(syoyo): # of elements check
         parseReal2(&j, &w, &token, -1.0);
 
-        if (j < static_cast<real_t>(0)) {
+        // Montage: nor one past an int, which int(j) below cannot hold (nor what is no number).
+        if (!(j >= static_cast<real_t>(0) && j < static_cast<real_t>(2147483648.0))) {
           if (err) {
             std::stringstream ss;
-            ss << "Failed parse `vw' line. joint_id is negative. "
+            ss << "Failed parse `vw' line. joint_id is negative or too large. "
                   "line "
                << line_num << ".)\n";
             (*err) += ss.str();

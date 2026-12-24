@@ -22061,7 +22061,8 @@ private slots:
             QVERIFY(rs && rs->audioTracks.size() == 1 && rs->audioTracks[0].clips.size() == 1);
             const Track& t = rs->audioTracks[0];
             const Clip& rc = t.clips[0];
-            QCOMPARE(rc.duration, FrameTime(length));
+            // (a length past 2^53 frames, damage, is taken as 2^53: core/Numbers.h, wholeNumber)
+            QCOMPARE(rc.duration, FrameTime(std::min(length, int64_t(1) << 53)));
             QVERIFY(rc.audio.params.count("gain_db"));
             const Param& rg = rc.audio.params.at("gain_db");
             // A few keys each, in order, however far apart the points.
@@ -28080,7 +28081,9 @@ if ui["pressed"] == "add":
         QVERIFY(!runScript(QStringLiteral("import os\nos.open(r'%1', os.O_WRONLY | os.O_CREAT)").arg(target), "q.py", o, &error));
         QVERIFY(!runScript(QStringLiteral("import pathlib\npathlib.Path(r'%1').write_text('x')").arg(target), "q.py", o, &error));
         QVERIFY(!runScript(QStringLiteral("import os\nos.remove(r'%1')").arg(project), "q.py", o, &error));
-        QVERIFY(!runScript("import ctypes\nctypes.CDLL(None)", "q.py", o, &error) && error.contains("ctypes"));
+        // (The program itself, or on Windows, where that has no name, a library it always has.)
+        QVERIFY(!runScript("import ctypes, os\nctypes.CDLL('kernel32' if os.name == 'nt' else None)", "q.py", o, &error));
+        QVERIFY2(error.contains("ctypes"), qPrintable(error));
         QVERIFY(!runScript(QStringLiteral("import sqlite3\nsqlite3.connect(r'%1/x.db')").arg(dir.path()), "q.py", o, &error) && error.contains("sqlite3"));
         QVERIFY(!runScript("import multiprocessing\nmultiprocessing.get_context('spawn').Process(target=print).start()", "q.py", o, &error));
         // Nightly 20 Dec #10 and #14: the guard's gaps closed (a fresh _posixsubprocess, extended attributes, a
@@ -49963,6 +49966,30 @@ private slots:
         std::vector<ExrCopiedLayer> copied;
         QVERIFY(!readExrChannels(path("wide-flat.exr"), cw, ch, copied, nullptr, &err));
         QVERIFY(copied.empty());
+
+        // A window of a size Montage reads over the same few hundred bytes (4.3 GB as this picture's channels) is refused
+        // too, before the memory is made: the file is too short for it. A real picture never is, however flat and however
+        // small it packs: 2048 x 1024 pixels of one value read back in every compression.
+        for (const std::string& packed : exrCompressions()) {
+            const std::string file = path(("claims-" + packed + ".exr").c_str()), flat = path(("flat-" + packed + ".exr").c_str());
+            QVERIFY2(writeExr(file, 8, 2, {main}, packed, {}, &err), (packed + ": " + err).c_str());
+            claim(file, 1023, 262'143);
+            QVERIFY2(readExrInfo(file, info, &err), err.c_str());
+            rgba.clear(), copied.clear();
+            QVERIFY(!readExrLayer(file, "", w, h, rgba, &err));
+            QVERIFY2(QString::fromStdString(err).contains("bytes can hold"), (packed + ": " + err).c_str());
+            QVERIFY(rgba.empty());
+            QVERIFY(!readExrChannels(file, cw, ch, copied, nullptr, &err));
+            QVERIFY2(QString::fromStdString(err).contains("bytes can hold"), (packed + ": " + err).c_str());
+            QVERIFY(copied.empty());
+
+            const ExrOutLayer even{"", {"R", "G", "B", "A"}, std::vector<float>(2048 * 1024 * 4, 0.5f)};
+            QVERIFY2(writeExr(flat, 2048, 1024, {even}, packed, {}, &err), err.c_str());
+            QVERIFY2(readExrLayer(flat, "", w, h, rgba, &err), (packed + ": " + err).c_str());
+            QVERIFY(w == 2048 && h == 1024 && std::fabs(rgba[size_t(1023 * 2048 + 2047) * 4] - 0.5f) < 0.01f);
+            QVERIFY2(readExrChannels(flat, cw, ch, copied, nullptr, &err), (packed + ": " + err).c_str());
+            QCOMPARE(copied.size(), size_t(1));
+        }
     }
 
     void deepCompositing() {

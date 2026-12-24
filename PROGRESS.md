@@ -5133,8 +5133,22 @@ Beta hardening, after the seven phases of `docs/research/phase19-25-roadmap.md` 
       moving, forever: the first run in CI);
     - bmx and libMXF, mended at configure time as the JPEG XS change is: libMXF checks that an array's elements lie
       within its item (both ways it indexes them) and frees a damaged Avid index table's segment (the first run in
-      CI), and bmx's essence reader makes its frame metadata reader last, so one it refuses is not leaked.
-  - Each input that failed is kept in `tests/data/fuzz/<target>/` (22 inputs in 14 targets, each named for what it
+      CI), and bmx's essence reader makes its frame metadata reader last, so one it refuses is not leaked; its position
+      conversion refuses an edit rate of 0 and no longer calls itself without end for the lowest position (the second
+      run in CI);
+    - whole numbers read as decimals (projects, timelines, captions, review notes, the live link, the farm) and places
+      worked out from them: made whole through `wholeNumber`, `roundedNumber` and `wholeInt` (`core/Numbers.h`), held
+      within 2^53 either way (or an int), since casting one that does not fit is undefined (the second run in CI, and
+      a run of two minutes a target here). Every such cast in the readers was then gone through, not only those found;
+    - cgltf reads numbers of more than a byte by copying them: a model's data may lie at any address (the second run
+      in CI, and the third for its indices); tinyobjloader refuses a joint's number past an integer (the third run);
+    - a compound file (AAF's container) whose sector table's list, or a stream's chain of sectors, comes back to itself
+      is read no further than the sectors the file has (the third run in CI, and the second here; it went round for
+      minutes);
+    - an OpenEXR layer's memory is made only once the file is found long enough for the pixels its header claims (563
+      bytes claimed 3 GB), without refusing any real picture, however flat (the run here);
+    - an SVG arc whose angle cannot be worked out, and a PDF font's character codes below 0 (the run here).
+  - Each input that failed is kept in `tests/data/fuzz/<target>/` (34 inputs in 18 targets, each named for what it
     did) and is read again by the ordinary tests.
   - CI: the `fuzz` job builds the targets with Clang 18 (Ubuntu's `clang-18`, `libclang-rt-18-dev` and `libomp-18-dev`), ASan and
     UBSan, and runs each for 60 seconds. A find fails the job and is uploaded as the `fuzz-finds` artifact.
@@ -5251,7 +5265,7 @@ Beta hardening, after the seven phases of `docs/research/phase19-25-roadmap.md` 
   - Measured here (not budgets): open 2.9 s, scrolling end to end 41 repaints in 0.5 s (680 clips drawn), trim 0.6 s, undo 0.6 s.
   - Tests: test_app largeProjectStaysQuick.
   - Not done: saving a project this size writes 49 MB of indented JSON on the window's thread (about 3 s here), and the recovery copy kept for Project History writes it again on each save; the live autosave one second after an edit also serialises the whole project on the window's thread. These are counted (BytesWritten) and bounded by the test, not made faster. Under valgrind the test stops at its time bound on opening (no memory errors up to there).
-- [x] 6. Long runs leak nothing **Done.** core/ResourceUse counts what the program holds, by itself, on each system: memory handed out by the allocator (glibc mallinfo2; macOS malloc zones; Windows the process heaps' HeapSummary, private bytes where that is missing), memory resident, open files and sockets (/proc/self/fd, proc_pidinfo, handle count) and threads. test_render soakLeavesNoGrowth runs playback looped for eight hours of its clock (14,400 jumps round a two-second loop, two frames and a fresh sound mix each time), a two-minute export, a farm node taking twelve jobs, and review viewers joining and leaving the SRT stream, and checks that after each part, run once to fill its caches and start its threads, a second run leaves the heap within 512 KB and the files and threads no more than before.
+- [x] 6. Long runs leak nothing **Done.** core/ResourceUse counts what the program holds, by itself, on each system: memory handed out by the allocator (glibc mallinfo2; macOS malloc zones; Windows the process heaps' HeapSummary, private bytes where that is missing), memory resident, open files and sockets (/proc/self/fd, proc_pidinfo, handle count) and threads. test_render soakLeavesNoGrowth runs playback looped for eight hours of its clock (14,400 jumps round a two-second loop, two frames and a fresh sound mix each time), a two-minute export, a farm node taking twelve jobs, and review viewers joining and leaving the SRT stream, and checks that after each part, run once to fill its caches and start its threads, a second run leaves the heap within 512 KB and the files and threads no more than before. For the review viewers a run is eight of them, repeated (three times at most) while one leaves more behind: what each viewer keeps shows in every run, what the system makes once does not. On Windows the open handles are also listed by kind.
   - Tests: test_render soakLeavesNoGrowth.
   - Not done: of the review's ways out, only the SRT stream's viewers are in the soak (the browser review's and Media over QUIC's are not); the eight hours are of the loop's clock, played as fast as this computer renders.
 - [x] 7. A Linux package **Done.**
@@ -5263,6 +5277,8 @@ Beta hardening, after the seven phases of `docs/research/phase19-25-roadmap.md` 
     the self-contained folder, `Montage-<version>-linux-x86_64.tar.xz` and `Montage-<version>-linux-x86_64.AppImage`
     (licences folder with BUNDLED.txt as before; on a release, deb-src is turned on so every bundled Debian package's
     source, Qt's and the FFmpeg tarball go into `montage-linux-sources`). The release job now needs all three.
+  - whisper.cpp and its ggml are static libraries from the first configure on (CMakeLists.txt): on a first configure
+    whisper.cpp's own option made them shared ones, which the package then lacked (every CI build is a first one).
   - The AppImage runtime is the AppImage project's type2-runtime, release 20251108, fetched by the job (not kept in the
     tree) and checked against `APPIMAGE_RUNTIME_SHA256` in package.yml. FUSE is linked into it, so the system needs only
     `fusermount3` (the `fuse3` package). Its parts' licences are in `packaging/linux/appimage-runtime` and go into the
@@ -5488,6 +5504,7 @@ Nightly fixes (23 December review of `main` after pull requests #87 to #92, 11 f
 - Project History: a save or a named version is written beside the project even when an auto-save already holds the same. Test: test_app `projectHistoryBesideTheProject`.
 - Sound through PortAudio: each part of a block longer than 2,048 frames has its own time (no test: no device here gives such blocks). Monitor calibration stops at once when cancelled, also while a patch settles. Tests: test_render's calibration test; test_app `monitorCalibrationDialogDestroysCleanlyDuringProbe`.
 - Crash reports name program files without their folders; `--print-service` with a bad name says so and ends with 2; Live Link lets a sender go that sends next to nothing; the assistant's streaming tool can use an earlier package's folder again; test_plugins `rtGuardWakeNeverLosesWakeup` now detects a lost wake-up.
+- Found by the first Windows run of this phase: a farm server's new key was not kept for the next session (the file it replaces was still open, which Windows refuses); `montage-cli node --print-service` did not say the account the service runs as; farm jobs sent within one tick of the clock (some 15 ms there) could run in another order (each id is now at least a millisecond after the one before); and drop-down lists in tables, and Deck Control's frame rate, had no name for a screen reader (a table's are now named by their column and row; `everyControlReachableAndNamed` asks for a name of their own on every system).
 - Found while testing: each viewer of a review stream left 17 to 33 MB resident in the program watching it (Linux); its thread now hands that back. Tests: test_core `threadsHandBackWhatTheyFreed`; test_render `soakLeavesNoGrowth`. A row put into the Sequence Index while a column is sorted crashed; it keeps its cells now (test_app `admOscMovesObjects` found it).
 - Not done: a stack overflow on a worker thread leaves no crash report (only the main thread has a stack for the handler); the farm's key proof is still version 1; PSDs over 268 million pixels are refused; model packs are hashed, and Remote Grading merged, on the window's thread.
 

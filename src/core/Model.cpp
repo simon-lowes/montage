@@ -6,6 +6,7 @@
 #include "AudioChannels.h"
 #include "Effects.h"
 #include "Expression.h"
+#include "core/Numbers.h"
 #include "render/Ofx.h"
 
 namespace montage {
@@ -155,7 +156,7 @@ double Param::at(FrameTime t) const {
 
 double Param::atTime(double t) const {
     const double keyed = keyedAtTime(t);
-    return expr.empty() ? keyed : evaluateExpression(*this, FrameTime(std::floor(t)), keyed);
+    return expr.empty() ? keyed : evaluateExpression(*this, wholeNumber(std::floor(t)), keyed);
 }
 
 double Param::keyedAt(FrameTime t) const { return keyedAtTime(double(t)); }
@@ -187,7 +188,7 @@ void Param::addKey(FrameTime t, double v, Interp interp) {
 }
 
 void Param::addKeyAt(double time, double v, Interp interp) {
-    const FrameTime t = FrameTime(std::floor(time));
+    const FrameTime t = wholeNumber(std::floor(time));
     addKey(t, v, interp);
     for (Keyframe& k : keys)
         if (k.t == t) k.sub = std::clamp(time - double(t), 0.0, 0.999999);
@@ -396,7 +397,7 @@ Sequence makeSequence(Project& p, const std::string& name, int w, int h, Rationa
 FrameTime mediaFrames(const MediaItem& m, const Sequence& seq) {
     if (m.kind == MediaKind::Image) return kInfiniteFrames;
     if (m.kind == MediaKind::Sequence) return kInfiniteFrames;  // resolved by callers that know the project
-    return std::max<FrameTime>(1, FrameTime(std::floor(m.duration * seq.fpsValue() + 1e-6)));
+    return std::max<FrameTime>(1, wholeNumber(std::floor(m.duration * seq.fpsValue() + 1e-6)));
 }
 
 Clip makeClip(Project& p, const MediaItem& media, TrackKind kind, const Sequence& seq) {

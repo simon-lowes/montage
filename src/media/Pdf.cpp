@@ -885,13 +885,14 @@ private:
             font.defaultWidth = descendant["DW"].is(PObj::Num) ? descendant["DW"].n : 1000;
             const PObj w = doc_.resolve(descendant["W"]);
             for (size_t i = 0; i + 1 < w.size();) {
-                const unsigned first = unsigned(doc_.resolve(w.at(i)).n);
+                // (a code below 0, damage, is an int first: it then counts from the top, where no character is)
+                const unsigned first = unsigned(int(doc_.resolve(w.at(i)).n));
                 const PObj next = doc_.resolve(w.at(i + 1));
                 if (next.is(PObj::Arr)) {
                     for (size_t k = 0; k < next.size(); ++k) font.widths[first + unsigned(k)] = doc_.resolve(next.at(k)).n;
                     i += 2;
                 } else {
-                    const unsigned last = unsigned(next.n);
+                    const unsigned last = unsigned(int(next.n));
                     const double width = doc_.resolve(w.at(i + 2)).n;
                     for (unsigned c = first; c <= last && c - first < 65536; ++c) font.widths[c] = width;
                     i += 3;
@@ -899,7 +900,7 @@ private:
             }
         } else {
             const PObj widths = doc_.resolve(f["Widths"]);
-            const unsigned first = f["FirstChar"].is(PObj::Num) ? unsigned(f["FirstChar"].n) : 0;
+            const unsigned first = f["FirstChar"].is(PObj::Num) ? unsigned(int(f["FirstChar"].n)) : 0;
             for (size_t k = 0; k < widths.size(); ++k) font.widths[first + unsigned(k)] = doc_.resolve(widths.at(k)).n;
             if (desc["MissingWidth"].is(PObj::Num)) font.defaultWidth = desc["MissingWidth"].n;
             // Its encoding's differences.
@@ -908,7 +909,7 @@ private:
             unsigned code = 0;
             for (size_t k = 0; k < diffs.size(); ++k) {
                 const PObj x = doc_.resolve(diffs.at(k));
-                if (x.is(PObj::Num)) code = unsigned(x.n);
+                if (x.is(PObj::Num)) code = unsigned(int(x.n));
                 else if (x.is(PObj::Name)) {
                     if (const char32_t ch = glyphNameChar(x.s)) font.unicode[code] = std::u32string(1, ch);
                     ++code;

@@ -401,6 +401,9 @@ void exr(const uint8_t* d, size_t n) {
     if (!readExrInfo(f.path, info)) return;
     std::map<std::string, ExrAttribute> attributes;
     touch(readExrAttributes(f.path, attributes) ? attributes.size() : 0);
+    // (A display window is a picture's true size however little of it the file holds, a few pixels in an 8K frame, so
+    // one of more than 16 million pixels honestly takes a great deal of memory: nothing to find there.)
+    if (int64_t(info.width) * info.height > (int64_t(1) << 24)) return;
     int w = 0, h = 0;
     std::vector<ExrCopiedLayer> layers;
     touch(readExrChannels(f.path, w, h, layers) ? layers.size() : 0);

@@ -4,6 +4,7 @@
 #include <cmath>
 #include <vector>
 
+#include "core/Numbers.h"
 #include "render/Compositor.h"
 #include "render/Processing.h"
 #include "render/Spherical.h"
@@ -74,7 +75,7 @@ bool forward(const Path& path, FrameTime lt, double u, double v, double& mu, dou
         const Effect& r = *path.reframe;
         const double u0 = mu, v0 = mv;
         if (!reframeSourcePoint(r.p("yaw", lt, 0), r.p("pitch", lt, 0), r.p("roll", lt, 0), r.p("fov", lt, 100),
-                                SphereView(std::clamp(int(r.p("projection", lt, 0)), 0, 2)), path.span, path.mh / path.mw, u0, v0, mu, mv))
+                                SphereView(std::clamp(wholeInt(r.p("projection", lt, 0)), 0, 2)), path.span, path.mh / path.mw, u0, v0, mu, mv))
             return false;
     }
     return true;

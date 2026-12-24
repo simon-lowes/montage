@@ -71,10 +71,10 @@ Param laneParam(const std::vector<DawPoint>& pts, double zero, double fps, doubl
         double t = at[i].first;
         const DawPoint& d = *at[i].second;
         if (i > 0) {
-            const FrameTime f = FrameTime(std::floor(t)), last = q.keys.empty() ? f - 1 : q.keys.back().t;
+            const FrameTime f = wholeNumber(std::floor(t)), last = q.keys.empty() ? f - 1 : q.keys.back().t;
             if (f < last) {
                 t = double(last);  // (a frame already taken by a point moved on: the later value there)
-            } else if (f == last && (i + 1 == at.size() || FrameTime(std::floor(at[i + 1].first)) > last + 1)) {
+            } else if (f == last && (i + 1 == at.size() || wholeNumber(std::floor(at[i + 1].first)) > last + 1)) {
                 if (std::fabs(at[i].first - at[i - 1].first) < 1e-6)  // (a jump: the value before held up to it)
                     q.keys.back().interp = Interp::Hold;
                 t = double(last + 1);
@@ -933,8 +933,8 @@ TrackPlan planTrack(const DawSession& session, std::vector<size_t> idx, double F
         pl.clip = idx[i];
         pl.speed = std::max(0.01, d.speed);
         double s0 = x0[i], s1 = x1[i];
-        FrameTime start = cutIn[i] >= 0 ? cutIn[i] : FrameTime(std::floor(s0 + 1e-6));
-        FrameTime end = cutOut[i] >= 0 ? cutOut[i] : FrameTime(std::ceil(s1 - 1e-6));
+        FrameTime start = cutIn[i] >= 0 ? cutIn[i] : wholeNumber(std::floor(s0 + 1e-6));
+        FrameTime end = cutOut[i] >= 0 ? cutOut[i] : wholeNumber(std::ceil(s1 - 1e-6));
         if (cutIn[i] < 0) pl.head = std::max(0.0, s0 - double(start));
         if (cutOut[i] < 0) pl.tail = std::max(0.0, double(end) - s1);
         if (pl.head < 1e-6) pl.head = 0;
@@ -1034,7 +1034,7 @@ ImportResult importDawProject(Project& p, const std::string& path, Rational fps,
     for (const DawMarker& m : session.markers) {
         Marker mk;
         const double at = m.time * F;
-        mk.t = FrameTime(std::floor(at + 1e-6));
+        mk.t = wholeNumber(std::floor(at + 1e-6));
         mk.sub = std::max(0.0, at - double(mk.t)) < 1e-6 ? 0 : at - double(mk.t);
         mk.name = m.name;
         mk.comment = m.comment;
@@ -1306,7 +1306,7 @@ DawUpdateResult updateFromDawSession(Project& p, Sequence& s, const DawSession& 
                 }
             }
             ++changes;
-            mk.t = FrameTime(std::floor(at + 1e-6));
+            mk.t = wholeNumber(std::floor(at + 1e-6));
             mk.sub = at - double(mk.t) < 1e-6 ? 0 : at - double(mk.t);
             mk.name = m.name;
             mk.comment = m.comment;

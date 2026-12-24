@@ -39,6 +39,7 @@
 #include <ImfIntAttribute.h>
 #include <ImfVecAttribute.h>
 #include <ImfInputPart.h>
+#include <ImfMisc.h>
 #include <ImfMultiPartInputFile.h>
 #include <ImfOutputFile.h>
 #include <ImfRationalAttribute.h>
@@ -52,6 +53,7 @@
 #include "Image.h"
 #include "ImageSequence.h"
 #include "core/Interpretation.h"
+#include "core/Numbers.h"
 #include "core/Preferences.h"
 
 namespace montage {
@@ -237,6 +239,35 @@ void checkWindow(const Imath::Box2i& w, const char* what) {
                                  ") is larger than Montage reads");
 }
 
+// That a part's file is long enough for the pixels its header claims, before memory is made for them: a damaged header
+// of a few hundred bytes can claim a window of a quarter of a billion pixels, gigabytes to a layer. Only what cannot be
+// is refused, never a real picture, however flat: every chunk takes 16 bytes at the least (its place in the table, where
+// it is and its size), and stored, RLE, ZIP, PXR24 and B44 data can only pack so small (deflate at most 1032 to 1). PIZ,
+// DWA, HTJ2K and any later kind pack a flat picture smaller than any set ratio, so theirs are held to the chunks alone.
+void checkHolds(const Imf::Header& h, const std::string& file) {
+    const uint64_t bytes = uint64_t(std::filesystem::file_size(std::filesystem::u8path(file)));
+    const Imath::Box2i dw = h.dataWindow();
+    const uint64_t width = uint64_t(int64_t(dw.max.x) - dw.min.x + 1), height = uint64_t(int64_t(dw.max.y) - dw.min.y + 1);
+    uint64_t raw = 0;
+    for (auto it = h.channels().begin(); it != h.channels().end(); ++it)
+        raw += (width / uint64_t(std::max(1, it.channel().xSampling))) * (height / uint64_t(std::max(1, it.channel().ySampling))) *
+               (it.channel().type == Imf::HALF ? 2 : 4);
+    uint64_t most = 0;  // (how many bytes one can stand for; 0: no telling)
+    switch (h.compression()) {
+        case Imf::NO_COMPRESSION: most = 1; break;
+        case Imf::RLE_COMPRESSION: most = 64; break;
+        case Imf::ZIPS_COMPRESSION:
+        case Imf::ZIP_COMPRESSION: most = 1032; break;
+        case Imf::PXR24_COMPRESSION: most = 1376; break;
+        case Imf::B44_COMPRESSION:
+        case Imf::B44A_COMPRESSION: most = 11; break;
+        default: break;
+    }
+    if (uint64_t(std::max(0, Imf::getChunkOffsetTableSize(h))) * 16 > bytes || (most > 0 && raw / most > bytes))
+        throw std::runtime_error("its header claims " + std::to_string(width) + " by " + std::to_string(height) + " pixels, more than its " +
+                                 std::to_string(bytes) + " bytes can hold");
+}
+
 // The first deep part of a file, or -1.
 int isDeep(const Imf::MultiPartInputFile& in) {
     for (int p = 0; p < in.parts(); ++p)
@@ -263,7 +294,7 @@ std::string exrFrameFile(const std::string& mediaPath, double seconds) {
     const std::string file = uninterpretedPath(mediaPath);
     if (ImageSequence seq; parseImageSequencePath(file, seq)) {
         if (!isExrPath(seq.pattern)) return {};
-        return imageSequenceFrame(seq, seq.first + std::clamp(int(std::floor(std::max(0.0, seconds) * seq.fps.toDouble() + 1e-6)), 0,
+        return imageSequenceFrame(seq, seq.first + std::clamp(wholeInt(std::floor(std::max(0.0, seconds) * seq.fps.toDouble() + 1e-6)), 0,
                                                               seq.frames() - 1));
     }
     return isExrPath(file) ? file : std::string();
@@ -481,6 +512,7 @@ bool readExrLayer(const std::string& file, const std::string& layer, int& width,
         const Imath::Box2i disp = in.header(0).displayWindow(), dw = h.dataWindow();
         checkWindow(disp, "display window");
         checkWindow(dw, "data window");
+        checkHolds(h, file);
         width = disp.max.x - disp.min.x + 1;
         height = disp.max.y - disp.min.y + 1;
         const int dwW = dw.max.x - dw.min.x + 1, dwH = dw.max.y - dw.min.y + 1;
@@ -566,6 +598,7 @@ bool readExrChannels(const std::string& file, int& width, int& height, std::vect
             // The channels in groups, read as floats over the data window.
             const Imath::Box2i dw = h.dataWindow();
             checkWindow(dw, "data window");
+            checkHolds(h, file);
             const int dwW = dw.max.x - dw.min.x + 1, dwH = dw.max.y - dw.min.y + 1;
             std::vector<ExrCopiedLayer> groups;
             std::vector<std::vector<float>> buffers;
@@ -685,6 +718,7 @@ bool readCryptomatte(const std::string& file, const std::string& name, Cryptomat
         const Imath::Box2i disp = in.header(0).displayWindow(), dw = h.dataWindow();
         checkWindow(disp, "display window");
         checkWindow(dw, "data window");
+        checkHolds(h, file);
         out.width = disp.max.x - disp.min.x + 1;
         out.height = disp.max.y - disp.min.y + 1;
         out.ranks = int(c->channels.size() / 2);

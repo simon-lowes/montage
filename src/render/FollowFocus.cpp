@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "core/Interpretation.h"
+#include "core/Numbers.h"
 #include "core/ObjectMask.h"
 #include "media/FaceTracks.h"
 #include "media/Tracking.h"
@@ -215,7 +216,7 @@ bool followFocus(const Project& p, const Sequence& seq, const Clip& c, const Eff
     if (view) {
         const double yaw = view->p("yaw", s.at, 0), pitch = view->p("pitch", s.at, 0), roll = view->p("roll", s.at, 0),
                      fov = view->p("fov", s.at, 100);
-        const SphereView shape = SphereView(std::clamp(int(view->p("projection", s.at, 0)), 0, 2));
+        const SphereView shape = SphereView(std::clamp(wholeInt(view->p("projection", s.at, 0)), 0, 2));
         const double aspect = double(std::max(1, seq.height)) / std::max(1, seq.width);
         if (!reframeSourcePoint(yaw, pitch, roll, fov, shape, span, aspect, s.x, s.y, pickX, pickY))
             return fail("The point is behind the 360° camera");

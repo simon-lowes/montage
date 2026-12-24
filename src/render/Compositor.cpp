@@ -9,6 +9,7 @@
 #include "OGraf.h"
 #include "Ofx.h"
 
+#include "core/Numbers.h"
 #include "core/StageTimes.h"
 #include "core/ColorGroups.h"
 #include "core/FilmCount.h"
@@ -1528,7 +1529,7 @@ bool clipSource(const Project& p, const Sequence& seq, const Clip& c, FrameTime 
             sourceSize(g, o.scale, int(mw), int(mh), w, h);
             const int viewW = w, viewH = h;
             const double vrFov = vr ? vr->p("fov", lt, 100) : 0;
-            const SphereView vrView = vr ? SphereView(std::clamp(int(vr->p("projection", lt, 0)), 0, 2)) : SphereView::Flat;
+            const SphereView vrView = vr ? SphereView(std::clamp(wholeInt(vr->p("projection", lt, 0)), 0, 2)) : SphereView::Flat;
             if (vr) {
                 // As much of the sphere as the view's pixels need: 360 / fov times its width (180 / fov for VR180), up
                 // to the footage's own.
@@ -1566,7 +1567,7 @@ bool clipSource(const Project& p, const Sequence& seq, const Clip& c, FrameTime 
             // transform: as the decoder made it, Y′CbCr, where the GPU converts that.
             bool leave = false;
             if (deferFrame) {
-                const int sampling = c.timing.empty() ? 0 : int(c.timing.p("sampling", lt, 0));
+                const int sampling = c.timing.empty() ? 0 : wholeInt(c.timing.p("sampling", lt, 0));
                 leave = !fetchesFrames && !(sampling > 0 && m->kind == MediaKind::Video) && !denoiseEffect(seq, c) &&
                         !enabledEffect(seq, c, "motion_deblur") && !enabledEffect(seq, c, "motion_blur") && !enabledEffect(seq, c, "deflicker") &&
                         !enabledEffect(seq, c, "perf_lock") && (gpuTransfer(pictureColorSpace(*m, path)) >= 0 || (!enabledEffect(seq, c, "fade_restore") && !enabledEffect(seq, c, "film_negative"))) &&
@@ -1669,7 +1670,7 @@ bool clipSource(const Project& p, const Sequence& seq, const Clip& c, FrameTime 
                 return repairFrame(damaged, n, img, fetch, path + '@' + std::to_string(w) + 'x' + std::to_string(h), fr->p("show", lt, 0) > 0.5);
             };
             // Slow motion between two source frames: blend them or follow the motion.
-            const int sampling = c.timing.empty() ? 0 : int(c.timing.p("sampling", lt, 0));
+            const int sampling = c.timing.empty() ? 0 : wholeInt(c.timing.p("sampling", lt, 0));
             if (sampling > 0 && m->kind == MediaKind::Video && m->fps.valid()) {
                 const double mf = m->fps.toDouble(), pos = sec * mf, base = std::floor(pos + 1e-6), frac = pos - base;
                 const double next = (base + 1.25) / mf;
@@ -2581,7 +2582,7 @@ ClipDepthSource clipDepthSource(const MediaItem& m, const Sequence& seq, const C
     if (const Effect* vr = enabledEffect(seq, c, "reframe_360")) {
         s.sphere = true;
         s.yaw = vr->p("yaw", lt, 0), s.pitch = vr->p("pitch", lt, 0), s.roll = vr->p("roll", lt, 0), s.fov = vr->p("fov", lt, 100);
-        s.view = SphereView(std::clamp(int(vr->p("projection", lt, 0)), 0, 2));
+        s.view = SphereView(std::clamp(wholeInt(vr->p("projection", lt, 0)), 0, 2));
         s.span = projectionSpan(m.projection);
         s.aspect = double(std::max(1, seq.height)) / std::max(1, seq.width);  // (a view at the sequence's shape)
     }
@@ -5767,7 +5768,7 @@ void AudioMixer::processChain(const std::vector<Effect>& chain, Id owner, FrameT
         } else if (e.type == "stereo_width") {
             st->width.process(buf, frames, sr, e.p("width", lt, 100) / 100, e.p("bass_mono_hz", lt, 0));
         } else if (e.type == "channels") {
-            fx::channelTools(buf, frames, int(e.p("mode", lt, 0)), e.p("invert_l", lt) > 0.5, e.p("invert_r", lt) > 0.5);
+            fx::channelTools(buf, frames, wholeInt(e.p("mode", lt, 0)), e.p("invert_l", lt) > 0.5, e.p("invert_r", lt) > 0.5);
         } else if (e.type == "plugin" && delayOnly_.count(e.id)) {
             ensurePlugin(*st, e, sr);
             const int lat = st->plugin ? std::max(0, st->plugin->latencySamples()) : 0;

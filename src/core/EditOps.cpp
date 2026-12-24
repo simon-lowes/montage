@@ -24,6 +24,7 @@
 #include "GradeGraph.h"
 #include "Numbers.h"
 #include "TrackGroups.h"
+#include "core/Numbers.h"
 #include "render/Ofx.h"
 
 namespace montage::edit {
@@ -104,7 +105,7 @@ FrameTime sourceLimit(const Project& p, const Sequence& s, const Clip& c) {
         const Sequence* nested = p.findSequence(m->sequenceId);
         if (!nested) return kInfiniteFrames;
         // In this sequence's frames, as it plays (a 3 s graphic at 30 fps lasts 180 frames of a 60 fps sequence).
-        return std::max<FrameTime>(1, FrameTime(std::ceil(double(nested->duration()) * s.fpsValue() / nested->fpsValue() - 1e-6)));
+        return std::max<FrameTime>(1, wholeNumber(std::ceil(double(nested->duration()) * s.fpsValue() / nested->fpsValue() - 1e-6)));
     }
     return mediaFrames(*m, s);
 }
@@ -591,11 +592,11 @@ std::optional<SourceMatch> matchSourceIn(const Project& p, const Sequence& s, do
     if (depth > 8) return std::nullopt;
     for (int i = int(s.videoTracks.size()) - 1; i >= 0; --i) {
         if (onlyTrack >= 0 ? i != onlyTrack : s.videoTracks[size_t(i)].muted) continue;
-        const Clip* c = clipAt(s, {TrackKind::Video, i}, FrameTime(std::floor(t + 1e-6)));
+        const Clip* c = clipAt(s, {TrackKind::Video, i}, wholeNumber(std::floor(t + 1e-6)));
         if (!c || !c->enabled || c->isGenerator()) continue;
         const MediaItem* m = p.findMedia(c->mediaId);
         if (!m) continue;
-        const double src = c->sourceFrameAt(FrameTime(std::floor(t + 1e-6)));
+        const double src = c->sourceFrameAt(wholeNumber(std::floor(t + 1e-6)));
         if (m->kind != MediaKind::Sequence) return SourceMatch{m->id, src, c->id};
         const Sequence* nested = p.findSequence(m->sequenceId);
         if (!nested || nested->id == s.id) continue;
@@ -905,10 +906,10 @@ FrameTime clampTrim(const Project& p, const Sequence& s, const Track& t, size_t 
             if (!c.reverse) {
                 // A held frame (0 % speed) uses no more source however long it gets.
                 const double sp = c.speedAt(double(c.duration));
-                if (sp > 1e-9) delta = std::min<FrameTime>(delta, FrameTime(std::floor((lim - srcHigh(c)) / sp + 1e-6)));
+                if (sp > 1e-9) delta = std::min<FrameTime>(delta, wholeNumber(std::floor((lim - srcHigh(c)) / sp + 1e-6)));
             } else {
                 double maxExtra = srcLow(c) / c.speed;
-                delta = std::min<FrameTime>(delta, FrameTime(std::floor(maxExtra + 1e-6)));
+                delta = std::min<FrameTime>(delta, wholeNumber(std::floor(maxExtra + 1e-6)));
             }
         }
         if (mode == TrimMode::Normal && delta > 0 && idx + 1 < t.clips.size())
@@ -919,10 +920,10 @@ FrameTime clampTrim(const Project& p, const Sequence& s, const Track& t, size_t 
         if (limit < kInfiniteFrames || !c.reverse) {
             if (!c.reverse) {
                 const double sp = c.speedAt(0);  // how far we can extend backwards (held frames: any way)
-                if (sp > 1e-9) delta = std::max<FrameTime>(delta, -FrameTime(std::floor(srcLow(c) / sp + 1e-6)));
+                if (sp > 1e-9) delta = std::max<FrameTime>(delta, -wholeNumber(std::floor(srcLow(c) / sp + 1e-6)));
             } else {
                 double maxBack = (lim - srcHigh(c)) / c.speed;
-                delta = std::max<FrameTime>(delta, -FrameTime(std::floor(maxBack + 1e-6)));
+                delta = std::max<FrameTime>(delta, -wholeNumber(std::floor(maxBack + 1e-6)));
             }
         }
         if (mode == TrimMode::Normal && delta < 0) {
@@ -1205,7 +1206,7 @@ Result setSpeed(Project& p, Sequence& s, Id clipId, double speed, bool ripple, b
         FrameTime newDur = std::max<FrameTime>(1, FrameTime(std::llround(c.sourceExtent() / speed)));
         FrameTime limit = sourceLimit(p, s, c);
         if (limit < kInfiniteFrames)
-            newDur = std::min<FrameTime>(newDur, std::max<FrameTime>(1, FrameTime((double(limit) - c.sourceIn) / speed)));
+            newDur = std::min<FrameTime>(newDur, std::max<FrameTime>(1, wholeNumber((double(limit) - c.sourceIn) / speed)));
         if (!ripple && l->index + 1 < t->clips.size())
             newDur = std::min<FrameTime>(newDur, t->clips[l->index + 1].start - c.start);
         changes.push_back({l->track, id, c.end(), newDur});
@@ -3308,8 +3309,8 @@ std::map<Id, std::vector<DuplicateSpan>> duplicateFrames(const Sequence& s) {
                 // The shared source frames back on clip i's timeline.
                 const Clip& c = *uses[i].clip;
                 const double l0 = c.localForSource(lo), l1 = c.localForSource(hi);
-                FrameTime from = c.start + FrameTime(std::floor(std::min(l0, l1) + 1e-6));
-                FrameTime to = c.start + FrameTime(std::ceil(std::max(l0, l1) - 1e-6));
+                FrameTime from = c.start + wholeNumber(std::floor(std::min(l0, l1) + 1e-6));
+                FrameTime to = c.start + wholeNumber(std::ceil(std::max(l0, l1) - 1e-6));
                 from = std::clamp(from, c.start, c.end());
                 to = std::clamp(to, c.start, c.end());
                 if (to > from) out[c.id].push_back({from, to, int(g)});
@@ -3391,14 +3392,14 @@ Result arrangeLayout(const Project& p, Sequence& s, const std::vector<Id>& clips
                 }
             }
         const double fit = [&] {
-            switch (int(c.motion.p("fit", 0, 0))) {
+            switch (wholeInt(c.motion.p("fit", 0, 0))) {
                 case 1: return std::max(W / mw, H / mh);
                 case 2: return W / mw;  // Stretch: the width's factor (the height follows its own)
                 case 3: return 1.0;
                 default: return std::min(W / mw, H / mh);
             }
         }();
-        const double fitY = int(c.motion.p("fit", 0, 0)) == 2 ? H / mh : fit;
+        const double fitY = wholeInt(c.motion.p("fit", 0, 0)) == 2 ? H / mh : fit;
         // Cells past the layout's count share the last one; picture in picture gives each corner the clip's shape.
         Cell cell = cells[std::min(i, cells.size() - 1)];
         double scale, cropX = 0, cropY = 0;
@@ -3452,7 +3453,7 @@ Result closeUp(Project& p, Sequence& s, Id clipId, FrameTime from, FrameTime to,
     c.name = src.name + " (Close Up)";
     // Its framing, at the clip's own scale times `zoom`, keyed nowhere: a fixed punch-in.
     const double fit = [&] {
-        switch (int(src.motion.p("fit", 0, 0))) {
+        switch (wholeInt(src.motion.p("fit", 0, 0))) {
             case 1: return std::max(double(s.width) / m->width, double(s.height) / m->height);
             case 2: return double(s.width) / m->width;
             default: return std::min(double(s.width) / m->width, double(s.height) / m->height);
@@ -3775,7 +3776,7 @@ Result placeSoundRange(Project& p, Sequence& s, Id mediaId, FrameTime at, int64_
     // the end of its file takes the frame its last samples fall in, the rest of that frame silent.
     const double fps = s.fpsValue();
     const double in = double(first) * fps / rate, length = double(count) * fps / rate;
-    const FrameTime frames = std::max<FrameTime>(1, FrameTime(std::ceil(length - 1e-9)));
+    const FrameTime frames = std::max<FrameTime>(1, wholeNumber(std::ceil(length - 1e-9)));
     Clip c = makeClip(p, *m, TrackKind::Audio, s);
     c.id = p.newId();
     c.start = std::max<FrameTime>(0, at);
@@ -3816,8 +3817,8 @@ Result editSoundSamples(const Project& p, Sequence& s, Id clip, SampleEdit what,
     const auto sourceAt = [](const Clip& cl, double time) { return cl.sourceAt(time - double(cl.start)); };
     Clip out = c;
     constexpr double eps = 1e-7;
-    out.start = FrameTime(std::floor(from + eps));
-    const FrameTime endCell = FrameTime(std::ceil(to - eps));
+    out.start = wholeNumber(std::floor(from + eps));
+    const FrameTime endCell = wholeNumber(std::ceil(to - eps));
     out.duration = std::max<FrameTime>(1, endCell - out.start);
     out.head = std::clamp(from - double(out.start), 0.0, 0.999999);
     out.tail = std::clamp(double(out.end()) - to, 0.0, 0.999999);
@@ -3840,7 +3841,7 @@ Result editSoundSamples(const Project& p, Sequence& s, Id clip, SampleEdit what,
         for (auto& [name, param] : e.params) {
             for (Keyframe& k : param.keys) {
                 const double time = k.time() + shift;
-                k.t = FrameTime(std::floor(time + eps));
+                k.t = wholeNumber(std::floor(time + eps));
                 k.sub = std::clamp(time - double(k.t), 0.0, 0.999999);
                 if (k.sub < eps) k.sub = 0;
             }

@@ -7,6 +7,7 @@
 #include <sstream>
 
 #include "History.h"
+#include "core/Numbers.h"
 
 namespace montage {
 
@@ -410,7 +411,7 @@ Result addAdrTake(Project& p, Sequence& s, Id cueId, Id mediaId, FrameTime recor
     if (!m || !m->hasAudio) return Result::fail("A take needs sound");
     const double mediaFrames = m->duration * s.fpsValue();
     // Where the take has sound of the line: from the line's start (or the take's, if later) to its end (or the take's).
-    const FrameTime takeEnd = mediaFrames > 0 ? recordedFrom + FrameTime(std::floor(mediaFrames)) : cue->end;
+    const FrameTime takeEnd = mediaFrames > 0 ? recordedFrom + wholeNumber(std::floor(mediaFrames)) : cue->end;
     Clip* c = cue->clip ? clipById(s, cue->clip) : nullptr;
     Result done;
     if (c) {

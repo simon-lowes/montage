@@ -1,6 +1,7 @@
 #include "History.h"
 
 #include "WorkCount.h"
+#include "core/Numbers.h"
 
 #include <cctype>
 #include <cmath>
@@ -96,7 +97,7 @@ std::string formatTimecodeSamples(double frames, Rational fps, int rate, bool dr
     const double perFrame = double(rate) / fps.toDouble();
     // Rounded to the sample, which may carry it into the next frame.
     const double samples = std::round(frames * perFrame);
-    FrameTime f = FrameTime(std::floor(samples / perFrame + 1e-9));
+    FrameTime f = wholeNumber(std::floor(samples / perFrame + 1e-9));
     long long into = std::llround(samples - std::round(double(f) * perFrame));
     if (into < 0) into += std::llround(perFrame), --f;
     const int width = perFrame >= 10000 ? 5 : 4;

@@ -1131,9 +1131,9 @@ struct Integral {
     double at(int k, double t) const {
         const auto& v = c[size_t(k)];
         const double x = (t - t0) / dt;
-        if (x <= 0) return v.front();
+        if (!(x > 0)) return v.front();
+        if (x >= double(v.size() - 1)) return v.back();
         const size_t i = size_t(x);
-        if (i + 1 >= v.size()) return v.back();
         return v[i] + (v[i + 1] - v[i]) * (x - double(i));
     }
     double end() const { return t0 + dt * double(c[0].size() - 1); }

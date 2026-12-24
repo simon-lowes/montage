@@ -589,7 +589,7 @@ struct Fcp7Reader {
             Marker mk;
             mk.t = wholeNumber(num(m, "in"));
             const double out = num(m, "out", -1);
-            mk.duration = out > mk.t ? FrameTime(out) - mk.t : 0;
+            mk.duration = out > mk.t ? wholeNumber(out) - mk.t : 0;
             mk.name = text(m, "name").toStdString();
             mk.comment = text(m, "comment").toStdString();
             b.sequence().markers.push_back(mk);
@@ -906,7 +906,7 @@ struct FcpxWriter {
         if (speed == 1.0 && !c.reverse) return;
         w.writeStartElement("timeMap");
         // Frame sampling: Montage's Optical Flow with Motion Blur is 1.15's own sampling, AI frames its learned one.
-        const int sampling = c.timing.empty() ? 0 : int(c.timing.p("sampling", 0));
+        const int sampling = c.timing.empty() ? 0 : wholeInt(c.timing.p("sampling", 0));
         QString fs;
         if (sampling == 1) fs = "frame-blending";
         else if (sampling == 2) fs = minor >= 15 && motionBlurred(c) ? "vsa-motion-blur" : "optical-flow";
@@ -1025,7 +1025,7 @@ struct FcpxWriter {
         double mw = 1, mh = 1;
         mediaSize(c, mw, mh);
         const double H = std::max(1, cur->height);
-        const int fit = int(m.p("fit", 0));
+        const int fit = wholeInt(m.p("fit", 0));
         const double aspect = fit == 2 ? double(cur->width) / H : mw / mh;  // the picture's width over its height as fitted
         auto P = [&](const char* n) { return param(m, n); };
         auto edge = [&](const char* n, const char* name, double k) {
@@ -1965,7 +1965,7 @@ struct FcpxReader {
             const QString type = conform.attribute("type", "fit");
             m.params["fit"].value = type == "fill" ? 1 : type == "none" ? 3 : 0;
         }
-        const int fit = int(m.p("fit", 0));
+        const int fit = wholeInt(m.p("fit", 0));
         const double aspect = fit == 2 ? W / H : mw / mh;
         const double fitScale = fit == 1 ? std::max(W / mw, H / mh) : fit == 2 ? H / mh : fit == 3 ? 1.0 : std::min(W / mw, H / mh);
         const double fittedH = mh * fitScale;
@@ -2050,7 +2050,7 @@ struct FcpxReader {
             setParam(m, "opacity", anim(bl, "amount", "1", start, 0, name), 0, [](double v) { return v * 100; });
             if (bl.hasAttribute("mode")) {
                 // (Parsers scan for the number only, the format's reference says: "14 (Overlay)".)
-                const int mode = numbers(bl.attribute("mode").section('(', 0, 0)).empty() ? 0 : int(numbers(bl.attribute("mode").section('(', 0, 0))[0]);
+                const int mode = numbers(bl.attribute("mode").section('(', 0, 0)).empty() ? 0 : wholeInt(numbers(bl.attribute("mode").section('(', 0, 0))[0]);
                 std::string blend;
                 for (const auto& [n, nm] : fcpBlendModes())
                     if (n == mode) blend = nm;
@@ -2259,7 +2259,7 @@ struct FcpxReader {
             const bool sampled = sound && cDur > 0 && (from - first > near || last - to > near);
             const double head = sampled ? from - first : 0, tail = sampled ? last - to : 0;
             const double in = (cStart - origin) * fps - (reverse ? tail : head) * speed;
-            Clip* c = sampled ? b->addClip(kind, track, mid, FrameTime(first), FrameTime(last - first), in, name)
+            Clip* c = sampled ? b->addClip(kind, track, mid, wholeNumber(first), wholeNumber(last - first), in, name)
                               : b->addClip(kind, track, mid, cS0, cLen, (cStart - origin) * fps, name);
             if (c) {
                 c->speed = speed;

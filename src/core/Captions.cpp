@@ -383,8 +383,8 @@ CaptionTrack transcriptSentenceTrack(const Project& p, const Sequence& seq) {
     const std::vector<TranscriptWord> all = sequenceTranscriptWords(p, seq);
     for (const auto& [a, b] : sentenceSpans(all)) {
         Caption c;
-        c.start = FrameTime(std::floor(all[a].start * fps + 1e-6));
-        c.end = std::max(c.start + 1, FrameTime(std::ceil(all[b].end * fps - 1e-6)));
+        c.start = wholeNumber(std::floor(all[a].start * fps + 1e-6));
+        c.end = std::max(c.start + 1, wholeNumber(std::ceil(all[b].end * fps - 1e-6)));
         std::string text;
         for (size_t i = a; i <= b; ++i) text += (i > a ? " " : "") + all[i].text;
         c.text = wrapCaptionText(text, 42, 3);

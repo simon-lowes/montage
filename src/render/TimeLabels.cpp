@@ -13,6 +13,7 @@
 #include <QDir>
 
 #include "core/History.h"
+#include "core/Numbers.h"
 #include "render/Dmcvt.h"
 
 namespace montage {
@@ -44,8 +45,8 @@ FrameSource sourceAt(const Project& p, const Sequence& s, FrameTime t) {
         // (the source position in sequence frames, as seconds of the media, then counted at its rate)
         const double into = c.sourceFrameAt(t) / s.fps.toDouble();
         const double seconds = into + (fs.media && fs.media->timecode >= 0 ? fs.media->timecode : 0.0);
-        fs.frame = int64_t(std::floor(seconds * fs.rate.toDouble() + 1e-6));
-        fs.fileFrame = int64_t(std::floor(into * fs.rate.toDouble() + 1e-6));
+        fs.frame = wholeNumber(std::floor(seconds * fs.rate.toDouble() + 1e-6));
+        fs.fileFrame = wholeNumber(std::floor(into * fs.rate.toDouble() + 1e-6));
         return fs;
     }
     return fs;

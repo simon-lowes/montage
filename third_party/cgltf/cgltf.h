@@ -1533,7 +1533,8 @@ static cgltf_size cgltf_calc_index_bound(cgltf_buffer_view* buffer_view, cgltf_s
 	case cgltf_component_type_r_16u:
 		for (size_t i = 0; i < count; ++i)
 		{
-			cgltf_size v = ((unsigned short*)data)[i];
+			unsigned short v;  /* Montage: copied, as the data may lie at any address */
+			memcpy(&v, data + i * sizeof(v), sizeof(v));
 			bound = bound > v ? bound : v;
 		}
 		break;
@@ -1541,7 +1542,8 @@ static cgltf_size cgltf_calc_index_bound(cgltf_buffer_view* buffer_view, cgltf_s
 	case cgltf_component_type_r_32u:
 		for (size_t i = 0; i < count; ++i)
 		{
-			cgltf_size v = ((unsigned int*)data)[i];
+			unsigned int v;  /* Montage: copied, as the data may lie at any address */
+			memcpy(&v, data + i * sizeof(v), sizeof(v));
 			bound = bound > v ? bound : v;
 		}
 		break;

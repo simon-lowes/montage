@@ -240,7 +240,7 @@ constexpr double kFarthestFrame = 4503599627370496.0;  // 2^52
 // place (the later point wins its frame, as with addKeyAt).
 void appendKey(Param& p, double time, double v, Interp interp) {
     time = std::isnan(time) ? 0.0 : std::clamp(time, -kFarthestFrame, kFarthestFrame);
-    const FrameTime t = FrameTime(std::floor(time));
+    const FrameTime t = wholeNumber(std::floor(time));
     if (!p.keys.empty() && p.keys.back().t > t) {  // (out of order: not expected, but kept right)
         p.addKeyAt(time, v, interp);
         return;
@@ -534,7 +534,7 @@ double place(Reader& r, const Obj& seg, double pos, std::vector<Piece>& out, con
                 t.kind = Piece::Transition;
                 t.pos = cursor;
                 t.len = l;
-                t.cutPoint = std::clamp(double(c.i64(0x1802, int64_t(l / 2))), 0.0, l);
+                t.cutPoint = std::clamp(double(c.i64(0x1802, wholeNumber(l / 2))), 0.0, l);
                 out.push_back(t);
                 continue;
             }

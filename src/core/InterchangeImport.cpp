@@ -445,7 +445,7 @@ struct OtioReader {
                             const double first = std::floor(cursor + near), last = std::ceil(cursor + dur - near);
                             if (cursor - first > near || last - (cursor + dur) > near) {
                                 head = cursor - first, tail = last - (cursor + dur);
-                                at = FrameTime(first), frames = FrameTime(last - first);
+                                at = wholeNumber(first), frames = wholeNumber(last - first);
                                 in -= (scalar < 0 ? tail : head) * std::fabs(scalar);
                             }
                         }

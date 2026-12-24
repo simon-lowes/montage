@@ -5,6 +5,7 @@
 #include <set>
 
 #include "Effects.h"
+#include "core/Numbers.h"
 
 namespace montage {
 
@@ -14,7 +15,7 @@ namespace {
 double laneAt(const Param& p, double frame) {
     // Keys between frames are met where they sit; otherwise a straight line between the frames' values, as always.
     if (p.expr.empty() && std::any_of(p.keys.begin(), p.keys.end(), [](const Keyframe& k) { return k.sub != 0; })) return p.atTime(frame);
-    const FrameTime f0 = FrameTime(std::floor(frame));
+    const FrameTime f0 = wholeNumber(std::floor(frame));
     const double u = frame - double(f0), a = p.at(f0);
     return u > 1e-9 ? a + (p.at(f0 + 1) - a) * u : a;
 }
