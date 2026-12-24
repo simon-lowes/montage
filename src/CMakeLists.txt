@@ -80,12 +80,16 @@ add_library(montage_engine STATIC
   core/ImportBuilder.h core/InterchangeImport.cpp core/FcpXml.cpp
   core/Multicam.h core/Multicam.cpp
   core/History.h core/History.cpp
+  core/WorkCount.h core/WorkCount.cpp
+  core/ResourceUse.h core/ResourceUse.cpp
   core/ProjectIO.h core/ProjectIO.cpp
+  core/ProjectCompat.h core/ProjectCompat.cpp
   core/ProjectLock.h core/ProjectLock.cpp
   core/Production.h core/Production.cpp
   core/GraphicsTemplate.h core/GraphicsTemplate.cpp
   core/MidiMaps.h core/MidiMaps.cpp
   core/Preferences.h core/Preferences.cpp
+  core/Folders.h core/Folders.cpp
   core/ProposedEdit.h core/ProposedEdit.cpp
   core/Recipe.h core/Recipe.cpp
   core/IdeaGenerator.h core/IdeaGenerator.cpp
@@ -355,9 +359,10 @@ add_library(montage_engine STATIC
   render/GradeGraph.h render/GradeGraph.cpp
   render/CompositeRender.h render/CompositeRender.cpp
   render/VideoPacking.h render/VideoPacking.cpp
-  render/ReferenceOutput.h render/ReferenceOutput.cpp render/NdiOutput.cpp render/DeckLinkOutput.cpp
+  render/ReferenceOutput.h render/ReferenceOutput.cpp render/NdiOutput.cpp render/DeckLinkOutput.cpp render/DeckLinkInput.h
   render/St2110.h render/St2110.cpp render/St2110Bypass.h render/St2110Bypass.cpp render/St2110Jxs.cpp render/St2110Receive.h render/St2110Receive.cpp render/Nmos.h render/Nmos.cpp
   render/Mxl.h render/Mxl.cpp
+  render/Moq.h render/Moq.cpp
   render/RemoteReview.h render/RemoteReview.cpp render/WebRtcReview.h render/WebRtcReview.cpp render/WebRtcReviewPage.cpp
   render/ReviewCongestion.h render/ReviewCongestion.cpp render/ReviewGate.h render/TurnRelay.h render/TurnRelay.cpp
   render/HeadlessBrowser.h
@@ -399,10 +404,14 @@ target_include_directories(montage_engine PRIVATE ${PROJECT_SOURCE_DIR}/third_pa
 # NDI SDK headers (MIT, these files only), for loading the NDI Runtime when installed (render/NdiOutput).
 target_include_directories(montage_engine PRIVATE ${PROJECT_SOURCE_DIR}/third_party/ndi/include)
 # DeckLink SDK 12 headers (Blackmagic's permissive licence), for the Desktop Video driver's API when installed
-# (render/DeckLinkOutput; not on Windows yet).
+# (render/DeckLinkOutput: its library on Linux and macOS, its COM classes on Windows, whose headers
+# scripts/decklink-win-headers.py makes from the Linux ones).
 if(APPLE)
   target_include_directories(montage_engine PRIVATE ${PROJECT_SOURCE_DIR}/third_party/decklink/mac)
-elseif(NOT WIN32)
+elseif(WIN32)
+  target_include_directories(montage_engine PRIVATE ${PROJECT_SOURCE_DIR}/third_party/decklink/win)
+  target_link_libraries(montage_engine PRIVATE ole32 oleaut32)
+else()
   target_include_directories(montage_engine PRIVATE ${PROJECT_SOURCE_DIR}/third_party/decklink/linux)
 endif()
 
@@ -643,6 +652,13 @@ if(MONTAGE_HAVE_WEBRTC)
   # (and libjuice, the ICE library it brings, whose own header the browser review's held UDP port uses)
   target_link_libraries(montage_engine PRIVATE datachannel LibJuice::LibJuice OpenSSL::SSL OpenSSL::Crypto)
   target_compile_definitions(montage_engine PRIVATE MONTAGE_WITH_WEBRTC)
+endif()
+if(MONTAGE_HAVE_MOQ)
+  message(STATUS "picoquic: Media over QUIC enabled")
+  target_link_libraries(montage_engine PRIVATE picoquic-core OpenSSL::Crypto)
+  # (on render/Moq.cpp alone, the only file that calls it)
+  set_source_files_properties(render/Moq.cpp PROPERTIES COMPILE_DEFINITIONS MONTAGE_WITH_MOQ
+    INCLUDE_DIRECTORIES ${MONTAGE_PICOTLS_INCLUDE})
 endif()
 if(MONTAGE_WITH_OCIO)
   find_package(OpenColorIO 2.1 CONFIG QUIET)

@@ -12,6 +12,7 @@
 #include <set>
 
 #include "Effects.h"
+#include "Numbers.h"
 
 namespace montage::starter {
 
@@ -75,7 +76,7 @@ bool parsePack(const QByteArray& json, Pack& out, QString* error) {
         f.originalSha256 = o.value("originalSha256").toString();
         f.changes = o.value("changes").toString();
         f.licence = o.value("licence").toString();
-        f.bytes = qint64(o.value("bytes").toDouble());
+        f.bytes = wholeNumber(o.value("bytes").toDouble());
         f.sha256 = o.value("sha256").toString().toLower();
         p.media.push_back(f);
     }

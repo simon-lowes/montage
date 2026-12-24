@@ -1,5 +1,5 @@
 /* Montage: written by scripts/decklink-win-headers.py from the Linux header of the same name (the SDK's types
- * as Windows declares them: BOOL, BSTR, GUIDs, STDMETHODCALLTYPE). Do not edit; run the script again. */
+ * as Windows declares them: BOOL, BSTR, GUIDs, STDMETHODCALLTYPE, no destructors). Do not edit; run the script again. */
 /* -LICENSE-START-
 ** Copyright (c) 2021 Blackmagic Design
 **
@@ -689,9 +689,6 @@ class BMD_PUBLIC IDeckLinkVideoOutputCallback : public IUnknown
 public:
     virtual HRESULT STDMETHODCALLTYPE ScheduledFrameCompleted (/* in */ IDeckLinkVideoFrame* completedFrame, /* in */ BMDOutputFrameCompletionResult result) = 0;
     virtual HRESULT STDMETHODCALLTYPE ScheduledPlaybackHasStopped (void) = 0;
-
-protected:
-    virtual ~IDeckLinkVideoOutputCallback () {} // call Release method to drop reference count
 };
 
 /* Interface IDeckLinkInputCallback - Frame arrival callback. */
@@ -701,9 +698,6 @@ class BMD_PUBLIC IDeckLinkInputCallback : public IUnknown
 public:
     virtual HRESULT STDMETHODCALLTYPE VideoInputFormatChanged (/* in */ BMDVideoInputFormatChangedEvents notificationEvents, /* in */ IDeckLinkDisplayMode* newDisplayMode, /* in */ BMDDetectedVideoInputFormatFlags detectedSignalFlags) = 0;
     virtual HRESULT STDMETHODCALLTYPE VideoInputFrameArrived (/* in */ IDeckLinkVideoInputFrame* videoFrame, /* in */ IDeckLinkAudioInputPacket* audioPacket) = 0;
-
-protected:
-    virtual ~IDeckLinkInputCallback () {} // call Release method to drop reference count
 };
 
 /* Interface IDeckLinkEncoderInputCallback - Frame arrival callback. */
@@ -714,9 +708,6 @@ public:
     virtual HRESULT STDMETHODCALLTYPE VideoInputSignalChanged (/* in */ BMDVideoInputFormatChangedEvents notificationEvents, /* in */ IDeckLinkDisplayMode* newDisplayMode, /* in */ BMDDetectedVideoInputFormatFlags detectedSignalFlags) = 0;
     virtual HRESULT STDMETHODCALLTYPE VideoPacketArrived (/* in */ IDeckLinkEncoderVideoPacket* videoPacket) = 0;
     virtual HRESULT STDMETHODCALLTYPE AudioPacketArrived (/* in */ IDeckLinkEncoderAudioPacket* audioPacket) = 0;
-
-protected:
-    virtual ~IDeckLinkEncoderInputCallback () {} // call Release method to drop reference count
 };
 
 /* Interface IDeckLinkMemoryAllocator - Memory allocator for video frames. */
@@ -755,9 +746,6 @@ public:
     virtual HRESULT STDMETHODCALLTYPE GetInt (/* in */ BMDDeckLinkAPIInformationID cfgID, /* out */ int64_t* value) = 0;
     virtual HRESULT STDMETHODCALLTYPE GetFloat (/* in */ BMDDeckLinkAPIInformationID cfgID, /* out */ double* value) = 0;
     virtual HRESULT STDMETHODCALLTYPE GetString (/* in */ BMDDeckLinkAPIInformationID cfgID, /* out */ BSTR* value) = 0;
-
-protected:
-    virtual ~IDeckLinkAPIInformation () {} // call Release method to drop reference count
 };
 
 /* Interface IDeckLinkOutput - Created by QueryInterface from IDeckLink. */
@@ -806,9 +794,6 @@ public:
 
     virtual HRESULT STDMETHODCALLTYPE GetHardwareReferenceClock (/* in */ BMDTimeScale desiredTimeScale, /* out */ BMDTimeValue* hardwareTime, /* out */ BMDTimeValue* timeInFrame, /* out */ BMDTimeValue* ticksPerFrame) = 0;
     virtual HRESULT STDMETHODCALLTYPE GetFrameCompletionReferenceTimestamp (/* in */ IDeckLinkVideoFrame* theFrame, /* in */ BMDTimeScale desiredTimeScale, /* out */ BMDTimeValue* frameCompletionTimestamp) = 0;
-
-protected:
-    virtual ~IDeckLinkOutput () {} // call Release method to drop reference count
 };
 
 /* Interface IDeckLinkInput - Created by QueryInterface from IDeckLink. */
@@ -845,9 +830,6 @@ public:
     /* Hardware Timing */
 
     virtual HRESULT STDMETHODCALLTYPE GetHardwareReferenceClock (/* in */ BMDTimeScale desiredTimeScale, /* out */ BMDTimeValue* hardwareTime, /* out */ BMDTimeValue* timeInFrame, /* out */ BMDTimeValue* ticksPerFrame) = 0;
-
-protected:
-    virtual ~IDeckLinkInput () {} // call Release method to drop reference count
 };
 
 /* Interface IDeckLinkHDMIInputEDID - Created by QueryInterface from IDeckLink. Releasing all references will restore EDID to default */
@@ -858,9 +840,6 @@ public:
     virtual HRESULT STDMETHODCALLTYPE SetInt (/* in */ BMDDeckLinkHDMIInputEDIDID cfgID, /* in */ int64_t value) = 0;
     virtual HRESULT STDMETHODCALLTYPE GetInt (/* in */ BMDDeckLinkHDMIInputEDIDID cfgID, /* out */ int64_t* value) = 0;
     virtual HRESULT STDMETHODCALLTYPE WriteToEDID (void) = 0;
-
-protected:
-    virtual ~IDeckLinkHDMIInputEDID () {} // call Release method to drop reference count
 };
 
 /* Interface IDeckLinkEncoderInput - Created by QueryInterface from IDeckLink. */
@@ -896,9 +875,6 @@ public:
     /* Hardware Timing */
 
     virtual HRESULT STDMETHODCALLTYPE GetHardwareReferenceClock (/* in */ BMDTimeScale desiredTimeScale, /* out */ BMDTimeValue* hardwareTime, /* out */ BMDTimeValue* timeInFrame, /* out */ BMDTimeValue* ticksPerFrame) = 0;
-
-protected:
-    virtual ~IDeckLinkEncoderInput () {} // call Release method to drop reference count
 };
 
 /* Interface IDeckLinkVideoFrame - Interface to encapsulate a video frame; can be caller-implemented. */
@@ -914,9 +890,6 @@ public:
     virtual HRESULT STDMETHODCALLTYPE GetBytes (/* out */ void** buffer) = 0;
     virtual HRESULT STDMETHODCALLTYPE GetTimecode (/* in */ BMDTimecodeFormat format, /* out */ IDeckLinkTimecode** timecode) = 0;
     virtual HRESULT STDMETHODCALLTYPE GetAncillaryData (/* out */ IDeckLinkVideoFrameAncillary** ancillary) = 0;	// Use of IDeckLinkVideoFrameAncillaryPackets is preferred
-
-protected:
-    virtual ~IDeckLinkVideoFrame () {} // call Release method to drop reference count
 };
 
 /* Interface IDeckLinkMutableVideoFrame - Created by IDeckLinkOutput::CreateVideoFrame. */
@@ -929,9 +902,6 @@ public:
     virtual HRESULT STDMETHODCALLTYPE SetTimecodeFromComponents (/* in */ BMDTimecodeFormat format, /* in */ uint8_t hours, /* in */ uint8_t minutes, /* in */ uint8_t seconds, /* in */ uint8_t frames, /* in */ BMDTimecodeFlags flags) = 0;
     virtual HRESULT STDMETHODCALLTYPE SetAncillaryData (/* in */ IDeckLinkVideoFrameAncillary* ancillary) = 0;
     virtual HRESULT STDMETHODCALLTYPE SetTimecodeUserBits (/* in */ BMDTimecodeFormat format, /* in */ BMDTimecodeUserBits userBits) = 0;
-
-protected:
-    virtual ~IDeckLinkMutableVideoFrame () {} // call Release method to drop reference count
 };
 
 /* Interface IDeckLinkVideoFrame3DExtensions - Optional interface implemented on IDeckLinkVideoFrame to support 3D frames */
@@ -941,9 +911,6 @@ class BMD_PUBLIC IDeckLinkVideoFrame3DExtensions : public IUnknown
 public:
     virtual BMDVideo3DPackingFormat STDMETHODCALLTYPE Get3DPackingFormat (void) = 0;
     virtual HRESULT STDMETHODCALLTYPE GetFrameForRightEye (/* out */ IDeckLinkVideoFrame** rightEyeFrame) = 0;
-
-protected:
-    virtual ~IDeckLinkVideoFrame3DExtensions () {} // call Release method to drop reference count
 };
 
 /* Interface IDeckLinkVideoFrameMetadataExtensions - Optional interface implemented on IDeckLinkVideoFrame to support frame metadata such as HDR information */
@@ -956,9 +923,6 @@ public:
     virtual HRESULT STDMETHODCALLTYPE GetFlag (/* in */ BMDDeckLinkFrameMetadataID metadataID, /* out */ BOOL* value) = 0;
     virtual HRESULT STDMETHODCALLTYPE GetString (/* in */ BMDDeckLinkFrameMetadataID metadataID, /* out */ BSTR* value) = 0;
     virtual HRESULT STDMETHODCALLTYPE GetBytes (/* in */ BMDDeckLinkFrameMetadataID metadataID, /* out */ void* buffer /* optional */, /* in, out */ uint32_t* bufferSize) = 0;
-
-protected:
-    virtual ~IDeckLinkVideoFrameMetadataExtensions () {} // call Release method to drop reference count
 };
 
 /* Interface IDeckLinkVideoInputFrame - Provided by the IDeckLinkVideoInput frame arrival callback. */
@@ -968,9 +932,6 @@ class BMD_PUBLIC IDeckLinkVideoInputFrame : public IDeckLinkVideoFrame
 public:
     virtual HRESULT STDMETHODCALLTYPE GetStreamTime (/* out */ BMDTimeValue* frameTime, /* out */ BMDTimeValue* frameDuration, /* in */ BMDTimeScale timeScale) = 0;
     virtual HRESULT STDMETHODCALLTYPE GetHardwareReferenceTimestamp (/* in */ BMDTimeScale timeScale, /* out */ BMDTimeValue* frameTime, /* out */ BMDTimeValue* frameDuration) = 0;
-
-protected:
-    virtual ~IDeckLinkVideoInputFrame () {} // call Release method to drop reference count
 };
 
 /* Interface IDeckLinkAncillaryPacket - On output, user needs to implement this interface */
@@ -983,9 +944,6 @@ public:
     virtual uint8_t STDMETHODCALLTYPE GetSDID (void) = 0;
     virtual uint32_t STDMETHODCALLTYPE GetLineNumber (void) = 0;	// On output, zero is auto
     virtual uint8_t STDMETHODCALLTYPE GetDataStreamIndex (void) = 0;	// Usually zero. Can only be 1 if non-SD and the first data stream is completely full
-
-protected:
-    virtual ~IDeckLinkAncillaryPacket () {} // call Release method to drop reference count
 };
 
 /* Interface IDeckLinkAncillaryPacketIterator - Enumerates ancillary packets */
@@ -994,9 +952,6 @@ class BMD_PUBLIC IDeckLinkAncillaryPacketIterator : public IUnknown
 {
 public:
     virtual HRESULT STDMETHODCALLTYPE Next (/* out */ IDeckLinkAncillaryPacket** packet) = 0;
-
-protected:
-    virtual ~IDeckLinkAncillaryPacketIterator () {} // call Release method to drop reference count
 };
 
 /* Interface IDeckLinkVideoFrameAncillaryPackets - Obtained through QueryInterface on an IDeckLinkVideoFrame object. */
@@ -1009,9 +964,6 @@ public:
     virtual HRESULT STDMETHODCALLTYPE AttachPacket (/* in */ IDeckLinkAncillaryPacket* packet) = 0;	// Implement IDeckLinkAncillaryPacket to output your own
     virtual HRESULT STDMETHODCALLTYPE DetachPacket (/* in */ IDeckLinkAncillaryPacket* packet) = 0;
     virtual HRESULT STDMETHODCALLTYPE DetachAllPackets (void) = 0;
-
-protected:
-    virtual ~IDeckLinkVideoFrameAncillaryPackets () {} // call Release method to drop reference count
 };
 
 /* Interface IDeckLinkVideoFrameAncillary - Use of IDeckLinkVideoFrameAncillaryPackets is preferred. Obtained through QueryInterface on an IDeckLinkVideoFrame object. */
@@ -1022,9 +974,6 @@ public:
     virtual HRESULT STDMETHODCALLTYPE GetBufferForVerticalBlankingLine (/* in */ uint32_t lineNumber, /* out */ void** buffer) = 0;	// Pixels/rowbytes is same as display mode, except for above HD where it's 1920 pixels for UHD modes and 2048 pixels for DCI modes
     virtual BMDPixelFormat STDMETHODCALLTYPE GetPixelFormat (void) = 0;
     virtual BMDDisplayMode STDMETHODCALLTYPE GetDisplayMode (void) = 0;
-
-protected:
-    virtual ~IDeckLinkVideoFrameAncillary () {} // call Release method to drop reference count
 };
 
 /* Interface IDeckLinkEncoderPacket - Interface to encapsulate an encoded packet. */
@@ -1036,9 +985,6 @@ public:
     virtual long STDMETHODCALLTYPE GetSize (void) = 0;
     virtual HRESULT STDMETHODCALLTYPE GetStreamTime (/* out */ BMDTimeValue* frameTime, /* in */ BMDTimeScale timeScale) = 0;
     virtual BMDPacketType STDMETHODCALLTYPE GetPacketType (void) = 0;
-
-protected:
-    virtual ~IDeckLinkEncoderPacket () {} // call Release method to drop reference count
 };
 
 /* Interface IDeckLinkEncoderVideoPacket - Provided by the IDeckLinkEncoderInput video packet arrival callback. */
@@ -1049,9 +995,6 @@ public:
     virtual BMDPixelFormat STDMETHODCALLTYPE GetPixelFormat (void) = 0;
     virtual HRESULT STDMETHODCALLTYPE GetHardwareReferenceTimestamp (/* in */ BMDTimeScale timeScale, /* out */ BMDTimeValue* frameTime, /* out */ BMDTimeValue* frameDuration) = 0;
     virtual HRESULT STDMETHODCALLTYPE GetTimecode (/* in */ BMDTimecodeFormat format, /* out */ IDeckLinkTimecode** timecode) = 0;
-
-protected:
-    virtual ~IDeckLinkEncoderVideoPacket () {} // call Release method to drop reference count
 };
 
 /* Interface IDeckLinkEncoderAudioPacket - Provided by the IDeckLinkEncoderInput audio packet arrival callback. */
@@ -1060,9 +1003,6 @@ class BMD_PUBLIC IDeckLinkEncoderAudioPacket : public IDeckLinkEncoderPacket
 {
 public:
     virtual BMDAudioFormat STDMETHODCALLTYPE GetAudioFormat (void) = 0;
-
-protected:
-    virtual ~IDeckLinkEncoderAudioPacket () {} // call Release method to drop reference count
 };
 
 /* Interface IDeckLinkH265NALPacket - Obtained through QueryInterface on an IDeckLinkEncoderVideoPacket object */
@@ -1073,9 +1013,6 @@ public:
     virtual HRESULT STDMETHODCALLTYPE GetUnitType (/* out */ uint8_t* unitType) = 0;
     virtual HRESULT STDMETHODCALLTYPE GetBytesNoPrefix (/* out */ void** buffer) = 0;
     virtual long STDMETHODCALLTYPE GetSizeNoPrefix (void) = 0;
-
-protected:
-    virtual ~IDeckLinkH265NALPacket () {} // call Release method to drop reference count
 };
 
 /* Interface IDeckLinkAudioInputPacket - Provided by the IDeckLinkInput callback. */
@@ -1086,9 +1023,6 @@ public:
     virtual long STDMETHODCALLTYPE GetSampleFrameCount (void) = 0;
     virtual HRESULT STDMETHODCALLTYPE GetBytes (/* out */ void** buffer) = 0;
     virtual HRESULT STDMETHODCALLTYPE GetPacketTime (/* out */ BMDTimeValue* packetTime, /* in */ BMDTimeScale timeScale) = 0;
-
-protected:
-    virtual ~IDeckLinkAudioInputPacket () {} // call Release method to drop reference count
 };
 
 /* Interface IDeckLinkScreenPreviewCallback - Screen preview callback */
@@ -1097,9 +1031,6 @@ class BMD_PUBLIC IDeckLinkScreenPreviewCallback : public IUnknown
 {
 public:
     virtual HRESULT STDMETHODCALLTYPE DrawFrame (/* in */ IDeckLinkVideoFrame* theFrame) = 0;
-
-protected:
-    virtual ~IDeckLinkScreenPreviewCallback () {} // call Release method to drop reference count
 };
 
 /* Interface IDeckLinkGLScreenPreviewHelper - Created with CoCreateInstance on platforms with native COM support or from CreateOpenGLScreenPreviewHelper on other platforms. */
@@ -1114,9 +1045,6 @@ public:
     virtual HRESULT STDMETHODCALLTYPE PaintGL (void) = 0;
     virtual HRESULT STDMETHODCALLTYPE SetFrame (/* in */ IDeckLinkVideoFrame* theFrame) = 0;
     virtual HRESULT STDMETHODCALLTYPE Set3DPreviewFormat (/* in */ BMD3DPreviewFormat previewFormat) = 0;
-
-protected:
-    virtual ~IDeckLinkGLScreenPreviewHelper () {} // call Release method to drop reference count
 };
 
 /* Interface IDeckLinkNotificationCallback - DeckLink Notification Callback Interface */
@@ -1134,9 +1062,6 @@ class BMD_PUBLIC IDeckLinkNotification : public IUnknown
 public:
     virtual HRESULT STDMETHODCALLTYPE Subscribe (/* in */ BMDNotifications topic, /* in */ IDeckLinkNotificationCallback* theCallback) = 0;
     virtual HRESULT STDMETHODCALLTYPE Unsubscribe (/* in */ BMDNotifications topic, /* in */ IDeckLinkNotificationCallback* theCallback) = 0;
-
-protected:
-    virtual ~IDeckLinkNotification () {} // call Release method to drop reference count
 };
 
 /* Interface IDeckLinkProfileAttributes - Created by QueryInterface from an IDeckLinkProfile, or from IDeckLink. When queried from IDeckLink, interrogates the active profile */
@@ -1148,9 +1073,6 @@ public:
     virtual HRESULT STDMETHODCALLTYPE GetInt (/* in */ BMDDeckLinkAttributeID cfgID, /* out */ int64_t* value) = 0;
     virtual HRESULT STDMETHODCALLTYPE GetFloat (/* in */ BMDDeckLinkAttributeID cfgID, /* out */ double* value) = 0;
     virtual HRESULT STDMETHODCALLTYPE GetString (/* in */ BMDDeckLinkAttributeID cfgID, /* out */ BSTR* value) = 0;
-
-protected:
-    virtual ~IDeckLinkProfileAttributes () {} // call Release method to drop reference count
 };
 
 /* Interface IDeckLinkProfileIterator - Enumerates IDeckLinkProfile interfaces */
@@ -1159,9 +1081,6 @@ class BMD_PUBLIC IDeckLinkProfileIterator : public IUnknown
 {
 public:
     virtual HRESULT STDMETHODCALLTYPE Next (/* out */ IDeckLinkProfile** profile) = 0;
-
-protected:
-    virtual ~IDeckLinkProfileIterator () {} // call Release method to drop reference count
 };
 
 /* Interface IDeckLinkProfile - Represents the active profile when queried from IDeckLink */
@@ -1173,9 +1092,6 @@ public:
     virtual HRESULT STDMETHODCALLTYPE IsActive (/* out */ BOOL* isActive) = 0;
     virtual HRESULT STDMETHODCALLTYPE SetActive (void) = 0;	// Activating a profile will also change the profile on all devices enumerated by GetPeers. Activation is not complete until IDeckLinkProfileCallback::ProfileActivated is called
     virtual HRESULT STDMETHODCALLTYPE GetPeers (/* out */ IDeckLinkProfileIterator** profileIterator) = 0;	// Profiles of other devices activated with this profile
-
-protected:
-    virtual ~IDeckLinkProfile () {} // call Release method to drop reference count
 };
 
 /* Interface IDeckLinkProfileCallback - Receive notifications about profiles related to this device */
@@ -1185,9 +1101,6 @@ class BMD_PUBLIC IDeckLinkProfileCallback : public IUnknown
 public:
     virtual HRESULT STDMETHODCALLTYPE ProfileChanging (/* in */ IDeckLinkProfile* profileToBeActivated, /* in */ BOOL streamsWillBeForcedToStop) = 0;	// Called before this device changes profile. User has an opportunity for teardown if streamsWillBeForcedToStop
     virtual HRESULT STDMETHODCALLTYPE ProfileActivated (/* in */ IDeckLinkProfile* activatedProfile) = 0;	// Called after this device has been activated with a new profile
-
-protected:
-    virtual ~IDeckLinkProfileCallback () {} // call Release method to drop reference count
 };
 
 /* Interface IDeckLinkProfileManager - Created by QueryInterface from IDeckLink when a device has multiple optional profiles */
@@ -1198,9 +1111,6 @@ public:
     virtual HRESULT STDMETHODCALLTYPE GetProfiles (/* out */ IDeckLinkProfileIterator** profileIterator) = 0;	// All available profiles for this device
     virtual HRESULT STDMETHODCALLTYPE GetProfile (/* in */ BMDProfileID profileID, /* out */ IDeckLinkProfile** profile) = 0;
     virtual HRESULT STDMETHODCALLTYPE SetCallback (/* in */ IDeckLinkProfileCallback* callback) = 0;
-
-protected:
-    virtual ~IDeckLinkProfileManager () {} // call Release method to drop reference count
 };
 
 /* Interface IDeckLinkStatus - DeckLink Status interface */
@@ -1213,9 +1123,6 @@ public:
     virtual HRESULT STDMETHODCALLTYPE GetFloat (/* in */ BMDDeckLinkStatusID statusID, /* out */ double* value) = 0;
     virtual HRESULT STDMETHODCALLTYPE GetString (/* in */ BMDDeckLinkStatusID statusID, /* out */ BSTR* value) = 0;
     virtual HRESULT STDMETHODCALLTYPE GetBytes (/* in */ BMDDeckLinkStatusID statusID, /* out */ void* buffer, /* in, out */ uint32_t* bufferSize) = 0;
-
-protected:
-    virtual ~IDeckLinkStatus () {} // call Release method to drop reference count
 };
 
 /* Interface IDeckLinkKeyer - DeckLink Keyer interface */
@@ -1228,9 +1135,6 @@ public:
     virtual HRESULT STDMETHODCALLTYPE RampUp (/* in */ uint32_t numberOfFrames) = 0;
     virtual HRESULT STDMETHODCALLTYPE RampDown (/* in */ uint32_t numberOfFrames) = 0;
     virtual HRESULT STDMETHODCALLTYPE Disable (void) = 0;
-
-protected:
-    virtual ~IDeckLinkKeyer () {} // call Release method to drop reference count
 };
 
 /* Interface IDeckLinkVideoConversion - Created with CoCreateInstance. */
@@ -1239,9 +1143,6 @@ class BMD_PUBLIC IDeckLinkVideoConversion : public IUnknown
 {
 public:
     virtual HRESULT STDMETHODCALLTYPE ConvertFrame (/* in */ IDeckLinkVideoFrame* srcFrame, /* in */ IDeckLinkVideoFrame* dstFrame) = 0;
-
-protected:
-    virtual ~IDeckLinkVideoConversion () {} // call Release method to drop reference count
 };
 
 /* Interface IDeckLinkDeviceNotificationCallback - DeckLink device arrival/removal notification callbacks */
@@ -1251,9 +1152,6 @@ class BMD_PUBLIC IDeckLinkDeviceNotificationCallback : public IUnknown
 public:
     virtual HRESULT STDMETHODCALLTYPE DeckLinkDeviceArrived (/* in */ IDeckLink* deckLinkDevice) = 0;
     virtual HRESULT STDMETHODCALLTYPE DeckLinkDeviceRemoved (/* in */ IDeckLink* deckLinkDevice) = 0;
-
-protected:
-    virtual ~IDeckLinkDeviceNotificationCallback () {} // call Release method to drop reference count
 };
 
 /* Interface IDeckLinkDiscovery - DeckLink device discovery */
@@ -1263,9 +1161,6 @@ class BMD_PUBLIC IDeckLinkDiscovery : public IUnknown
 public:
     virtual HRESULT STDMETHODCALLTYPE InstallDeviceNotifications (/* in */ IDeckLinkDeviceNotificationCallback* deviceNotificationCallback) = 0;
     virtual HRESULT STDMETHODCALLTYPE UninstallDeviceNotifications (void) = 0;
-
-protected:
-    virtual ~IDeckLinkDiscovery () {} // call Release method to drop reference count
 };
 
 /* Functions */

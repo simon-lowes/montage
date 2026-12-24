@@ -20,6 +20,7 @@ class QComboBox;
 class QKeySequenceEdit;
 class QLabel;
 class QLineEdit;
+class QPushButton;
 class QTreeWidget;
 class QTreeWidgetItem;
 class QWidget;
@@ -37,12 +38,31 @@ QAction* find(const QWidget* window, const QString& id);
 // The ids a command had before its menu text changed (saved keys and control surface mappings may hold them).
 QStringList formerIds(const QString& id);
 
+// Where a key works: the window (its commands, and the keys it keeps for itself, such as 1 to 9 cutting to a multicam
+// angle), or a panel while it has the keyboard (keys of its own that win there over the window's commands, as Delete
+// removes keyframes in the Keyframes panel). Two uses of a key in one context conflict, and the shortcut editor refuses
+// them; a panel's own key only means the command it shadows does not work from that panel, which the editor shows.
+struct KeyUse {
+    QString context;            // "Window", or the panel's name ("Keyframes panel")
+    QString name;               // the command, or what the key does there
+    QAction* action = nullptr;  // a command whose key can be changed (null: a key kept for something fixed)
+    bool yields = false;        // a fixed key that steps aside for a command given it (the multicam banks)
+    bool window() const;        // in the window's own context
+    bool conflicts() const { return window() && !yields; }  // with a command given the same key
+};
+QString windowContext();
+// Every use of `key` other than command `except`.
+QList<KeyUse> uses(const QWidget* window, const QKeySequence& key, const QAction* except = nullptr);
+// The keys the window keeps for itself (its fixed shortcuts) and those panels keep while they have the keyboard.
+QList<KeyUse> fixedKeys(const QWidget* window, QList<QKeySequence>* keys);
+
 // Applies the saved keys (at startup).
 void load(QWidget* window);
 // The command already using `key`, other than `except`; null if none.
 QAction* conflict(const QWidget* window, const QKeySequence& key, const QAction* except = nullptr);
 // Gives command `id` the key (empty: none) and saves it. A command already
-// using that key loses it when `takeOver`, else nothing changes and false.
+// using that key loses it when `takeOver`, else nothing changes and false. A key the window keeps for something fixed
+// is never given (false).
 bool assign(QWidget* window, const QString& id, const QKeySequence& key, bool takeOver);
 void resetAll(QWidget* window);
 
@@ -68,11 +88,16 @@ public:
     bool select(const QString& id);
     // What the key field would do: the command it would take the key from, or "".
     QString pendingConflict() const;
-    // Sets the selected command's key as the key field does.
-    bool setSelectedKey(const QKeySequence& key);
+    // Sets the selected command's key as the key field does: refused (false, the conflict said) when another command
+    // or a fixed key of the window has it, unless `takeOver` (Take It Over: the other command loses it; never a fixed
+    // key's).
+    bool setSelectedKey(const QKeySequence& key, bool takeOver = false);
+    // What the dialog says of the key being set, or of what was just done.
+    QString status() const;
 
 private:
     void rebuild();
+    void showPending();  // what the key in the field would conflict with, said as it is typed
     void updateRow(QTreeWidgetItem* item);
     QAction* selected() const;
 
@@ -82,6 +107,7 @@ private:
     QTreeWidget* tree_;
     QKeySequenceEdit* edit_;
     QLabel* status_;
+    QPushButton* takeOver_;
 };
 
 }  // namespace montage::keymap

@@ -20,6 +20,7 @@
 #include "core/Expression.h"
 #include "core/ColorWarp.h"
 #include "core/MaskPath.h"
+#include "core/Numbers.h"
 #include "media/SuperScale.h"
 #include "media/DepthMap.h"
 #include "media/Exr.h"
@@ -53,6 +54,7 @@
 #include <atomic>
 #include <cctype>
 #include <cmath>
+#include <cstdlib>
 #include <deque>
 #include <filesystem>
 #include <fstream>
@@ -840,7 +842,7 @@ void mosaic(const Effect& e, FrameTime t, Image& img, double pixelScale) {
 }
 
 void mirror(const Effect& e, FrameTime t, Image& img) {
-    int mode = int(e.p("mode", t));
+    int mode = wholeInt(e.p("mode", t));
     int w = img.width, h = img.height;
     for (int y = 0; y < h; ++y)
         for (int x = 0; x < w; ++x) {
@@ -1795,7 +1797,7 @@ std::shared_ptr<const StabilizePlan> stabilizePlan(const Effect& e, FrameTime t,
     if (data.empty()) return nullptr;
     const bool steady = e.type == "stabilize";
     const double smooth = e.p("smoothness", t, 1.5);
-    const int method = int(e.p("method", t, 2));
+    const int method = wholeInt(e.p("method", t, 2));
     const bool fill = e.p("framing", t, 0) < 0.5;
     const double readout = rollingReadout(e, t);
     char key[128];
@@ -2770,7 +2772,7 @@ void applyEffectUnmasked(const Effect& e, FrameTime t, Image& img, double pixelS
         }
     }
     else if (ty == "gaussian_blur") {
-        int dir = int(e.p("direction", t));
+        int dir = wholeInt(e.p("direction", t));
         gaussianBlur(img, e.p("radius", t, 10) * pixelScale, dir != 2, dir != 1);
     } else if (ty == "focus_repair") {
         FocusRepair o;
@@ -3742,7 +3744,7 @@ int gpuTransitionParams(const std::string& type, const Effect& params, double u,
     std::fill(q, q + 44, 0.0f);
     const float pi = float(M_PI);
     const float uf = float(std::clamp(u, 0.0, 1.0));
-    const int dir = int(params.p("direction", 0, 0));
+    const int dir = wholeInt(params.p("direction", 0, 0));
     q[0] = float(kind), q[1] = uf, q[2] = float(params.p("softness", 0, 0.05)), q[3] = float(dir);
     q[4] = float(params.p("angle", 0, 0)) * float(M_PI) / 180.0f, q[5] = float(params.p("strength", 0, 1));
     q[6] = float(params.p("turn", 0, 180)) * pi / 180, q[7] = params.p("invert", 0) > 0.5 ? 1 : 0;
@@ -4305,7 +4307,7 @@ bool gpuColorOps(const Effect& e, FrameTime t, std::vector<gpu::ColorOp>& out, i
         const float all[4] = {1, 1, 1, 1};
         const std::string& ty = e.type;
         if (ty == "gaussian_blur") {
-            const int dir = int(e.p("direction", t));
+            const int dir = wholeInt(e.p("direction", t));
             blur(e.p("radius", t, 10) * pixelScale, dir != 2, dir != 1, all);
         } else if (ty == "sharpen") {
             blur(e.p("radius", t, 1.5) * pixelScale, true, true, all);
@@ -4340,10 +4342,10 @@ bool gpuColorOps(const Effect& e, FrameTime t, std::vector<gpu::ColorOp>& out, i
             add(7, {float(std::clamp(e.p("levels", t, 6), 2.0, 64.0)) - 1});
         } else if (ty == "letterbox") {
             static const double ratios[] = {2.39, 2.0, 1.85, 4.0 / 3.0, 1.0, 9.0 / 16.0};
-            const int choice = std::clamp(int(e.p("aspect", t, 0)), 0, int(std::size(ratios)) - 1);
+            const int choice = std::clamp(wholeInt(e.p("aspect", t, 0)), 0, int(std::size(ratios)) - 1);
             add(8, {float(ratios[choice]), float(std::clamp(e.p("opacity", t, 100) / 100.0, 0.0, 1.0))});
         } else if (ty == "mirror") {
-            add(9, {float(int(e.p("mode", t)))});
+            add(9, {float(wholeInt(e.p("mode", t)))});
         } else if (ty == "mosaic") {
             if (const int size = std::max(1, int(std::lround(e.p("size", t, 16) * pixelScale))); size > 1) {
                 add(10, {float(size), 0});
@@ -4977,7 +4979,7 @@ bool gpuColorOps(const Effect& e, FrameTime t, std::vector<gpu::ColorOp>& out, i
         } else if (ty == "lens_flare") {
             // lensFlare's light, star, ring and ghosts at each pixel (gpufilter.frag's mode 38), the ghosts in the table
             sfx::FlareGhosts g;
-            const int lens = std::clamp(int(e.p("lens", t, 0)), 0, 3);
+            const int lens = std::clamp(wholeInt(e.p("lens", t, 0)), 0, 3);
             const double bright = std::max(0.0, e.p("brightness", t, 100) / 100);
             if (bright > 0 && sfx::lensFlareGhosts(lens, g)) {
                 add(38, {float(e.p("pos_x", t, 0.3) * width), float(e.p("pos_y", t, 0.3) * height), float(std::hypot(width, height) / 2),

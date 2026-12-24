@@ -14,6 +14,7 @@
 #include "EditOps.h"
 #include "ImportBuilder.h"
 #include "MarkerList.h"
+#include "Numbers.h"
 
 namespace montage {
 
@@ -504,7 +505,7 @@ AvidBinImport importAvidBin(Project& p, const std::string& path, const MediaProb
             const double toFrames = top.editRate > 0 && !(rationalRate(top.editRate) == fps) ? f / top.editRate : 1;
             for (const Locator& l : locators) {
                 Marker m;
-                m.t = FrameTime(std::llround(l.at * toFrames));
+                m.t = FrameTime(roundedNumber(l.at * toFrames));
                 m.name = l.comment;
                 m.color = labelForColourName(l.colour);
                 if (marked.insert({m.t, m.name}).second) b.sequence().markers.push_back(m);
@@ -516,8 +517,8 @@ AvidBinImport importAvidBin(Project& p, const std::string& path, const MediaProb
             std::vector<Placed> placed;
             for (const Piece& pc : pieces) {
                 if (pc.kind != Piece::Clip || pc.len <= 0) continue;
-                const FrameTime start = FrameTime(std::llround(pc.pos * toFrames));
-                const FrameTime end = FrameTime(std::llround((pc.pos + pc.len) * toFrames));
+                const FrameTime start = FrameTime(roundedNumber(pc.pos * toFrames));
+                const FrameTime end = FrameTime(roundedNumber((pc.pos + pc.len) * toFrames));
                 if (end <= start) continue;
                 Id media = 0;
                 double sourceIn = 0;
@@ -582,7 +583,7 @@ AvidBinImport importAvidBin(Project& p, const std::string& path, const MediaProb
                     if (std::fabs(x.pos + x.len - (pc.pos + pc.len)) < 0.5) a = &x;
                     if (std::fabs(x.pos - pc.pos) < 0.5) bb = &x;
                 }
-                const FrameTime length = FrameTime(std::llround(pc.len * toFrames));
+                const FrameTime length = FrameTime(roundedNumber(pc.len * toFrames));
                 if (!a && bb) {
                     b.addTransition(kind, index, 0, bb->id, length, {});
                     continue;
@@ -595,7 +596,7 @@ AvidBinImport importAvidBin(Project& p, const std::string& path, const MediaProb
                 Clip* ca = edit::clipById(b.sequence(), a->id);
                 Clip* cb = edit::clipById(b.sequence(), bb->id);
                 if (!ca || !cb) continue;
-                const FrameTime cut = FrameTime(std::llround((pc.pos + std::clamp(pc.cutPoint, 0.0, pc.len)) * toFrames));
+                const FrameTime cut = FrameTime(roundedNumber((pc.pos + std::clamp(pc.cutPoint, 0.0, pc.len)) * toFrames));
                 const FrameTime trimB = cut - cb->start;
                 if (cut <= ca->start || trimB >= cb->duration) continue;
                 ca->duration = cut - ca->start;

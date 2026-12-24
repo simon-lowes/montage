@@ -35,6 +35,16 @@ bool videoDepthAvailable();  // built with ONNX Runtime
 bool estimateVideoDepth(int count, const std::function<bool(int, Image&)>& frameAt,
                         const std::function<bool(int, const DepthMap&)>& sink, float& lo, float& hi, int size = 518,
                         const std::function<bool(double)>& progress = {}, std::string* error = nullptr);
+class VideoDepthStages;
+// The same on `stages` (a stand-in model's, or one place's alone) in place of the model's.
+bool estimateVideoDepth(VideoDepthStages& stages, int count, const std::function<bool(int, Image&)>& frameAt,
+                        const std::function<bool(int, const DepthMap&)>& sink, float& lo, float& hi, int size = 518,
+                        const std::function<bool(double)>& progress = {}, std::string* error = nullptr);
+
+// How many frames the network's encoder and decoder take at once (8, fewer where the frames are large): each batch
+// one run of each, a dispatch a layer for them all. For tests, another (1: each frame on its own; 0: the default).
+int videoDepthBatch();
+void setVideoDepthBatchForTesting(int frames);
 
 // ---- The network's parts ----------------------------------------------------------------------------------------
 // The network in its three parts, as estimateVideoDepth runs them, for h x w patches (the picture's sides over 14):
@@ -80,6 +90,10 @@ using VideoDepthEstimate = std::function<bool(int count, const std::function<boo
                                               const std::function<bool(int, const DepthMap&)>& sink, float& lo, float& hi)>;
 bool analyzeVideoDepth(const std::string& path, double start, double end, const VideoDepthEstimate& estimate, int size = 518,
                        std::string* error = nullptr);
+// The analyses of several files that show one scene (a stereo clip's eyes) stretched over one range, the widest of
+// theirs, so that one distance is one depth in each (each analysed on its own is stretched over its own). False where
+// one of them has no analysis, or it cannot be written.
+bool shareAnalysedDepthRange(const std::vector<std::string>& paths, std::string* error = nullptr);
 
 // What was analysed for the file as it is now (the same size and modification time): its media range (the first and
 // last frames analysed, `step` seconds apart; the depth reaches a step beyond either end), or false.

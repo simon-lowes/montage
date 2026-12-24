@@ -265,7 +265,10 @@ private:
             const size_t noneCap = self->none_.size() / 2;
             const size_t maxChunk = !out ? std::min<size_t>(size_t(kMaxBuffer), noneCap) : size_t(kMaxBuffer);
             if (maxChunk > 0) {
+                const int64_t rate = self->rate_.load();
                 for (size_t done = 0; done < size_t(frames);) {
+                    // (a block past kMaxBuffer goes in parts, each due as long after the first as the frames before it last)
+                    if (done > 0 && due != 0 && rate > 0) setBlockTime(due + int64_t(done) * 1000000000 / rate);
                     const size_t n = std::min<size_t>(size_t(frames) - done, maxChunk);
                     const float* chunkIn = rawIn ? (rawIn + done * size_t(self->inputs_)) : (silentIn ? self->in_.data() : nullptr);
                     float* chunkOut = out ? (out + done * size_t(self->outputs_)) : self->none_.data();

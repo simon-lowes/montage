@@ -117,6 +117,9 @@ extern "C" {
 #include "audio/SpeechCleanup.h"
 #include "audio/TapeRepair.h"
 #include "core/Surround.h"
+#include "BuildInfo.h"
+#include "HelpManual.h"
+#include "core/Folders.h"
 #include "core/ColorGroups.h"
 #include "core/GradeVersions.h"
 #include "core/GradeGraph.h"
@@ -313,6 +316,12 @@ bool mayChange(QMainWindow* window, const QString& key) {
                                          .arg(s ? QCoreApplication::translate("montage::Preferences", s->label) : key, why),
                                      8000);
     return false;
+}
+// The key OSC senders on other computers send first (OscControl::setKey): made the first time, then remembered.
+QString oscKey() {
+    QString key = appSettings().value(QStringLiteral("osc/key")).toString();
+    if (key.isEmpty()) appSettings().setValue(QStringLiteral("osc/key"), key = OscControl::makeKey());
+    return key;
 }
 }  // namespace
 
@@ -741,6 +750,7 @@ void MainWindow::buildPanels() {
         });
     osc_->setFeedbackPort(quint16(prefs::whole(QStringLiteral("osc/feedbackPort"))));
     osc_->setToolsAllowed(prefs::toggle(QStringLiteral("osc/tools")));
+    if (prefs::toggle(QStringLiteral("osc/network"))) osc_->setKey(oscKey());
     if (prefs::toggle(QStringLiteral("osc/enabled")) && !crash::safeStart().on) {
         QString err;
         if (!osc_->start(quint16(prefs::whole(QStringLiteral("osc/port"))), prefs::toggle(QStringLiteral("osc/network")), &err))
@@ -1031,11 +1041,15 @@ void MainWindow::buildPanels() {
     std::vector<QPointer<QShortcut>> banks;  // (guarded: focus moves while the window's children are being deleted)
     for (int i = 0; i < 9; ++i) {
         auto* sw = new QShortcut(QKeySequence(Qt::Key_1 + i), this);
+        sw->setProperty("keymapName", tr("Cut to multicam angle %1").arg(i + 1));  // (named in Keyboard Shortcuts' fixed keys)
         connect(sw, &QShortcut::activated, this, [this, i] { multicam_->switchKey(i, false); });
         auto* cut = new QShortcut(QKeySequence(Qt::SHIFT | (Qt::Key_1 + i)), this);
+        cut->setProperty("keymapName", tr("Cut to multicam angle %1 at the playhead").arg(i + 1));
         connect(cut, &QShortcut::activated, this, [this, i] { multicam_->switchKey(i, true); });
         auto* bank = new QShortcut(QKeySequence(Qt::ALT | (Qt::Key_1 + i)), this);
         bank->setObjectName(QStringLiteral("multicamBank%1").arg(i + 1));
+        bank->setProperty("keymapName", tr("Multicam bank %1").arg(i + 1));
+        bank->setProperty("keymapYields", true);  // (off where a command has the key: below)
         connect(bank, &QShortcut::activated, this, [this, i] { multicam_->setBank(i); });
         banks.push_back(bank);
     }
@@ -1059,6 +1073,8 @@ void MainWindow::buildPanels() {
             const std::pair<int, int> move = entry.second;
             auto* sc = new QShortcut(QKeySequence(Qt::KeypadModifier | key), this);
             sc->setObjectName(QStringLiteral("printerLight%1").arg(QChar(char(key))));
+            sc->setProperty("keymapName", key == Qt::Key_Plus || key == Qt::Key_Minus ? tr("Printer lights, all three (Colour workspace)")
+                                                                                      : tr("Printer lights (Colour workspace), else a multicam angle"));
             connect(sc, &QShortcut::activated, this, [this, key, move] {
                 if (workspace_ == QLatin1String("Colour")) printerLight(move.first, move.second);
                 else if (key == Qt::Key_Minus) timeline_->zoomOut();
@@ -3637,6 +3653,15 @@ void MainWindow::buildMenus() {
     });
     syncWorkspaceUi();
     QMenu* help = menuIn(menuBar(), QT_TR_NOOP("&Help"));
+    add(help, QT_TR_NOOP("&Manual"), QKeySequence(), [this] { HelpManual::open(this); })->setObjectName(QStringLiteral("showManual"));
+    // (the panel the keyboard is in: its section of the manual)
+    add(help, QT_TR_NOOP("Manual for This &Panel"), QKeySequence(Qt::SHIFT | Qt::Key_F1), [this] {
+        HelpManual::openFor(this, QApplication::focusWidget());
+    })->setObjectName(QStringLiteral("manualForPanel"));
+    add(help, QT_TR_NOOP("&Release Notes"), QKeySequence(), [this] { HelpManual::open(this)->showPage(QStringLiteral("release-notes")); })
+        ->setObjectName(QStringLiteral("showReleaseNotes"));
+    add(help, QT_TR_NOOP("Known &Issues"), QKeySequence(), [this] { HelpManual::open(this)->showPage(QStringLiteral("known-issues")); })
+        ->setObjectName(QStringLiteral("showKnownIssues"));
     add(help, QT_TR_NOOP("&Keyboard Shortcuts"), QKeySequence(Qt::Key_F1), [this] { showShortcuts(); });
     add(help, QT_TR_NOOP("&Find Command…"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_P), [this] {
         // (made each time: the commands, effects and presets as they are now)
@@ -3995,8 +4020,9 @@ void MainWindow::newProject() {
 void MainWindow::openDialog() {
     if (!maybeSave()) return;
     QSettings s = appSettings();
-    QString path = QFileDialog::getOpenFileName(this, tr("Open Project"), s.value("lastProjectDir").toString(),
-                                                tr("Montage projects (*.montage);;All files (*)"));
+    QString folder = s.value("lastProjectDir").toString();
+    if (folder.isEmpty() && QFileInfo(projectsFolder()).isDir()) folder = projectsFolder();  // (none opened or saved yet)
+    QString path = QFileDialog::getOpenFileName(this, tr("Open Project"), folder, tr("Montage projects (*.montage);;All files (*)"));
     if (!path.isEmpty()) openProject(path);
 }
 
@@ -4043,7 +4069,8 @@ bool MainWindow::openProjectAs(const QString& path, OpenMode mode) {
     addRecent(path);
     appSettings().setValue("lastProjectDir", QFileInfo(path).absolutePath());
     timeline_->zoomToFit();
-    statusBar()->showMessage(tr("Opened %1").arg(path), 4000);
+    // (a newer Montage's project: the editor's notice that it is read-only, and why, stays)
+    if (!state_->fromNewerMontage()) statusBar()->showMessage(tr("Opened %1").arg(path), 4000);
     // Offline files are asked about, unless every one has its proxy here, with sound where the file has sound
     // (editing with the proxies alone).
     if (const std::vector<Id> offline = offlineMedia(state_->project()); !offline.empty()) {
@@ -4088,8 +4115,12 @@ bool MainWindow::save() {
 
 bool MainWindow::saveAs() {
     QSettings s = appSettings();
-    QString path = QFileDialog::getSaveFileName(this, tr("Save Project"), s.value("lastProjectDir").toString() + "/Untitled.montage",
-                                                tr("Montage projects (*.montage)"));
+    QString folder = s.value("lastProjectDir").toString();
+    if (folder.isEmpty()) {  // (the first project saved: the projects folder, made for it)
+        folder = projectsFolder();
+        QDir().mkpath(folder);
+    }
+    QString path = QFileDialog::getSaveFileName(this, tr("Save Project"), folder + "/Untitled.montage", tr("Montage projects (*.montage)"));
     if (path.isEmpty()) return false;
     if (!path.endsWith(".montage")) path += ".montage";
     QString err;
@@ -8677,6 +8708,10 @@ QString MainWindow::dcpMade(const QJsonObject& made, QStringList* problems) {
     if (problems) *problems = found;
     if (!found.isEmpty())
         state_->message(tr("DCP %1 made, but the check found: %2").arg(QString::fromStdString(result.name), found.join("; ")), 12000);
+    else if (!result.cinemaProfile && result.stereo && result.width > 2048)
+        state_->message(tr("DCP %1 made in 4K 3D, outside DCI (which defines 3D at 2K): many cinema servers refuse it")
+                            .arg(QString::fromStdString(result.name)),
+                        12000);
     else if (!result.cinemaProfile)
         state_->message(tr("DCP %1 made, but this FFmpeg has no OpenJPEG, so the pictures are not in the DCI profile most cinema servers need")
                             .arg(QString::fromStdString(result.name)),
@@ -10305,8 +10340,17 @@ QDialog* MainWindow::controlSurfaceDialog() {
     auto* oscNetwork = new QCheckBox(tr("Accept messages from other computers"), oscBox);
     oscNetwork->setObjectName(QStringLiteral("oscNetwork"));
     oscNetwork->setChecked(prefs::toggle(QStringLiteral("osc/network")));
-    oscNetwork->setToolTip(tr("Otherwise only this computer can send. Anyone on the network could then play, edit with menu "
-                              "commands and, if allowed, run agent tools"));
+    oscNetwork->setToolTip(tr("Otherwise only this computer can send. Other computers send /montage/key with the key below "
+                              "first; then they can play, edit with menu commands and, if allowed, run agent tools"));
+    auto* oscKeyText = new QLineEdit(oscBox);
+    oscKeyText->setObjectName(QStringLiteral("oscKey"));
+    oscKeyText->setReadOnly(true);
+    oscKeyText->setToolTip(tr("Senders on other computers send /montage/key with this first; nothing else they send is done until they have"));
+    auto showOscKey = [oscKeyText, oscNetwork] {
+        oscKeyText->setText(oscNetwork->isChecked() ? oscKey() : QString());
+        oscKeyText->setPlaceholderText(oscNetwork->isChecked() ? QString() : tr("Only for messages from other computers"));
+    };
+    showOscKey();
     auto* oscTools = new QCheckBox(tr("Allow agent tools (/montage/tool/...)"), oscBox);
     oscTools->setObjectName(QStringLiteral("oscTools"));
     oscTools->setChecked(osc_->toolsAllowed());
@@ -10321,6 +10365,7 @@ QDialog* MainWindow::controlSurfaceDialog() {
     oscForm->addRow(tr("Port:"), oscPort);
     oscForm->addRow(tr("Feedback port:"), oscFeedback);
     oscForm->addRow(oscNetwork);
+    oscForm->addRow(tr("Key:"), oscKeyText);
     oscForm->addRow(oscTools);
     oscForm->addRow(oscStatus);
     oscForm->addRow(oscAddresses);
@@ -10357,6 +10402,7 @@ QDialog* MainWindow::controlSurfaceDialog() {
         prefs::set(QStringLiteral("osc/network"), oscNetwork->isChecked());
         QString err;
         if (oscOn->isChecked() && oscFeedback->value() == oscPort->value()) err = tr("The feedback port must differ from the port listened on.");
+        if (oscNetwork->isChecked()) osc_->setKey(oscKey());
         if (!oscOn->isChecked()) osc_->stop();
         else if (err.isEmpty()) osc_->start(quint16(oscPort->value()), oscNetwork->isChecked(), &err);
         if (!err.isEmpty()) {
@@ -10370,7 +10416,8 @@ QDialog* MainWindow::controlSurfaceDialog() {
         if (!err.isEmpty()) oscStatus->setText(err);
     };
     connect(oscOn, &QCheckBox::toggled, dlg, applyOsc);
-    connect(oscNetwork, &QCheckBox::toggled, dlg, [oscOn, applyOsc] {
+    connect(oscNetwork, &QCheckBox::toggled, dlg, [oscOn, applyOsc, showOscKey] {
+        showOscKey();
         if (oscOn->isChecked()) applyOsc();
     });
     connect(oscPort, &QSpinBox::editingFinished, dlg, [oscOn, applyOsc] {
@@ -12587,7 +12634,8 @@ void MainWindow::about() {
                           "(<a href=\"https://ndi.video\">ndi.video</a>). VST® is a registered trademark of Steinberg Media "
                           "Technologies GmbH.</p>")
                            .arg(QStringLiteral(MONTAGE_VERSION), QString::fromLatin1(qVersion()), ffmpegVersion().toHtmlEscaped(),
-                                ffmpegLicence().toHtmlEscaped()));
+                                ffmpegLicence().toHtmlEscaped()) +
+                           tr("<p>Beta. Build %1.</p>").arg(build::describe().toHtmlEscaped()));
 }
 
 void MainWindow::raisePanel(const QString& name) {

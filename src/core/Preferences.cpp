@@ -107,6 +107,16 @@ std::vector<Setting> build() {
         s.unit = QT_TRANSLATE_NOOP("montage::Preferences", "times");
         v.push_back(restarting(s));
     }
+    v.push_back(path(Kind::Folder, "projects/folder", general, QT_TRANSLATE_NOOP("montage::Preferences", "Projects folder"),
+                     QT_TRANSLATE_NOOP("montage::Preferences",
+                                       "Where a new project is saved first; a Montage folder in your documents unless "
+                                       "one is chosen.")));
+    v.push_back(restarting(path(
+        Kind::Folder, "cache/folder", general, QT_TRANSLATE_NOOP("montage::Preferences", "Cache folder"),
+        QT_TRANSLATE_NOOP("montage::Preferences",
+                          "Where Montage keeps what it can make again: rendered frames, analyses, proxies and beats; "
+                          "the system's cache folder unless one is chosen."),
+        "MONTAGE_CACHE_DIR")));
     v.push_back(
         whole("jobs/at_once", general, QT_TRANSLATE_NOOP("montage::Preferences", "Background jobs at once"),
               QT_TRANSLATE_NOOP("montage::Preferences",
@@ -773,6 +783,7 @@ const QStringList& remembered() {
         QStringLiteral("multicam/*"),
         QStringLiteral("newSequence/*"),
         QStringLiteral("offload/*"),
+        QStringLiteral("osc/key"),  // (the key OSC senders on other computers send first: app/OscControl.h)
         QStringLiteral("output/*"),
         QStringLiteral("playback/ambisonicBinaural"),
         QStringLiteral("playback/binauralHrtf"),

@@ -11,6 +11,7 @@
 #include <set>
 
 #include "History.h"
+#include "Numbers.h"
 
 namespace montage {
 
@@ -868,8 +869,8 @@ std::optional<ReviewPageInfo> readReviewPage(const std::string& html) {
     info.videoFile = o.value("video").toString().toStdString();
     info.fps = {fps[0].toInt(), fps[1].toInt()};
     info.dropFrame = o.value("dropFrame").toBool();
-    info.offset = FrameTime(o.value("offset").toDouble());
-    info.frames = FrameTime(o.value("frames").toDouble());
+    info.offset = wholeNumber(o.value("offset").toDouble());
+    info.frames = wholeNumber(o.value("frames").toDouble());
     info.width = o.value("width").toInt(1920);
     info.height = o.value("height").toInt(1080);
     info.note = o.value("note").toString().toStdString();
@@ -906,7 +907,7 @@ bool parseReviewNotes(const std::string& json, Rational fps, std::vector<ReviewN
     if (theirs.size() == 2 && whole(theirs[0]) && whole(theirs[1])) {
         const double rate = theirs[0].toDouble() / theirs[1].toDouble();
         if (rate >= 1 && rate <= 1000) {
-            noteFps = Rational{int(theirs[0].toDouble()), int(theirs[1].toDouble())};
+            noteFps = Rational{wholeInt(theirs[0].toDouble()), wholeInt(theirs[1].toDouble())};
             if (fps.toDouble() > 0) scale = fps.toDouble() / rate;
         }
     }
@@ -918,10 +919,10 @@ bool parseReviewNotes(const std::string& json, Rational fps, std::vector<ReviewN
         note.drawing = reviewDrawingJson(strokesFrom(n.value("drawing").toArray()));
         if (note.text.empty() && note.drawing.empty()) continue;
         FrameTime f = 0;
-        if (n.value("frame").isDouble()) f = FrameTime(std::llround(n.value("frame").toDouble()));
+        if (n.value("frame").isDouble()) f = FrameTime(roundedNumber(n.value("frame").toDouble()));
         else if (!parseTimecode(n.value("timecode").toString().toStdString(), noteFps, f)) continue;
-        note.frame = std::max<FrameTime>(0, FrameTime(std::llround(double(f) * scale)));
-        note.duration = std::max<FrameTime>(0, FrameTime(std::llround(n.value("duration").toDouble() * scale)));
+        note.frame = std::max<FrameTime>(0, FrameTime(roundedNumber(double(f) * scale)));
+        note.duration = std::max<FrameTime>(0, FrameTime(roundedNumber(n.value("duration").toDouble() * scale)));
         note.author = n.value("author").toString().trimmed().toStdString();
         if (note.author.empty()) note.author = "Reviewer";
         const QString status = n.value("status").toString();

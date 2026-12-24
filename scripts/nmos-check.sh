@@ -22,6 +22,35 @@ fi
 "$work/venv/bin/pip" install -q -r "$work/nmos-testing/requirements.txt"
 printf "from . import Config as CONFIG\nCONFIG.DNS_SD_MODE = 'unicast'\n" > "$work/nmos-testing/nmostesting/UserConfig.py"
 
+# Brings the specification repositories the tool reads up to date before it starts, several at a time and each for a
+# minute at most (two for one not here yet). The tool does this itself, one after another and with no limit: on a slow
+# connection that took all of a suite's 15 minutes, so no test ran (24 December 2026). One that can't be brought up to
+# date stays as it was, which the tool allows too; one still missing is left for the tool to fetch.
+fetch_spec() {
+    local path=cache/$1 url=https://github.com/AMWA-TV/$2.git
+    if git --git-dir="$path/.git" rev-parse -q --verify HEAD > /dev/null 2>&1; then
+        # (the tool puts each on the version's branch, as fetched here; one it reads as it stands follows here)
+        timeout 60 git -C "$path" fetch -q origin || echo "$1: not brought up to date; going on with the copy kept"
+        git -C "$path" merge -q --ff-only '@{u}' > /dev/null 2>&1 || true
+    else
+        rm -rf "$path"
+        timeout 120 git clone -q "$url" "$path" || { rm -rf "$path"; echo "$1: not fetched yet"; }
+    fi
+}
+export -f fetch_spec
+(
+    cd "$work/nmos-testing"
+    mkdir -p cache
+    "$work/venv/bin/python" -c "
+from nmostesting.Config import SPECIFICATIONS
+print(*(f'{key} {spec[\"repo\"]}' for key, spec in SPECIFICATIONS.items() if spec['repo']), sep='\n')" |
+        xargs -P 6 -L 1 bash -c 'fetch_spec "$@"' _
+    # (told when they were last fetched, the tool leaves the ones that are here alone for an hour)
+    "$work/venv/bin/python" -I -c "
+import datetime, pickle
+pickle.dump(datetime.datetime.now(), open('cache/last_pull', 'wb'))"
+)
+
 # The address the tool's DNS server and mock registries use: the default route's interface's.
 host=$("$work/venv/bin/python" -I -c "import netifaces as n; i = n.gateways()['default'][n.AF_INET][1]; print(n.ifaddresses(i)[n.AF_INET][0]['addr'])")
 node=

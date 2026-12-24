@@ -1,4 +1,5 @@
 #include "ProjectLock.h"
+#include "Numbers.h"
 
 #include <QCoreApplication>
 #include <QDir>
@@ -69,7 +70,7 @@ bool decode(const QByteArray& bytes, LockOwner& o) {
     o.user = j.value("user").toString().toStdString();
     o.host = j.value("host").toString().toStdString();
     o.app = j.value("app").toString().toStdString();
-    o.pid = qint64(j.value("pid").toDouble());
+    o.pid = wholeNumber(j.value("pid").toDouble());
     o.token = j.value("token").toString().toStdString();
     o.since = QDateTime::fromString(j.value("since").toString(), Qt::ISODateWithMs);
     o.heartbeat = QDateTime::fromString(j.value("heartbeat").toString(), Qt::ISODateWithMs);

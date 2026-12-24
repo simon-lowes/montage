@@ -34,6 +34,9 @@
 #
 #   scripts/fetch-models.sh [dir] [--voice-clone] [--stems] [--dme|--dme-all] [--hrtf] [--lipsync] [--bwe|--bwe-test]
 #                           [--translation] [--interface-translations]   (default: ./models)
+#   scripts/fetch-models.sh --list   every file of every set, one per line (folder, file, URL and SHA-256, tab-separated),
+#                                    downloading nothing: the list the app's model manager is checked against (test_app
+#                                    modelManagerDownloadsAndChecks)
 set -euo pipefail
 VOICE_CLONE=0
 ALL_STEMS=0
@@ -42,13 +45,17 @@ HRTF=0
 LIPSYNC=0
 BWE=0
 TRANSLATION=0
+LIST=0
 ARGS=()
 for a in "$@"; do
-  if [ "$a" = "--voice-clone" ]; then VOICE_CLONE=1; elif [ "$a" = "--stems" ]; then ALL_STEMS=1; elif [ "$a" = "--dme" ]; then DME=1; elif [ "$a" = "--dme-all" ]; then DME=2; elif [ "$a" = "--hrtf" ]; then HRTF=1; elif [ "$a" = "--lipsync" ]; then LIPSYNC=1; elif [ "$a" = "--bwe" ]; then BWE=2; elif [ "$a" = "--bwe-test" ]; then BWE=1; elif [ "$a" = "--translation" ]; then TRANSLATION=1; elif [ "$a" = "--interface-translations" ]; then TRANSLATION=2; else ARGS+=("$a"); fi
+  if [ "$a" = "--list" ]; then LIST=1; VOICE_CLONE=1; ALL_STEMS=1; DME=2; HRTF=1; LIPSYNC=1; BWE=2; TRANSLATION=2
+  elif [ "$a" = "--voice-clone" ]; then VOICE_CLONE=1; elif [ "$a" = "--stems" ]; then ALL_STEMS=1; elif [ "$a" = "--dme" ]; then DME=1; elif [ "$a" = "--dme-all" ]; then DME=2; elif [ "$a" = "--hrtf" ]; then HRTF=1; elif [ "$a" = "--lipsync" ]; then LIPSYNC=1; elif [ "$a" = "--bwe" ]; then BWE=2; elif [ "$a" = "--bwe-test" ]; then BWE=1; elif [ "$a" = "--translation" ]; then TRANSLATION=1; elif [ "$a" = "--interface-translations" ]; then TRANSLATION=2; else ARGS+=("$a"); fi
 done
 DIR=${ARGS[0]:-models}
 sha256() { if command -v sha256sum > /dev/null; then sha256sum "$1" | cut -d' ' -f1; else shasum -a 256 "$1" | cut -d' ' -f1; fi; }
+if [ "$LIST" = 1 ]; then exec 3>&1 > /dev/null; fi  # (the list alone on standard output)
 fetch() {  # folder, file name, URL, SHA-256[, seconds allowed]
+  if [ "$LIST" = 1 ]; then printf '%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "$4" >&3; return; fi
   mkdir -p "$DIR/$1"
   local f="$DIR/$1/$2"
   if [ -s "$f" ] && [ "$(sha256 "$f")" = "$4" ]; then return; fi

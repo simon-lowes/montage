@@ -83,6 +83,26 @@
             <numerusform>, %n مقاطع مختارة</numerusform>
         </translation>
     </message>
+    <message>
+        <source>%1 “%2”</source>
+        <translation type="unfinished">%1 &quot;%2&quot;</translation>
+    </message>
+    <message>
+        <source>output off</source>
+        <translation type="unfinished">مخرجات</translation>
+    </message>
+    <message>
+        <source>muted</source>
+        <translation type="unfinished">صامت</translation>
+    </message>
+    <message>
+        <source>solo</source>
+        <translation type="unfinished">منفرد</translation>
+    </message>
+    <message>
+        <source>locked</source>
+        <translation type="unfinished">مغلق</translation>
+    </message>
 </context>
 <context>
     <name>AutoMix</name>
@@ -8232,6 +8252,10 @@ Download it now?</source>
         <source>The reference clip&apos;s index gives a track no time scale; choose a clip that plays</source>
         <translation type="unfinished">فهرس المشبك المرجعي يعطي مساراً لا يُعطي مقياساً زمنياً؛ اختر مقطعاً يُشغل</translation>
     </message>
+    <message>
+        <source>Montage could not reach %1 to download the %2: this computer seems to be offline. What was downloaded is kept, and the download carries on from there once you are connected and try again.</source>
+        <translation type="unfinished">لم يتمكن مونتاج من الوصول إلى %1 لتحميل %2: يبدو أن هذا الحاسوب غير متصل. ما تم تنزيله تم الاحتفاظ به، والتنزيل يحمله من هناك بمجرد اتصالك به ومحاولة ذلك مرة أخرى.</translation>
+    </message>
 </context>
 <context>
     <name>TangentControl</name>
@@ -8918,6 +8942,10 @@ Download it now?</source>
     <message>
         <source>Revert Assistant Plan</source>
         <translation type="unfinished">خطة مساعد للإلغاء</translation>
+    </message>
+    <message>
+        <source>A step of an earlier plan (%1) could not be taken out: %2</source>
+        <translation type="unfinished">لم يمكن إخراج خطوة من خطة سابقة (%1): %2</translation>
     </message>
 </context>
 <context>
@@ -12544,6 +12572,14 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
         <source>The tape&apos;s In is not a timecode</source>
         <translation type="unfinished">الشريط ليس رمزاً زمنياً</translation>
     </message>
+    <message>
+        <source>Deck activity</source>
+        <translation type="unfinished">نشاط سطح</translation>
+    </message>
+    <message>
+        <source>Frame rate</source>
+        <translation type="unfinished">معدل الإطار</translation>
+    </message>
 </context>
 <context>
     <name>montage::DialogJobs</name>
@@ -12903,6 +12939,18 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
             <numerusform>بطة آلية صنعت مرة أخرى واحتفظت بـ%n إطارات المفاتيح تتحرك باليد</numerusform>
             <numerusform>بطة آلية صنعت مرة أخرى واحتفظت بـ%n إطارات المفاتيح تتحرك باليد</numerusform>
         </translation>
+    </message>
+    <message>
+        <source>A newer version of Montage saved this project: Save As to edit a copy in this version&apos;s format</source>
+        <translation type="unfinished">نسخة أحدث من مونتاج حفظ هذا المشروع: احفظ كـ إلى حرّر نسخة في تنسيق هذه النسخة</translation>
+    </message>
+    <message>
+        <source>Opened read-only: a newer version of Montage saved this project. Save As keeps a copy in this version&apos;s format.</source>
+        <translation type="unfinished">تم فتح قراءة فقط: نسخة أحدث من مونتاج حفظ هذا المشروع. حفظ نسخة في شكل هذه النسخة.</translation>
+    </message>
+    <message>
+        <source>Opened read-only: a newer version of Montage saved this project, and saving it here would lose what this version does not know (%1). Save As keeps a copy without it.</source>
+        <translation type="unfinished">تم فتح قراءة فقط: نسخة أحدث من مونتاج حفظ هذا المشروع، و حفظه هنا سيخسر ما لا تعرفه هذه النسخة (%1). احفظ كنسخة بدونها.</translation>
     </message>
 </context>
 <context>
@@ -13837,7 +13885,7 @@ HDR output is 10-bit and tagged; PQ carries HDR10 metadata.</source>
     </message>
     <message>
         <source>°</source>
-        <translation type="unfinished">o o</translation>
+        <translation type="unfinished">°</translation>
     </message>
     <message>
         <source>How wide the cameras see, across the picture</source>
@@ -15596,6 +15644,40 @@ Projects it was inserted into play its pictures from there, so they would need r
     </message>
 </context>
 <context>
+    <name>montage::HelpManual</name>
+    <message>
+        <source>Montage Manual</source>
+        <translation type="unfinished">دليل المونتاج</translation>
+    </message>
+    <message>
+        <source>Search the manual</source>
+        <translation type="unfinished">ابحث في الدليل</translation>
+    </message>
+    <message>
+        <source>Pages</source>
+        <translation type="unfinished">الصفحات</translation>
+    </message>
+    <message>
+        <source>Manual page</source>
+        <translation type="unfinished">صفحة يدوية</translation>
+    </message>
+    <message>
+        <source>Nothing found</source>
+        <translation type="unfinished">لم يعثر على شيء</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n page(s)</source>
+        <translation type="unfinished">
+            <numerusform>%n صفحات</numerusform>
+            <numerusform>%n صفحات</numerusform>
+            <numerusform>%n صفحات</numerusform>
+            <numerusform>%n صفحات</numerusform>
+            <numerusform>%n صفحات</numerusform>
+            <numerusform>%n صفحات</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
     <name>montage::IdeaCard</name>
     <message>
         <source>Previous idea</source>
@@ -15986,7 +16068,7 @@ Projects it was inserted into play its pictures from there, so they would need r
     </message>
     <message>
         <source>%1 → %2  (%3)</source>
-        <translation type="unfinished">%1 ° %2 (%3)</translation>
+        <translation type="unfinished">%1 → %2  (%3)</translation>
     </message>
     <message>
         <source>Reset Transform</source>
@@ -16862,7 +16944,7 @@ Drag the corners onto it in the Program monitor first; the clip beneath this one
     </message>
     <message>
         <source>−</source>
-        <translation type="unfinished">-</translation>
+        <translation type="unfinished">−</translation>
     </message>
     <message>
         <source>Add an object to cut out of the mask</source>
@@ -24483,10 +24565,6 @@ Export the stereo bed anyway?</source>
         <translation type="unfinished">اقبل الرسائل من حواسيب أخرى</translation>
     </message>
     <message>
-        <source>Otherwise only this computer can send. Anyone on the network could then play, edit with menu commands and, if allowed, run agent tools</source>
-        <translation type="unfinished">وإلا فإن هذا الحاسوب وحده هو الذي يستطيع الإرسال. أي شخص على الشبكة يستطيع أن يلعب، ويحرر بأوامر القائمة، وإذا سمح، تشغيل أدوات الوكيل</translation>
-    </message>
-    <message>
         <source>Allow agent tools (/montage/tool/...)</source>
         <translation type="unfinished">اسمح بأدوات عوامل (//المنتقى/الأداة/...)</translation>
     </message>
@@ -27166,47 +27244,103 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>asked for as Montage started</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">طلبوا من مونتاج بدأ</translation>
     </message>
     <message>
         <source>Shift was held as Montage started</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">تمّت المناوبة مع بدء مونتاج</translation>
     </message>
     <message>
         <source>Montage closed unexpectedly twice in a row</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">تم إغلاق مونتاج مرتين على التوالي</translation>
     </message>
     <message>
         <source>Safe mode (%1): plug-ins, GPU rendering, the saved window layout and control surfaces are off until Montage starts again</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">نمط الأمان (%1): الملحقات، GPU، تخطيط النوافذ المحفوظة وسطح التحكم متوقف حتى يبدأ مونتاج مرة أخرى</translation>
     </message>
     <message>
         <source>safe mode; it is used again when Montage next starts</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">نمط آمن ؛ يتم استخدامه مرة أخرى عندما يبدأ مونتاج المقبل</translation>
     </message>
     <message>
         <source> (Safe Mode)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished"> (وضع آمن)</translation>
     </message>
     <message>
         <source>Crash Report</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">تقرير الانهيار</translation>
     </message>
     <message>
         <source>Montage closed unexpectedly. A report of the crash was kept on this computer: Montage’s version, this computer’s system, how it ended, the last commands and the plug-ins loaded. It holds no project content, and nothing was sent anywhere.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">أغلق مونتاج بشكل غير متوقع. لقد تم الاحتفاظ بتقرير عن الانهيار على هذا الكمبيوتر: نسخة مونتاج، نظام هذا الكمبيوتر، كيف انتهى، الأوامر الأخيرة، والوصلات المحملة. لا يحمل أي محتوى للمشروع، ولم يرسل أي شيء في أي مكان.</translation>
     </message>
     <message>
         <source>Show Report</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">أظهر التقرير</translation>
     </message>
     <message>
         <source>Copy Report</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">انسخ التقرير</translation>
     </message>
     <message>
         <source>Crash report copied</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">نسخ تقرير الانهيار</translation>
+    </message>
+    <message>
+        <source>Cut to multicam angle %1</source>
+        <translation type="unfinished">اقطع إلى زاوية %1</translation>
+    </message>
+    <message>
+        <source>Cut to multicam angle %1 at the playhead</source>
+        <translation type="unfinished">اقطع إلى زاوية %1 في لعبة الرأس</translation>
+    </message>
+    <message>
+        <source>Multicam bank %1</source>
+        <translation type="unfinished">بنك متعدد الكمّات %1</translation>
+    </message>
+    <message>
+        <source>Printer lights, all three (Colour workspace)</source>
+        <translation type="unfinished">أضواء الطابعة، الثلاثة جميعها (مساحة عمل كولور)</translation>
+    </message>
+    <message>
+        <source>Printer lights (Colour workspace), else a multicam angle</source>
+        <translation type="unfinished">اضواء الطابعة (مساحة عمل كولور)، وزاوية عدّة كاميرات أخرى</translation>
+    </message>
+    <message>
+        <source>&amp;Manual</source>
+        <translation type="unfinished">&amp;يدوي</translation>
+    </message>
+    <message>
+        <source>Manual for This &amp;Panel</source>
+        <translation type="unfinished">&amp;دليل لهذا الفريق</translation>
+    </message>
+    <message>
+        <source>&amp;Release Notes</source>
+        <translation type="unfinished">&amp;ملاحظات الإصدار</translation>
+    </message>
+    <message>
+        <source>Known &amp;Issues</source>
+        <translation type="unfinished">&amp;المسائل المعروفة</translation>
+    </message>
+    <message>
+        <source>DCP %1 made in 4K 3D, outside DCI (which defines 3D at 2K): many cinema servers refuse it</source>
+        <translation type="unfinished">DCP %1 صنع في 4K ثلاثي الأبعاد خارج DCI (الذي يعرف 3D على 2K): العديد من خوادم السينما ترفض ذلك</translation>
+    </message>
+    <message>
+        <source>Otherwise only this computer can send. Other computers send /montage/key with the key below first; then they can play, edit with menu commands and, if allowed, run agent tools</source>
+        <translation type="unfinished">غير ذلك هذا الكمبيوتر فقط هو إرسال أجهزة كمبيوتر أخرى إرسال/مقطورة/ مفتاح مع مفتاح أسفل أولاً، ثمّ تشغيل، تحرير مع قائمة أوامر و تشغيل الوكيل الأدوات</translation>
+    </message>
+    <message>
+        <source>Senders on other computers send /montage/key with this first; nothing else they send is done until they have</source>
+        <translation type="unfinished">المرسلون على حواسيب أخرى يرسلون/مونتاج/ المفتاح مع هذا أولاً؛ لا شيء آخر يرسلون لا يتم حتى يكون لديهم</translation>
+    </message>
+    <message>
+        <source>Only for messages from other computers</source>
+        <translation type="unfinished">فقط للرسائل من أجهزة الكمبيوتر الأخرى</translation>
+    </message>
+    <message>
+        <source>&lt;p&gt;Beta. Build %1.&lt;/p&gt;</source>
+        <translation type="unfinished">&lt;p&gt;بيتا. بناء %1.&lt;/p&gt;</translation>
     </message>
 </context>
 <context>
@@ -29199,6 +29333,381 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
 </context>
 <context>
+    <name>montage::ModelManager</name>
+    <message>
+        <source>Pictures</source>
+        <translation type="unfinished">الصور</translation>
+    </message>
+    <message>
+        <source>Sound</source>
+        <translation type="unfinished">الصوت</translation>
+    </message>
+    <message>
+        <source>Speech and text</source>
+        <translation type="unfinished">الكلمات والنص</translation>
+    </message>
+    <message>
+        <source>Translation</source>
+        <translation type="unfinished">الترجمة التحريرية</translation>
+    </message>
+    <message>
+        <source>Object model (EdgeTAM)</source>
+        <translation type="unfinished">كائن نموذج</translation>
+    </message>
+    <message>
+        <source>Object Mask: picks out an object with a click and follows it through the shot.</source>
+        <translation type="unfinished">قناع الكائن: يختار كائناً بالنقرة ويتبعه من خلال الطلقة.</translation>
+    </message>
+    <message>
+        <source>Visual search model (CLIP)</source>
+        <translation type="unfinished">نموذج البحث البصري (CLIP)</translation>
+    </message>
+    <message>
+        <source>Find Shots: finds shots by what they show; Simple mode&apos;s themes.</source>
+        <translation type="unfinished">اعثر على الطلقات: ابحث عن الطلقات بما تظهره؛ موضوعات الوضع البسيط.</translation>
+    </message>
+    <message>
+        <source>Super Scale model (Real-ESRGAN)</source>
+        <translation type="unfinished">نموذج المقياس الفائق (Real-ESRGAN)</translation>
+    </message>
+    <message>
+        <source>Super Scale: enlarges pictures with detail made to fit.</source>
+        <translation type="unfinished">المقياس الخارق: يوسّع الصور مع التفاصيل التي تلائمها.</translation>
+    </message>
+    <message>
+        <source>Motion Deblur model (NAFNet)</source>
+        <translation type="unfinished">نموذج الحركة (NAFNet)</translation>
+    </message>
+    <message>
+        <source>Motion Deblur: takes the smear of movement out of a frame.</source>
+        <translation type="unfinished">حركة ديبلر: تأخذ تشويه الحركة من الإطار.</translation>
+    </message>
+    <message>
+        <source>Face models (YuNet, SFace and a face mesh)</source>
+        <translation type="unfinished">نماذج الوجه (YuNet, SFace و a conced)</translation>
+    </message>
+    <message>
+        <source>Find People, Face Refinement, Blemish Remover, Redact Faces, Nearest Face, Face Shape, Look at Lens and Lip Sync: finds faces, tells them apart and fits a mesh of 478 points to each.</source>
+        <translation type="unfinished">اعثر على الناس، وابحث عن الوجه، وابحث عن المزيل البليميش، واوجه ريدكت، واقترب الوجه، وواجه الشكل، انظر إلى الينات و الشفاه المتزامنة: اعثر على الوجوه، واخبرهم عن بعضها البعض، واخبرهم عن بعضها البعض، واضبط شبكة من 478 نقطة لكل منها.</translation>
+    </message>
+    <message>
+        <source>Depth model (Depth Anything V2 Small)</source>
+        <translation type="unfinished">نموذج العمق (ابحث عن أي شيء V2 صغير)</translation>
+    </message>
+    <message>
+        <source>Depth Blur, Depth Fog, Depth Map, Relight and depth masks: how near each part of the picture is.</source>
+        <translation type="unfinished">&quot;البقعة العميقة، الضباب العميق، الخريطة العميقة، الأقنعة الإضاءة والعمق: مدى قرب كل جزء من الصورة.</translation>
+    </message>
+    <message>
+        <source>Video depth model (Video Depth Anything Small)</source>
+        <translation type="unfinished">نموذج عمق الفيديو (Video Depth أي شيء صغير)</translation>
+    </message>
+    <message>
+        <source>Steady depth: depth that holds still as the camera moves.</source>
+        <translation type="unfinished">العمق الثابت: العمق الذي يبقى ثابتاً بينما تتحرك الكاميرا.</translation>
+    </message>
+    <message>
+        <source>Frame interpolation model (RIFE 4.26)</source>
+        <translation type="unfinished">نموذج استقراء إطار العمل (RIFE 4.26)</translation>
+    </message>
+    <message>
+        <source>AI frames for slow motion and frame rate changes.</source>
+        <translation type="unfinished">إطارات AI لبطء الحركة و إطارات معدل.</translation>
+    </message>
+    <message>
+        <source>Background removal model (MODNet)</source>
+        <translation type="unfinished">نموذج إزالة الخلفية (MODNet)</translation>
+    </message>
+    <message>
+        <source>Remove Background, people masks and Behind People.</source>
+        <translation type="unfinished">أزل الخلفية، الناس أقنعة وخلف الناس.</translation>
+    </message>
+    <message>
+        <source>Object removal model (LaMa)</source>
+        <translation type="unfinished">نموذج إزالة الكائن (لاما)</translation>
+    </message>
+    <message>
+        <source>Object Removal: fills what you mask.</source>
+        <translation type="unfinished">إزالة الجسم: تملأ ما تخفيه.</translation>
+    </message>
+    <message>
+        <source>Text reading model (PP-OCR)</source>
+        <translation type="unfinished">نموذج قراءة النص (PP-OCR)</translation>
+    </message>
+    <message>
+        <source>Reads the text in pictures, for search and captions.</source>
+        <translation type="unfinished">يقرأ النص في الصور للبحث والتفسير.</translation>
+    </message>
+    <message>
+        <source>Picture description model</source>
+        <translation type="unfinished">نموذج وصف الصورة</translation>
+    </message>
+    <message>
+        <source>Simple mode: describes each shot in a sentence, for themes and titles.</source>
+        <translation type="unfinished">نمط بسيط: يصف كل طلقة في جملة، للمواضيع والعناوين.</translation>
+    </message>
+    <message>
+        <source>Lens profiles (lensfun)</source>
+        <translation type="unfinished">موجزات العدسة (lensfun)</translation>
+    </message>
+    <message>
+        <source>Lens Correction: the distortion, vignetting and colour fringes of known lenses.</source>
+        <translation type="unfinished">تصحيح العدسات: التشوه، التزييف، و الهامش اللوني للعدسات المعروفة.</translation>
+    </message>
+    <message>
+        <source>Lip sync model (MuseTalk 1.5)</source>
+        <translation type="unfinished">نموذج مزامنة الشفاه (Muse chatl 1. 5)</translation>
+    </message>
+    <message>
+        <source>Lip Sync: redraws a speaker&apos;s mouth to say another track&apos;s sound.</source>
+        <translation type="unfinished">ليب تزامن: يعيد رسم فم مكبر الصوت ليقول صوت مسار آخر.</translation>
+    </message>
+    <message>
+        <source>Speech enhancement model (DeepFilterNet3)</source>
+        <translation type="unfinished">نموذج تحسين الكلام (DeepFilterNet3)</translation>
+    </message>
+    <message>
+        <source>Enhance Speech: takes noise and room out of voices.</source>
+        <translation type="unfinished">تعزيز الخطاب: يُخرج الضجيج و الفراغ من الأصوات.</translation>
+    </message>
+    <message>
+        <source>Sound search model (CLAP)</source>
+        <translation type="unfinished">نموذج البحث الصوتي (CLAP)</translation>
+    </message>
+    <message>
+        <source>What&apos;s Heard: finds sounds by words.</source>
+        <translation type="unfinished">ما سمعه: يجد أصواتاً بالكلمات.</translation>
+    </message>
+    <message>
+        <source>%1-stem separation model (Spleeter)</source>
+        <translation type="unfinished">نموذج الفصل %1 (Splitter)</translation>
+    </message>
+    <message>
+        <source>Separate Stems: music split into %1 parts.</source>
+        <translation type="unfinished">افصل الستينات: الموسيقى تنقسم إلى أجزاء %1.</translation>
+    </message>
+    <message>
+        <source>Two-speaker separation model (Conv-TasNet)</source>
+        <translation type="unfinished">نموذج فصل بين مكبري الصوت (Conv-TasNet)</translation>
+    </message>
+    <message>
+        <source>Separate Stems: two voices speaking at once, each on its own.</source>
+        <translation type="unfinished">&quot;ستيمز&quot; منفصل: صوتان يتحدثان في آن واحد، كل واحد بمفرده.</translation>
+    </message>
+    <message>
+        <source>Dialogue, music and effects model (Bandit v2, %1)</source>
+        <translation type="unfinished">حوار، موسيقى و نموذج التأثيرات (Bandet v2, %1)</translation>
+    </message>
+    <message>
+        <source>Separate Stems: a mix split into its dialogue, music and effects.</source>
+        <translation type="unfinished">&quot;ستيمز&quot; منفصلة: مزيج منقوص في حواره وموسيقىه وتأثيراته.</translation>
+    </message>
+    <message>
+        <source>Speech bandwidth model (AP-BWE, %1 to %2 kHz)</source>
+        <translation type="unfinished">نموذج عرض النطاق الترددي للخطاب (AP-BWE, %1 إلى %2 kHz)</translation>
+    </message>
+    <message>
+        <source>Bandwidth Extension: rebuilds the top of speech recorded through a phone or a call.</source>
+        <translation type="unfinished">باندويدث امتداد: يعيد بناء أعلى الكلام المسجل من خلال الهاتف أو المكالمة.</translation>
+    </message>
+    <message>
+        <source>Head-related impulse responses (SADIE II KU100)</source>
+        <translation type="unfinished">الاستجابات الدافعة ذات الصلة بالرئيس (SADEE II KU100)</translation>
+    </message>
+    <message>
+        <source>Binaural sound from ambisonics, for headphones.</source>
+        <translation type="unfinished">صوت بيناورال من الـ أمبيسونيك للسماعات.</translation>
+    </message>
+    <message>
+        <source>Speech recognition model (Whisper base)</source>
+        <translation type="unfinished">نموذج التعرف على الكلمات (قاعدة الهمس)</translation>
+    </message>
+    <message>
+        <source>Transcripts and captions from speech in 99 languages; Simple mode&apos;s ideas.</source>
+        <translation type="unfinished">مخطوطات و مقتطفات من الكلمات بـ 99 لغة؛ أفكار بسيطة.</translation>
+    </message>
+    <message>
+        <source>Speaker model (pyannote and CAM++)</source>
+        <translation type="unfinished">نموذج المتحدث (بيانوت وكام++)</translation>
+    </message>
+    <message>
+        <source>Speaker labels in transcripts: who says what.</source>
+        <translation type="unfinished">المتحدث يُسمي في النصوص: من يقول ماذا.</translation>
+    </message>
+    <message>
+        <source>Speech search model (MiniLM)</source>
+        <translation type="unfinished">نموذج البحث عن الكلمات (MiniLM)</translation>
+    </message>
+    <message>
+        <source>Find What&apos;s Said: finds passages by what they mean.</source>
+        <translation type="unfinished">اعثر على ما يقوله: اعثر على المقاطع من خلال ما تعنيه.</translation>
+    </message>
+    <message>
+        <source>Language model</source>
+        <translation type="unfinished">نموذج اللغة</translation>
+    </message>
+    <message>
+        <source>Simple mode: names ideas and suggests themes in words.</source>
+        <translation type="unfinished">بسيط نمط و عرض بوصة كلمات.</translation>
+    </message>
+    <message>
+        <source>Voice model (Kokoro)</source>
+        <translation type="unfinished">نموذج صوت (كوكورو)</translation>
+    </message>
+    <message>
+        <source>Generate Voiceover: speech from text.</source>
+        <translation type="unfinished">توليد صوت: خطاب من نص.</translation>
+    </message>
+    <message>
+        <source>Voice cloning model (Chatterbox Multilingual)</source>
+        <translation type="unfinished">نموذج استنساخ الصوت (صندوق الشاشات المتعدد اللغات)</translation>
+    </message>
+    <message>
+        <source>Cloned voices, with their owner&apos;s consent.</source>
+        <translation type="unfinished">أصوات مُنْتَجَة، بموافقة مالكِهم.</translation>
+    </message>
+    <message>
+        <source>Translation model (%1 to %2)</source>
+        <translation type="unfinished">نموذج الترجمة (%1 إلى %2)</translation>
+    </message>
+    <message>
+        <source>Translate Captions and Transcript (Opus-MT).</source>
+        <translation type="unfinished">ترجمة الترجمات و الترجمة (Opus-MT).</translation>
+    </message>
+    <message>
+        <source>not stated</source>
+        <translation type="unfinished">لم يذكر</translation>
+    </message>
+    <message>
+        <source> and </source>
+        <translation type="unfinished"> و </translation>
+    </message>
+    <message>
+        <source> or </source>
+        <translation type="unfinished"> أو </translation>
+    </message>
+    <message>
+        <source>%1 at %2</source>
+        <translation type="unfinished">%1 في %2</translation>
+    </message>
+    <message>
+        <source>%1, release %2</source>
+        <translation type="unfinished">%1، إطلاق %2</translation>
+    </message>
+    <message>
+        <source>%1, record %2</source>
+        <translation type="unfinished">%1، سجل %2</translation>
+    </message>
+    <message>
+        <source>The models Montage&apos;s features can use. Each runs on this computer, and is downloaded once from the source shown, pinned to that revision and checked before it is used.</source>
+        <translation type="unfinished">النماذج Montage يمكن استخدامها. كل منها تعمل على هذا الحاسوب ، ويتم تحميلها مرة واحدة من المصدر المعروض ، وتعلق إلى ذلك التنقيح وفحص قبل استخدامه.</translation>
+    </message>
+    <message>
+        <source>Models</source>
+        <translation type="unfinished">النماذج</translation>
+    </message>
+    <message>
+        <source>Model</source>
+        <translation type="unfinished">النموذج</translation>
+    </message>
+    <message>
+        <source>For</source>
+        <translation type="unfinished">من أجل</translation>
+    </message>
+    <message>
+        <source>Size</source>
+        <translation type="unfinished">الحجم</translation>
+    </message>
+    <message>
+        <source>Licence</source>
+        <translation type="unfinished">الترخيص</translation>
+    </message>
+    <message>
+        <source>Source</source>
+        <translation type="unfinished">المصدر</translation>
+    </message>
+    <message>
+        <source>On this computer</source>
+        <translation type="unfinished">على هذا الكمبيوتر</translation>
+    </message>
+    <message>
+        <source>Download progress</source>
+        <translation type="unfinished">نزّل التقدم</translation>
+    </message>
+    <message>
+        <source>Download</source>
+        <translation type="unfinished">نزّل</translation>
+    </message>
+    <message>
+        <source>Stop</source>
+        <translation type="unfinished">توقف</translation>
+    </message>
+    <message>
+        <source>Remove</source>
+        <translation type="unfinished">احذف</translation>
+    </message>
+    <message>
+        <source>Downloading…</source>
+        <translation type="unfinished">جاري التنزيل…</translation>
+    </message>
+    <message>
+        <source>Partly downloaded: %1 of %2</source>
+        <translation type="unfinished">تم تنزيل جزء من: %1 من %2</translation>
+    </message>
+    <message>
+        <source>Not downloaded (this build cannot run it)</source>
+        <translation type="unfinished">لم يتم تنزيلها (لا يمكن تشغيل هذا المبنى)</translation>
+    </message>
+    <message>
+        <source>Not downloaded</source>
+        <translation type="unfinished">لم يتم تنزيلها</translation>
+    </message>
+    <message>
+        <source>On this computer, in %1</source>
+        <translation type="unfinished">على هذا الكمبيوتر، في %1</translation>
+    </message>
+    <message>
+        <source>The %1 cannot be downloaded here: this build of Montage cannot run it.</source>
+        <translation type="unfinished">الـ %1 لا يمكن تنزيلها هنا: هذا البناء من مونتاج لا يمكن تشغيله.</translation>
+    </message>
+    <message>
+        <source>Every model chosen is on this computer.</source>
+        <translation type="unfinished">كل نموذج تم اختياره موجود على هذا الحاسوب.</translation>
+    </message>
+    <message>
+        <source>Stopped. What was downloaded is kept, and the download carries on from there next time.</source>
+        <translation type="unfinished">تم إيقافه، ما تم تحميله تم الاحتفاظ به، والتنزيل يستمر من هناك في المرة القادمة.</translation>
+    </message>
+    <message>
+        <source>Done: each file is checked and on this computer.</source>
+        <translation type="unfinished">تم: تم فحص كل ملف و على هذا الحاسوب.</translation>
+    </message>
+    <message>
+        <source>Downloading the %1…</source>
+        <translation type="unfinished">جاري التنزيل %1…</translation>
+    </message>
+    <message>
+        <source>%1: %2</source>
+        <translation type="unfinished">%1: %2</translation>
+    </message>
+    <message>
+        <source>The %1 is being downloaded: stop it first.</source>
+        <translation type="unfinished">الـ %1 يتم تحميلها: توقف أولا.</translation>
+    </message>
+    <message>
+        <source>The %1 is in a folder of your own (%2): remove it there.</source>
+        <translation type="unfinished">الـ %1 هو في مجلد خاص بك (%2أزيلها هناك.</translation>
+    </message>
+    <message>
+        <source>Removed the %1.</source>
+        <translation type="unfinished">أزيل %1.</translation>
+    </message>
+    <message>
+        <source>Some of the %1&apos;s files could not be removed.</source>
+        <translation type="unfinished">بعض ملفات %1 لم يمكن إزالتها.</translation>
+    </message>
+</context>
+<context>
     <name>montage::ModelOfferDialog</name>
     <message>
         <source>Get more ideas</source>
@@ -29286,6 +29795,14 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message>
         <source>Cannot save %1</source>
         <translation type="unfinished">لا يمكن حفظ %1</translation>
+    </message>
+    <message>
+        <source>The connection to %1 was lost. What was downloaded is kept, and the download carries on from there when you try again.</source>
+        <translation type="unfinished">الصلة بـ %1 ما تم تحميله تم الاحتفاظ به، والتنزيل يستمر من هناك عندما تحاول مرة أخرى.</translation>
+    </message>
+    <message>
+        <source>The download of %1 stopped early. What was downloaded is kept, and the download carries on from there when you try again.</source>
+        <translation type="unfinished">تنزيلات %1 ما تم تحميله تم الاحتفاظ به، والتنزيل يستمر من هناك عندما تحاول مرة أخرى.</translation>
     </message>
 </context>
 <context>
@@ -30918,6 +31435,18 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
         <source>Audio object %1 has no surround panner</source>
         <translation type="unfinished">كائن الصوت %1 ليس لديه بانير محيط</translation>
     </message>
+    <message>
+        <source>OSC from other computers needs a key</source>
+        <translation type="unfinished">OSC من أجهزة الكمبيوتر الأخرى تحتاج إلى مفتاح</translation>
+    </message>
+    <message>
+        <source>Send /montage/key with this computer&apos;s OSC key first</source>
+        <translation type="unfinished">أرسل/مفتاح/مفتاح مع مفتاح OSC لهذا الكمبيوتر أولاً</translation>
+    </message>
+    <message>
+        <source>That is not this computer&apos;s OSC key</source>
+        <translation type="unfinished">هذا ليس مفتاح OSC لهذا الكمبيوتر</translation>
+    </message>
 </context>
 <context>
     <name>montage::PaintOverlay</name>
@@ -32080,6 +32609,22 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
         <source>How many graphics devices draw frames at once when rendering: each graphics card one, and further ones share the cards there are.</source>
         <translation type="unfinished">كم من أجهزة الرسومات ترسم الإطارات في وقت واحد عند التقديم: كل بطاقة رسومية واحدة، و غيرها تشارك البطاقات الموجودة.</translation>
     </message>
+    <message>
+        <source>Projects folder</source>
+        <translation type="unfinished">حافظة المشاريع</translation>
+    </message>
+    <message>
+        <source>Where a new project is saved first; a Montage folder in your documents unless one is chosen.</source>
+        <translation type="unfinished">حيث يتم حفظ مشروع جديد أولاً؛ مجلد مونتاج في وثائقك ما لم يتم اختيار واحد.</translation>
+    </message>
+    <message>
+        <source>Cache folder</source>
+        <translation type="unfinished">مجلد اللاصق</translation>
+    </message>
+    <message>
+        <source>Where Montage keeps what it can make again: rendered frames, analyses, proxies and beats; the system&apos;s cache folder unless one is chosen.</source>
+        <translation type="unfinished">حيث يحتفظ مونتاج بما يمكنه أن يصنعه مرة أخرى: إطارات مُقدمة، تحليلات، وكيلات و إيقاعات؛ ملف مخبأ النظام ما لم يتم اختيار واحد.</translation>
+    </message>
 </context>
 <context>
     <name>montage::PreferencesDialog</name>
@@ -32479,15 +33024,15 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Kept on this computer, in %1, until the project is saved.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">أبقي على هذا الحاسوب، في %1، حتى يتم حفظ المشروع.</translation>
     </message>
     <message>
         <source>Kept on this computer, in %1, as the folder beside the project could not be used (%2).</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">أبقي على هذا الحاسوب، في %1، حيث لم يمكن استخدام المجلد بجانب المشروع (%2).</translation>
     </message>
     <message>
         <source>Kept beside the project, in %1, so it moves with it. Auto-saves stay on this computer.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">بقي بجانب المشروع، في %1، لذا فهو يتحرك معه. يبقى المحفظات الآلية على هذا الحاسوب.</translation>
     </message>
 </context>
 <context>
@@ -33955,48 +34500,48 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>all of your own changes (they could not be merged: %1)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">كل التغييرات الخاصة بك (لم يمكن دمجها: %1)</translation>
     </message>
     <message numerus="yes">
         <source>; %n change(s) of your own kept</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>; %n تغييرات من نفسك</numerusform>
+            <numerusform>; %n تغييرات من نفسك</numerusform>
+            <numerusform>; %n تغييرات من نفسك</numerusform>
+            <numerusform>; %n تغييرات من نفسك</numerusform>
+            <numerusform>; %n تغييرات من نفسك</numerusform>
+            <numerusform>; %n تغييرات من نفسك</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source> (%n the colourist also changed: yours shown)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform> (%n الملون تغير أيضاً: لك تظهر)</numerusform>
+            <numerusform> (%n الملون تغير أيضاً: لك تظهر)</numerusform>
+            <numerusform> (%n الملون تغير أيضاً: لك تظهر)</numerusform>
+            <numerusform> (%n الملون تغير أيضاً: لك تظهر)</numerusform>
+            <numerusform> (%n الملون تغير أيضاً: لك تظهر)</numerusform>
+            <numerusform> (%n الملون تغير أيضاً: لك تظهر)</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>; %n of yours could not be kept (the colourist removed what they changed)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>; %n من خاصتك لم يمكن الاحتفاظ بها (الملون أزال ما تغير)</numerusform>
+            <numerusform>; %n من خاصتك لم يمكن الاحتفاظ بها (الملون أزال ما تغير)</numerusform>
+            <numerusform>; %n من خاصتك لم يمكن الاحتفاظ بها (الملون أزال ما تغير)</numerusform>
+            <numerusform>; %n من خاصتك لم يمكن الاحتفاظ بها (الملون أزال ما تغير)</numerusform>
+            <numerusform>; %n من خاصتك لم يمكن الاحتفاظ بها (الملون أزال ما تغير)</numerusform>
+            <numerusform>; %n من خاصتك لم يمكن الاحتفاظ بها (الملون أزال ما تغير)</numerusform>
         </translation>
     </message>
     <message>
         <source>Only while following a colourist (join first)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">فقط بينما يتبع ملون (انضم أولاً)</translation>
     </message>
     <message>
         <source>action is status, host, join, note, take_theirs or stop</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">العمل هو حالة، مضيف، انضم، لاحظ، أخذ -</translation>
     </message>
 </context>
 <context>
@@ -34087,29 +34632,29 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Take the Colourist&apos;s</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">خذ الملون</translation>
     </message>
     <message>
         <source>Let your own changes go and show the colourist&apos;s project as it is</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">دع تغييراتك الخاصة تذهب و أظهر مشروع الملون كما هو</translation>
     </message>
     <message>
         <source>Your changes:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">تغييراتك:</translation>
     </message>
     <message>
         <source>Your project is replaced by the colourist&apos;s while you follow (your media files are kept); changes you make are kept with theirs as they go on. Alt+click the Program monitor to point at something.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">مشروعك يستبدل بـ ملون بينما تتبع (تحتفظ بملفات وسائل الإعلام الخاصة بك)؛ التغييرات التي تقوم بها تحفظ مع ملفاتهم أثناء تشغيلها. ألت+ انقر شاشة البرنامج لتشير إلى شيء ما.</translation>
     </message>
     <message numerus="yes">
         <source>%n kept with the colourist&apos;s</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n مُتَمَسَّك مع الملوِّن</numerusform>
+            <numerusform>%n مُتَمَسَّك مع الملوِّن</numerusform>
+            <numerusform>%n مُتَمَسَّك مع الملوِّن</numerusform>
+            <numerusform>%n مُتَمَسَّك مع الملوِّن</numerusform>
+            <numerusform>%n مُتَمَسَّك مع الملوِّن</numerusform>
+            <numerusform>%n مُتَمَسَّك مع الملوِّن</numerusform>
         </translation>
     </message>
     <message>
@@ -34118,11 +34663,11 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Also changed by the colourist (yours shown): %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">غيّر أيضاً بواسطة الملوّن (ضفّة: %1</translation>
     </message>
     <message>
         <source>Could not be kept: %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">لم يمكن حفظها: %1</translation>
     </message>
 </context>
 <context>
@@ -34237,7 +34782,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>, </source>
-        <translation type="unfinished">, ، ، ، ، </translation>
+        <translation type="unfinished">, </translation>
     </message>
     <message numerus="yes">
         <source>, %n in HDR</source>
@@ -34283,7 +34828,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>; </source>
-        <translation type="unfinished">; (أ) ما يلي </translation>
+        <translation type="unfinished">; </translation>
     </message>
     <message numerus="yes">
         <source>, %n not following the live picture</source>
@@ -34308,16 +34853,27 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
         <source>action is status, start, stop or bring_back</source>
         <translation type="unfinished">الإجراء هو حالة ، بداية ، توقف أو إعادة _</translation>
     </message>
+    <message numerus="yes">
+        <source>%n viewer(s) subscribed over Media over QUIC: %1, %2 Mb/s</source>
+        <translation type="unfinished">
+            <numerusform>%n المشاهدون مشتركون على الوسائط فوق QUIC: %1, %2 Mb/s</numerusform>
+            <numerusform>%n المشاهدون مشتركون على الوسائط فوق QUIC: %1, %2 Mb/s</numerusform>
+            <numerusform>%n المشاهدون مشتركون على الوسائط فوق QUIC: %1, %2 Mb/s</numerusform>
+            <numerusform>%n المشاهدون مشتركون على الوسائط فوق QUIC: %1, %2 Mb/s</numerusform>
+            <numerusform>%n المشاهدون مشتركون على الوسائط فوق QUIC: %1, %2 Mb/s</numerusform>
+            <numerusform>%n المشاهدون مشتركون على الوسائط فوق QUIC: %1, %2 Mb/s</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Waiting for viewers at %1: %2</source>
+        <translation type="unfinished">ينتظر المشاهدين في %1: %2</translation>
+    </message>
 </context>
 <context>
     <name>montage::RemoteReviewPanel</name>
     <message>
         <source>Remote Review</source>
         <translation type="unfinished">الاستعراض عن بعد</translation>
-    </message>
-    <message>
-        <source>srt://0.0.0.0:9000 listens on every network address of this computer; srt://server:port?streamid=… calls a relay; udp://host:port sends unencrypted on a local network</source>
-        <translation type="unfinished">RT/0.0.0.0:9000 يستمع على كل عنوان شبكة لهذا الحاسوب؛ srt /Server:port?streamid=... يدعو إلى التتابع؛ ddp /host:port يرسل غير مشفر على شبكة محلية</translation>
     </message>
     <message>
         <source>Address:</source>
@@ -34733,6 +35289,10 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
         <source>Show this reviewer the live picture again</source>
         <translation type="unfinished">أظهر هذا المراجع الصورة الحية مرة أخرى</translation>
     </message>
+    <message>
+        <source>srt://0.0.0.0:9000 listens on every network address of this computer; srt://server:port?streamid=… calls a relay; udp://host:port sends unencrypted on a local network; moqt://0.0.0.0:4443/montage/review serves the stream over Media over QUIC to any number of viewers</source>
+        <translation type="unfinished">RT/0.0.0.0:9000 يستمع إلى كل عنوان شبكي لهذا الحاسوب؛ RT/Server:port?streamid=... يدعو إلى التتابع؛ dp://host:port يرسل unenccripted على شبكة محلية؛ moqt 0.0:0.0:4443/montage/review يخدم التيار على وسائط فوق QIC لأي عدد من المشاهدين</translation>
+    </message>
 </context>
 <context>
     <name>montage::RenderQueue</name>
@@ -35030,6 +35590,10 @@ montage-cli farm-server --database FILE, which prints its address with its key</
     <message>
         <source>Waiting: %1</source>
         <translation type="unfinished">الانتظار: %1</translation>
+    </message>
+    <message>
+        <source>The farm server&apos;s key could not be kept for next time: %1</source>
+        <translation type="unfinished">لم يمكن الاحتفاظ بمفتاح خادم المزرعة للمرة القادمة: %1</translation>
     </message>
 </context>
 <context>
@@ -35904,6 +36468,10 @@ wheel of the colours pressed. Escape gives a drag up.</source>
 
 Install them now?</source>
         <translation type="unfinished">يحتاج %1 هذه الحزم بايثون، مثبتة في بيئة خاصة بها (يترك بايثون الكمبيوتر وغيره من النصوص كما هي): %2 تثبيتها الآن؟</translation>
+    </message>
+    <message>
+        <source>the script console was closed</source>
+        <translation type="unfinished">لوحة نصية مغلقة</translation>
     </message>
 </context>
 <context>
@@ -37844,6 +38412,42 @@ Sounds Like: what it sounds like (&quot;a heavy wooden door creaking&quot;), by 
         <source>Show this window when Montage starts</source>
         <translation type="unfinished">أظهر هذه النافذة عندما يبدأ مونتاج</translation>
     </message>
+    <message>
+        <source>Before you start</source>
+        <translation type="unfinished">قبل أن تبدأ</translation>
+    </message>
+    <message>
+        <source>New projects are saved in</source>
+        <translation type="unfinished">مشاريع جديدة يتم توفيرها في</translation>
+    </message>
+    <message>
+        <source>What Montage can make again is kept in</source>
+        <translation type="unfinished">ما يمكن أن يفعله مونتاج مرة أخرى هو الاحتفاظ في</translation>
+    </message>
+    <message>
+        <source>Downloaded models are kept in</source>
+        <translation type="unfinished">النماذج المنزّلة مُحتفظ بها في</translation>
+    </message>
+    <message>
+        <source>Change…</source>
+        <translation type="unfinished">غيّر…</translation>
+    </message>
+    <message>
+        <source>Choose a Folder</source>
+        <translation type="unfinished">اختر مجلد</translation>
+    </message>
+    <message>
+        <source>Montage works without downloading anything. Some features use a model (for masks, speech, sound, translation…): each offers to download its own the first time, or download them all now, see their sizes and licences, and remove them from the model manager. Everything you change here is in Preferences too.</source>
+        <translation type="unfinished">يعمل مونتاج دون تحميل أي شيء. بعض الميزات تستخدم نموذج (للأقنعة، الكلام، الصوت، الترجمة...): كل عرض يعرض تحميله الخاص به للمرة الأولى، أو تحميله الآن، رؤية أحجامه و رخصه، وإزالة هذه الأشياء من مدير النموذج. كل شيء تغيره هنا في نظام الأفضليات أيضا.</translation>
+    </message>
+    <message>
+        <source>Manage Models…</source>
+        <translation type="unfinished">ادير النماذج…</translation>
+    </message>
+    <message>
+        <source>A change is used from the next time Montage starts</source>
+        <translation type="unfinished">تم استخدام تغيير من المرة القادمة Montage</translation>
+    </message>
 </context>
 <context>
     <name>montage::StarterPackMenu</name>
@@ -39160,7 +39764,7 @@ Right-click: width, LFE, height and audio object.</source>
     </message>
     <message>
         <source>%1 % | %2 %</source>
-        <translation type="unfinished">%1% ٪ ٪ %2</translation>
+        <translation type="unfinished">%1 % | %2 %</translation>
     </message>
     <message>
         <source>Pin Track</source>
@@ -40731,6 +41335,85 @@ so the jump in the picture morphs across instead of cutting</source>
     </message>
 </context>
 <context>
+    <name>montage::keymap</name>
+    <message>
+        <source>Window</source>
+        <translation type="unfinished">النافذة</translation>
+    </message>
+    <message>
+        <source>Keyframes panel</source>
+        <translation type="unfinished">حلقة مناقشة للأطر الرئيسية</translation>
+    </message>
+    <message>
+        <source>Delete the selected keys</source>
+        <translation type="unfinished">احذف المفاتيح المنتقاة</translation>
+    </message>
+    <message>
+        <source>Move the selected keys a frame earlier</source>
+        <translation type="unfinished">نقل مُنتقى a إطار</translation>
+    </message>
+    <message>
+        <source>Move the selected keys a frame later</source>
+        <translation type="unfinished">نقل مُنتقى a إطار</translation>
+    </message>
+    <message>
+        <source>Move the selected keys ten frames earlier</source>
+        <translation type="unfinished">انقل المفاتيح المحددة 10 أطر في وقت سابق</translation>
+    </message>
+    <message>
+        <source>Move the selected keys ten frames later</source>
+        <translation type="unfinished">نقل مُنتقى إطارات</translation>
+    </message>
+    <message>
+        <source>The key before</source>
+        <translation type="unfinished">المفتاح الذي قبل</translation>
+    </message>
+    <message>
+        <source>The key after</source>
+        <translation type="unfinished">المفتاح بعد</translation>
+    </message>
+    <message>
+        <source>The row above</source>
+        <translation type="unfinished">الصف الأعلى</translation>
+    </message>
+    <message>
+        <source>The row below</source>
+        <translation type="unfinished">الصف تحت</translation>
+    </message>
+    <message>
+        <source>Add a key at the playhead</source>
+        <translation type="unfinished">أضف مفتاحاً في لعبة الرأس</translation>
+    </message>
+    <message>
+        <source>Media panel</source>
+        <translation type="unfinished">لوحة وسائط الإعلام</translation>
+    </message>
+    <message>
+        <source>Move in the bin</source>
+        <translation type="unfinished">انقل في سلة المهملات</translation>
+    </message>
+    <message>
+        <source>The first item</source>
+        <translation type="unfinished">البند الأول</translation>
+    </message>
+    <message>
+        <source>The last item</source>
+        <translation type="unfinished">البند الأخير</translation>
+    </message>
+    <message>
+        <source>A page up</source>
+        <translation type="unfinished">صفحة فوق</translation>
+    </message>
+    <message>
+        <source>A page down</source>
+        <translation type="unfinished">صفحة أسفل</translation>
+    </message>
+    <message>
+        <source>Open in the Source monitor</source>
+        <translation type="unfinished">افتح في شاشة المصدر</translation>
+    </message>
+</context>
+<context>
     <name>montage::keymap::Dialog</name>
     <message>
         <source>Keyboard Shortcuts</source>
@@ -40809,16 +41492,48 @@ so the jump in the picture morphs across instead of cutting</source>
         <translation type="unfinished">لم أتمكن من قراءة %1</translation>
     </message>
     <message>
-        <source>Shortcut in Use</source>
-        <translation type="unfinished">اختصار في الاستخدام</translation>
-    </message>
-    <message>
-        <source>%1 is used by “%2”. Give it to “%3” instead?</source>
-        <translation type="unfinished">%1 يستخدم بواسطة &quot;%2&quot;. أعطيه لـ &quot;%3&quot; بدلاً من ذلك؟</translation>
-    </message>
-    <message>
         <source>“%1” no longer has a shortcut.</source>
         <translation type="unfinished">&quot;%1&quot; لم يعد لديه طريق مختصر.</translation>
+    </message>
+    <message>
+        <source>Also Used</source>
+        <translation type="unfinished">مُستخدم أيضاً</translation>
+    </message>
+    <message>
+        <source>Commands and their shortcuts</source>
+        <translation type="unfinished">الأوامر و طرقهم المختصرة</translation>
+    </message>
+    <message>
+        <source>Take It Over</source>
+        <translation type="unfinished">خذها</translation>
+    </message>
+    <message>
+        <source>Give the key to this command, taking it from the command that has it</source>
+        <translation type="unfinished">أعطي المفتاح لهذا الأمر، أخذه من الأمر الذي يحتوي عليه</translation>
+    </message>
+    <message>
+        <source>%1 (fixed keys)</source>
+        <translation type="unfinished">%1 (المفاتيح الثابتة)</translation>
+    </message>
+    <message>
+        <source>Conflicts with %1</source>
+        <translation type="unfinished">التعارض مع %1</translation>
+    </message>
+    <message>
+        <source>%1 is already the shortcut for “%2”: choose another key, or Take It Over.</source>
+        <translation type="unfinished">%1 هو اختصار لـ: %2: اختر مفتاح آخر، أو خذه على.</translation>
+    </message>
+    <message>
+        <source>%1 is kept for %2: choose another key.</source>
+        <translation type="unfinished">%1 محتفظ به لـ %2: اختر مفتاحاً آخر.</translation>
+    </message>
+    <message>
+        <source>%1 is used for %2 until a command is given it.</source>
+        <translation type="unfinished">%1 يستخدم لـ %2 حتى يعطي الأمر.</translation>
+    </message>
+    <message>
+        <source>In the %1, %2 does something of its own (%3): there it will not run this command.</source>
+        <translation type="unfinished">في %1 %2 يقوم بشيء من تلقاء نفسه (%3): لن يقوم بتشغيل هذا الأمر.</translation>
     </message>
 </context>
 <context>

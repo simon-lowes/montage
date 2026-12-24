@@ -21,6 +21,7 @@
 #include "History.h"
 #include "ImportBuilder.h"
 #include "Interchange.h"
+#include "Numbers.h"
 #include "ProjectIO.h"
 #include "TrackGroups.h"
 #include "render/ColorSpace.h"
@@ -37,16 +38,14 @@ TimelineBuilder::TimelineBuilder(Project& p, const std::string& name, Rational f
         if (!m.path.empty()) byPath_[m.path] = m.id;
 }
 
-namespace {
-constexpr int kMaxImportTracks = 256;
-constexpr int kMaxImportClips = 100000;
-}  // namespace
-
 Track& TimelineBuilder::track(TrackKind kind, int index) {
-    if (index < 0 || index >= kMaxImportTracks) {
-        if (res_.warnings.size() < 256)
-            res_.warnings.push_back("Track index outside supported range was clamped");
-        index = std::clamp(index, 0, kMaxImportTracks - 1);
+    // (a file's own number: lane 2147483647 would otherwise be that many tracks, and lane -5 no track at all)
+    if (index < 0 || index >= kMaxTracks) {
+        if (!trackClamped_)
+            warn("Track " + std::to_string(index < 0 ? index : index + 1) + " is not one of the " + std::to_string(kMaxTracks) +
+                 " tracks an imported timeline can have: what is on it is on the " + (index < 0 ? "first" : "last") + " track");
+        trackClamped_ = true;
+        index = std::clamp(index, 0, kMaxTracks - 1);
     }
     auto& list = kind == TrackKind::Video ? seq_.videoTracks : seq_.audioTracks;
     while (int(list.size()) <= index)
@@ -97,10 +96,17 @@ Id TimelineBuilder::media(const std::string& path, const std::string& name, bool
     return m.id;
 }
 
+bool TimelineBuilder::roomForClip() {
+    if (res_.clips < kMaxClips) return true;
+    if (!clipsCut_) warn("The timeline has more than " + std::to_string(kMaxClips) + " clips: those after them were left out");
+    clipsCut_ = true;
+    return false;
+}
+
 Clip* TimelineBuilder::addClip(TrackKind kind, int trackIndex, Id mediaId, FrameTime start, FrameTime duration,
                                double sourceIn, const std::string& name) {
     const MediaItem* m = p_.findMedia(mediaId);
-    if (!m || duration <= 0 || trackIndex < 0 || trackIndex >= kMaxImportTracks || res_.clips >= kMaxImportClips) return nullptr;
+    if (!m || duration <= 0 || !roomForClip()) return nullptr;
     Clip c = makeClip(p_, *m, kind, seq_);
     c.start = start;
     c.duration = duration;
@@ -114,7 +120,7 @@ Clip* TimelineBuilder::addClip(TrackKind kind, int trackIndex, Id mediaId, Frame
 
 Clip* TimelineBuilder::addGenerator(int trackIndex, const std::string& type, FrameTime start, FrameTime duration,
                                     const std::string& name) {
-    if (duration <= 0 || trackIndex < 0 || trackIndex >= kMaxImportTracks || res_.clips >= kMaxImportClips || !findEffectInfo(type)) return nullptr;
+    if (duration <= 0 || !findEffectInfo(type) || !roomForClip()) return nullptr;
     Clip c = makeGeneratorClip(p_, type, duration);
     c.start = start;
     if (!name.empty()) c.name = name;
@@ -126,7 +132,7 @@ Clip* TimelineBuilder::addGenerator(int trackIndex, const std::string& type, Fra
 
 void TimelineBuilder::addTransition(TrackKind kind, int trackIndex, Id clipA, Id clipB, FrameTime duration,
                                     const std::string& type) {
-    if (duration <= 0 || trackIndex < 0 || trackIndex >= kMaxImportTracks) return;
+    if (duration <= 0) return;
     Transition tr;
     tr.id = p_.newId();
     const EffectInfo* info = type.empty() ? nullptr : findEffectInfo(type);
@@ -189,8 +195,8 @@ double rtValue(const QJsonValue& v, double rate) {
 Marker otioMarker(const QJsonObject& m, double rate) {
     const QJsonObject r = m.value("marked_range").toObject();
     Marker mk;
-    mk.t = FrameTime(std::llround(rtValue(r.value("start_time"), rate)));
-    mk.duration = FrameTime(std::llround(rtValue(r.value("duration"), rate)));
+    mk.t = FrameTime(roundedNumber(rtValue(r.value("start_time"), rate)));
+    mk.duration = FrameTime(roundedNumber(rtValue(r.value("duration"), rate)));
     mk.name = m.value("name").toString().toStdString();
     mk.comment = m.value("comment").toString().toStdString();
     const QJsonObject own = m.value("metadata").toObject().value("montage").toObject();
@@ -375,7 +381,7 @@ struct OtioReader {
                 for (const auto& ev : item.value("effects").toArray())
                     if (ev.toObject().value("OTIO_SCHEMA").toString().startsWith("LinearTimeWarp"))
                         scalar = ev.toObject().value("time_scalar").toDouble(1);
-                const FrameTime start = FrameTime(std::llround(cursor)), len = FrameTime(std::llround(dur));
+                const FrameTime start = FrameTime(roundedNumber(cursor)), len = FrameTime(roundedNumber(dur));
                 // OTIO's source start is where the clip begins in the media; reversed clips start at the far end.
                 const double sourceIn = scalar < 0 ? srcStart - dur * std::fabs(scalar) : srcStart;
                 Clip* clip = nullptr;
@@ -384,7 +390,7 @@ struct OtioReader {
                     if (const Id mid = nestedMedia(keyOf(item), b, depth)) {
                         FrameTime length = len;
                         if (length <= 0)
-                            if (const MediaItem* m = p.findMedia(mid)) length = FrameTime(std::llround(m->duration * rate));
+                            if (const MediaItem* m = p.findMedia(mid)) length = FrameTime(roundedNumber(m->duration * rate));
                         clip = b.addClip(kind, index, mid, start, length, sourceIn, name);
                         if (len <= 0 && clip) cursorAdvance = double(length);
                         if (clip) {
@@ -439,7 +445,7 @@ struct OtioReader {
                             const double first = std::floor(cursor + near), last = std::ceil(cursor + dur - near);
                             if (cursor - first > near || last - (cursor + dur) > near) {
                                 head = cursor - first, tail = last - (cursor + dur);
-                                at = FrameTime(first), frames = FrameTime(last - first);
+                                at = wholeNumber(first), frames = wholeNumber(last - first);
                                 in -= (scalar < 0 ? tail : head) * std::fabs(scalar);
                             }
                         }
@@ -460,7 +466,7 @@ struct OtioReader {
                     const QJsonObject mm = item.value("metadata").toObject().value("montage").toObject();
                     if (mm.contains("blend_mode")) clip->blendMode = mm.value("blend_mode").toString().toStdString();
                     if (pendingTr && prev) {
-                        b.addTransition(kind, index, prev, clip->id, FrameTime(std::llround(pendingTr->in + pendingTr->out)), pendingTr->type);
+                        b.addTransition(kind, index, prev, clip->id, FrameTime(roundedNumber(pendingTr->in + pendingTr->out)), pendingTr->type);
                     }
                     prev = clip->id;
                 } else {

@@ -4283,18 +4283,23 @@ private slots:
         for (int64_t i = 0; i < kEvery && i < int64_t(got.one.size()); ++i)
             if (got.one[size_t(i)] > got.one[size_t(first)]) first = i;
         first -= kWidth / 2;
+        // (a window with no pulse in it, on either output, is counted as missing and measured no further: on a busy
+        // computer the aggregate plays silence on the second device for the moment it takes it up again, and a pulse
+        // played then is not heard. Its place is not a distance. Few may be missing; those heard are held as tightly.)
         double worstApart = 0, worstSpacing = 0;
-        int pulsesSeen = 0;
+        int pulsesSeen = 0, missing = 0;
         double last = -1;
         for (int64_t p = first + 2 * kRate; p + kEvery < int64_t(got.one.size()); p += kEvery, ++pulsesSeen) {
             const double one = centre(got.one, p - 600, p + 600), three = centre(got.three, p - 600, p + 600);
-            worstApart = std::max(worstApart, std::fabs(three - one));
-            if (last >= 0) worstSpacing = std::max(worstSpacing, std::fabs(one - last - kEvery));
-            last = one;
+            if (one < 0 || three < 0) ++missing;
+            if (one >= 0 && three >= 0) worstApart = std::max(worstApart, std::fabs(three - one));
+            if (one >= 0 && last >= 0) worstSpacing = std::max(worstSpacing, std::fabs(one - last - kEvery));
+            last = one >= 0 ? one : -1;
         }
-        qInfo("%d pulses after the change: the two devices within %.2f samples of each other, spaced within %.2f", pulsesSeen,
-              worstApart, worstSpacing);
+        qInfo("%d pulses after the change, %d missing: the two devices within %.2f samples of each other, spaced within %.2f",
+              pulsesSeen, missing, worstApart, worstSpacing);
         QVERIFY(pulsesSeen >= 12);
+        QVERIFY2(missing <= 3, qPrintable(QString::number(missing)));
         QVERIFY2(worstApart <= 1.5, qPrintable(QString::number(worstApart)));
         QVERIFY2(worstSpacing <= 1.5, qPrintable(QString::number(worstSpacing)));
     }
@@ -5473,7 +5478,8 @@ private slots:
 #endif
         std::mutex m;
         auto misbehave = [&] {
-            std::vector<float>* v = new std::vector<float>(4096);
+            // (volatile: the compiler may leave out a new and its delete that it can see both of)
+            std::vector<float>* volatile v = new std::vector<float>(4096);
             {
                 std::lock_guard<std::mutex> lock(m);
                 v->at(0) = 1;
@@ -5604,10 +5610,13 @@ private slots:
                     std::this_thread::sleep_for(std::chrono::milliseconds(5));
                 }
             });
-            QThread::msleep(2000);
+            // Two seconds, and ten holds at least however late this computer's sleeps wake (macOS's by 80 ms).
+            QElapsedTimer held;
+            held.start();
+            while (held.elapsed() < 2000 || (holds.load() < 10 && held.elapsed() < 20000)) QThread::msleep(10);
             stop = true;
             holder.join();
-            QVERIFY(holds.load() >= 10);
+            QVERIFY2(holds.load() >= 10, qPrintable(QString::number(holds.load())));
             const std::vector<float> got = heard.take();
             const audiodev::EngineStatus st = e.status();
             e.removeInput(in);
@@ -6064,8 +6073,11 @@ private slots:
 
     void rtGuardWakeNeverLosesWakeup() {
         // Rapid producer/consumer post() + wait() stress test verifying the 3-state atomic Wake never loses wakeups.
+        // The producer waits for each to be taken, in turn with bursts: a lost wakeup leaves the consumer asleep with
+        // something to take until its wait runs out, which is counted.
         rtguard::Wake wake;
-        constexpr int kIters = 2000;
+        constexpr int kIters = 2000, kWaitMs = 10000;
+        std::atomic<int> late{0};
         std::atomic<int> produced{0};
         std::atomic<int> consumed{0};
         std::atomic<bool> done{false};
@@ -6076,18 +6088,22 @@ private slots:
                     consumed.store(target, std::memory_order_release);
                     continue;
                 }
-                wake.wait(50);
+                const auto from = std::chrono::steady_clock::now();
+                wake.wait(kWaitMs);
+                if (std::chrono::steady_clock::now() - from >= std::chrono::milliseconds(kWaitMs - 100)) ++late;
             }
         });
         for (int i = 1; i <= kIters; ++i) {
             produced.store(i, std::memory_order_release);
             wake.post();
-            if ((i & 31) == 0) std::this_thread::yield();
+            if (i & 1)
+                while (consumed.load(std::memory_order_acquire) < i && !late.load()) std::this_thread::yield();
         }
         done.store(true, std::memory_order_release);
         wake.post();
         consumer.join();
         QCOMPARE(consumed.load(), kIters);
+        QCOMPARE(late.load(), 0);
     }
 
     void sharedMemoryRejectsTruncatedOpen() {

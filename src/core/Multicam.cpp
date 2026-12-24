@@ -6,6 +6,7 @@
 
 #include "Effects.h"
 #include "GradeGraph.h"
+#include "core/Numbers.h"
 
 namespace montage {
 
@@ -356,7 +357,7 @@ Result flattenMulticam(Project& p, Sequence& s, const std::vector<Id>& clips) {
             const FrameTime t0 = c.start + FrameTime(std::llround((x0 - a) / ratio));
             const FrameTime t1 = c.start + FrameTime(std::llround((x1 - a) / ratio));
             if (t1 <= t0) continue;
-            Clip piece = subClip(k, FrameTime(std::floor(x0)), FrameTime(std::ceil(x1)));
+            Clip piece = subClip(k, wholeNumber(std::floor(x0)), wholeNumber(std::ceil(x1)));
             piece.id = p.newId();
             piece.start = t0;
             piece.duration = t1 - t0;

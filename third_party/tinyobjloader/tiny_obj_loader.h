@@ -1003,8 +1003,9 @@ static bool tryParseDouble(const char *s, const char *s_end, double *result) {
     while (end_not_reached && IS_DIGIT(*curr)) {
       // To avoid annoying MSVC's min/max macro definiton,
       // Use hardcoded int max value
+      // Montage: room for the digit added below (2147483647 / 10 let 214748364 become 2147483640 + 8, past an int).
       if (exponent >
-          (2147483647 / 10)) {  // 2147483647 = std::numeric_limits<int>::max()
+          ((2147483647 - 9) / 10)) {  // 2147483647 = std::numeric_limits<int>::max()
         // Integer overflow
         goto fail;
       }
@@ -2714,10 +2715,11 @@ bool LoadObj(attrib_t *attrib, std::vector<shape_t> *shapes,
         // TODO(syoyo): # of elements check
         parseReal2(&j, &w, &token, -1.0);
 
-        if (j < static_cast<real_t>(0)) {
+        // Montage: nor one past an int, which int(j) below cannot hold (nor what is no number).
+        if (!(j >= static_cast<real_t>(0) && j < static_cast<real_t>(2147483648.0))) {
           if (err) {
             std::stringstream ss;
-            ss << "Failed parse `vw' line. joint_id is negative. "
+            ss << "Failed parse `vw' line. joint_id is negative or too large. "
                   "line "
                << line_num << ".)\n";
             (*err) += ss.str();

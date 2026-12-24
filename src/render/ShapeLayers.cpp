@@ -24,6 +24,7 @@
 #include "ShapeRaster.h"
 #include "Shapes.h"
 #include "core/EditOps.h"
+#include "core/Numbers.h"
 
 namespace montage {
 
@@ -344,7 +345,7 @@ double noise2(double x, double y, uint32_t seed) {
         return double(h >> 11) / double(1ull << 53) * 2 - 1;
     };
     const double fx = std::floor(x), fy = std::floor(y);
-    const int64_t ix = int64_t(fx), iy = int64_t(fy);
+    const int64_t ix = wholeNumber(fx), iy = wholeNumber(fy);
     const double u = x - fx, v = y - fy;
     const double su = u * u * (3 - 2 * u), sv = v * v * (3 - 2 * v);
     const double a = hash(ix, iy) + (hash(ix + 1, iy) - hash(ix, iy)) * su;
@@ -1166,7 +1167,7 @@ void arcTo(QPainterPath& q, QPointF from, double rx, double ry, double phiDeg, b
     double dt = ang((x1 - cx1) / rx, (y1 - cy1) / ry, (-x1 - cx1) / rx, (-y1 - cy1) / ry);
     if (!sweep && dt > 0) dt -= 2 * kPi;
     if (sweep && dt < 0) dt += 2 * kPi;
-    const int n = std::max(1, int(std::ceil(std::fabs(dt) / (kPi / 2) - 1e-9)));
+    const int n = std::max(1, wholeInt(std::ceil(std::fabs(dt) / (kPi / 2) - 1e-9)));
     const double step = dt / n, h = 4.0 / 3 * std::tan(step / 4);
     auto point = [&](double a) { return QPointF(cx + rx * std::cos(a) * cp - ry * std::sin(a) * sp, cy + rx * std::cos(a) * sp + ry * std::sin(a) * cp); };
     auto deriv = [&](double a) { return QPointF(-rx * std::sin(a) * cp - ry * std::cos(a) * sp, -rx * std::sin(a) * sp + ry * std::cos(a) * cp); };

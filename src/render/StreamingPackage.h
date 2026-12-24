@@ -176,6 +176,8 @@ std::string streamingCodecName(const std::string& codec, const std::vector<uint8
 // Whether a folder holds nothing but what a rendition of a package writes (its segments, init segment and playlists):
 // one that may be replaced.
 bool streamingRenditionFolder(const std::string& path);
+// Whether a folder holds nothing but a package (its playlists and renditions' folders), or nothing at all.
+bool streamingPackageFolder(const std::string& path);
 
 bool exportStreamingPackage(const Project& p, const Sequence& seq, const StreamingSettings& s, const ExportProgress& progress,
                             const std::atomic<bool>* cancel, std::string* error, StreamingResult* result = nullptr);

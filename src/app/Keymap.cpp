@@ -15,6 +15,8 @@
 #include <QMessageBox>
 #include <QPushButton>
 #include <QSettings>
+#include <QShortcut>
+#include <QCoreApplication>
 #include <QTreeWidget>
 #include <QVBoxLayout>
 #include <QWidget>
@@ -257,6 +259,87 @@ void load(QWidget* window) {
     }
 }
 
+QString windowContext() { return QCoreApplication::translate("montage::keymap", "Window"); }
+
+bool KeyUse::window() const { return context == windowContext(); }
+
+namespace {
+
+// The keys panels keep for themselves while they have the keyboard (their keyPressEvent and event filters).
+struct PanelKey {
+    const char* panel;
+    QKeySequence key;
+    const char* does;
+};
+const std::vector<PanelKey>& panelKeyTable() {
+    static const std::vector<PanelKey> table = {
+        {QT_TRANSLATE_NOOP("montage::keymap", "Keyframes panel"), QKeySequence(Qt::Key_Delete), QT_TRANSLATE_NOOP("montage::keymap", "Delete the selected keys")},
+        {QT_TRANSLATE_NOOP("montage::keymap", "Keyframes panel"), QKeySequence(Qt::Key_Backspace), QT_TRANSLATE_NOOP("montage::keymap", "Delete the selected keys")},
+        {QT_TRANSLATE_NOOP("montage::keymap", "Keyframes panel"), QKeySequence(Qt::Key_Left), QT_TRANSLATE_NOOP("montage::keymap", "Move the selected keys a frame earlier")},
+        {QT_TRANSLATE_NOOP("montage::keymap", "Keyframes panel"), QKeySequence(Qt::Key_Right), QT_TRANSLATE_NOOP("montage::keymap", "Move the selected keys a frame later")},
+        {QT_TRANSLATE_NOOP("montage::keymap", "Keyframes panel"), QKeySequence(Qt::SHIFT | Qt::Key_Left), QT_TRANSLATE_NOOP("montage::keymap", "Move the selected keys ten frames earlier")},
+        {QT_TRANSLATE_NOOP("montage::keymap", "Keyframes panel"), QKeySequence(Qt::SHIFT | Qt::Key_Right), QT_TRANSLATE_NOOP("montage::keymap", "Move the selected keys ten frames later")},
+        {QT_TRANSLATE_NOOP("montage::keymap", "Keyframes panel"), QKeySequence(Qt::ALT | Qt::Key_Left), QT_TRANSLATE_NOOP("montage::keymap", "The key before")},
+        {QT_TRANSLATE_NOOP("montage::keymap", "Keyframes panel"), QKeySequence(Qt::ALT | Qt::Key_Right), QT_TRANSLATE_NOOP("montage::keymap", "The key after")},
+        {QT_TRANSLATE_NOOP("montage::keymap", "Keyframes panel"), QKeySequence(Qt::Key_Up), QT_TRANSLATE_NOOP("montage::keymap", "The row above")},
+        {QT_TRANSLATE_NOOP("montage::keymap", "Keyframes panel"), QKeySequence(Qt::Key_Down), QT_TRANSLATE_NOOP("montage::keymap", "The row below")},
+        {QT_TRANSLATE_NOOP("montage::keymap", "Keyframes panel"), QKeySequence(Qt::Key_Insert), QT_TRANSLATE_NOOP("montage::keymap", "Add a key at the playhead")},
+        {QT_TRANSLATE_NOOP("montage::keymap", "Keyframes panel"), QKeySequence(Qt::Key_Return), QT_TRANSLATE_NOOP("montage::keymap", "Add a key at the playhead")},
+        {QT_TRANSLATE_NOOP("montage::keymap", "Media panel"), QKeySequence(Qt::Key_Up), QT_TRANSLATE_NOOP("montage::keymap", "Move in the bin")},
+        {QT_TRANSLATE_NOOP("montage::keymap", "Media panel"), QKeySequence(Qt::Key_Down), QT_TRANSLATE_NOOP("montage::keymap", "Move in the bin")},
+        {QT_TRANSLATE_NOOP("montage::keymap", "Media panel"), QKeySequence(Qt::Key_Left), QT_TRANSLATE_NOOP("montage::keymap", "Move in the bin")},
+        {QT_TRANSLATE_NOOP("montage::keymap", "Media panel"), QKeySequence(Qt::Key_Right), QT_TRANSLATE_NOOP("montage::keymap", "Move in the bin")},
+        {QT_TRANSLATE_NOOP("montage::keymap", "Media panel"), QKeySequence(Qt::Key_Home), QT_TRANSLATE_NOOP("montage::keymap", "The first item")},
+        {QT_TRANSLATE_NOOP("montage::keymap", "Media panel"), QKeySequence(Qt::Key_End), QT_TRANSLATE_NOOP("montage::keymap", "The last item")},
+        {QT_TRANSLATE_NOOP("montage::keymap", "Media panel"), QKeySequence(Qt::Key_PageUp), QT_TRANSLATE_NOOP("montage::keymap", "A page up")},
+        {QT_TRANSLATE_NOOP("montage::keymap", "Media panel"), QKeySequence(Qt::Key_PageDown), QT_TRANSLATE_NOOP("montage::keymap", "A page down")},
+        {QT_TRANSLATE_NOOP("montage::keymap", "Media panel"), QKeySequence(Qt::Key_Return), QT_TRANSLATE_NOOP("montage::keymap", "Open in the Source monitor")},
+    };
+    return table;
+}
+
+QString translated(const char* text) { return QCoreApplication::translate("montage::keymap", text); }
+
+// The window's own shortcuts that are not commands (each named by its "keymapName", else its object name).
+QList<QShortcut*> windowShortcuts(const QWidget* window) {
+    QList<QShortcut*> out;
+    for (QShortcut* sc : window->findChildren<QShortcut*>())
+        if (sc->context() == Qt::WindowShortcut || sc->context() == Qt::ApplicationShortcut) out.push_back(sc);
+    return out;
+}
+
+QString shortcutName(const QShortcut* sc) {
+    const QString name = sc->property("keymapName").toString();
+    return name.isEmpty() ? sc->objectName() : name;
+}
+
+}  // namespace
+
+QList<KeyUse> uses(const QWidget* window, const QKeySequence& key, const QAction* except) {
+    QList<KeyUse> out;
+    if (key.isEmpty()) return out;
+    for (QAction* a : actions(window))
+        if (a != except && a->shortcuts().contains(key)) out.push_back({windowContext(), idOf(a).section('/', 1), a});
+    for (QShortcut* sc : windowShortcuts(window))
+        if (sc->key() == key) out.push_back({windowContext(), shortcutName(sc), nullptr, sc->property("keymapYields").toBool()});
+    for (const PanelKey& k : panelKeyTable())
+        if (k.key == key) out.push_back({translated(k.panel), translated(k.does), nullptr});
+    return out;
+}
+
+QList<KeyUse> fixedKeys(const QWidget* window, QList<QKeySequence>* keys) {
+    QList<KeyUse> out;
+    for (QShortcut* sc : windowShortcuts(window)) {
+        out.push_back({windowContext(), shortcutName(sc), nullptr, sc->property("keymapYields").toBool()});
+        keys->push_back(sc->key());
+    }
+    for (const PanelKey& k : panelKeyTable()) {
+        out.push_back({translated(k.panel), translated(k.does), nullptr});
+        keys->push_back(k.key);
+    }
+    return out;
+}
+
 QAction* conflict(const QWidget* window, const QKeySequence& key, const QAction* except) {
     if (key.isEmpty()) return nullptr;
     for (QAction* a : actions(window))
@@ -267,6 +350,8 @@ QAction* conflict(const QWidget* window, const QKeySequence& key, const QAction*
 bool assign(QWidget* window, const QString& id, const QKeySequence& key, bool takeOver) {
     QAction* a = find(window, id);
     if (!a) return false;
+    for (const KeyUse& u : uses(window, key, a))
+        if (u.conflicts() && !u.action) return false;  // (kept for something fixed)
     if (QAction* other = conflict(window, key, a)) {
         if (!takeOver) return false;
         QList<QKeySequence> rest = other->shortcuts();
@@ -360,8 +445,9 @@ Dialog::Dialog(QWidget* window) : QDialog(window), window_(window) {
     lay->addLayout(top);
     tree_ = new QTreeWidget(this);
     tree_->setObjectName(QStringLiteral("keymapTree"));
-    tree_->setColumnCount(3);
-    tree_->setHeaderLabels({tr("Command"), tr("Shortcut"), tr("Default")});
+    tree_->setColumnCount(4);
+    tree_->setHeaderLabels({tr("Command"), tr("Shortcut"), tr("Default"), tr("Also Used")});
+    tree_->setAccessibleName(tr("Commands and their shortcuts"));
     tree_->setRootIsDecorated(true);
     tree_->setUniformRowHeights(true);
     tree_->header()->setStretchLastSection(false);
@@ -378,7 +464,13 @@ Dialog::Dialog(QWidget* window) : QDialog(window), window_(window) {
     clear->setObjectName(QStringLiteral("keymapNone"));
     auto* reset = new QPushButton(tr("Default"), this);
     reset->setObjectName(QStringLiteral("keymapDefault"));
+    edit_->setAccessibleName(tr("Shortcut"));
+    takeOver_ = new QPushButton(tr("Take It Over"), this);
+    takeOver_->setObjectName(QStringLiteral("keymapTakeOver"));
+    takeOver_->setToolTip(tr("Give the key to this command, taking it from the command that has it"));
+    takeOver_->setEnabled(false);
     row->addWidget(edit_, 1);
+    row->addWidget(takeOver_);
     row->addWidget(clear);
     row->addWidget(reset);
     lay->addLayout(row);
@@ -406,10 +498,13 @@ Dialog::Dialog(QWidget* window) : QDialog(window), window_(window) {
         edit_->setEnabled(a);
         edit_->setKeySequence(a ? a->shortcut() : QKeySequence());
         status_->clear();
+        takeOver_->setEnabled(false);
     });
+    connect(edit_, &QKeySequenceEdit::keySequenceChanged, this, [this] { showPending(); });
     connect(edit_, &QKeySequenceEdit::editingFinished, this, [this] {
         if (selected() && edit_->keySequence() != selected()->shortcut()) setSelectedKey(edit_->keySequence());
     });
+    connect(takeOver_, &QPushButton::clicked, this, [this] { setSelectedKey(edit_->keySequence(), true); });
     connect(clear, &QPushButton::clicked, this, [this] { setSelectedKey(QKeySequence()); });
     connect(reset, &QPushButton::clicked, this, [this] {
         if (QAction* a = selected()) setSelectedKey(defaultKey(a));
@@ -470,6 +565,22 @@ void Dialog::rebuild() {
         updateRow(item);
         if (id == current) pick = item;
     }
+    // The keys kept for something fixed: the window's, and each panel's own while it has the keyboard (not editable).
+    QList<QKeySequence> keys;
+    const QList<KeyUse> fixed = fixedKeys(window_, &keys);
+    QMap<QString, QTreeWidgetItem*> contexts;
+    for (int i = 0; i < fixed.size(); ++i) {
+        const QString text = keys[i].toString(QKeySequence::NativeText);
+        if (!want.isEmpty() && !fixed[i].name.contains(want, Qt::CaseInsensitive) && !text.contains(want, Qt::CaseInsensitive)) continue;
+        QTreeWidgetItem*& parent = contexts[fixed[i].context];
+        if (!parent) {
+            parent = new QTreeWidgetItem(tree_, {tr("%1 (fixed keys)").arg(fixed[i].context)});
+            parent->setFirstColumnSpanned(true);
+            parent->setFlags(Qt::ItemIsEnabled);
+        }
+        auto* item = new QTreeWidgetItem(parent, {fixed[i].name, text, text});
+        item->setFlags(Qt::ItemIsEnabled);
+    }
     tree_->expandAll();
     tree_->resizeColumnToContents(1);
     tree_->resizeColumnToContents(2);
@@ -484,7 +595,47 @@ void Dialog::updateRow(QTreeWidgetItem* item) {
     QFont f = item->font(1);
     f.setBold(a->shortcut() != defaultKey(a));
     item->setFont(1, f);
+    // Where else its keys work: a panel's own key shadows the command there; another use in the window conflicts.
+    QStringList also;
+    bool conflicts = false;
+    for (const QKeySequence& k : a->shortcuts())
+        for (const KeyUse& u : uses(window_, k, a)) {
+            conflicts = conflicts || u.conflicts();
+            also << (u.conflicts() ? tr("Conflicts with %1").arg(u.name) : QStringLiteral("%1: %2").arg(u.context, u.name));
+        }
+    item->setText(3, also.join(QStringLiteral("; ")));
+    item->setForeground(3, conflicts ? QBrush(QColor(220, 60, 60)) : QBrush());
 }
+
+void Dialog::showPending() {
+    QAction* a = selected();
+    const QKeySequence key = edit_->keySequence();
+    takeOver_->setEnabled(false);
+    if (!a || key.isEmpty() || a->shortcuts().contains(key)) {
+        status_->clear();
+        return;
+    }
+    const QString text = key.toString(QKeySequence::NativeText);
+    QStringList lines;
+    for (const KeyUse& u : uses(window_, key, a)) {
+        if (u.conflicts() && u.action) {
+            lines << tr("%1 is already the shortcut for “%2”: choose another key, or Take It Over.").arg(text, u.name);
+            takeOver_->setEnabled(true);
+        } else if (u.conflicts()) {
+            lines << tr("%1 is kept for %2: choose another key.").arg(text, u.name);
+        } else if (u.window()) {
+            lines << tr("%1 is used for %2 until a command is given it.").arg(text, u.name);
+        } else {
+            lines << tr("In the %1, %2 does something of its own (%3): there it will not run this command.").arg(u.context, text, u.name);
+        }
+    }
+    // (a fixed key can never be taken over)
+    for (const KeyUse& u : uses(window_, key, a))
+        if (u.conflicts() && !u.action) takeOver_->setEnabled(false);
+    status_->setText(lines.join('\n'));
+}
+
+QString Dialog::status() const { return status_->text(); }
 
 QAction* Dialog::selected() const {
     const QTreeWidgetItem* item = tree_->currentItem();
@@ -510,28 +661,30 @@ QString Dialog::pendingConflict() const {
     return other ? idOf(other) : QString();
 }
 
-bool Dialog::setSelectedKey(const QKeySequence& key) {
+bool Dialog::setSelectedKey(const QKeySequence& key, bool takeOver) {
     QAction* a = selected();
     if (!a) return false;
-    QAction* other = conflict(window_, key, a);
-    if (other) {
-        const QString otherName = idOf(other).section('/', 1);
-        if (isVisible()) {
-            const auto answer = QMessageBox::question(
-                this, tr("Shortcut in Use"),
-                tr("%1 is used by “%2”. Give it to “%3” instead?").arg(key.toString(QKeySequence::NativeText), otherName, idOf(a).section('/', 1)));
-            if (answer != QMessageBox::Yes) {
-                edit_->setKeySequence(a->shortcut());
-                return false;
+    // A conflict in the window is refused (and said, the key left in the field for Take It Over); a panel's own key is
+    // only noted.
+    for (const KeyUse& u : uses(window_, key, a))
+        if (u.conflicts() && (!u.action || !takeOver)) {
+            if (edit_->keySequence() != key) {
+                const QSignalBlocker quiet(edit_);
+                edit_->setKeySequence(key);
             }
+            showPending();
+            return false;
         }
-        status_->setText(tr("“%1” no longer has a shortcut.").arg(otherName));
-    }
-    assign(window_, idOf(a), key, true);
+    QAction* other = conflict(window_, key, a);
+    QString said;
+    if (other) said = tr("“%1” no longer has a shortcut.").arg(idOf(other).section('/', 1));
+    if (!assign(window_, idOf(a), key, true)) return false;
     edit_->setKeySequence(a->shortcut());
     const QString id = idOf(a);
     rebuild();
     select(id);
+    takeOver_->setEnabled(false);
+    status_->setText(said);
     return true;
 }
 

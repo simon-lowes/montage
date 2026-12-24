@@ -184,8 +184,6 @@ struct Inflater {
     }
 };
 
-constexpr uint64_t kMaxZipEntrySize = uint64_t(1) << 30;  // 1 GiB max uncompressed entry
-
 bool inflateRawBounded(const uint8_t* data, size_t size, std::string& out, size_t expected, std::optional<size_t> limit) {
     // (deflate makes at most 258 bytes of every 2 bits: no more is reserved whatever a header says)
     if (expected) {
@@ -300,7 +298,7 @@ bool ZipReader::read(const std::string& name, std::string& out, std::string* err
 bool ZipReader::read(const Entry& e, std::string& out, std::string* error) const {
     out.clear();
     const std::string& b = bytes_;
-    if (e.size > kMaxZipEntrySize) {
+    if (e.method != 0 && e.size > largestInflated_ && e.size / 16 > e.compressedSize) {
         if (error) *error = e.name + ": entry too large";
         return false;
     }

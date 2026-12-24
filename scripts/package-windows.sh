@@ -105,9 +105,11 @@ for pkg in $(cut -d' ' -f1 "$owners" | sort -u); do
     {
       echo "ffmpeg $ffversion: GPL-2.0-or-later (this build; its configure line is ffmpeg/configure.txt)"
       echo "  source: https://ffmpeg.org/releases/ffmpeg-$ffversion.tar.xz, built by scripts/build-ffmpeg.sh"
+      echo "  with SRT linked in (MPL-2.0, ffmpeg/SRT-LICENSE.txt), changed in one place: its source as built is"
+      echo "  srt-*-montage.tar.gz among the release's sources, and the change is in scripts/build-ffmpeg.sh"
       echo "  files: $files"
     } >> "$index"
-    [ -z "$SOURCES" ] || cp "$FFSHARE"/ffmpeg-*.tar.xz "$SOURCES/"
+    [ -z "$SOURCES" ] || cp "$FFSHARE"/ffmpeg-*.tar.xz "$FFSHARE"/srt-*-montage.tar.gz "$SOURCES/"
     continue
   fi
   if [ "$pkg" = unknown ]; then

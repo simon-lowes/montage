@@ -3,6 +3,8 @@
 #include "HeadlessBrowser.h"
 #include "audio/PluginHost.h"
 #include "core/Preferences.h"
+#include "core/Folders.h"
+#include "core/Numbers.h"
 
 #include <QByteArray>
 #include <QCryptographicHash>
@@ -516,7 +518,7 @@ OGrafDataKeys ografDataKeys(const Effect& g) {
             const QJsonObject k = v.toObject();
             if (!k.contains("frame")) continue;
             OGrafDataKey key;
-            key.frame = FrameTime(std::llround(k.value("frame").toDouble()));
+            key.frame = roundedNumber(k.value("frame").toDouble());
             key.value = compact(k.value("value")).toStdString();
             key.hold = k.value("hold").toBool(false);
             keys.push_back(key);
@@ -699,7 +701,10 @@ namespace {
 // seconds at most (frames ask for it one after another).
 QString cacheBase() {
     const QString base = prefs::text(QStringLiteral("media/graphicsCache"));
-    return base.isEmpty() ? QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation) + "/montage/ograf" : base;
+    if (!base.isEmpty()) return base;
+    // (in the cache folder when one is chosen; else where it has always been)
+    if (!prefs::text(QStringLiteral("cache/folder")).isEmpty()) return cacheFolder() + "/ograf";
+    return QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation) + "/montage/ograf";
 }
 
 // How many whole-clip jobs ografFrame has made (and hashed into their folders).

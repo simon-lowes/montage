@@ -32,6 +32,7 @@
 #include "Settings.h"
 #include "SoundOut.h"
 #include "render/ColorSpace.h"
+#include "render/Moq.h"
 
 namespace montage {
 
@@ -194,8 +195,9 @@ bool RemoteReviewController::start(const output::StreamSettings& settings, const
     std::string why;
     if (!backend->available(&why)) return fail(qs(why));
     output::StreamSettings used = settings;
-    if (web && settings.address.rfind("https", 0) == 0 && settings.certificateFile.empty()) {
-        // A certificate of Montage's own for this computer, kept so a reviewer's browser accepts it once.
+    if (((web && settings.address.rfind("https", 0) == 0) || moq::isAddress(settings.address)) && settings.certificateFile.empty()) {
+        // A certificate of Montage's own for this computer, kept so a reviewer's browser accepts it once (and a Media
+        // over QUIC viewer names the same fingerprint each time).
         QString cert, key, err;
         if (!ownCertificate(cert, key, &err)) return fail(err);
         used.certificateFile = cert.toStdString();
@@ -309,6 +311,20 @@ bool RemoteReviewController::ownCertificate(QString& certificateFile, QString& k
 }
 
 QStringList RemoteReviewController::viewerAddresses() const {
+    if (moq::Address at; moq::isAddress(settings_.address) && moq::parseAddress(settings_.address, at)) {
+        // (the track's path after each of this computer's addresses, with the certificate's fingerprint once it serves)
+        QString path = qs(at.path);
+        const std::string fingerprint = backend_ ? backend_->stats().certificateFingerprint : std::string();
+        if (!fingerprint.empty()) path += QStringLiteral("?fingerprint=") + qs(fingerprint);
+        if (at.host != "0.0.0.0" && at.host != "::")
+            return {QStringLiteral("moqt://%1:%2%3").arg(at.host.find(':') != std::string::npos ? "[" + qs(at.host) + "]" : qs(at.host)).arg(at.port).arg(path)};
+        QStringList out;
+        for (const QHostAddress& a : QNetworkInterface::allAddresses())
+            if (a.protocol() == QAbstractSocket::IPv4Protocol && !a.isLoopback() && !a.isLinkLocal())
+                out << QStringLiteral("moqt://%1:%2%3").arg(a.toString()).arg(at.port).arg(path);
+        if (out.isEmpty()) out << QStringLiteral("moqt://127.0.0.1:%1%2").arg(at.port).arg(path);
+        return out;
+    }
     std::string scheme, host;
     int port = 0;
     if (!output::parseStreamAddress(settings_.address, scheme, host, port)) return {};
@@ -379,6 +395,15 @@ QString RemoteReviewController::status() const {
     }
     const QString picture = tr("%1 %2 × %3 (%4)").arg(codecText(st.encoder)).arg(m.width).arg(m.height).arg(qs(st.encoder));
     QString text;
+    if (moq::isAddress(settings_.address)) {
+        // (any number of viewers subscribe; they name the certificate by its fingerprint)
+        // (the links name the certificate; viewers give the passphrase)
+        text = st.viewers > 0 ? tr("%n viewer(s) subscribed over Media over QUIC: %1, %2 Mb/s", "", st.viewers).arg(picture).arg(st.kbps / 1000, 0, 'f', 1)
+                              : tr("Waiting for viewers at %1: %2").arg(viewerAddresses().join(tr(" or ")), picture);
+        if (st.skipped > 0) text += tr(", %n frame(s) skipped (encoding fell behind)", "", int(std::min<int64_t>(st.skipped, 1 << 30)));
+        if (!st.error.empty()) text += QStringLiteral(" (%1)").arg(qs(st.error));
+        return text;
+    }
     if (st.connected) {
         text = settings_.listen && settings_.address.rfind("srt", 0) == 0 ? tr("Streaming to a viewer: %1, %2 Mb/s").arg(picture).arg(st.kbps / 1000, 0, 'f', 1)
                                                                            : tr("Streaming: %1, %2 Mb/s").arg(picture).arg(st.kbps / 1000, 0, 'f', 1);
@@ -398,7 +423,7 @@ QByteArray RemoteReviewController::toolJson() {
 "action":{"type":"string","enum":["status","start","stop","bring_back"]},
 "viewer":{"type":"string","description":"bring_back: the reviewer's id, as status gives it in reviewers (none: every reviewer not following)"},
 "webrtc":{"type":"boolean","description":"To web browsers over WebRTC (the address https://0.0.0.0:8443 unless one is given); false: over SRT (srt://0.0.0.0:9000 unless given)"},
-"address":{"type":"string","description":"srt://0.0.0.0:9000 (listening on every address), srt://relay:port?streamid=… (with listen false), udp://host:port, or for browsers https://0.0.0.0:8443 (TCP for the page and UDP for the media, both on that port)"},
+"address":{"type":"string","description":"srt://0.0.0.0:9000 (listening on every address), srt://relay:port?streamid=… (with listen false), udp://host:port, moqt://0.0.0.0:4443/montage/review (Media over QUIC: any number of viewers subscribe to the track with the passphrase, at the addresses status gives, which name the certificate's fingerprint), or for browsers https://0.0.0.0:8443 (TCP for the page and UDP for the media, both on that port)"},
 "listen":{"type":"boolean","description":"SRT: wait for a viewer to call (true) or call the address (false)"},
 "passphrase":{"type":"string","description":"SRT's key and the marker channel's, 10 to 79 characters"},
 "codec":{"type":"string","enum":["hevc","h264","av1","vp9"],"description":"Over SRT hevc or h264; for browsers the one preferred (h264, av1, vp9 or hevc), another where a browser lacks it"},
@@ -534,6 +559,7 @@ QString RemoteReviewController::runTool(const QJsonObject& args, QJsonObject& st
         structured["encoder"] = qs(st.encoder);
         structured["kbps"] = std::round(st.kbps);
         structured["markers_received"] = st.markers;
+        if (!st.certificateFingerprint.empty()) structured["certificate_fingerprint"] = qs(st.certificateFingerprint);
         if (st.markersPort >= 0) structured["markers_port"] = st.markersPort;
         structured["addresses"] = QJsonArray::fromStringList(viewerAddresses());
         structured["mode"] = qs(scheduler_->mode().name);
@@ -620,7 +646,8 @@ RemoteReviewPanel::RemoteReviewPanel(RemoteReviewController* controller, QWidget
     address_ = new QLineEdit(qs(st.address), this);
     address_->setObjectName(QStringLiteral("reviewStreamAddress"));
     address_->setToolTip(tr("srt://0.0.0.0:9000 listens on every network address of this computer; srt://server:port?streamid=… calls a relay; "
-                            "udp://host:port sends unencrypted on a local network"));
+                            "udp://host:port sends unencrypted on a local network; moqt://0.0.0.0:4443/montage/review serves the stream over "
+                            "Media over QUIC to any number of viewers"));
     form->addRow(tr("Address:"), address_);
     direction_ = new QComboBox(this);
     direction_->setObjectName(QStringLiteral("reviewStreamDirection"));
@@ -906,7 +933,8 @@ void RemoteReviewPanel::viewersChanged() {
     address_->setToolTip(web ? tr("https://0.0.0.0:8443 serves the page on every network address of this computer; the picture goes out over "
                                   "UDP on the same port number")
                              : tr("srt://0.0.0.0:9000 listens on every network address of this computer; srt://server:port?streamid=… calls a "
-                                  "relay; udp://host:port sends unencrypted on a local network"));
+                                  "relay; udp://host:port sends unencrypted on a local network; moqt://0.0.0.0:4443/montage/review serves the "
+                                  "stream over Media over QUIC to any number of viewers"));
     for (QWidget* w : std::initializer_list<QWidget*>{direction_, latency_}) form_->setRowVisible(w, !web);
     form_->setRowVisible(findChild<QWidget*>(QStringLiteral("reviewStreamMarkersRow")), !web);
     for (QWidget* w : std::initializer_list<QWidget*>{certificate_, key_, ice_, maxViewers_, turn_, relayOnly_, turnPin_, rungs_, hdr_}) form_->setRowVisible(w, web);

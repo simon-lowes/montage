@@ -886,6 +886,16 @@ bool holdsOnlyRenditionFiles(const QString& path) {
 
 bool streamingRenditionFolder(const std::string& path) { return holdsOnlyRenditionFiles(QString::fromStdString(path)); }
 
+bool streamingPackageFolder(const std::string& path) {
+    const QDir d(QString::fromStdString(path));
+    static const QRegularExpression file(QStringLiteral("^((master\\.m3u8|manifest\\.mpd|chapters\\.vtt|ladder\\.csv)(\\.tmp)?|\\.DS_Store|Thumbs\\.db|desktop\\.ini)$"));
+    for (const QFileInfo& f : d.entryInfoList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden | QDir::System)) {
+        if (f.isSymLink()) return false;
+        if (f.isDir() ? !holdsOnlyRenditionFiles(f.absoluteFilePath()) : !file.match(f.fileName()).hasMatch()) return false;
+    }
+    return true;
+}
+
 bool exportStreamingPackage(const Project& p, const Sequence& seq, const StreamingSettings& s, const ExportProgress& progress,
                             const std::atomic<bool>* cancel, std::string* error, StreamingResult* result) {
     auto fail = [&](const std::string& why) {

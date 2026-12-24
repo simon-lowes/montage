@@ -5,6 +5,7 @@
 #pragma once
 
 #include <condition_variable>
+#include <exception>
 #include <functional>
 #include <map>
 #include <mutex>
@@ -26,10 +27,14 @@ public:
     FrameSpread(const FrameSpread&) = delete;
     FrameSpread& operator=(const FrameSpread&) = delete;
 
-    // Frame f, waited for; frames are taken in order, from `from` on (an empty picture where its making threw).
+    // Frame f, waited for; frames are taken in order, from `from` on. Where its making threw, that exception is thrown
+    // here, as it would be had the frame been made on the caller's own thread.
     Image take(FrameTime f);
-    // The device frame f was made on (-1 before it was).
+    // The device frame f was made on (-1 before it was, and once it is long taken: kept for the last kDevicesKept
+    // frames taken and those made since), and how many frames' devices are kept.
     int deviceOf(FrameTime f) const;
+    size_t devicesKept() const;
+    static constexpr FrameTime kDevicesKept = 64;
 
 private:
     void work(int device);
@@ -41,6 +46,7 @@ private:
     std::condition_variable changed_;
     std::map<FrameTime, Image> made_;
     std::map<FrameTime, int> madeOn_;
+    std::map<FrameTime, std::exception_ptr> failed_;  // (frames whose making threw)
     bool stop_ = false;
     std::vector<std::thread> threads_;
 };

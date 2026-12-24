@@ -99,6 +99,10 @@ struct Verdict {
 // against the budget plus `margin` (0.25: 25 % slower is allowed) and `floorMs`.
 Verdict check(const Budget& budget, const std::vector<Budget>& measured, double margin = 0.25, double floorMs = 1.0);
 
+// The workload a budget was measured with, to measure it again: its size, its rate (whole, or 24000/1001, 30000/1001
+// and 60000/1001 as recorded), its clip and export, its runs and frames timed; the rest (the GPU, the folder) from `o`.
+Options workloadOf(const Budget& budget, const Options& o);
+
 // Measures up to `repeats` times (stopping once a measurement is within the budget) and checks it.
 Verdict measureAndCheck(const Budget& budget, const Options& o, int repeats = 3, double margin = 0.25, const Progress& progress = {},
                         const std::atomic<bool>* cancel = nullptr, std::string* error = nullptr);

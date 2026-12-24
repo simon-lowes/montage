@@ -4,8 +4,14 @@
 # the Flatpak bundle from the same folder.
 #
 #   scripts/package-linux.sh [build-dir]   -> dist/Montage/ and dist/Montage-<version>-linux-<arch>.tar.xz
-#   MONTAGE_APPIMAGE_RUNTIME=<file> scripts/package-linux.sh [build-dir]
+#   MONTAGE_APPIMAGE_RUNTIME=<file> MONTAGE_APPIMAGE_RUNTIME_VERSION=<release> scripts/package-linux.sh [build-dir]
 #                                          -> also dist/Montage-<version>-linux-<arch>.AppImage
+#
+# The AppImage runtime is the ELF program an AppImage starts with (CI fetches the AppImage project's type2-runtime,
+# at a pinned release, and checks its SHA-256: .github/workflows/package.yml); its parts' licences and sources go into
+# the licences folder like a bundled library's (packaging/linux/appimage-runtime). The folder follows it as a SquashFS image, compressed with
+# MONTAGE_APPIMAGE_COMPRESSION (gzip unless set: the one every runtime reads). Before packing, the folder's desktop
+# entry, the .montage file type and the icons are checked.
 #
 # Needs patchelf, and mksquashfs (squashfs-tools) for the AppImage. Everything Montage loads is put in the folder (Qt
 # and its plug-ins, FFmpeg, OpenColorIO, ONNX Runtime...) except what must be the system's own: the C library and
@@ -32,9 +38,18 @@ APPIMAGE="dist/Montage-$VERSION-linux-$ARCH.AppImage"
 PATCHELF=${PATCHELF:-patchelf}
 
 command -v "$PATCHELF" > /dev/null || { echo "patchelf not found" >&2; exit 1; }
+command -v readelf > /dev/null || { echo "readelf not found (binutils)" >&2; exit 1; }
 [ -f "$BUILD/CMakeCache.txt" ] || { echo "No CMake build at $BUILD" >&2; exit 1; }
 cache_value() { sed -n "s/^$1:[A-Z]*=//p" "$BUILD/CMakeCache.txt" | head -1; }
 is_elf() { [ "$(head -c 4 "$1" 2> /dev/null | od -An -c | tr -d ' ')" = '177ELF' ]; }
+
+# The libraries a file asks for itself (not those they ask for in turn), each with where the loader finds it: "<name>
+# <path>", the path "not" when it finds none.
+asks_for() {
+  local own
+  own=" $(readelf -d "$1" 2> /dev/null | sed -n 's/.*(NEEDED).*\[\(.*\)\].*/\1/p' | tr '\n' ' ' || true)"
+  { ldd "$1" 2> /dev/null || true; } | awk -v own="$own" '$2 == "=>" && index(own, " " $1 " ") { print $1, $3 }'
+}
 
 # What comes from the system: the C library, the C++ and GCC runtime, GL, EGL, Vulkan, GBM and DRM (the drivers' own),
 # X11's and Wayland's client libraries, fontconfig, FreeType and HarfBuzz (with the system's font settings), ALSA and
@@ -132,25 +147,28 @@ if [ -n "$ORT_LIB" ] && [ -e "$ORT_LIB" ]; then
   fi
 fi
 
-# Every library the programs, the plug-ins and the libraries themselves load, but the system's: ldd lists each file's
-# dependencies; repeat until nothing new appears. Qt's, FFmpeg's and ONNX Runtime's folders are searched first, so a
-# plug-in's Qt libraries are those of the Qt it came with, not a Qt the system also has.
+# Every library the programs, the plug-ins and the bundled libraries themselves ask for, but the system's: those of
+# each file, then of each library copied for it, until none is new. What the system's own libraries ask for in turn is
+# the system's too (X11's libbsd, say): they find theirs, never ours. Qt's, FFmpeg's and ONNX Runtime's folders are
+# searched first, so a plug-in's Qt libraries are those of the Qt it came with, not a Qt the system also has.
 avcodec=$(cache_value pkgcfg_lib_FFMPEG_avcodec)
 FFPREFIX=$(dirname "$(dirname "$avcodec")")
-export LD_LIBRARY_PATH="$QT_LIBS:$FFPREFIX/lib${ORT_DIR:+:$ORT_DIR}"
-for _ in 1 2 3 4 5 6 7 8; do
-  new=0
+# (FFmpeg's first: the FFmpeg Montage was built against, whatever FFmpeg Qt's own folder carries)
+export LD_LIBRARY_PATH="$FFPREFIX/lib:$QT_LIBS${ORT_DIR:+:$ORT_DIR}"
+todo=$(find "$USR/bin" "$USR/lib" "$USR/plugins" -type f)
+while [ -n "$todo" ]; do
+  copied=""
   while read -r name path; do
     is_system "$name" && continue
     [ -e "$USR/lib/$name" ] && continue
     cp -L "$path" "$USR/lib/$name"
     chmod u+w "$USR/lib/$name"
     echo "$name $path" >> "$origins"
-    new=1
-  done < <(find "$USR/bin" "$USR/lib" "$USR/plugins" -type f | while read -r f; do
-             if is_elf "$f"; then ldd "$f" 2> /dev/null || true; fi
-           done | awk '$2 == "=>" && $3 ~ /^\// { print $1, $3 }' | sort -u)
-  [ "$new" = 0 ] && break
+    copied+="$USR/lib/$name"$'\n'
+  done < <(while read -r f; do
+             if [ -n "$f" ] && is_elf "$f"; then asks_for "$f"; fi
+           done <<< "$todo" | awk '$2 ~ /^\//' | sort -u)
+  todo=$copied
 done
 unset LD_LIBRARY_PATH
 
@@ -159,12 +177,11 @@ find "$USR/bin" -type f | while read -r f; do if is_elf "$f"; then "$PATCHELF" -
 find "$USR/lib" -maxdepth 1 -type f | while read -r f; do if is_elf "$f"; then "$PATCHELF" --set-rpath '$ORIGIN' "$f"; fi; done
 find "$USR/plugins" -type f -name '*.so' | while read -r f; do "$PATCHELF" --set-rpath '$ORIGIN/../../lib' "$f"; done
 
-# Every library a file loads must now be in the folder or be one of the system's own (or the folder only works on
-# this machine), and nothing may be missing.
+# Every library a file here asks for must now be in the folder or be one of the system's own (or the folder only works
+# on this machine), and nothing may be missing.
 problems=$(find "$USR" -type f | while read -r f; do
   is_elf "$f" || continue
-  ldd "$f" 2> /dev/null | while read -r name arrow path _; do
-    [ "$arrow" = "=>" ] || continue
+  asks_for "$f" | while read -r name path; do
     case "$path" in
       not) echo "$f -> $name (not found)" ;;
       "$(pwd)/$USR"/* | "$USR"/*) ;;
@@ -184,6 +201,23 @@ chmod +x "$OUT/AppRun"
 cp "$USR/share/applications/$ID.desktop" "$OUT/"
 cp "$USR/share/icons/hicolor/256x256/apps/$ID.png" "$OUT/$ID.png"
 ln -s "$ID.png" "$OUT/.DirIcon"
+
+# What the desktop sees of Montage: the entry starts it, offers it for .montage projects (and the media it opens), and
+# names an icon there is at every size; the file type gives .montage projects their name. A desktop entry that does
+# not pass desktop-file-validate, where it is installed, is refused too.
+desktop="$OUT/$ID.desktop"
+grep -qx "Exec=montage %F" "$desktop" || { echo "$desktop does not start montage with the files given" >&2; exit 1; }
+grep -qx "Icon=$ID" "$desktop" || { echo "$desktop does not name the icon $ID" >&2; exit 1; }
+grep -q "^MimeType=.*application/x-montage-project;" "$desktop" || { echo "$desktop does not open .montage projects" >&2; exit 1; }
+if command -v desktop-file-validate > /dev/null; then desktop-file-validate "$desktop"; fi
+mime="$USR/share/mime/packages/$ID.xml"
+grep -q '<mime-type type="application/x-montage-project">' "$mime" && grep -q '<glob pattern="\*.montage"/>' "$mime" ||
+  { echo "$mime does not describe .montage projects" >&2; exit 1; }
+for size in 16 24 32 48 64 128 256 512; do
+  icon="$USR/share/icons/hicolor/${size}x${size}/apps/$ID.png"
+  [ "$(head -c 8 "$icon" 2> /dev/null | od -An -tx1 | tr -d ' \n')" = 89504e470d0a1a0a ] ||
+    { echo "No $size x $size icon (a PNG) at $icon" >&2; exit 1; }
+done
 
 # The licences folder.
 LIC="$USR/share/montage/licenses"
@@ -340,6 +374,29 @@ getattr(lib, "u_getVersion_" + sys.argv[2])(v); print("%d.%d" % (v[0], v[1]))' "
 done
 [ -z "$SOURCES" ] || rm -f "$SOURCES"/*.done
 
+# The AppImage's runtime, with what is linked into it. libfuse's licence, the LGPL, asks for its source and a way to
+# link the runtime with a changed one: the runtime's own source has its change to libfuse and its build scripts.
+if [ -n "${MONTAGE_APPIMAGE_RUNTIME:-}" ]; then
+  rtversion=${MONTAGE_APPIMAGE_RUNTIME_VERSION:?the release MONTAGE_APPIMAGE_RUNTIME is of}
+  mkdir -p "$LIC/appimage-runtime"
+  cp packaging/linux/appimage-runtime/* "$LIC/appimage-runtime/"
+  rtsource="https://github.com/AppImage/type2-runtime/archive/refs/tags/$rtversion.tar.gz"
+  fusesource=https://github.com/libfuse/libfuse/releases/download/fuse-3.15.0/fuse-3.15.0.tar.xz
+  squashfusesource=https://github.com/vasi/squashfuse/archive/refs/tags/0.5.2.tar.gz
+  {
+    echo "appimage-runtime $rtversion (the program the AppImage starts with; not in the .tar.xz): MIT (appimage-runtime/LICENSE)"
+    echo "  linked into it: libfuse 3.15.0 with the runtime's change to it (LGPL-2.1), squashfuse 0.5.2 (BSD-2-Clause),"
+    echo "  Zstandard (BSD-3-Clause), zlib (Zlib), mimalloc (MIT) and musl (MIT)"
+    echo "  source: $rtsource (its scripts build it, with your own libfuse if you like),"
+    echo "  $fusesource, $squashfusesource"
+  } >> "$index"
+  if [ -n "$SOURCES" ]; then
+    curl -fsSL --retry 3 --max-time 900 -o "$SOURCES/type2-runtime-$rtversion.tar.gz" "$rtsource"
+    curl -fsSL --retry 3 --max-time 900 -o "$SOURCES/fuse-3.15.0.tar.xz" "$fusesource"
+    curl -fsSL --retry 3 --max-time 900 -o "$SOURCES/squashfuse-0.5.2.tar.gz" "$squashfusesource"
+  fi
+fi
+
 # Every bundled library is named in the index.
 for f in "$USR/lib"/*; do
   n=$(basename "$f")
@@ -354,8 +411,12 @@ echo "Wrote $TAR ($(du -h "$TAR" | cut -f1))"
 
 if [ -n "${MONTAGE_APPIMAGE_RUNTIME:-}" ]; then
   command -v mksquashfs > /dev/null || { echo "mksquashfs not found (squashfs-tools)" >&2; exit 1; }
+  # (an AppImage runtime: an ELF program for this processor, marked as a type 2 AppImage's at byte 8)
+  is_elf "$MONTAGE_APPIMAGE_RUNTIME" || { echo "$MONTAGE_APPIMAGE_RUNTIME is not an ELF program" >&2; exit 1; }
+  [ "$(dd if="$MONTAGE_APPIMAGE_RUNTIME" bs=1 skip=8 count=3 2> /dev/null | od -An -tx1 | tr -d ' \n')" = 414902 ] ||
+    { echo "$MONTAGE_APPIMAGE_RUNTIME is not a type 2 AppImage runtime" >&2; exit 1; }
   fs="$(mktemp -u).squashfs"
-  mksquashfs "$OUT" "$fs" -all-root -noappend -comp zstd -quiet
+  mksquashfs "$OUT" "$fs" -all-root -noappend -comp "${MONTAGE_APPIMAGE_COMPRESSION:-gzip}" -quiet
   cat "$MONTAGE_APPIMAGE_RUNTIME" "$fs" > "$APPIMAGE"
   chmod +x "$APPIMAGE"
   rm -f "$fs"

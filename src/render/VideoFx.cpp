@@ -10,6 +10,7 @@
 #include "Processing.h"
 #include "TransferTables.h"
 #include "core/LensProfile.h"
+#include "core/Numbers.h"
 
 namespace montage::vfx {
 
@@ -465,7 +466,7 @@ void cornerPin(const Effect& e, FrameTime t, Image& img) {
 
 void letterbox(const Effect& e, FrameTime t, Image& img) {
     static const double ratios[] = {2.39, 2.0, 1.85, 4.0 / 3.0, 1.0, 9.0 / 16.0};
-    const int choice = std::clamp(int(e.p("aspect", t, 0)), 0, int(std::size(ratios)) - 1);
+    const int choice = std::clamp(wholeInt(e.p("aspect", t, 0)), 0, int(std::size(ratios)) - 1);
     const double want = ratios[choice], have = double(img.width) / std::max(1, img.height);
     const float op = float(std::clamp(e.p("opacity", t, 100) / 100.0, 0.0, 1.0));
     auto darken = [&](int x0, int y0, int x1, int y1) {

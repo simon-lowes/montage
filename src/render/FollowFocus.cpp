@@ -6,10 +6,12 @@
 #include <vector>
 
 #include "core/Interpretation.h"
+#include "core/Numbers.h"
 #include "core/ObjectMask.h"
 #include "media/FaceTracks.h"
 #include "media/Tracking.h"
 #include "media/VideoDepth.h"
+#include "render/Spherical.h"
 
 namespace montage {
 
@@ -64,6 +66,21 @@ double boxDepth(const DepthMap& d, double cx, double cy, double w, double h, dou
     return median(v);
 }
 
+// The depth inside a region of the sphere (a view `size` degrees across about its direction, sampled on a grid) of an
+// equirectangular picture's depth covering `span` degrees.
+double sphereDepth(const DepthMap& d, const SphereRegion& r, double span) {
+    std::vector<float> v;
+    const int n = 15;
+    for (int j = 0; j < n; ++j)
+        for (int i = 0; i < n; ++i) {
+            double yaw, pitch, u, vv;
+            sphereViewDirection(r.yaw, r.pitch, r.size, (i + 0.5) / n * 2 - 1, 1 - (j + 0.5) / n * 2, yaw, pitch);
+            sphereToEquirect(yaw, pitch, span, u, vv);
+            if (u >= 0 && u <= 1) v.push_back(d.at(u, vv));
+        }
+    return median(v);
+}
+
 // Simplified to the keys that keep it within `tolerance` (Ramer–Douglas–Peucker on frame and value).
 void keepKeys(const std::vector<double>& v, size_t a, size_t b, double tolerance, std::vector<bool>& keep) {
     if (b <= a + 1) return;
@@ -100,8 +117,8 @@ bool clipMediaRange(const Project& p, const Sequence& seq, const Clip& c, std::s
 namespace {
 
 // What is analysed for the clip's depth: the file (the whole sphere, for a view reframed from 360°: each view is its
-// part of it), and the right eye's picture too for stereo footage (analysed on its own, as the eyes differ), over the
-// media seconds the clip shows.
+// part of it), and the right eye's picture too for stereo footage (analysed on its own, as the eyes differ, then
+// stretched as the left is), over the media seconds the clip shows.
 bool clipDepthFiles(const Project& p, const Sequence& seq, const Clip& c, std::vector<std::string>& paths, double& from, double& to) {
     const MediaItem* m = c.isGenerator() ? nullptr : p.findMedia(c.mediaId);
     if (!m || m->kind != MediaKind::Video || !m->hasVideo || c.duration <= 0 || !c.layer.empty()) return false;
@@ -132,7 +149,8 @@ bool analyzeClipDepth(const Project& p, const Sequence& seq, const Clip& c, int 
                                                           : std::function<bool(double)>();
         if (!analyzeVideoDepth(paths[i], from, to, size, part, error)) return false;
     }
-    return true;
+    // (a stereo clip's eyes stretched alike: one distance one depth in both, not each eye's own stretch)
+    return paths.size() < 2 || shareAnalysedDepthRange(paths, error);
 }
 
 bool clipDepthAnalysed(const Project& p, const Sequence& seq, const Clip& c) {
@@ -158,10 +176,14 @@ bool followFocus(const Project& p, const Sequence& seq, const Clip& c, const Eff
     };
     if (c.duration <= 0) return fail("The clip is empty");
     const MediaItem* m = c.isGenerator() ? nullptr : p.findMedia(c.mediaId);
+    // A view reframed from 360° footage: the target is followed on the sphere, its depth the sphere's analysis there.
+    const Effect* view = nullptr;
+    for (const Effect& x : c.effects)
+        if (x.enabled && x.type == "reframe_360") view = &x;
     std::string mediaPath;
     double mediaFrom, mediaTo;
-    if (!m || !clipMediaRange(p, seq, c, mediaPath, mediaFrom, mediaTo))
-        return fail("Follow Focus is for video clips (not views reframed from 360°)");
+    if (!m || (view ? m->kind != MediaKind::Video || !m->hasVideo : !clipMediaRange(p, seq, c, mediaPath, mediaFrom, mediaTo)))
+        return fail("Follow Focus is for video clips");
     if (s.target == FocusTarget::Object && (!e.object || e.object->frames.empty()))
         return fail("Pick the object first: set the effect's mask to Object and click it on the monitor, then track it");
     const double fps = seq.fpsValue();
@@ -187,7 +209,38 @@ bool followFocus(const Project& p, const Sequence& seq, const Clip& c, const Eff
     }
     const double at = mediaTime(s.at);
     std::vector<double> target(times.size(), -1);
-    if (s.target == FocusTarget::Point) {
+    // On a 360° view, the point picked in the view as a direction on the sphere (and where it is in the footage).
+    const double span = projectionSpan(m->projection);
+    double pickX = s.x, pickY = s.y;
+    SphereRegion picked;
+    if (view) {
+        const double yaw = view->p("yaw", s.at, 0), pitch = view->p("pitch", s.at, 0), roll = view->p("roll", s.at, 0),
+                     fov = view->p("fov", s.at, 100);
+        const SphereView shape = SphereView(std::clamp(wholeInt(view->p("projection", s.at, 0)), 0, 2));
+        const double aspect = double(std::max(1, seq.height)) / std::max(1, seq.width);
+        if (!reframeSourcePoint(yaw, pitch, roll, fov, shape, span, aspect, s.x, s.y, pickX, pickY))
+            return fail("The point is behind the 360° camera");
+        equirectToSphere(pickX, pickY, span, picked.yaw, picked.pitch);
+        // (a box as the flat tracker's, 6% of the view across)
+        picked.size = std::clamp(0.06 * (shape == SphereView::Flat ? std::clamp(fov, 20.0, 170.0) : 120.0), 1.5, 20.0);
+    }
+    if (s.target == FocusTarget::Point && view) {
+        // Tracked on the sphere from its frame to either end (across the footage's edges and near its poles alike).
+        const std::vector<SphereRegion> ahead =
+            trackSphereRegion(m->path, at, last, picked, span, stage(0.6, 0.75), &cancelled, error);
+        const std::vector<SphereRegion> behind = at > first ? trackSphereRegion(m->path, at, first, picked, span, stage(0.75, 0.9), &cancelled, error)
+                                                            : std::vector<SphereRegion>{picked};
+        if (cancelled) return fail("Cancelled");
+        if (ahead.empty() && behind.empty()) return fail("The point could not be tracked");
+        const double mfps = 1 / frameSeconds;
+        for (size_t i = 0; i < times.size(); ++i) {
+            const double k = (times[i] - at) * mfps;
+            const std::vector<SphereRegion>& run = k >= 0 ? ahead : behind;
+            const long n = long(std::lround(std::fabs(k)));
+            if (run.empty() || n >= long(run.size())) continue;  // lost by then
+            if (auto d = analysedDepth(m->path, times[i])) target[i] = sphereDepth(*d, run[size_t(n)], span);
+        }
+    } else if (s.target == FocusTarget::Point) {
         // A small box round the point, tracked from its frame to either end.
         const double aspect = m->height > 0 ? double(m->width) / m->height : 16.0 / 9;
         TrackRegion start;
@@ -214,7 +267,9 @@ bool followFocus(const Project& p, const Sequence& seq, const Clip& c, const Eff
         double best = 1e9;
         auto consider = [&](double when) {
             for (const TrackedFace& f : trackedFacesAt(tracks, when, 2)) {
-                const double dx = f.box.x + f.box.w / 2 - s.x, dy = f.box.y + f.box.h / 2 - s.y;
+                double dx = f.box.x + f.box.w / 2 - pickX;
+                const double dy = f.box.y + f.box.h / 2 - pickY;
+                if (view && span >= 360) dx -= std::round(dx);  // (the sphere's footage wraps across its edges)
                 if (const double dist = dx * dx + dy * dy; dist < best) best = dist, chosen = f.track;
             }
         };

@@ -46,7 +46,7 @@ int Queue::addRoute(const std::string&, int, const std::string&, int, int, int, 
     supported(why);
     return -1;
 }
-bool Queue::send(int, const uint8_t*, size_t) { return false; }
+Queue::Result Queue::send(int, const uint8_t*, size_t) { return Result::Failed; }
 std::string Queue::interfaceName() const { return {}; }
 bool Queue::zeroCopy() const { return false; }
 int64_t Queue::sent() const { return 0; }
@@ -366,13 +366,14 @@ int Queue::addRoute(const std::string& source, int sourcePort, const std::string
     return int(d_->routes.size() - 1);
 }
 
-bool Queue::send(int route, const uint8_t* payload, size_t size) {
-    if (!d_ || route < 0 || route >= int(d_->routes.size()) || size > maxPayload()) return false;
+Queue::Result Queue::send(int route, const uint8_t* payload, size_t size) {
+    if (!d_ || route < 0 || route >= int(d_->routes.size()) || size > maxPayload()) return Result::Failed;
     Impl& d = *d_;
     d.reclaim();
     // (no frame free, or the ring full: the interface is told again and given a moment, as a system queue would be)
     for (int tries = 0; d.free.empty() || d.txCached - __atomic_load_n(d.tx.consumer, __ATOMIC_ACQUIRE) >= kRing; ++tries) {
-        if (tries >= 100 || !d.kick()) return false;
+        if (tries >= 100) return Result::Full;
+        if (!d.kick()) return Result::Failed;
         std::this_thread::sleep_for(std::chrono::microseconds(50));
         d.reclaim();
     }
@@ -399,9 +400,9 @@ bool Queue::send(int route, const uint8_t* payload, size_t size) {
     desc.options = 0;
     ++d.txCached;
     __atomic_store_n(d.tx.producer, d.txCached, __ATOMIC_RELEASE);
-    if (!d.kick()) return false;
+    if (!d.kick()) return Result::Failed;
     ++d.sentCount;
-    return true;
+    return Result::Sent;
 }
 
 std::string Queue::interfaceName() const { return d_ ? d_->name : std::string(); }

@@ -44,14 +44,15 @@ QJsonObject flowCommon(const std::string& id, const std::string& label, const ch
 
 }  // namespace
 
-std::string videoFlowDefinition(const std::string& id, const std::string& label, int width, int height, Rational fps, const std::string& colorSpace) {
+std::string videoFlowDefinition(const std::string& id, const std::string& label, int width, int height, Rational fps, const std::string& colorSpace,
+                                Scan scan) {
     QJsonObject o = flowCommon(id, label, "Video");
     o["format"] = "urn:x-nmos:format:video";
     o["media_type"] = "video/v210";
     o["grain_rate"] = QJsonObject{{"numerator", qint64(fps.num)}, {"denominator", qint64(fps.den)}};
     o["frame_width"] = width;
     o["frame_height"] = height;
-    o["interlace_mode"] = "progressive";
+    o["interlace_mode"] = scan == Scan::UpperFirst ? "interlaced_tff" : scan == Scan::LowerFirst ? "interlaced_bff" : "progressive";
     o["colorspace"] = QString::fromStdString(colorSpace);
     o["components"] = QJsonArray{QJsonObject{{"name", "Y"}, {"width", width}, {"height", height}, {"bit_depth", 10}},
                                  QJsonObject{{"name", "Cb"}, {"width", width / 2}, {"height", height}, {"bit_depth", 10}},
@@ -404,11 +405,21 @@ public:
             if (error) *error = "MXL carries 10-bit 4:2:2 pictures (V210)";
             return false;
         }
+        // (MXL's interlaced flows: 25 and 29.97 frames a second, each frame two grains)
+        if (mode.interlaced && !(mode.fps == Rational{25, 1} || mode.fps == Rational{30000, 1001})) {
+            if (error) *error = "MXL carries interlaced pictures at 25 and 29.97 frames a second only";
+            return false;
+        }
+        if (mode.interlaced && mode.height % 2) {
+            if (error) *error = "An interlaced picture's rows must be even in number";
+            return false;
+        }
         std::lock_guard lock(m_);
         mode_ = mode;
         const std::string colour = signal.bt2020 ? "BT2020" : "BT709";
+        const mxl::Scan scan = !mode.interlaced ? mxl::Scan::Progressive : mode.lowerFirst ? mxl::Scan::LowerFirst : mxl::Scan::UpperFirst;
         videoId_ = mxl::newFlowId();
-        videoDef_ = mxl::videoFlowDefinition(videoId_, "Montage Program Video", mode.width, mode.height, mode.fps, colour);
+        videoDef_ = mxl::videoFlowDefinition(videoId_, "Montage Program Video", mode.width, mode.height, mode.fps, colour, scan);
         if (!video_.open(device.id, videoDef_, error)) return false;
         audioDef_.clear();
         channels_ = audioChannels;
@@ -433,19 +444,34 @@ public:
         uint64_t index = 0, due = 0;
         {
             std::lock_guard lock(m_);
+            // (an interlaced flow's grains its fields, at twice the frame rate: a frame's first at an even index)
+            const Rational rate = mode_.interlaced ? Rational{mode_.fps.num * 2, mode_.fps.den} : mode_.fps;
             if (!started_) {
                 // (the first picture at the grain now due; the sound from the same instant)
-                index_ = mxl::indexAt(mxl::now(), mode_.fps);
-                sample_ = mxl::indexAt(mxl::timeOf(index_, mode_.fps), {48000, 1});
+                index_ = mxl::indexAt(mxl::now(), rate);
+                if (mode_.interlaced) index_ += index_ & 1;
+                sample_ = mxl::indexAt(mxl::timeOf(index_, rate), {48000, 1});
                 started_ = true;
             }
-            index = index_++;
-            due = mxl::timeOf(index_, mode_.fps);
             std::string why;
-            if (!video_.writeGrain(index, frame.data, frame.stride, &why)) {
-                error_ = why;
-                return false;
+            if (!mode_.interlaced) {
+                index = index_++;
+                if (!video_.writeGrain(index, frame.data, frame.stride, &why)) {
+                    error_ = why;
+                    return false;
+                }
+            } else {
+                // (the field first in time first: the odd rows of a lower-first frame)
+                for (int f = 0; f < 2; ++f) {
+                    const size_t row = size_t(f == 0 ? mode_.lowerFirst : !mode_.lowerFirst);
+                    index = index_++;
+                    if (!video_.writeGrain(index, frame.data + row * frame.stride, frame.stride * 2, &why)) {
+                        error_ = why;
+                        return false;
+                    }
+                }
             }
+            due = mxl::timeOf(index_, rate);
             if (channels_ > 0 && audio.frames > 0 && audio.channels == channels_) {
                 sample_ += uint64_t(audio.frames);
                 if (!audio_.writeSamples(sample_, audio.samples, audio.frames, &why)) {

@@ -27,10 +27,12 @@ std::string defaultDomain();
 // A new flow id (a random UUID, lower case).
 std::string newFlowId();
 
-// NMOS flow definitions for MXL: 10-bit 4:2:2 pictures (V210 lines) at `fps`, progressive, in `colorSpace`
-// ("BT709", "BT2020"); float sound at 48 kHz.
+// NMOS flow definitions for MXL: 10-bit 4:2:2 pictures (V210 lines) at `fps` frames a second, in `colorSpace`
+// ("BT709", "BT2020"), progressive or interlaced (the upper field first, or the lower: MXL then writes each frame as two
+// grains, its fields in time order, at twice `fps`, which it takes only at 25 and 30000/1001); float sound at 48 kHz.
+enum class Scan { Progressive, UpperFirst, LowerFirst };
 std::string videoFlowDefinition(const std::string& id, const std::string& label, int width, int height, Rational fps,
-                                const std::string& colorSpace = "BT709");
+                                const std::string& colorSpace = "BT709", Scan scan = Scan::Progressive);
 std::string audioFlowDefinition(const std::string& id, const std::string& label, int channels, int rate = 48000);
 
 // The grain (or, for sound, the sample) a time stands at, by MXL's numbering: TAI nanoseconds since the epoch at the
@@ -51,7 +53,8 @@ public:
     void close();
     bool isVideo() const;
     // A video flow: one picture as grain `index`, `height` rows of V210 `stride` bytes apart (each row's bytes as MXL's
-    // slice, its padding included).
+    // slice, its padding included). An interlaced flow's grain is a field: half the rows (a frame's every other row,
+    // its first given and `stride` twice the frame's).
     bool writeGrain(uint64_t index, const uint8_t* v210, size_t stride, std::string* error = nullptr);
     // A sound flow: `frames` samples of each channel, interleaved, ending before sample `endIndex` (the first is
     // endIndex - frames; each write starts where the last ended, or later).

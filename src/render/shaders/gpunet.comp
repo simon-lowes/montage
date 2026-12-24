@@ -27,6 +27,11 @@
 //      [T, G, 2]; p[1].y = C, p[1].z = HW, p[1].w = G; p[2].x = epsilon
 //   12 group norm applied: a [T, C, HW] by its statistics b, scaled and shifted by c [2 C] (the scale, then the shift);
 //      p[1].y = C, p[1].z = HW, p[1].w = G
+// Tiled (a workgroup a tile of 64 outputs, what they share read once into the workgroup's memory; 64 threads a tile,
+// whole tiles only, the same sums in the same order as the plain steps):
+//   13 linear as 3, in tiles of 8 rows by 8 outputs, the inputs 16 at a time; p[3].x = tiles across the outputs
+//   14 convolution as 0 with stride 1 and k at most 3, in tiles of 8 x 8 pixels of one output channel of one picture,
+//      each input channel's (8 + k - 1)² pixels and k² weights read once; p[3].z = tiles across, p[3].w = tiles down
 layout(local_size_x = 64) in;
 layout(std140, binding = 0) uniform Params { vec4 p[16]; };
 layout(std430, binding = 1) readonly buffer A { float a[]; };
@@ -35,6 +40,9 @@ layout(std430, binding = 3) readonly buffer C { float c[]; };
 layout(std430, binding = 4) writeonly buffer O { float o[]; };
 
 int pi(float v) { return floatBitsToInt(v); }
+
+shared float sa[8 * 17];  // (tiled steps: a tile's inputs, rows 17 apart against bank conflicts)
+shared float sb[8 * 17];  // (and its weights)
 
 // erf to within 1.2e-7 (Numerical Recipes' erfc by Chebyshev fitting), for GELU as the graphs compute it.
 float erfOf(float x) {
@@ -50,6 +58,56 @@ void main() {
     const int op = pi(p[0].x), n = pi(p[0].y);
     const int i = int(gl_GlobalInvocationID.y) * pi(p[0].z) + int(gl_GlobalInvocationID.x);  // (p[0].z: threads a row of workgroups)
     if (i >= n) return;
+    if (op == 13) {
+        const int N = pi(p[1].x), In = pi(p[1].y), Out = pi(p[1].z), flags = pi(p[1].w), row0 = pi(p[2].x), bias0 = pi(p[2].y);
+        const int across = pi(p[3].x);
+        const int tile = i / 64, l = i % 64, lr = l / 8, lc = l % 8;
+        const int r0 = (tile / across) * 8, j0 = (tile % across) * 8, r = r0 + lr, j = j0 + lc;
+        float sum = (flags & 1) != 0 && j < Out ? c[bias0 + j] : 0.0;
+        for (int k0 = 0; k0 < In; k0 += 16) {
+            for (int q = 0; q < 2; ++q) {
+                const int kk = lc * 2 + q, k = k0 + kk;
+                sa[lr * 17 + kk] = r < N && k < In ? a[r * In + k] : 0.0;
+                sb[lr * 17 + kk] = j0 + lr < Out && k < In ? b[(row0 + j0 + lr) * In + k] : 0.0;
+            }
+            barrier();
+            const int most = min(16, In - k0);
+            for (int kk = 0; kk < most; ++kk) sum += sa[lr * 17 + kk] * sb[lc * 17 + kk];
+            barrier();
+        }
+        if (r < N && j < Out) o[r * Out + j] = sum;
+        return;
+    }
+    if (op == 14) {
+        const int Cin = pi(p[1].x), H = pi(p[1].y), W = pi(p[1].z), Cout = pi(p[1].w);
+        const int k = pi(p[2].x), pad = pi(p[2].z), flags = pi(p[2].w);
+        const int Ho = pi(p[3].x), Wo = pi(p[3].y), tx = pi(p[3].z), ty = pi(p[3].w);
+        const int tile = i / 64, l = i % 64;
+        const int bx = tile % tx, by = (tile / tx) % ty, co = (tile / (tx * ty)) % Cout, pic = tile / (tx * ty * Cout);
+        const int x = bx * 8 + l % 8, y = by * 8 + l / 8, side = 8 + k - 1;
+        const int ix0 = bx * 8 - pad, iy0 = by * 8 - pad;
+        float sum = (flags & 1) != 0 ? c[co] : 0.0;
+        for (int ci = 0; ci < Cin; ++ci) {
+            const int abase = (pic * Cin + ci) * H * W;
+            for (int q = l; q < side * side; q += 64) {
+                const int iy = iy0 + q / side, ix = ix0 + q % side;
+                float v = iy >= 0 && iy < H && ix >= 0 && ix < W ? a[abase + iy * W + ix] : 0.0;
+                if ((flags & 2) != 0) v = max(v, 0.0);
+                sa[q] = v;
+            }
+            if (l < k * k) sb[l] = b[(co * Cin + ci) * k * k + l];
+            barrier();
+            for (int ky = 0; ky < k; ++ky)
+                for (int kx = 0; kx < k; ++kx) {
+                    const int iy = y - pad + ky, ix = x - pad + kx;
+                    if (iy < 0 || iy >= H || ix < 0 || ix >= W) continue;  // (as the plain step skips them)
+                    sum += sa[(l / 8 + ky) * side + l % 8 + kx] * sb[ky * k + kx];
+                }
+            barrier();
+        }
+        if (x < Wo && y < Ho) o[((pic * Cout + co) * Ho + y) * Wo + x] = (flags & 4) != 0 ? max(sum, 0.0) : sum;
+        return;
+    }
     if (op == 0) {
         const int Cin = pi(p[1].x), H = pi(p[1].y), W = pi(p[1].z);
         const int k = pi(p[2].x), stride = pi(p[2].y), pad = pi(p[2].z), flags = pi(p[2].w);

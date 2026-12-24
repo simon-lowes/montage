@@ -10,6 +10,7 @@
 #include <set>
 
 #include "History.h"
+#include "Numbers.h"
 
 namespace montage {
 
@@ -31,7 +32,7 @@ bool binLess(const std::string& a, const std::string& b) {
 }
 
 // Seconds from "90", "1:30" or "1:02:03".
-bool parseNumber(const std::string& text, double& out) {
+bool readNumber(const std::string& text, double& out) {
     const QString t = qs(text).trimmed();
     if (t.isEmpty()) return false;
     double v = 0;
@@ -439,9 +440,9 @@ std::string mediaFieldText(const MediaItem& m, const std::string& key, const std
         auto it = m.metadata.find("timecode_rate");
         Rational rate{0, 1};
         if (!m.hasVideo && it != m.metadata.end() && std::sscanf(it->second.c_str(), "%d/%d", &rate.num, &rate.den) == 2 && rate.valid())
-            return formatTimecode(FrameTime(std::llround(m.timecode * rate.toDouble())), rate, it->second.find("DF") != std::string::npos);
+            return formatTimecode(FrameTime(roundedNumber(m.timecode * rate.toDouble())), rate, it->second.find("DF") != std::string::npos);
         if (!m.fps.valid()) return "";
-        return formatTimecode(FrameTime(std::llround(m.timecode * m.fps.toDouble())), m.fps);
+        return formatTimecode(FrameTime(roundedNumber(m.timecode * m.fps.toDouble())), m.fps);
     }
     if (key == "videoCodec") return m.hasVideo ? m.videoCodec : "";
     if (key == "audio") {
@@ -601,7 +602,7 @@ bool ruleMatches(const SmartRule& r, const MediaItem& m, const std::map<Id, int>
         }
         case FieldType::Number: {
             double v = 0;
-            if (!parseNumber(r.value, v)) return false;
+            if (!readNumber(r.value, v)) return false;
             return compare(mediaFieldNumber(m, r.field, &usage), r.op, v, r.field == "fps" ? 0.01 : 1e-6);
         }
         case FieldType::Rating: {

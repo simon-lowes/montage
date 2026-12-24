@@ -13,6 +13,7 @@
 #include "Compositor.h"
 #include "core/ClipAnimation.h"
 #include "core/EditOps.h"
+#include "core/Numbers.h"
 #include "media/Tracking.h"
 
 namespace montage {
@@ -157,7 +158,7 @@ struct Checker {
     void fit(const Clip& c, const MediaItem& m, FrameTime lt, double& fx, double& fy) const {
         const double mw = std::max(1, m.width), mh = std::max(1, m.height);
         fx = fy = 1;
-        switch (int(c.motion.p("fit", lt, 0))) {
+        switch (wholeInt(c.motion.p("fit", lt, 0))) {
             case 0: fx = fy = std::min(seq.width / mw, seq.height / mh); break;
             case 1: fx = fy = std::max(seq.width / mw, seq.height / mh); break;
             case 2: fx = seq.width / mw, fy = seq.height / mh; break;

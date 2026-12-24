@@ -26,6 +26,7 @@
 #include "Interchange.h"
 #include "InterchangeCurves.h"
 #include "Multicam.h"
+#include "Numbers.h"
 #include "core/Expression.h"
 
 namespace montage {
@@ -117,7 +118,7 @@ struct Fcp7Writer {
         url.replace("file:///", "file://localhost/");
         w.writeTextElement("pathurl", url);
         rate();
-        w.writeTextElement("duration", QString::number(std::llround(m.duration * cur->fpsValue())));
+        w.writeTextElement("duration", QString::number(roundedNumber(m.duration * cur->fpsValue())));
         w.writeStartElement("media");
         if (m.hasVideo) {
             w.writeStartElement("video");
@@ -221,8 +222,8 @@ struct Fcp7Writer {
         }
         w.writeTextElement("start", startHidden ? "-1" : QString::number(start));
         w.writeTextElement("end", endHidden ? "-1" : QString::number(end));
-        w.writeTextElement("in", QString::number(std::llround(in)));
-        w.writeTextElement("out", QString::number(std::llround(out)));
+        w.writeTextElement("in", QString::number(roundedNumber(in)));
+        w.writeTextElement("out", QString::number(roundedNumber(out)));
     }
     void clipitem(const Clip& c, const Track& t, bool audio) {
         if (c.isGenerator()) {
@@ -236,7 +237,7 @@ struct Fcp7Writer {
         w.writeTextElement("masterclipid", QString("masterclip-%1").arg(c.mediaId));
         w.writeTextElement("name", q(c.name));
         w.writeTextElement("enabled", c.enabled ? "TRUE" : "FALSE");
-        w.writeTextElement("duration", QString::number(std::llround(m->duration * cur->fpsValue())));
+        w.writeTextElement("duration", QString::number(roundedNumber(m->duration * cur->fpsValue())));
         rate();
         times(c, t);
         const Sequence* nested = m->kind == MediaKind::Sequence ? p.findSequence(m->sequenceId) : nullptr;
@@ -434,8 +435,8 @@ struct Fcp7Reader {
         TimelineBuilder b(p, text(seqEl, "name").toStdString(), fps, probe);
         const QDomElement media = child(seqEl, "media");
         if (QDomElement sc = child(child(child(media, "video"), "format"), "samplecharacteristics"); !sc.isNull()) {
-            b.sequence().width = std::max(16, int(num(sc, "width", 1920)));
-            b.sequence().height = std::max(16, int(num(sc, "height", 1080)));
+            b.sequence().width = std::max(16, wholeInt(num(sc, "width", 1920)));
+            b.sequence().height = std::max(16, wholeInt(num(sc, "height", 1080)));
         }
         std::map<QString, Id> clipIds;                // clipitem id -> clip
         std::vector<std::pair<QString, QStringList>> linkSets;
@@ -464,7 +465,7 @@ struct Fcp7Reader {
                 for (size_t k = 0; k < items.size(); ++k) {
                     const QDomElement& it = items[k];
                     if (it.tagName() == "transitionitem") {
-                        Dissolve d{FrameTime(num(it, "start")), FrameTime(num(it, "end")), {}};
+                        Dissolve d{wholeNumber(num(it, "start")), wholeNumber(num(it, "end")), {}};
                         const QString name = text(child(it, "effect"), "name");
                         if (audio) d.type = name.contains("0dB") ? "crossfade_linear" : "crossfade";
                         dissolves.push_back(d);
@@ -472,13 +473,13 @@ struct Fcp7Reader {
                         continue;
                     }
                     if (it.tagName() != "clipitem" && it.tagName() != "generatoritem") continue;
-                    FrameTime start = FrameTime(num(it, "start", -1)), end = FrameTime(num(it, "end", -1));
+                    FrameTime start = wholeNumber(num(it, "start", -1)), end = wholeNumber(num(it, "end", -1));
                     double in = num(it, "in"), out = num(it, "out");
                     if (start < 0) start = lastTr ? lastTr->from : 0;
                     if (end < 0)
                         for (size_t n = k + 1; n < items.size(); ++n)
                             if (items[n].tagName() == "transitionitem") {
-                                end = FrameTime(num(items[n], "end"));
+                                end = wholeNumber(num(items[n], "end"));
                                 break;
                             }
                     lastTr.reset();
@@ -586,9 +587,9 @@ struct Fcp7Reader {
         }
         for (QDomElement m = seqEl.firstChildElement("marker"); !m.isNull(); m = m.nextSiblingElement("marker")) {
             Marker mk;
-            mk.t = FrameTime(num(m, "in"));
+            mk.t = wholeNumber(num(m, "in"));
             const double out = num(m, "out", -1);
-            mk.duration = out > mk.t ? FrameTime(out) - mk.t : 0;
+            mk.duration = out > mk.t ? wholeNumber(out) - mk.t : 0;
             mk.name = text(m, "name").toStdString();
             mk.comment = text(m, "comment").toStdString();
             b.sequence().markers.push_back(mk);
@@ -643,7 +644,7 @@ namespace {
 
 // Rational seconds for a number of sequence frames, e.g. "1001/30000s".
 QString fcpTime(double frames, Rational fps) {
-    const long long n = std::llround(frames * fps.den), d = fps.num;
+    const long long n = roundedNumber(frames * fps.den), d = fps.num;
     if (n == 0) return "0s";
     const long long g = std::gcd(std::llabs(n), d);
     if (d / g == 1) return QString("%1s").arg(n / g);
@@ -905,7 +906,7 @@ struct FcpxWriter {
         if (speed == 1.0 && !c.reverse) return;
         w.writeStartElement("timeMap");
         // Frame sampling: Montage's Optical Flow with Motion Blur is 1.15's own sampling, AI frames its learned one.
-        const int sampling = c.timing.empty() ? 0 : int(c.timing.p("sampling", 0));
+        const int sampling = c.timing.empty() ? 0 : wholeInt(c.timing.p("sampling", 0));
         QString fs;
         if (sampling == 1) fs = "frame-blending";
         else if (sampling == 2) fs = minor >= 15 && motionBlurred(c) ? "vsa-motion-blur" : "optical-flow";
@@ -1024,7 +1025,7 @@ struct FcpxWriter {
         double mw = 1, mh = 1;
         mediaSize(c, mw, mh);
         const double H = std::max(1, cur->height);
-        const int fit = int(m.p("fit", 0));
+        const int fit = wholeInt(m.p("fit", 0));
         const double aspect = fit == 2 ? double(cur->width) / H : mw / mh;  // the picture's width over its height as fitted
         auto P = [&](const char* n) { return param(m, n); };
         auto edge = [&](const char* n, const char* name, double k) {
@@ -1419,7 +1420,7 @@ struct FcpxWriter {
                 const long long g = std::gcd(u, unit);
                 return unit / g == 1 ? QString("%1s").arg(u / g) : QString("%1/%2s").arg(u / g).arg(unit / g);
             };
-            auto sampleUnits = [&](double frames) { return std::llround(frames * double(rate) * mc.fps.den / mc.fps.num) * perSample; };
+            auto sampleUnits = [&](double frames) { return roundedNumber(frames * double(rate) * mc.fps.den / mc.fps.num) * perSample; };
             long long cursor = 0;
             for (const Clip& c : tr.clips) {
                 // (As clip() places it: retimed sound keeps whole frames, and so does sound with no head or tail.)
@@ -1647,13 +1648,13 @@ struct FcpxReader {
     // The sound of split edits (a J or L cut: audioStart or audioDuration), which may overlap the sound beside it.
     std::set<Id> splitSounds;
     static constexpr int kMaxFcpxDepth = 64;
-    static constexpr int kMaxFcpxLane = 255;
+    static constexpr int kMaxFcpxLane = TimelineBuilder::kMaxTracks - 1;
     static constexpr int kMaxFcpxElements = 100000;
     int recursionDepth = 0;
     int elementsProcessed = 0;
 
     FcpxReader(Project& pr, TimelineBuilder& bu, double rate, const MediaProber& pb) : p(pr), b(&bu), fps(rate), probe(pb) {}
-    FrameTime frames(double seconds) const { return FrameTime(std::llround(seconds * fps)); }
+    FrameTime frames(double seconds) const { return FrameTime(roundedNumber(seconds * fps)); }
 
     void readResources(const QDomElement& res) {
         for (QDomElement e = res.firstChildElement(); !e.isNull(); e = e.nextSiblingElement()) {
@@ -1964,7 +1965,7 @@ struct FcpxReader {
             const QString type = conform.attribute("type", "fit");
             m.params["fit"].value = type == "fill" ? 1 : type == "none" ? 3 : 0;
         }
-        const int fit = int(m.p("fit", 0));
+        const int fit = wholeInt(m.p("fit", 0));
         const double aspect = fit == 2 ? W / H : mw / mh;
         const double fitScale = fit == 1 ? std::max(W / mw, H / mh) : fit == 2 ? H / mh : fit == 3 ? 1.0 : std::min(W / mw, H / mh);
         const double fittedH = mh * fitScale;
@@ -2049,7 +2050,7 @@ struct FcpxReader {
             setParam(m, "opacity", anim(bl, "amount", "1", start, 0, name), 0, [](double v) { return v * 100; });
             if (bl.hasAttribute("mode")) {
                 // (Parsers scan for the number only, the format's reference says: "14 (Overlay)".)
-                const int mode = numbers(bl.attribute("mode").section('(', 0, 0)).empty() ? 0 : int(numbers(bl.attribute("mode").section('(', 0, 0))[0]);
+                const int mode = numbers(bl.attribute("mode").section('(', 0, 0)).empty() ? 0 : wholeInt(numbers(bl.attribute("mode").section('(', 0, 0))[0]);
                 std::string blend;
                 for (const auto& [n, nm] : fcpBlendModes())
                     if (n == mode) blend = nm;
@@ -2258,7 +2259,7 @@ struct FcpxReader {
             const bool sampled = sound && cDur > 0 && (from - first > near || last - to > near);
             const double head = sampled ? from - first : 0, tail = sampled ? last - to : 0;
             const double in = (cStart - origin) * fps - (reverse ? tail : head) * speed;
-            Clip* c = sampled ? b->addClip(kind, track, mid, FrameTime(first), FrameTime(last - first), in, name)
+            Clip* c = sampled ? b->addClip(kind, track, mid, wholeNumber(first), wholeNumber(last - first), in, name)
                               : b->addClip(kind, track, mid, cS0, cLen, (cStart - origin) * fps, name);
             if (c) {
                 c->speed = speed;
@@ -2473,6 +2474,7 @@ struct FcpxReader {
         const long long v = e.attribute("lane").toLongLong(&ok);
         return ok ? v : 0;
     }
+    // (as far as tracks go: never a number whose negative an int cannot hold)
     static int lane(const QDomElement& e) { return int(std::clamp<long long>(rawLane(e), -kMaxFcpxLane, kMaxFcpxLane)); }
 };
 

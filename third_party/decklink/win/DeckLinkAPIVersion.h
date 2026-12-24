@@ -1,5 +1,5 @@
 /* Montage: written by scripts/decklink-win-headers.py from the Linux header of the same name (the SDK's types
- * as Windows declares them: BOOL, BSTR, GUIDs, STDMETHODCALLTYPE). Do not edit; run the script again. */
+ * as Windows declares them: BOOL, BSTR, GUIDs, STDMETHODCALLTYPE, no destructors). Do not edit; run the script again. */
 /* -LICENSE-START-
  * ** Copyright (c) 2014 Blackmagic Design
  * **

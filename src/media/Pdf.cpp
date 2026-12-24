@@ -72,7 +72,11 @@ public:
     PObj next(int depth = 0) {
         skip();
         PObj o;
-        if (p_ >= s_.size() || depth > 64) return o;
+        if (p_ >= s_.size()) return o;
+        if (depth > 64) {
+            ++p_;  // (damage, nothing itself: always one byte on, or the list or dictionary it is in would never end)
+            return o;
+        }
         const char c = s_[p_];
         if (c == '/') {
             ++p_;
@@ -114,7 +118,7 @@ public:
                 if (std::isxdigit(uint8_t(s_[p_]))) hex += s_[p_];
                 ++p_;
             }
-            ++p_;
+            if (p_ < s_.size()) ++p_;  // the closing '>' (a string left open ends with the file)
             if (hex.size() % 2) hex += '0';
             for (size_t i = 0; i < hex.size(); i += 2) o.s += char(std::stoi(hex.substr(i, 2), nullptr, 16));
             return o;
@@ -154,7 +158,9 @@ public:
             const size_t start = p_;
             while (p_ < s_.size() && (std::isdigit(uint8_t(s_[p_])) || s_[p_] == '+' || s_[p_] == '-' || s_[p_] == '.')) ++p_;
             o.t = PObj::Num;
-            o.n = std::atof(s_.substr(start, p_ - start).c_str());
+            // (Held within the integers a PDF can have, as its limits say, so that every count, size and number read
+            // from one is an int: a larger number, or too many digits for a double, is damage, not a value to cast.)
+            o.n = std::clamp(std::atof(s_.substr(start, p_ - start).c_str()), -2147483647.0, 2147483647.0);
             // "N G R" (outside an array): a reference.
             const bool integer = s_.substr(start, p_ - start).find('.') == std::string::npos;
             if (integer) {
@@ -388,18 +394,27 @@ public:
             const PObj tr = lx.next();
             if (tr["Root"].is(PObj::Ref)) rootRef_ = tr["Root"];
         }
-        // Objects in object streams (an object defined in the file itself over one in a stream before it).
+        // Objects in object streams (an object defined in the file itself over one in a stream before it). Each stream
+        // once, whatever number of times the file defines it (the last definition, read where it stands last): a stream
+        // defined again and again would otherwise be inflated and read through again for each.
+        {
+            std::set<size_t> seen;
+            std::vector<size_t> once;
+            for (auto it = objStreams.rbegin(); it != objStreams.rend(); ++it)
+                if (seen.insert(*it).second) once.push_back(*it);
+            objStreams.assign(once.rbegin(), once.rend());
+        }
         for (size_t s : objStreams) {
             const PObj stm = objects_[int(s)];
             const std::string body = decoded(stm);
             const int n = stm["N"].is(PObj::Num) ? int(stm["N"].n) : 0;
-            const size_t first = stm["First"].is(PObj::Num) ? size_t(stm["First"].n) : 0;
+            const size_t first = stm["First"].is(PObj::Num) ? size_t(std::max(0.0, stm["First"].n)) : 0;
             Lexer head(body);
             std::vector<std::pair<int, size_t>> where;
             for (int i = 0; i < n && i < 100000; ++i) {
                 const PObj a = head.next(), b = head.next();
                 if (!a.is(PObj::Num) || !b.is(PObj::Num)) break;
-                where.push_back({int(a.n), size_t(b.n)});
+                where.push_back({int(a.n), size_t(std::max(0.0, b.n))});
             }
             // (each object read from its own bytes, up to the next object taken: offsets that go back or past the
             // stream are not taken, as objects or as the end of the one before, so no byte is read for more than one)
@@ -870,13 +885,14 @@ private:
             font.defaultWidth = descendant["DW"].is(PObj::Num) ? descendant["DW"].n : 1000;
             const PObj w = doc_.resolve(descendant["W"]);
             for (size_t i = 0; i + 1 < w.size();) {
-                const unsigned first = unsigned(doc_.resolve(w.at(i)).n);
+                // (a code below 0, damage, is an int first: it then counts from the top, where no character is)
+                const unsigned first = unsigned(int(doc_.resolve(w.at(i)).n));
                 const PObj next = doc_.resolve(w.at(i + 1));
                 if (next.is(PObj::Arr)) {
                     for (size_t k = 0; k < next.size(); ++k) font.widths[first + unsigned(k)] = doc_.resolve(next.at(k)).n;
                     i += 2;
                 } else {
-                    const unsigned last = unsigned(next.n);
+                    const unsigned last = unsigned(int(next.n));
                     const double width = doc_.resolve(w.at(i + 2)).n;
                     for (unsigned c = first; c <= last && c - first < 65536; ++c) font.widths[c] = width;
                     i += 3;
@@ -884,7 +900,7 @@ private:
             }
         } else {
             const PObj widths = doc_.resolve(f["Widths"]);
-            const unsigned first = f["FirstChar"].is(PObj::Num) ? unsigned(f["FirstChar"].n) : 0;
+            const unsigned first = f["FirstChar"].is(PObj::Num) ? unsigned(int(f["FirstChar"].n)) : 0;
             for (size_t k = 0; k < widths.size(); ++k) font.widths[first + unsigned(k)] = doc_.resolve(widths.at(k)).n;
             if (desc["MissingWidth"].is(PObj::Num)) font.defaultWidth = desc["MissingWidth"].n;
             // Its encoding's differences.
@@ -893,7 +909,7 @@ private:
             unsigned code = 0;
             for (size_t k = 0; k < diffs.size(); ++k) {
                 const PObj x = doc_.resolve(diffs.at(k));
-                if (x.is(PObj::Num)) code = unsigned(x.n);
+                if (x.is(PObj::Num)) code = unsigned(int(x.n));
                 else if (x.is(PObj::Name)) {
                     if (const char32_t ch = glyphNameChar(x.s)) font.unicode[code] = std::u32string(1, ch);
                     ++code;
@@ -1000,10 +1016,13 @@ private:
     // An image XObject as a data URI (empty if it is not drawn).
     std::string imageUri(const PObj& x) {
         std::string filter;
-        const std::string bytes = doc_.decoded(x, &filter);
         const int w = int(doc_.resolve(x["Width"]).n), h = int(doc_.resolve(x["Height"]).n);
-        if (w <= 0 || h <= 0 || bytes.empty() || w > 30000 || h > 30000) return {};
+        if (w <= 0 || h <= 0 || w > 30000 || h > 30000) return {};
         if (int64_t(w) * h > kMaxImagePixels) return {};  // (an image is made in memory before it is written out)
+        // (its pixels counted before its data is inflated or a picture made of it: a page makes so many and no more)
+        if (!afford(int64_t(w) * h)) return {};
+        const std::string bytes = doc_.decoded(x, &filter);
+        if (bytes.empty()) return {};
         const PObj smask = doc_.resolve(x["SMask"]);
         QImage img;
         std::string uri;
@@ -1058,7 +1077,8 @@ private:
                     }
             } else return {};
         } else return {};  // (a filter not read here)
-        if (!img.isNull() && smask.is(PObj::Dict)) {
+        if (!img.isNull() && smask.is(PObj::Dict) && afford(int64_t(std::clamp(doc_.resolve(smask["Width"]).n, 0.0, 30000.0)) *
+                                                             int64_t(std::clamp(doc_.resolve(smask["Height"]).n, 0.0, 30000.0)))) {
             std::string mf;
             const std::string alpha = doc_.decoded(smask, &mf);
             const int mw = int(doc_.resolve(smask["Width"]).n), mh = int(doc_.resolve(smask["Height"]).n);
@@ -1088,15 +1108,80 @@ private:
     // An image drawn: each image (a stencil's in each colour) made into a URI once however often it is drawn, and no more
     // than kMaxImageUriBytes of them on a page (an image drawn thousands of times would otherwise be written out each
     // time: gigabytes of SVG from one megabyte of picture).
+    // Each is made only while the page can still take it (its URI checked against what is left before it is kept, and
+    // nothing made once the page holds all it may), and the pixels the page's images are made from are counted before
+    // each is made: kMaxPagePixels in all. A stencil (one colour through a mask of bits) is made into a picture once,
+    // a palette of two colours, and drawn in another colour by changing its palette's second colour in the PNG's bytes,
+    // not by making the picture again (one large stencil in 10,000 colours made it 10,000 times).
     std::map<std::pair<const void*, std::string>, std::string> imageUris_;
     size_t imageUriBytes_ = 0;
     static constexpr size_t kMaxImageUriBytes = size_t(256) << 20;
+    int64_t pixelsMade_ = 0;
+    static constexpr int64_t kMaxPagePixels = int64_t(1) << 30;
+    bool afford(int64_t pixels) {
+        if (pixels > kMaxPagePixels - pixelsMade_) return false;
+        pixelsMade_ += pixels;
+        return true;
+    }
+    std::map<const void*, QByteArray> stencilPngs_;  // (each stencil's PNG, in the colour it was first drawn in)
+    // A stencil's PNG: bit 1 the colour, 0 clear (as the picture made pixel by pixel had it), 1 bit a pixel.
+    QByteArray stencilPng(const PObj& x, const Color& c) {
+        const int w = int(doc_.resolve(x["Width"]).n), h = int(doc_.resolve(x["Height"]).n);
+        if (w <= 0 || h <= 0 || w > 30000 || h > 30000 || int64_t(w) * h > kMaxImagePixels || !afford(int64_t(w) * h)) return {};
+        std::string filter;
+        const std::string bytes = doc_.decoded(x, &filter);
+        const size_t row = size_t((w + 7) / 8);
+        if (!filter.empty() || bytes.size() < row * size_t(h)) return {};  // (a filter not read here; or without its bytes)
+        QImage img(w, h, QImage::Format_Mono);
+        if (img.isNull()) return {};
+        img.setColorTable({qRgba(0, 0, 0, 0), qRgba(int(c.r * 255), int(c.g * 255), int(c.b * 255), 255)});
+        for (int y = 0; y < h; ++y) std::memcpy(img.scanLine(y), bytes.data() + size_t(y) * row, row);
+        QByteArray png;
+        QBuffer buf(&png);
+        buf.open(QIODevice::WriteOnly);
+        img.save(&buf, "PNG");
+        return png;
+    }
+    // The PNG's palette's second colour made `c` (its chunk's CRC with it); false if it has no such palette.
+    static bool recolour(QByteArray& png, const Color& c) {
+        for (qsizetype at = 8; at + 12 <= png.size();) {
+            const uint32_t len = uint32_t(uint8_t(png[at])) << 24 | uint32_t(uint8_t(png[at + 1])) << 16 | uint32_t(uint8_t(png[at + 2])) << 8 |
+                                 uint8_t(png[at + 3]);
+            if (len > uint32_t(png.size() - at - 12)) return false;
+            if (png.mid(at + 4, 4) == "PLTE") {
+                if (len < 6) return false;
+                png[at + 8 + 3] = char(int(c.r * 255)), png[at + 8 + 4] = char(int(c.g * 255)), png[at + 8 + 5] = char(int(c.b * 255));
+                const uint32_t crc = montage::crc32(png.constData() + at + 4, size_t(len) + 4);
+                for (int k = 0; k < 4; ++k) png[at + 8 + qsizetype(len) + k] = char((crc >> (24 - 8 * k)) & 0xff);
+                return true;
+            }
+            at += 12 + qsizetype(len);
+        }
+        return false;
+    }
+    std::string stencilUri(const PObj& x) {
+        const Color c = gs_.fill;
+        auto it = stencilPngs_.find(x.stream.get());
+        if (it == stencilPngs_.end()) {
+            it = stencilPngs_.emplace(x.stream.get(), stencilPng(x, c)).first;
+            return it->second.isEmpty() ? std::string() : "data:image/png;base64," + it->second.toBase64().toStdString();
+        }
+        QByteArray png = it->second;
+        if (png.isEmpty() || !recolour(png, c)) return {};
+        return "data:image/png;base64," + png.toBase64().toStdString();
+    }
     void image(const PObj& x) {
         if (!x.stream) return;  // (an image is a stream)
         const bool stencil = doc_.resolve(x["ImageMask"]).n != 0;
         const std::pair<const void*, std::string> key{x.stream.get(), stencil ? hexColor(gs_.fill) : std::string()};
         auto it = imageUris_.find(key);
-        if (it == imageUris_.end()) it = imageUris_.emplace(key, imageUri(x)).first;
+        if (it == imageUris_.end()) {
+            std::string made;
+            if (imageUriBytes_ < kMaxImageUriBytes)
+                made = stencil && !doc_.resolve(x["SMask"]).is(PObj::Dict) ? stencilUri(x) : imageUri(x);
+            if (made.size() > kMaxImageUriBytes - imageUriBytes_) made.clear();  // (never drawn now: not kept)
+            it = imageUris_.emplace(key, std::move(made)).first;
+        }
         const std::string& uri = it->second;
         if (uri.empty() || uri.size() > kMaxImageUriBytes - imageUriBytes_) return;
         imageUriBytes_ += uri.size();

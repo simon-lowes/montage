@@ -351,7 +351,10 @@ bool JxsvAssembler::outOfOrderWhole() {
         unit.push_back(0xFF), unit.push_back(0x20);  // (the first slice's marker, which ends the header as read)
         const size_t boxes = boxBytes(unit.data(), unit.size());
         JxsHeader jh;
-        if (!readJxsHeader(unit.data() + boxes, unit.size() - boxes, jh) || jh.sliceLines() <= 0) return false;
+        // (A header unit whole but not read: the picture's slices are not known, and the frame ends when the next one
+        // begins, as a damaged frame does. It is marked so (0), not looked at again for every packet after it: crafted
+        // or damaged, that rescanned every part held, up to 400,000 a packet.)
+        if (!readJxsHeader(unit.data() + boxes, unit.size() - boxes, jh) || jh.sliceLines() <= 0) return slicesExpected_ = 0, false;
         slicesExpected_ = (jh.height + jh.sliceLines() - 1) / jh.sliceLines();
     }
     return slicesExpected_ > 0 && unitsWhole_ >= slicesExpected_ + 1;

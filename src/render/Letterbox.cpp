@@ -4,6 +4,7 @@
 #include <cmath>
 #include <vector>
 
+#include "core/Numbers.h"
 #include "media/Decoder.h"
 #include "render/Compositor.h"
 
@@ -70,7 +71,7 @@ Result removeLetterbox(Project& p, Sequence& s, Id clip, const Bars& bars) {
     double mw = 0, mh = 0;
     if (!clipFrameSize(p, s, *c, mw, mh) || mw <= 0 || mh <= 0) return Result::fail("Only a picture can be cropped");
     // The picture fitted as it is now, then scaled so what is left of it fills the frame.
-    const int fit = int(c->motion.p("fit", 0, 0));
+    const int fit = wholeInt(c->motion.p("fit", 0, 0));
     double f0 = 1;
     if (fit == 0) f0 = std::min(s.width / mw, s.height / mh);
     else if (fit == 1) f0 = std::max(s.width / mw, s.height / mh);

@@ -283,12 +283,15 @@ bool readCompoundFile(const std::string& path, CfbEntry& root, std::string* erro
     const uint32_t sector = 1u << get16(b, 30), miniSector = 1u << get16(b, 32);
     const uint32_t cutoff = get32(b, 56);
     auto offset = [&](uint32_t s) { return (uint64_t(s) + 1) * sector; };
-    // The FAT, from the DIFAT.
+    // The FAT, from the DIFAT: no more sectors of either than the file has, whatever its header says (a chain that comes
+    // back to itself would be read billions of times).
+    const uint64_t inFile = b.size() / sector;
+    const uint64_t nFat = std::min<uint64_t>(get32(b, 44), inFile), nDifat = std::min<uint64_t>(get32(b, 72), inFile);
     std::vector<uint32_t> fatSectors;
-    for (uint32_t k = 0; k < 109 && k < get32(b, 44); ++k) fatSectors.push_back(get32(b, 76 + size_t(k) * 4));
-    for (uint32_t s = get32(b, 68), n = 0; s < kDifSect && n < get32(b, 72); ++n) {
+    for (uint32_t k = 0; k < 109 && k < nFat; ++k) fatSectors.push_back(get32(b, 76 + size_t(k) * 4));
+    for (uint32_t s = get32(b, 68), n = 0; s < kDifSect && n < nDifat && fatSectors.size() < nFat; ++n) {
         if (offset(s) + sector > b.size()) return fail("Truncated DIFAT");
-        for (uint32_t k = 0; k + 1 < sector / 4 && fatSectors.size() < get32(b, 44); ++k)
+        for (uint32_t k = 0; k + 1 < sector / 4 && fatSectors.size() < nFat; ++k)
             fatSectors.push_back(get32(b, size_t(offset(s)) + size_t(k) * 4));
         s = get32(b, size_t(offset(s)) + sector - 4);
     }
@@ -297,9 +300,14 @@ bool readCompoundFile(const std::string& path, CfbEntry& root, std::string* erro
         if (offset(s) + sector > b.size()) return fail("Truncated FAT");
         for (uint32_t k = 0; k < sector / 4; ++k) fat.push_back(get32(b, size_t(offset(s)) + size_t(k) * 4));
     }
+    // (A sector belongs to one chain, so all of them together hold no more sectors than the file: a damaged file whose
+    // chains loop, or share sectors thousands of times over, is read no further than that. A stream's chain is followed
+    // only as far as its size, so an empty one that names a sector takes none.)
+    uint64_t sectorsLeft = inFile;
     auto readChain = [&](uint32_t start, uint64_t size, bool sized) {
         std::string out;
-        for (uint32_t s = start, guard = 0; s < kDifSect && s < fat.size() && guard < fat.size(); s = fat[s], ++guard) {
+        for (uint32_t s = start; s < kDifSect && s < fat.size() && sectorsLeft > 0; s = fat[s], --sectorsLeft) {
+            if (sized && out.size() >= size) break;
             if (offset(s) + sector > b.size()) break;
             out.append(b, size_t(offset(s)), sector);
         }
@@ -313,6 +321,7 @@ bool readCompoundFile(const std::string& path, CfbEntry& root, std::string* erro
     const std::string miniFatBytes = readChain(get32(b, 60), 0, false);
     std::vector<uint32_t> miniFat;
     for (size_t k = 0; k + 4 <= miniFatBytes.size(); k += 4) miniFat.push_back(get32(miniFatBytes, k));
+    uint64_t miniLeft = (miniStream.size() + miniSector - 1) / miniSector;  // (as sectorsLeft, for the small streams' sectors)
     auto entryName = [&](size_t i) {
         const size_t at = i * 128;
         const size_t chars = std::min<size_t>(31, get16(dir, at + 64) / 2);  // the length counts the terminator
@@ -338,7 +347,8 @@ bool readCompoundFile(const std::string& path, CfbEntry& root, std::string* erro
             const uint64_t size = get64(dir, at + 120) & 0xFFFFFFFFull;  // version 3 files leave the top half undefined
             const uint32_t start = get32(dir, at + 116);
             if (size < cutoff) {
-                for (uint32_t s = start, guard = 0; s < kDifSect && s < miniFat.size() && guard < miniFat.size(); s = miniFat[s], ++guard)
+                for (uint32_t s = start; s < kDifSect && s < miniFat.size() && miniLeft > 0 && e.data.size() < size;
+                     s = miniFat[s], --miniLeft)
                     if (size_t(s) * miniSector + miniSector <= miniStream.size()) e.data.append(miniStream, size_t(s) * miniSector, miniSector);
                 e.data.resize(size_t(std::min<uint64_t>(size, e.data.size())));
             } else {

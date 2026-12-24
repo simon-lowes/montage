@@ -94,6 +94,7 @@ public:
     // (RFC 8489). Raising nonceAge gives the relay a new nonce, as when its nonce's time is up.
     std::atomic<int> nonceAge{0};
     std::atomic<int> slowRefreshMs{0};  // a Refresh that keeps the address answered this long after it came
+    std::atomic<bool> loseKeptAnswers{false};  // and its answer lost on the way (those made up on the way still come)
     // Each answer's attributes changed before it is signed (and each packet passed on from a peer), a different way
     // every time, from this seed: values with bytes changed, cut short or longer, attributes left out, said twice
     // or under another's name. What arrives is well formed and rightly signed, and says something else.
@@ -704,6 +705,7 @@ private:
         if (c.stream && garbage.exchange(false)) return write(c, udp, QByteArray::fromHex("c0ffee00c0ffee00c0ffee00"));
         if (c.stream && channelNoise) write(c, udp, QByteArray::fromHex("4abc0005") + "noise" + QByteArray(3, '\0'));
         if (!refused) madeUp();
+        if (keeping && !refused && loseKeptAnswers) return;
         if (const int slow = slowRefreshMs; keeping && !refused && slow) QThread::msleep(slow);
         write(c, udp, answer);
     }

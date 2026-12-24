@@ -13,6 +13,7 @@
 #include "Cea708.h"
 #include "History.h"
 #include "Model.h"
+#include "Numbers.h"
 #include "Transcript.h"
 #include "TextStats.h"
 #include "TranscriptEdit.h"
@@ -325,8 +326,8 @@ std::vector<Caption> captionsFromTranscripts(const Project& p, const Sequence& s
     for (const Cue& c : cues) {
         if (speakers) speakers->push_back(c.voice);
         Caption cap;
-        cap.start = FrameTime(std::llround(c.start * fps));
-        cap.end = std::max(cap.start + 1, FrameTime(std::llround(c.end * fps)));
+        cap.start = FrameTime(roundedNumber(c.start * fps));
+        cap.end = std::max(cap.start + 1, FrameTime(roundedNumber(c.end * fps)));
         cap.text = wrapCaptionText(c.text, rules.lineChars, rules.maxLines);
         // The cue's words are the next ones of the transcript.
         const int n = int(captionWords(cap).size());
@@ -336,7 +337,7 @@ std::vector<Caption> captionsFromTranscripts(const Project& p, const Sequence& s
         out.push_back(std::move(cap));
     }
     // Short captions stay up a little longer when there is room.
-    const FrameTime minLen = FrameTime(std::llround(rules.minSeconds * fps));
+    const FrameTime minLen = FrameTime(roundedNumber(rules.minSeconds * fps));
     for (size_t i = 0; i < out.size(); ++i) {
         const FrameTime limit = i + 1 < out.size() ? out[i + 1].start : std::numeric_limits<FrameTime>::max();
         if (out[i].end - out[i].start < minLen) out[i].end = std::min(out[i].start + minLen, limit);
@@ -382,8 +383,8 @@ CaptionTrack transcriptSentenceTrack(const Project& p, const Sequence& seq) {
     const std::vector<TranscriptWord> all = sequenceTranscriptWords(p, seq);
     for (const auto& [a, b] : sentenceSpans(all)) {
         Caption c;
-        c.start = FrameTime(std::floor(all[a].start * fps + 1e-6));
-        c.end = std::max(c.start + 1, FrameTime(std::ceil(all[b].end * fps - 1e-6)));
+        c.start = wholeNumber(std::floor(all[a].start * fps + 1e-6));
+        c.end = std::max(c.start + 1, wholeNumber(std::ceil(all[b].end * fps - 1e-6)));
         std::string text;
         for (size_t i = a; i <= b; ++i) text += (i > a ? " " : "") + all[i].text;
         c.text = wrapCaptionText(text, 42, 3);
@@ -548,8 +549,8 @@ bool parseSubtitles(const std::string& text, Rational fps, std::vector<Caption>&
                             whole.endsWith(QStringLiteral("</i>"), Qt::CaseInsensitive) &&
                             whole.indexOf(QStringLiteral("</i>"), 0, Qt::CaseInsensitive) == whole.size() - 4;
         Caption c;
-        c.start = FrameTime(std::llround(a * f));
-        c.end = FrameTime(std::llround(b * f));
+        c.start = FrameTime(roundedNumber(a * f));
+        c.end = FrameTime(roundedNumber(b * f));
         c.text = body.join('\n').toStdString();
         placeFromVtt(parts[1].trimmed().section(QRegularExpression(QStringLiteral("\\s+")), 1), c);
         if (keypad) setCaptionKeypad(c, keypad);
@@ -761,7 +762,7 @@ std::string pairsText(const std::vector<Pair>& pairs) {
 std::vector<Cc608Pair> captionsTo608(const std::vector<Caption>& captions, Rational fps) {
     const double f = fps.valid() ? fps.toDouble() : 30.0;
     const double sccRate = 30000.0 / 1001.0;
-    auto toScc = [&](FrameTime t) { return int64_t(std::llround(double(t) / f * sccRate)); };
+    auto toScc = [&](FrameTime t) { return int64_t(roundedNumber(double(t) / f * sccRate)); };
     struct Block {
         std::vector<Pair> pairs;
         int64_t show, clear;
@@ -832,8 +833,8 @@ std::vector<Caption> captionsThroughClip(const Clip& c, const std::vector<Captio
         a = std::max(a, 0.0);
         b = std::min(b, double(c.duration));
         Caption t = cap;
-        t.start = c.start + FrameTime(std::llround(a));
-        t.end = c.start + FrameTime(std::llround(b));
+        t.start = c.start + FrameTime(roundedNumber(a));
+        t.end = c.start + FrameTime(roundedNumber(b));
         if (t.end > t.start) out.push_back(std::move(t));
     }
     normalizeCaptions(out);
@@ -925,7 +926,8 @@ char32_t extendedChar(uint8_t a, uint8_t b) {
 
 // The frame a timecode names at 29.97 fps ("01:00:00;00" drop frame, "01:00:00:00" not).
 bool sccFrame(const QString& tc, int64_t& out) {
-    static const QRegularExpression re(QStringLiteral("^(\\d+):(\\d+):(\\d+)([:;.,])(\\d+)$"));
+    // (a few digits a field, as a timecode has: no frame count past what 64 bits hold)
+    static const QRegularExpression re(QStringLiteral("^(\\d{1,4}):(\\d{1,4}):(\\d{1,4})([:;.,])(\\d{1,4})$"));
     const auto m = re.match(tc.trimmed());
     if (!m.hasMatch()) return false;
     const int64_t h = m.captured(1).toLongLong(), mi = m.captured(2).toLongLong(), se = m.captured(3).toLongLong();
@@ -943,7 +945,7 @@ bool sccFrame(const QString& tc, int64_t& out) {
 bool captionsFrom608(const std::vector<std::pair<double, uint16_t>>& pairs, Rational fps, std::vector<Caption>& out, std::string* error,
                      int wanted, bool building) {
     const double f = fps.valid() ? fps.toDouble() : 30.0;
-    auto frames = [f](double seconds) { return FrameTime(std::llround(seconds * f)); };
+    auto frames = [f](double seconds) { return FrameTime(roundedNumber(seconds * f)); };
     enum class Mode { PopOn, PaintOn, RollUp } mode = Mode::PopOn;
     Screen608 shown, loading;
     int row = 15, col = 0, rollRows = 2;

@@ -32,6 +32,7 @@
 #include "ImageSequence.h"
 #include "SuperScale.h"
 #include "core/Zip.h"
+#include "core/Folders.h"
 #include "render/GpuCompositor.h"
 #include "render/VideoDepthGpu.h"
 
@@ -359,6 +360,17 @@ bool makeVideoDepthStandIn(const std::string& folder, unsigned seed, std::string
     return true;
 }
 
+namespace {
+std::atomic<int> gBatchForTesting{0};
+}  // namespace
+
+int videoDepthBatch() {
+    const int t = gBatchForTesting.load();
+    return t > 0 ? t : 8;
+}
+
+void setVideoDepthBatchForTesting(int frames) { gBatchForTesting = std::max(0, frames); }
+
 #ifndef MONTAGE_WITH_ONNXRUNTIME
 
 bool videoDepthAvailable() { return false; }
@@ -367,6 +379,11 @@ std::shared_ptr<VideoDepthStages> videoDepthOnnx(const std::string&, std::string
     return nullptr;
 }
 bool estimateVideoDepth(int, const std::function<bool(int, Image&)>&, const std::function<bool(int, const DepthMap&)>&, float&, float&, int,
+                        const std::function<bool(double)>&, std::string* error) {
+    if (error) *error = "This build of Montage has no ONNX Runtime";
+    return false;
+}
+bool estimateVideoDepth(VideoDepthStages&, int, const std::function<bool(int, Image&)>&, const std::function<bool(int, const DepthMap&)>&, float&, float&, int,
                         const std::function<bool(double)>&, std::string* error) {
     if (error) *error = "This build of Montage has no ONNX Runtime";
     return false;
@@ -516,6 +533,23 @@ std::shared_ptr<VideoDepthStages> videoDepthOnnx(const std::string& folder, std:
     return *cached;
 }
 
+using StageRun = std::function<bool(const std::function<bool(VideoDepthStages&, std::string*)>&)>;
+bool estimateOn(const StageRun& run, int count, const std::function<bool(int, Image&)>& frameAt,
+                const std::function<bool(int, const DepthMap&)>& sink, float& lo, float& hi, int size,
+                const std::function<bool(double)>& progress, std::string* error);
+
+bool estimateVideoDepth(VideoDepthStages& stages, int count, const std::function<bool(int, Image&)>& frameAt,
+                        const std::function<bool(int, const DepthMap&)>& sink, float& lo, float& hi, int size,
+                        const std::function<bool(double)>& progress, std::string* error) {
+    lo = 0, hi = 1;
+    if (count <= 0) {
+        if (error) *error = "No frames";
+        return false;
+    }
+    return estimateOn([&](const std::function<bool(VideoDepthStages&, std::string*)>& stage) { return stage(stages, error); }, count,
+                      frameAt, sink, lo, hi, size, progress, error);
+}
+
 bool estimateVideoDepth(int count, const std::function<bool(int, Image&)>& frameAt, const std::function<bool(int, const DepthMap&)>& sink,
                         float& lo, float& hi, int size, const std::function<bool(double)>& progress, std::string* error) {
     lo = 0, hi = 1;
@@ -542,34 +576,63 @@ bool estimateVideoDepth(int count, const std::function<bool(int, Image&)>& frame
         if (!onnx && !(onnx = videoDepthOnnx({}, error))) return false;
         return stage(*onnx, error);
     };
+    return estimateOn(run, count, frameAt, sink, lo, hi, size, progress, error);
+}
+
+bool estimateOn(const StageRun& run, int count, const std::function<bool(int, Image&)>& frameAt,
+                const std::function<bool(int, const DepthMap&)>& sink, float& lo, float& hi, int size,
+                const std::function<bool(double)>& progress, std::string* error) {
     int W = 0, H = 0, ph = 0, pw = 0;
     const float mean[3] = {0.485f, 0.456f, 0.406f}, stdev[3] = {0.229f, 0.224f, 0.225f};
     auto cancelled = [&] {
         if (error) *error = "Cancelled";
         return false;
     };
-    // Frame i (the last one again past the end, as the authors pad) through the encoder.
-    auto encode = [&](int i, Features& out) {
-        Image img;
-        if (!frameAt(std::clamp(i, 0, count - 1), img) || img.empty()) {
-            if (error && error->empty()) *error = "A frame could not be read";
-            return false;
-        }
-        if (!W) {
-            inferenceSize(img.width, img.height, size, W, H);
-            ph = H / 14, pw = W / 14;
-        }
-        const Image small = img.width == W && img.height == H ? img : resizeImage(img, W, H);
-        const size_t plane = size_t(W) * size_t(H);
-        std::vector<float> input(plane * 3);
-        for (int y = 0; y < H; ++y)
-            for (int x = 0; x < W; ++x) {
-                const float* p = small.at(x, y);
-                const float a = p[3] > 1e-6f ? p[3] : 1.0f;
-                for (int c = 0; c < 3; ++c)
-                    input[size_t(c) * plane + size_t(y) * size_t(W) + size_t(x)] = (std::clamp(p[c] / a, 0.0f, 1.0f) - mean[c]) / stdev[c];
+    // Frames first .. first + n - 1 (the last one again past the end, as the authors pad) through the encoder, as one
+    // batch.
+    auto encode = [&](int first, int n, Features* out) {
+        std::vector<float> input;
+        size_t plane = 0;
+        for (int k = 0; k < n; ++k) {
+            Image img;
+            if (!frameAt(std::clamp(first + k, 0, count - 1), img) || img.empty()) {
+                if (error && error->empty()) *error = "A frame could not be read";
+                return false;
             }
-        return run([&](VideoDepthStages& st, std::string* why) { return st.encode(input.data(), 1, ph, pw, out.f, why); });
+            if (!W) {
+                inferenceSize(img.width, img.height, size, W, H);
+                ph = H / 14, pw = W / 14;
+            }
+            const Image small = img.width == W && img.height == H ? img : resizeImage(img, W, H);
+            plane = size_t(W) * size_t(H);
+            if (input.empty()) input.resize(plane * 3 * size_t(n));
+            float* in = input.data() + plane * 3 * size_t(k);
+            for (int y = 0; y < H; ++y)
+                for (int x = 0; x < W; ++x) {
+                    const float* p = small.at(x, y);
+                    const float a = p[3] > 1e-6f ? p[3] : 1.0f;
+                    for (int c = 0; c < 3; ++c)
+                        in[size_t(c) * plane + size_t(y) * size_t(W) + size_t(x)] = (std::clamp(p[c] / a, 0.0f, 1.0f) - mean[c]) / stdev[c];
+                }
+        }
+        std::vector<float> layers[4];
+        if (!run([&](VideoDepthStages& st, std::string* why) { return st.encode(input.data(), n, ph, pw, layers, why); })) return false;
+        const size_t grid = size_t(ph) * size_t(pw);
+        for (int k = 0; k < n; ++k)
+            for (int l = 0; l < 4; ++l) {
+                const size_t each = size_t(kChannels[l]) * grid;
+                if (layers[l].size() < each * size_t(n)) {
+                    if (error) *error = "The video depth encoder gave too little";
+                    return false;
+                }
+                out[k].f[l].assign(layers[l].begin() + std::ptrdiff_t(each * size_t(k)), layers[l].begin() + std::ptrdiff_t(each * size_t(k + 1)));
+            }
+        return true;
+    };
+    // How many frames go through the encoder, and the decoder, at once: up to videoDepthBatch(), fewer where a batch's
+    // largest working buffer would pass 64 M values (the encoder's hidden layer, the decoder's picture at full size).
+    auto batchOf = [&](size_t perFrame) {
+        return std::clamp(int(std::min<size_t>(size_t(videoDepthBatch()), (size_t(64) << 20) / std::max<size_t>(1, perFrame))), 1, kWindow);
     };
     const int step = kWindow - kOverlap;
     const int windows = (count + step - 1) / step;
@@ -603,9 +666,18 @@ bool estimateVideoDepth(int count, const std::function<bool(int, Image&)>& frame
             if (progress && !progress(double(w) / windows)) return cancelled();
             const int start = w * step;
             std::vector<Features> inputs(kWindow);
-            for (int i = 0; i < kWindow; ++i) {
-                if (w > 0 && i < kOverlap) inputs[size_t(i)] = std::move(previous[size_t(i)]);
-                else if (!encode(start + i, inputs[size_t(i)])) return false;
+            int i0 = 0;
+            if (w > 0)
+                for (; i0 < kOverlap; ++i0) inputs[size_t(i0)] = std::move(previous[size_t(i0)]);
+            if (!W) {  // (the first frame: the size known)
+                if (!encode(start + i0, 1, &inputs[size_t(i0)])) return false;
+                ++i0;
+            }
+            const int encodeBatch = batchOf(size_t(1 + ph * pw) * 4 * 384);
+            for (int i = i0; i < kWindow;) {
+                const int n = std::min(encodeBatch, kWindow - i);
+                if (!encode(start + i, n, &inputs[size_t(i)])) return false;
+                i += n;
             }
             // The window's temporal pass.
             const size_t grid = size_t(ph) * size_t(pw);
@@ -620,13 +692,29 @@ bool estimateVideoDepth(int count, const std::function<bool(int, Image&)>& frame
             const size_t p3frame = 64 * grid * 4;
             // Each frame's depth.
             std::vector<DepthMap> depth(kWindow);
-            for (int i = 0; i < kWindow; ++i) {
-                Features& f = inputs[size_t(i)];
+            const int decodeBatch = batchOf(size_t(32) * size_t(W) * size_t(H));
+            for (int i = 0; i < kWindow;) {
+                const int n = std::min(decodeBatch, kWindow - i);
+                std::vector<float> l2, l1, d;
+                for (int k = 0; k < n; ++k) {
+                    const Features& f = inputs[size_t(i + k)];
+                    l2.insert(l2.end(), f.f[1].begin(), f.f[1].end());
+                    l1.insert(l1.end(), f.f[0].begin(), f.f[0].end());
+                }
                 if (!run([&](VideoDepthStages& st, std::string* why) {
-                        return st.decode(path3.data() + size_t(i) * p3frame, f.f[1].data(), f.f[0].data(), 1, ph, pw, depth[size_t(i)].values, why);
+                        return st.decode(path3.data() + size_t(i) * p3frame, l2.data(), l1.data(), n, ph, pw, d, why);
                     }))
                     return false;
-                depth[size_t(i)].width = W, depth[size_t(i)].height = H;
+                const size_t plane = size_t(W) * size_t(H);
+                if (d.size() < plane * size_t(n)) {
+                    if (error) *error = "The video depth decoder gave too little";
+                    return false;
+                }
+                for (int k = 0; k < n; ++k) {
+                    depth[size_t(i + k)].values.assign(d.begin() + std::ptrdiff_t(plane * size_t(k)), d.begin() + std::ptrdiff_t(plane * size_t(k + 1)));
+                    depth[size_t(i + k)].width = W, depth[size_t(i + k)].height = H;
+                }
+                i += n;
             }
             // Aligned to what came before, as the authors align windows.
             if (w == 0) {
@@ -692,7 +780,7 @@ bool estimateVideoDepth(int count, const std::function<bool(int, Image&)>& frame
 
 std::string videoDepthCacheDirectory() {
     if (const QString chosen = prefs::text(QStringLiteral("media/depthCache")); !chosen.isEmpty()) return chosen.toStdString();
-    return (QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + "/depth").toStdString();
+    return (cacheFolder() + "/depth").toStdString();
 }
 
 namespace {
@@ -908,6 +996,41 @@ bool analyzeVideoDepth(const std::string& path, double start, double end, int si
         [&](int count, const std::function<bool(int, Image&)>& frameAt, const std::function<bool(int, const DepthMap&)>& sink, float& lo,
             float& hi) { return estimateVideoDepth(count, frameAt, sink, lo, hi, size, progress, error); },
         size, error);
+}
+
+bool shareAnalysedDepthRange(const std::vector<std::string>& paths, std::string* error) {
+    float lo = 0, hi = 0;
+    std::vector<QString> files;
+    for (const std::string& path : paths) {
+        QString file;
+        int64_t stamp;
+        const auto k = keptFor(path, file, stamp);
+        if (!k) {
+            if (error) *error = "There is no depth analysis of " + path;
+            return false;
+        }
+        lo = files.empty() ? k->lo : std::min(lo, k->lo), hi = files.empty() ? k->hi : std::max(hi, k->hi);
+        files.push_back(file);
+    }
+    // (the header's stretch rewritten in place: after the magic, version, media stamp, times and sizes; the file marked
+    // changed, a millisecond on at least, so what was made from it before is told from what is made now)
+    constexpr qint64 kStretchAt = 4 + 4 + 2 * 8 + 3 * 8 + 3 * 4;
+    for (const QString& file : files) {
+        QFile f(file);
+        const QDateTime was = QFileInfo(file).lastModified();
+        QByteArray range;
+        writeValue(range, lo);
+        writeValue(range, hi);
+        if (!f.open(QIODevice::ReadWrite) || !f.seek(kStretchAt) || f.write(range) != range.size() || !f.flush()) {
+            if (error) *error = "Cannot write " + file.toStdString();
+            return false;
+        }
+        f.setFileTime(std::max(QDateTime::currentDateTime(), was.addMSecs(1)), QFileDevice::FileModificationTime);
+    }
+    std::lock_guard lock(gKeptMutex);
+    for (const std::string& path : paths) gKept.erase(path);
+    gFrames.clear();
+    return true;
 }
 
 bool analyzeVideoDepth(const std::string& path, double start, double end, const VideoDepthEstimate& estimate, int size, std::string* error) {

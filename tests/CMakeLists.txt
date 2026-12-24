@@ -66,6 +66,7 @@ add_test(NAME cmake_fetch_verified COMMAND ${CMAKE_COMMAND} -DMODULE=${PROJECT_S
 # The live paths' newer parts: ST 2110's narrow pacing and kernel-bypass sending, other makers' streams, ADM-OSC,
 # WHEP playback and MXL flows.
 montage_test(test_live)
+set_tests_properties(test_live PROPERTIES RUN_SERIAL TRUE)  # (it times senders that need the processor to themselves)
 target_link_libraries(test_live PRIVATE Qt6::Network)  # (this computer's addresses, and a socket to send from)
 target_compile_definitions(test_core PRIVATE MONTAGE_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data")
 target_compile_definitions(test_render PRIVATE MONTAGE_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data")
@@ -298,6 +299,27 @@ add_dependencies(test_render montage_fake_ndi)
 target_compile_definitions(test_render PRIVATE MONTAGE_TEST_NDI_DIR="${CMAKE_CURRENT_BINARY_DIR}/ndi"
   MONTAGE_TEST_NDI_LIBRARY="$<TARGET_FILE:montage_fake_ndi>")
 
+# ---- Reference output and capture: a stand-in DeckLink card (tests/plugins/fake_decklink.cpp), loaded as the Desktop
+# Video driver's library is on Linux and macOS (MONTAGE_DECKLINK_LIBRARY names it), and registered for the user as the
+# driver's COM class on Windows.
+if(APPLE)
+  add_library(montage_fake_decklink MODULE plugins/fake_decklink.cpp)
+  target_include_directories(montage_fake_decklink PRIVATE ${PROJECT_SOURCE_DIR}/third_party/decklink/mac)
+  target_link_libraries(montage_fake_decklink PRIVATE "-framework CoreFoundation")
+elseif(WIN32)
+  add_library(montage_fake_decklink MODULE plugins/fake_decklink.cpp plugins/fake_decklink.def)
+  target_include_directories(montage_fake_decklink PRIVATE ${PROJECT_SOURCE_DIR}/third_party/decklink/win)
+  target_link_libraries(montage_fake_decklink PRIVATE ole32 oleaut32 advapi32)
+else()
+  add_library(montage_fake_decklink MODULE plugins/fake_decklink.cpp)
+  target_include_directories(montage_fake_decklink PRIVATE ${PROJECT_SOURCE_DIR}/third_party/decklink/linux)
+endif()
+target_link_libraries(montage_fake_decklink PRIVATE Threads::Threads)
+set_target_properties(montage_fake_decklink PROPERTIES CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON
+  LIBRARY_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/decklink RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/decklink)
+add_dependencies(test_render montage_fake_decklink)
+target_compile_definitions(test_render PRIVATE MONTAGE_TEST_DECKLINK_LIBRARY="$<TARGET_FILE:montage_fake_decklink>")
+
 # A stand-in for a display probe's spot-reading program (tests/tools/probe_standin.cpp), which the probe calibration
 # tests run as Montage runs the real one: a separate program, never linked into Montage.
 add_executable(montage_test_probe tools/probe_standin.cpp)
@@ -333,3 +355,34 @@ foreach(large test_media test_render test_app)
     endif()
   endif()
 endforeach()
+# The network listeners' audit (test_core's everyListenerBoundAndGuarded) connects to them.
+target_link_libraries(test_core PRIVATE Qt6::Network)
+# The readers the fuzz targets feed (tests/fuzz/FuzzReaders.cpp), read again in test_core and test_media from the inputs
+# fuzzing found them failing on (tests/data/fuzz/<target>/): fuzzRegressionsReadSafely.
+foreach(t test_core test_media)
+  target_sources(${t} PRIVATE fuzz/FuzzReaders.cpp)
+  target_include_directories(${t} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/fuzz)
+endforeach()
+target_compile_definitions(test_core PRIVATE MONTAGE_FUZZ_TARGETS_LIST="${CMAKE_CURRENT_SOURCE_DIR}/fuzz/targets.cmake")
+# The fuzz targets (tests/fuzz, MONTAGE_FUZZ).
+if(MONTAGE_FUZZ)
+  add_subdirectory(fuzz)
+endif()
+# The stand-in plug-ins and libraries (tests/plugins) are other people's code to Montage, and some fail on purpose
+# (tests/plugins/test_fault.h): with MONTAGE_SANITIZE they are built without the sanitizers, so that what catches their
+# faults is Montage's own guard, as with a real plug-in.
+if(MONTAGE_SANITIZE)
+  get_property(montage_test_targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
+  foreach(t ${montage_test_targets})
+    get_target_property(type ${t} TYPE)
+    if(type STREQUAL "MODULE_LIBRARY")
+      foreach(p COMPILE_OPTIONS LINK_OPTIONS)
+        get_target_property(o ${t} ${p})
+        if(o)
+          list(FILTER o EXCLUDE REGEX "sanitize")
+          set_property(TARGET ${t} PROPERTY ${p} ${o})
+        endif()
+      endforeach()
+    endif()
+  endforeach()
+endif()

@@ -22,6 +22,7 @@ The source code of Montage $VERSION ($PLATFORM package) and of the libraries the
 montage-$VERSION.tar.gz   Montage itself (GPL-3.0-or-later), with the scripts that build the packages
                           (scripts/build-ffmpeg.sh builds FFmpeg; scripts/package-*.sh bundle the libraries).
 ffmpeg-*.tar.xz           FFmpeg, as released; licenses/ffmpeg/configure.txt in the package has its configuration.
+srt-*-montage.tar.gz      SRT as built into the Windows package's FFmpeg (one change, in scripts/build-ffmpeg.sh).
 x265_*.tar.gz             x265, as released, which Montage compiles in (with its multiview encoder) for spatial video.
 everything else           each bundled library's source as its package manager builds it: an MSYS2 source
                           archive (Windows), or a Homebrew formula and its source (macOS).

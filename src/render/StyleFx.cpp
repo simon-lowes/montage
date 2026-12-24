@@ -10,6 +10,7 @@
 #include "Processing.h"
 #include "audio/RoomResponse.h"
 #include "core/MaskPath.h"
+#include "core/Numbers.h"
 
 namespace montage::sfx {
 
@@ -503,7 +504,7 @@ void lensFlare(const Effect& e, FrameTime t, Image& img) {
     if (W <= 0 || H <= 0) return;
     const double px = e.p("pos_x", t, 0.3) * W, py = e.p("pos_y", t, 0.3) * H;
     const double bright = std::max(0.0, e.p("brightness", t, 100) / 100), ghostAmt = std::max(0.0, e.p("ghosts", t, 100) / 100);
-    const int lens = std::clamp(int(e.p("lens", t, 0)), 0, 3);  // 50-300mm zoom, 35mm prime, 105mm prime, anamorphic
+    const int lens = std::clamp(wholeInt(e.p("lens", t, 0)), 0, 3);  // 50-300mm zoom, 35mm prime, 105mm prime, anamorphic
     const float tint[3] = {float(e.p("color.r", t, 1.0)), float(e.p("color.g", t, 0.9)), float(e.p("color.b", t, 0.75))};
     if (bright <= 0) return;
     const double R = std::hypot(W, H) / 2, cx = W / 2.0, cy = H / 2.0;

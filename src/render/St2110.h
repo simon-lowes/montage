@@ -143,9 +143,14 @@ struct Raster {
     const uint16_t* row(int r) const { return samples.data() + size_t(r) * size_t(rowSamples()); }
     bool operator==(const Raster& o) const = default;
 };
-// An interlaced frame's field (1: its first, the rows 0, 2, 4...; 2: its second, the rows 1, 3, 5...) as a raster of
-// half its height, and a field woven back into its frame's rows.
+// An interlaced frame's field (1: the rows 0, 2, 4...; 2: the rows 1, 3, 5...) as a raster of half its height, and a
+// field woven back into its frame's rows.
 Raster fieldOf(const Raster& frame, int field);
+// Which rows of an interlaced frame `height` rows tall its field `field` holds (1: the first sent, the earlier in time,
+// ST 2110-20's F 0; 2: the second): 1 the rows 0, 2, 4..., 2 the rows 1, 3, 5.... A 525-line frame (486 active lines)
+// has its first field on its odd rows (lower field first), as the reference output weaves it; every other frame its
+// first on its even rows.
+int fieldRows(int height, int field);
 void weaveField(Raster& frame, const Raster& field, int which);
 // A pixel group: the fewest pixels whose samples fill whole bytes (RFC 4175 and ST 2110-20's table).
 struct Pgroup {
@@ -240,7 +245,7 @@ private:
     bool finish();
 };
 
-// One picture (a frame, or with `field` 1 or 2 an interlaced frame's field: its rows of that parity) as ST 2110-20
+// One picture (a frame, or with `field` 1 or 2 an interlaced frame's first or second field: the rows fieldRows names) as ST 2110-20
 // packets: `format` V210 or UYVY rows (the reference output's), `stride` bytes apart, cut into packets of at most
 // `maxPayload` bytes of pixels (whole pixel groups, a row range each), the last marked.
 bool packVideo(const uint8_t* data, size_t stride, output::PixelFormat format, int width, int height, int field, uint32_t timestamp,
@@ -418,6 +423,8 @@ struct SenderOptions {
     // (for tests: a packet of stream 0 video, 1 audio, 2 ancillary data or 3 fast metadata, numbered from 0 as sent, left unsent on
     // path 0 or 1 when this says so)
     std::function<bool(int stream, int path, uint64_t index)> drop;
+    // (for tests: called as each video packet is made, on the thread that makes them: a slow machine's making imitated)
+    std::function<void()> making;
     // ST 2110-21's narrow sender (VideoFormat::narrow): each video packet sent at its own time, one every TRS through
     // the frame's active lines, rather than in bursts spread over the frame (wide).
     bool narrow = false;
@@ -529,6 +536,7 @@ private:
     std::string bypassNote_;
     int64_t slips_ = 0;
     int64_t sleepMargin_ = 200000;  // (narrow pacing: how far ahead of a slot a sleep may end, in ns)
+    int64_t fieldPackets_[2] = {0, 0};  // (the last frame's packets in each field: the next one's expected)
     int64_t frames_ = 0;
     std::atomic<int64_t> skipped_{0};
 };

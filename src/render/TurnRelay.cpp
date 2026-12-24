@@ -857,7 +857,10 @@ struct RelayBridge::Impl {
             // (the asking ends with its last sending: one under another nonce, which keeps the first one's times, may still wait)
             if (othersWait(r)) continue;
             remember(*r.unsure);
-            if (r.unsure->held) {
+            // (a 438 held is a stale nonce the asking never got past: never the relay's refusal, whose own 438 names its
+            // nonce and is tried again. The asking was lost, its answers unproven, and is asked again as one lost is,
+            // not called refused for the seconds until it is asked again)
+            if (r.unsure->held && errorCode(*r.unsure->held) != 438) {
                 if (r.done) r.done(r.unsure->held.get());
                 continue;
             }

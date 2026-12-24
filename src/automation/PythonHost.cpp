@@ -351,17 +351,28 @@ if _init.get("quiet"):
         blocked = frozenset({
             "subprocess.Popen", "os.system", "os.posix_spawn", "os.fork", "os.forkpty", "os.remove", "os.rmdir",
             "os.rename", "os.mkdir", "os.chmod", "os.chown", "os.truncate", "os.link", "os.symlink", "os.utime",
-            "os.startfile", "os.kill", "shutil.rmtree", "shutil.move", "shutil.copyfile", "shutil.copytree",
-            "shutil.chown", "_winapi.CreateProcess", "winreg.SetValue", "winreg.SetValueEx", "winreg.CreateKey",
-            "winreg.DeleteKey", "winreg.DeleteValue"})
+            "os.startfile", "os.kill", "os.killpg", "os.setxattr", "os.removexattr", "os.chflags", "os.lchflags",
+            "signal.pthread_kill", "shutil.rmtree", "shutil.move", "shutil.copyfile", "shutil.copytree",
+            "shutil.chown", "shutil.make_archive", "shutil.unpack_archive", "_winapi.CreateProcess",
+            "_winapi.CreateJunction", "_winapi.CreateNamedPipe", "winreg.SetValue", "winreg.SetValueEx",
+            "winreg.CreateKey", "winreg.DeleteKey", "winreg.DeleteValue"})
+        # (_winapi.CreateFile: only opening a file that is there, for nothing that changes it: generic write and all,
+        # delete, write DAC and owner, and the file's own write, append, attribute and extended attribute rights)
+        writes, open_existing = 0x40000000 | 0x10000000 | 0x10000 | 0x40000 | 0x80000 | 0x2 | 0x4 | 0x10 | 0x100, 3
 
         def hook(event, args):
             if event in blocked or event.startswith(("os.exec", "os.spawn", "ctypes.", "_ctypes", "socket.")):
                 raise PermissionError(event + " is not available while a panel opens")
             if event == "import" and args[0] in ("ctypes", "_ctypes"):
-                # (refused at the import as well, so a call that fails before it raises its own event is refused all
-                # the same)
-                raise PermissionError("import %s: ctypes is not available while a panel opens" % args[0])
+                # (imported again once taken out of sys.modules: a fresh one would have its calls that raise no event
+                # back; refused as a module that is not there, which libraries that can do without it catch)
+                raise ModuleNotFoundError("import %s: ctypes is not available while a panel opens" % args[0],
+                                          name=args[0])
+            if event == "import" and args[0] == "_posixsubprocess":
+                # (imported again once it is taken out of sys.modules: a fresh one would start programs)
+                raise PermissionError("import _posixsubprocess: starting programs is not available while a panel opens")
+            if event == "_winapi.CreateFile" and (args[1] & writes or args[3] != open_existing):
+                raise PermissionError("_winapi.CreateFile: only reading while a panel opens")
             if event == "open":
                 mode, flags = args[1], args[2]
                 if (mode is not None and any(c in str(mode) for c in "wax+")) or (mode is None and flags & write):
@@ -371,8 +382,18 @@ if _init.get("quiet"):
 
         return hook
 
-    sys.addaudithook(_quiet_hook())
-    del _quiet_hook
+    try:
+        # Imported before the guard, as libraries import it (pandas does, whether or not it uses it): what it is then
+        # asked to do raises its events and is refused, and its calls that raise none (writing memory, a pointer made
+        # another type) are taken away.
+        import ctypes
+
+        def _no_ctypes(*args, **kw):
+            raise PermissionError("ctypes is not available while a panel opens")
+
+        ctypes.memmove = ctypes.memset = ctypes.cast = _no_ctypes
+    except ImportError:
+        pass
     try:
         import _posixsubprocess  # (multiprocessing starts its Python through it, with no audit event)
 
@@ -382,6 +403,8 @@ if _init.get("quiet"):
         _posixsubprocess.fork_exec = _refused
     except ImportError:
         pass
+    sys.addaudithook(_quiet_hook())
+    del _quiet_hook
 
 _code = _init["code"]
 if _code.startswith("\ufeff"):

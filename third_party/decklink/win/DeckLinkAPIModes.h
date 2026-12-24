@@ -1,5 +1,5 @@
 /* Montage: written by scripts/decklink-win-headers.py from the Linux header of the same name (the SDK's types
- * as Windows declares them: BOOL, BSTR, GUIDs, STDMETHODCALLTYPE). Do not edit; run the script again. */
+ * as Windows declares them: BOOL, BSTR, GUIDs, STDMETHODCALLTYPE, no destructors). Do not edit; run the script again. */
 /* -LICENSE-START-
 ** Copyright (c) 2021 Blackmagic Design
 **
@@ -256,9 +256,6 @@ class BMD_PUBLIC IDeckLinkDisplayModeIterator : public IUnknown
 {
 public:
     virtual HRESULT STDMETHODCALLTYPE Next (/* out */ IDeckLinkDisplayMode** deckLinkDisplayMode) = 0;
-
-protected:
-    virtual ~IDeckLinkDisplayModeIterator () {} // call Release method to drop reference count
 };
 
 /* Interface IDeckLinkDisplayMode - Represents a display mode */
@@ -273,9 +270,6 @@ public:
     virtual HRESULT STDMETHODCALLTYPE GetFrameRate (/* out */ BMDTimeValue* frameDuration, /* out */ BMDTimeScale* timeScale) = 0;
     virtual BMDFieldDominance STDMETHODCALLTYPE GetFieldDominance (void) = 0;
     virtual BMDDisplayModeFlags STDMETHODCALLTYPE GetFlags (void) = 0;
-
-protected:
-    virtual ~IDeckLinkDisplayMode () {} // call Release method to drop reference count
 };
 
 /* Functions */

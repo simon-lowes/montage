@@ -24,6 +24,7 @@
 #include "core/Effects.h"
 #include "core/History.h"
 #include "core/Interpretation.h"
+#include "core/Numbers.h"
 #include "media/DepthMap.h"
 #include "media/VideoDepth.h"
 #include "media/CameraSolve.h"
@@ -179,7 +180,7 @@ struct PullLayers {
             Image src = toImage(*frame);
             convertColor(src, pictureColorSpace(m, m.path), sequenceColorSpace(s), s.hdrPeakNits);
             // (sizes in sequence pixels to source pixels, as the clip's fit scales them)
-            const int fit = int(c.motion.p("fit", lt, 0));
+            const int fit = wholeInt(c.motion.p("fit", lt, 0));
             const double fx = fit == 0 ? std::min(s.width / double(mw), s.height / double(mh))
                               : fit == 1 ? std::max(s.width / double(mw), s.height / double(mh))
                               : fit == 2 ? s.width / double(mw)

@@ -9,6 +9,7 @@
 #include <tuple>
 
 #include "core/Effects.h"
+#include "core/Numbers.h"
 
 namespace montage {
 
@@ -258,7 +259,7 @@ Result compTake(Project& p, Sequence& s, TrackRef track, Id lane, FrameTime from
     const MediaItem* m = p.findMedia(l->mediaId);
     if (!m) return Result::fail("The take's media is missing");
     // (A pass of a loop recording between whole samples may end a hair before its last frame does.)
-    const FrameTime length = std::max(mediaFrames(*m, s), FrameTime(std::ceil(m->duration * s.fpsValue() - 0.01)));
+    const FrameTime length = std::max(mediaFrames(*m, s), wholeNumber(std::ceil(m->duration * s.fpsValue() - 0.01)));
     if (to <= from || from < l->start || to > l->start + length)
         return Result::fail("That range is outside the take (" + l->name + ")");
     Clip c = makeClip(p, *m, TrackKind::Audio, s);

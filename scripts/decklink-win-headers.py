@@ -46,6 +46,10 @@ def convert(name, text):
     out = re.sub(r"\bbool\b", "BOOL", out)
     # COM's calling convention on each method.
     out = re.sub(r"virtual (\w+\*?) (\w+) \(", r"virtual \1 STDMETHODCALLTYPE \2 (", out)
+    # No destructors: Linux's headers give each interface a virtual one, which takes a place in its method table, and
+    # the interfaces of Windows' driver, made from the IDL, have none (every method after it would be another's).
+    out = re.sub(r"\n(?:protected|private|public):\n    virtual ~\w+ \(\) \{\}[^\n]*(?=\n\};)", "", out)
+    out = re.sub(r"\n+(?=\n\};)", "", out)
     # The objects COM makes, in place of the Linux library's functions.
     out = re.sub(r'extern "C" \{.*?\n\}\n', lambda m: "", out, flags=re.S)
     if name == "DeckLinkAPI.h":
@@ -54,7 +58,7 @@ def convert(name, text):
                           "// The SDK's coclasses (CoCreateInstance(CLSID_CDeckLinkIterator, ..., IID_IDeckLinkIterator, ...)).\n" +
                           ids + "\n\n#endif /* defined(__cplusplus) */\n#endif /* defined(BMD_DECKLINKAPI_H) */")
     banner = ("/* Montage: written by scripts/decklink-win-headers.py from the Linux header of the same name (the SDK's types\n"
-              " * as Windows declares them: BOOL, BSTR, GUIDs, STDMETHODCALLTYPE). Do not edit; run the script again. */\n")
+              " * as Windows declares them: BOOL, BSTR, GUIDs, STDMETHODCALLTYPE, no destructors). Do not edit; run the script again. */\n")
     return banner + out
 
 
@@ -80,6 +84,9 @@ def main():
                 idl.update(interfaces_idl(open(os.path.join(sys.argv[2], f), encoding="utf-8", errors="replace").read()))
         bad = 0
         for f in HEADERS:
+            for name in re.findall(r"virtual ~(\w+)", open(os.path.join(sys.argv[3], f), encoding="utf-8").read()):
+                print("%s: %s has a destructor in its method table" % (f, name))
+                bad += 1
             for name, methods in interfaces_h(open(os.path.join(sys.argv[3], f), encoding="utf-8").read()).items():
                 if name not in idl:
                     print("%s: %s not in the IDL" % (f, name))

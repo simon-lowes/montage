@@ -26,6 +26,7 @@
 #include "core/Effects.h"
 #include "core/ColorGroups.h"
 #include "core/EditOps.h"
+#include "core/Folders.h"
 #include "core/Expression.h"
 #include "core/GraphicsTemplate.h"
 #include "core/ProjectIO.h"
@@ -367,7 +368,7 @@ RenderCache::RenderCache(const QString& dir) : dir_(dir) {
 }
 
 RenderCache& RenderCache::instance() {
-    static RenderCache cache(QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + QStringLiteral("/render"));
+    static RenderCache cache(cacheFolder() + QStringLiteral("/render"));
     return cache;
 }
 

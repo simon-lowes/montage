@@ -1,0 +1,9 @@
+{
+  "uuid": "8C3F7D1E-5B2A-4E6F-9A0D-1B2C3D4E5F60",
+  "version": {"major": 99999999999999999999, "minor": 0},
+  "fdl_creator": "Montage tests",
+  "default_framing_intent": "1",
+  "framing_intents": [
+    {"label": "16:8370", "id": "1", "aspect_ratio": {"width": 16, "height": 9}, "protection": 0}
+  ]
+}

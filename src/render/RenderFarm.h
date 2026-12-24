@@ -85,6 +85,10 @@ struct FarmNotify {
 };
 FarmNotify farmNotifySettings(const std::string& farm);
 bool setFarmNotifySettings(const std::string& farm, const FarmNotify& notify, std::string* error = nullptr);
+// How long one notification may take in all, ms (10 s unless set): an address that answers slowly, or trickles its
+// answer, holds up the farm's watcher and nodes no longer than that (each send is tried three times).
+void setFarmNotifyTimeout(int ms);
+int farmNotifyTimeout();
 // Tells the farm's and the job's addresses of `event` for job `j` once: whoever marks the job first sends it ("stalled"
 // once for each claim, the others once for each run). False when it was told already or no one is to be told.
 bool notifyFarmJob(const std::string& farm, const FarmJob& j, const std::string& event, const std::string& detail, const std::string& by);
@@ -208,6 +212,11 @@ public:
     explicit FarmHeartbeats(int64_t ms = 60000) : ms_(ms) {}
     bool stale(const std::string& key, int64_t beat, int64_t age = 0);
     void forget(const std::string& key) { seen_.erase(key); }
+    // `ms` that did not count (the farm could not be reached, so no heartbeat could be written or read): every beat
+    // watched is judged as if seen that much later.
+    void pause(int64_t ms) {
+        for (auto& [key, s] : seen_) s.since += ms;
+    }
 
 private:
     struct Seen {
@@ -236,12 +245,15 @@ public:
     explicit FarmWatcher(const FarmWatchOptions& options);
     // One look. `ageOf` gives how long ago a file stamped `written` (by the share's or server's clock) was written, for
     // a heartbeat seen for the first time (FarmHeartbeats); without it a server's clock is asked, and a folder's
-    // heartbeats count from now.
+    // heartbeats count from now. A file is never judged older than the server's last start. While the farm cannot be
+    // reached nothing is judged, and that time does not count once it is back: an outage alone takes no job back.
     void look(const std::function<int64_t(int64_t written)>& ageOf = {});
 
 private:
     FarmWatchOptions o_;
     FarmHeartbeats beats_;
+    int64_t lastLook_ = 0;  // when the farm was last looked at whole (this computer's clock)
+    int64_t lostAt_ = 0;    // the last whole look before the farm could not be reached (0 while it can)
     struct Still {
         double progress = -1;
         int64_t since = 0;
@@ -269,6 +281,11 @@ struct FarmNodeOptions {
     // starts, and one where the package goes fails its join, as anyone reading it there would hold the key.
     std::string certificates;
     FarmLimits limits;  // what it takes
+    // The folders this node writes in, as it names them (after its maps): a job whose output, first-pass statistics,
+    // package pictures or keys would go anywhere else (through links too) fails on it, saying where and why, so no one
+    // sending jobs can make the node write over its own or anyone's files. Empty: wherever its jobs say (said once when
+    // it starts); a node installed as a service always names them.
+    std::vector<std::string> outputs;
 };
 // Runs a render node until stopped (or, `once`, out of work): the oldest waiting job claimed (a segment coded by a
 // hardware encoder only when the first of its export's segments to be taken went to a node with the same encoder), its project read with

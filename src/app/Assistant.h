@@ -60,6 +60,16 @@ struct AssistantPlan {
     bool started = false;
     Project before;
     uint64_t generation = 0;
+    // The steps of plans before this one (in this project) that were carried out and not reverted, oldest first:
+    // Revert Plan takes them back too, so proposing a new plan does not lose them.
+    QList<AssistantPlanStep> earlier;
+    // Whether any step of it, or of an earlier plan it holds, was carried out and not reverted.
+    bool carriedOut() const {
+        for (const QList<AssistantPlanStep>* list : {&steps, &earlier})
+            for (const AssistantPlanStep& step : *list)
+                if (!step.undoLabel.isEmpty() && step.status != AssistantPlanStep::Reverted) return true;
+        return false;
+    }
 };
 
 class AssistantSession : public QObject {
@@ -77,7 +87,9 @@ public:
 
     // A request from the editor: the model works on it (calling tools as it needs) until it answers.
     void send(const QString& text);
-    void stop();   // the request in flight is dropped; a tool already running finishes
+    // The request in flight is dropped; a tool already running finishes. A plan step's tool calls (waiting, running or
+    // in the background) are dropped or not applied, so nothing of the stopped step lands after it.
+    void stop();
     void clear();  // a new conversation
     bool busy() const { return busy_; }
     int toolCount() const { return int(tools_.size()); }
@@ -92,7 +104,8 @@ public:
     // or the session is busy. It stops at a step that fails.
     bool runApprovedSteps(QString* why = nullptr);
     bool runningPlan() const { return runningStep_ >= 0; }
-    // Puts the project back as it was before the plan, in one undo step; false (with why) when nothing of it was
+    // Puts the project back as it was before the plan (and the plans carried out before it that it holds, see
+    // AssistantPlan::earlier), in one undo step; false (with why) when nothing of it was
     // carried out, another project is open, or the session is busy. Where the editor changed things since, their
     // changes stay (`kept` gets how many of the plan's changes were left because the editor changed them too).
     bool revertPlan(QString* why = nullptr, int* kept = nullptr);

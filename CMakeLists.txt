@@ -51,6 +51,7 @@ option(MONTAGE_WITH_OMT "Open Media Transport in and out (libvmx, its VMX codec,
 option(MONTAGE_WITH_MXL "The program out as MXL flows (the Media eXchange Layer, Apache-2.0), when scripts/build-mxl.sh has built it (MXL_ROOT or /opt/mxl)" ON)
 set(MXL_ROOT "" CACHE PATH "Where MXL is installed (scripts/build-mxl.sh <prefix>), for MONTAGE_WITH_MXL")
 option(MONTAGE_WITH_WEBRTC "Live review in any web browser over WebRTC (libdatachannel, MPL-2.0, with libjuice, usrsctp, libSRTP, Plog and nlohmann/json, fetched at configure time), when OpenSSL 3 is installed" ON)
+option(MONTAGE_WITH_MOQ "Media over QUIC (MOQT) out and in: picoquic with picotls, MIT, fetched at configure time, when OpenSSL 3 is installed (not on Windows yet)" ON)
 option(MONTAGE_WITH_BMX "Broadcast MXF by the book: AS-11, RDD 9 and ST 436 ancillary data (the EBU's bmx with libMXF, BSD, fetched at configure time)" ON)
 option(MONTAGE_WITH_AV2 "AV2 in and out: dav2d (VideoLAN, BSD-2-Clause) reads it and AVM (the AV2 reference encoder, BSD-3-Clause-Clear with the AOM patent licence) writes it, when both are installed (AV2_ROOT, as scripts/build-av2.sh builds them, or pkg-config); off: both licences are flagged and packages leave AV2 out" OFF)
 set(AV2_ROOT "" CACHE PATH "Where dav2d and AVM are installed (scripts/build-av2.sh <prefix>), for MONTAGE_WITH_AV2")
@@ -98,6 +99,16 @@ if(MONTAGE_WITH_WHISPER)
   set(WHISPER_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
   set(WHISPER_BUILD_SERVER OFF CACHE BOOL "" FORCE)
   set(GGML_NATIVE OFF CACHE BOOL "" FORCE)
+  # whisper.cpp asks for CMake 3.5, so on a first configure its option(BUILD_SHARED_LIBS ...) would take the OFF below
+  # away and cache its own default: shared libraries but on MinGW, which packages then lack. With that default cached
+  # beforehand a first configure is as every later one: the OFF below holds, and what comes after sees the same cache.
+  if(NOT DEFINED CACHE{BUILD_SHARED_LIBS})
+    if(MINGW)
+      set(BUILD_SHARED_LIBS OFF CACHE BOOL "build shared libraries")
+    else()
+      set(BUILD_SHARED_LIBS ON CACHE BOOL "build shared libraries")
+    endif()
+  endif()
   set(MONTAGE_SAVED_BUILD_SHARED_LIBS ${BUILD_SHARED_LIBS})
   set(BUILD_SHARED_LIBS OFF)
   FetchContent_Declare(whisper
@@ -205,6 +216,68 @@ if(MONTAGE_WITH_BMX)
   if(NOT MONTAGE_BMX_JXS_NEW STREQUAL MONTAGE_BMX_JXS_TEXT)
     file(WRITE ${MONTAGE_BMX_JXS} "${MONTAGE_BMX_JXS_NEW}")
   endif()
+  # Faults fuzzing found in bmx and libMXF with damaged files (tests/data/fuzz/broadcast_mxf), mended here before
+  # anything is compiled, once each (a mend's text carries "Montage:", which marks it made):
+  # - libMXF reads an array item's element count and length from the file and indexes by them without a look at the
+  #   item's length, so a damaged file read past the item: both ways it indexes (an element by its number, and its
+  #   iterator) check first;
+  # - libMXF's reader of Avid's index tables left the segment it had made behind where one was damaged: it frees it;
+  # - bmx's EssenceReader made its frame metadata reader first, so one it then refused (an exception from its
+  #   constructor) kept it: it is made last.
+  function(montage_mend_bmx file old new)
+    file(READ ${bmx_SOURCE_DIR}/${file} text)
+    string(FIND "${text}" "${new}" made)
+    if(made LESS 0)
+      string(FIND "${text}" "${old}" at)
+      if(at LESS 0)
+        message(FATAL_ERROR "bmx's ${file} no longer reads as Montage expects (MONTAGE_BMX_MENDS): check it")
+      endif()
+      string(REPLACE "${old}" "${new}" text "${text}")
+      file(WRITE ${bmx_SOURCE_DIR}/${file} "${text}")
+    endif()
+  endfunction()
+  set(MONTAGE_BMX_MENDS deps/libMXF/mxf/mxf_header_metadata.c)
+  montage_mend_bmx(${MONTAGE_BMX_MENDS} "    CHK_ORET(index < count);\n"
+    "    CHK_ORET(index < count);\n    CHK_ORET(8 + ((uint64_t)index + 1) * elementLen <= item->length); /* Montage: within the item */\n")
+  montage_mend_bmx(${MONTAGE_BMX_MENDS} "    mxf_get_array_header(item->value, &arrayIter->numElements, &arrayIter->elementLength);\n"
+    "    mxf_get_array_header(item->value, &arrayIter->numElements, &arrayIter->elementLength);\n    CHK_ORET((uint64_t)arrayIter->numElements * arrayIter->elementLength <= item->length - 8); /* Montage: within the item */\n")
+  set(MONTAGE_BMX_MENDS deps/libMXF/mxf/mxf_avid.c)
+  montage_mend_bmx(${MONTAGE_BMX_MENDS} "                CHK_ORET(mxf_read_uint32(mxfFile, &deltaEntryArrayLen));\n\
+                CHK_ORET(mxf_read_uint32(mxfFile, &deltaEntryLen));\n\
+                if (deltaEntryArrayLen != 0)\n\
+                {\n\
+                    CHK_ORET(deltaEntryLen == 6);\n\
+                }\n\
+                CHK_ORET(localLen == 8 + deltaEntryArrayLen * 6);\n\
+                entry = deltaEntryArrayLen;\n\
+                for (; entry > 0; entry--)\n\
+                {\n\
+                    CHK_ORET(mxf_read_int8(mxfFile, &posTableIndex));\n\
+                    CHK_ORET(mxf_read_uint8(mxfFile, &slice));\n\
+                    CHK_ORET(mxf_read_uint32(mxfFile, &elementData));\n"
+    "                /* Montage: a refusal frees the segment */\n\
+                CHK_OFAIL(mxf_read_uint32(mxfFile, &deltaEntryArrayLen));\n\
+                CHK_OFAIL(mxf_read_uint32(mxfFile, &deltaEntryLen));\n\
+                if (deltaEntryArrayLen != 0)\n\
+                {\n\
+                    CHK_OFAIL(deltaEntryLen == 6);\n\
+                }\n\
+                CHK_OFAIL(localLen == 8 + deltaEntryArrayLen * 6);\n\
+                entry = deltaEntryArrayLen;\n\
+                for (; entry > 0; entry--)\n\
+                {\n\
+                    CHK_OFAIL(mxf_read_int8(mxfFile, &posTableIndex));\n\
+                    CHK_OFAIL(mxf_read_uint8(mxfFile, &slice));\n\
+                    CHK_OFAIL(mxf_read_uint32(mxfFile, &elementData));\n")
+  montage_mend_bmx(${MONTAGE_BMX_MENDS} "    CHK_ORET(totalLen == segmentLen);\n"
+    "    CHK_OFAIL(totalLen == segmentLen); /* Montage: a refusal frees the segment */\n")
+  set(MONTAGE_BMX_MENDS src/mxf_reader/EssenceReader.cpp)
+  montage_mend_bmx(${MONTAGE_BMX_MENDS} "    mFrameMetadataReader = new FrameMetadataReader(file_reader);\n    mReadStartPosition = 0;\n"
+    "    mFrameMetadataReader = 0;  // Montage: made last, below\n    mReadStartPosition = 0;\n")
+  montage_mend_bmx(${MONTAGE_BMX_MENDS} "    // set read limits\n    mReadStartPosition = 0;\n"
+    "    mFrameMetadataReader = new FrameMetadataReader(file_reader);  // Montage: made last, as nothing after it throws\n\n    // set read limits\n    mReadStartPosition = 0;\n")
+  montage_mend_bmx(src/common/Utils.cpp "    if (in_position == 0 || factor_top == factor_bottom)\n        return in_position;\n"
+    "    if (in_position == 0 || factor_top == factor_bottom)\n        return in_position;\n\n    // Montage: a damaged file's rate, and its lowest position, which has no positive (it called itself without end)\n    if (factor_bottom <= 0)\n        throw BMXException(\"Invalid edit rate\");\n    if (in_position == INT64_MIN)\n        in_position++;\n")
   if(MINGW)
     # libMXF's Windows memory-mapped file guards its copies with MSVC's __try / __except, which GCC lacks.
     target_compile_options(MXF PRIVATE -include ${CMAKE_SOURCE_DIR}/third_party/bmx/mingw-seh.h)
@@ -248,6 +321,40 @@ if(MONTAGE_WITH_WEBRTC)
     set(MONTAGE_HAVE_WEBRTC ON)
   else()
     message(STATUS "OpenSSL 3 not found: no live review in a browser")
+  endif()
+endif()
+
+if(MONTAGE_WITH_MOQ AND NOT WIN32)
+  # picoquic (MIT), Montage's QUIC, with picotls (MIT; its OpenSSL backend, 3.0 being enough for TLS 1.3, which has
+  # no QUIC of its own), static: Media over QUIC (src/render/Moq.h). No demo, HTTP/3, benchmark, log or test programs.
+  find_package(OpenSSL 3 QUIET COMPONENTS SSL Crypto)
+  if(OPENSSL_FOUND)
+    include(FetchContent)
+    foreach(opt BUILD_DEMO BUILD_HTTP BUILD_PQBENCH BUILD_LOGLIB BUILD_LOGREADER picoquic_BUILD_TESTS)
+      set(${opt} OFF CACHE BOOL "" FORCE)
+    endforeach()
+    foreach(opt PICOQUIC_FETCH_PTLS DISABLE_DEBUG_PRINTF)
+      set(${opt} ON CACHE BOOL "" FORCE)
+    endforeach()
+    # (picotls at the commit this picoquic names, fetched by picoquic's own build)
+    set(PICOQUIC_FETCH_PTLS_TAG e446233b4100ebcdec60901c05bfb7f4cd369c5d CACHE STRING "" FORCE)
+    set(MONTAGE_SAVED_BUILD_SHARED_LIBS ${BUILD_SHARED_LIBS})
+    set(BUILD_SHARED_LIBS OFF)
+    FetchContent_Declare(picoquic
+      GIT_REPOSITORY https://github.com/private-octopus/picoquic.git
+      # v2026.11.30, pinned by its commit (a tag can be moved)
+      GIT_TAG e141c6835a42cdb0fb2e09c5e73c05d1b2f20ab4)
+    FetchContent_MakeAvailable(picoquic)
+    FetchContent_GetProperties(picotls)
+    set(MONTAGE_PICOTLS_INCLUDE ${picotls_SOURCE_DIR}/include)
+    if("${MONTAGE_SAVED_BUILD_SHARED_LIBS}" STREQUAL "")
+      unset(BUILD_SHARED_LIBS)
+    else()
+      set(BUILD_SHARED_LIBS ${MONTAGE_SAVED_BUILD_SHARED_LIBS})
+    endif()
+    set(MONTAGE_HAVE_MOQ ON)
+  else()
+    message(STATUS "OpenSSL 3 not found: no Media over QUIC")
   endif()
 endif()
 
@@ -405,6 +512,21 @@ if(MONTAGE_WITH_THORVG)
     ${TVG}/loaders/raw/*.cpp ${TVG}/loaders/svg/*.cpp ${TVG}/loaders/sfnt/*.cpp
     ${TVG}/loaders/png/*.cpp ${TVG}/loaders/jpg/*.cpp ${TVG}/loaders/lottie/*.cpp)
   list(FILTER MONTAGE_THORVG_SOURCES EXCLUDE REGEX "/renderer/gpu_engine/")
+  # ThorVG's renderer/tvgInitializer.cpp ends by defining the program's global operator new and delete (and new[] and
+  # delete[]) as its own malloc and free: linked into Montage, every new anywhere in the program was ThorVG's, while the
+  # sized deletes it does not define stayed the C++ library's (an allocation and its release from two different
+  # allocators, which AddressSanitizer stops on). Its allocator is std::malloc, as the C++ library's new is, so Montage
+  # compiles a copy of that file without them, and ThorVG's objects are made by the program's operator new like the rest.
+  list(FILTER MONTAGE_THORVG_SOURCES EXCLUDE REGEX "/renderer/tvgInitializer\\.cpp$")
+  file(READ ${TVG}/renderer/tvgInitializer.cpp MONTAGE_THORVG_INITIALIZER)
+  string(FIND "${MONTAGE_THORVG_INITIALIZER}" "void* operator new(std::size_t size)" MONTAGE_THORVG_NEW)
+  if(MONTAGE_THORVG_NEW LESS 0)
+    message(FATAL_ERROR "ThorVG's renderer/tvgInitializer.cpp no longer defines operator new where Montage expects: check it")
+  endif()
+  string(SUBSTRING "${MONTAGE_THORVG_INITIALIZER}" 0 ${MONTAGE_THORVG_NEW} MONTAGE_THORVG_INITIALIZER)
+  file(WRITE ${CMAKE_BINARY_DIR}/thorvg/tvgInitializer.cpp.in "${MONTAGE_THORVG_INITIALIZER}")
+  configure_file(${CMAKE_BINARY_DIR}/thorvg/tvgInitializer.cpp.in ${CMAKE_BINARY_DIR}/thorvg/tvgInitializer.cpp COPYONLY)
+  list(APPEND MONTAGE_THORVG_SOURCES ${CMAKE_BINARY_DIR}/thorvg/tvgInitializer.cpp)
   file(WRITE ${CMAKE_BINARY_DIR}/thorvg/config.h
     "#define THORVG_VERSION_STRING \"1.1.2\"\n"
     "#define THORVG_THREAD_SUPPORT 1\n"
@@ -811,6 +933,28 @@ if(MONTAGE_WITH_SPATIAL_VIDEO)
   find_package(Threads REQUIRED)
   target_link_libraries(montage_x265 INTERFACE Threads::Threads ${CMAKE_DL_LIBS})
   add_dependencies(montage_x265 montage_x265_build)
+endif()
+
+# Sanitizers on Montage's own code: its libraries, programs, test programs and fuzz targets (everything below), while
+# the third-party libraries above are built as they are. Every report stops the program, so a test or a fuzz run fails
+# on it. CI's sanitizer job builds with "address,undefined" (GCC or Clang).
+set(MONTAGE_SANITIZE "" CACHE STRING "Build Montage's own code with these sanitizers, e.g. address,undefined (GCC or Clang)")
+if(MONTAGE_SANITIZE)
+  if(MSVC)
+    message(FATAL_ERROR "MONTAGE_SANITIZE is for GCC and Clang")
+  endif()
+  add_compile_options(-fsanitize=${MONTAGE_SANITIZE} -fno-sanitize-recover=all -fno-omit-frame-pointer)
+  add_link_options(-fsanitize=${MONTAGE_SANITIZE})
+endif()
+# Fuzz targets for every reader of files from outside (tests/fuzz). With Clang they are libFuzzer's, and Montage's
+# code is built with its coverage counters; with another compiler each gets a standalone driver of the same command
+# line (tests/fuzz/StandaloneDriver.cpp) that replays a corpus and mutates it, led by GCC's coverage of Montage's code.
+option(MONTAGE_FUZZ "Fuzz targets for every reader of outside files (tests/fuzz)" OFF)
+if(MONTAGE_FUZZ AND CMAKE_CXX_COMPILER_ID MATCHES "Clang" AND NOT CMAKE_CXX_COMPILER_ID STREQUAL "AppleClang")
+  set(MONTAGE_FUZZ_LIBFUZZER ON)
+  add_compile_options(-fsanitize=fuzzer-no-link)
+else()
+  set(MONTAGE_FUZZ_LIBFUZZER OFF)
 endif()
 
 add_subdirectory(src)

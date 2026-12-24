@@ -5,12 +5,14 @@
 #include <QString>
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 #include <map>
 #include <set>
 
 #include "core/EditOps.h"
 #include "core/Effects.h"
+#include "core/Numbers.h"
 #include "core/Zip.h"
 #include "media/Decoder.h"
 #include "media/VectorLayers.h"
@@ -18,6 +20,9 @@
 namespace montage {
 
 namespace {
+
+// The farthest a layer's or a mask's edge lies from the picture's corner; a rectangle beyond it is damage.
+constexpr int64_t kMaxEdge = int64_t(1) << 29;
 
 // Big-endian reading over the file's bytes; reads past the end leave `bad` set and return zeros.
 struct Reader {
@@ -127,6 +132,9 @@ bool parse(const std::vector<uint8_t>& bytes, Parsed& out, std::string* error) {
                 PsdLayer& l = rec.layer;
                 l.index = i;
                 l.top = r.s32(), l.left = r.s32(), l.bottom = r.s32(), l.right = r.s32();
+                if (std::max({std::abs(int64_t(l.top)), std::abs(int64_t(l.left)), std::abs(int64_t(l.bottom)),
+                              std::abs(int64_t(l.right))}) > kMaxEdge)
+                    return fail(error, "A layer of the Photoshop file lies too far outside the picture");
                 const int nch = r.u16();
                 for (int c = 0; c < nch && !r.bad; ++c) {
                     Channel ch;
@@ -150,6 +158,9 @@ bool parse(const std::vector<uint8_t>& bytes, Parsed& out, std::string* error) {
                 const size_t maskEnd = r.pos + size_t(maskLength);
                 if (maskLength >= 18) {
                     rec.maskTop = r.s32(), rec.maskLeft = r.s32(), rec.maskBottom = r.s32(), rec.maskRight = r.s32();
+                    if (std::max({std::abs(int64_t(rec.maskTop)), std::abs(int64_t(rec.maskLeft)), std::abs(int64_t(rec.maskBottom)),
+                                  std::abs(int64_t(rec.maskRight))}) > kMaxEdge)
+                        return fail(error, "A layer mask of the Photoshop file lies too far outside the picture");
                     rec.maskDefault = r.u8();
                     const uint8_t maskFlags = r.u8();
                     rec.maskOn = !(maskFlags & 0x02) && rec.maskRight > rec.maskLeft && rec.maskBottom > rec.maskTop;
@@ -173,7 +184,7 @@ bool parse(const std::vector<uint8_t>& bytes, Parsed& out, std::string* error) {
                     if (key == "luni" && length >= 4) {
                         const uint32_t chars = r.u32();
                         QString name;
-                        for (uint32_t k = 0; k < chars && r.pos + 2 <= end; ++k) name += QChar(r.u16());
+                        for (uint32_t k = 0; k < chars && r.pos + 2 <= end && r.need(2); ++k) name += QChar(r.u16());  // (not past the file)
                         while (name.endsWith(QChar(0))) name.chop(1);
                         l.name = name.toStdString();
                     } else if ((key == "lsct" || key == "lsdk") && length >= 4) {
@@ -502,7 +513,7 @@ std::vector<Id> importPsd(Project& p, const std::string& path, PsdImport mode, d
     Rational fps{25, 1};
     if (const Sequence* active = p.active()) fps = active->fps;
     Sequence s = makeSequence(p, base, info.width, info.height, fps, 0, 1);
-    const FrameTime length = std::max<FrameTime>(1, FrameTime(std::llround(seconds * fps.toDouble())));
+    const FrameTime length = std::max<FrameTime>(1, FrameTime(roundedNumber(seconds * fps.toDouble())));
     auto groupOf = [&](int index) -> const PsdLayer* { return index >= 0 && index < int(info.layers.size()) ? &info.layers[size_t(index)] : nullptr; };
     std::map<int, int> trackOf;  // layer index -> video track
     for (const PsdLayer& l : info.layers) {

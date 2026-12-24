@@ -4563,8 +4563,9 @@ The last of the seven phases in `docs/research/phase19-25-roadmap.md` (approved 
     `RunAtLoad`) or a Windows service (automatic start, restarted on failure, run through the service manager with
     `--service`), running montage-cli with the node's own options and its folders made absolute
     (`render/FarmService`). A farm server's key is kept out of the command where every user can read it: an
-    environment file readable by its owner only (systemd), the job's own definition with mode 0600 (launchd); nodes read
-    `MONTAGE_FARM_KEY` when the address has none. The same for `montage-cli farm-server`.
+    environment file readable by its owner only (systemd), a key file only the user it runs as reads (launchd, since
+    Phase 26: `launchctl` shows a job's definition to every user); nodes read `MONTAGE_FARM_KEY` when the address has
+    none. The same for `montage-cli farm-server`.
   - Coming back after a restart: a node started again with the same name gives back, two seconds after it starts, any
     job its last run left rendering (its claim token is `<name>-<digits>` from another run, the job's heartbeat standing
     still), so a crashed or killed node's job is rendered again at once rather than after the minute another node waits.
@@ -5088,18 +5089,426 @@ CI changes the workers found needed (none is made yet; they are for the owner to
 
 Beta hardening, after the seven phases of `docs/research/phase19-25-roadmap.md` were finished on 18 December 2026: crafted input, memory errors, undo, old projects, scale and long runs, a Linux package, the first run, crash reports, accessibility, and what Phase 25 and the nightly reviews left. Items marked † need hardware CI does not have; each is built and tested against the closest stand-in CI can run, and its entry says what still needs the real thing.
 
-- [ ] 1. Fuzzing every reader of outside files. libFuzzer targets (`tests/fuzz/`, built with `-DMONTAGE_FUZZ=ON` on clang) for the project file and every interchange, container, image, subtitle, LUT and colour, 3D and document reader that takes a file from outside, seeded from `tests/data`. Every crash or hang found is fixed at its cause and its input kept as a regression case that an ordinary test reads; a CI job runs each target for a short fixed time. **Test:** the regression inputs read safely in test_media and test_core; the fuzz job runs green.
-- [ ] 2. Memory and undefined-behaviour checks in CI, and every listener checked. An AddressSanitizer and UndefinedBehaviorSanitizer build of the libraries with test_core, test_plugins and the fast part of test_media runs in CI; every report is fixed at its cause (suppressions only for third-party code, each with its reason). Every network listener binds to loopback unless the user chose otherwise, and each that accepts edits takes a key or token. **Test:** the sanitizer job green; test_core `everyListenerBoundAndGuarded`.
-- [ ] 3. Undo and redo proven by random edits. A seeded, repeatable test drives thousands of random editor commands over a project with every kind of track and clip: after each undo the saved project equals the one before the command, after each redo the one after, and saving and opening again changes nothing. Every difference found is fixed. **Test:** test_app `randomEditsUndoExactly` (fixed seeds) and each fix's own test.
-- [ ] 4. Old projects open and render as before. A project saved by each phase since the format began (fixtures added where missing) opens, saves again unchanged in meaning, and renders frames matching stored references; a project from a newer Montage opens read-only, saying what it may lose, instead of failing or dropping data. **Test:** test_render `everyOldProjectRendersAsBefore`, test_core `newerProjectOpensReadOnly`.
-- [ ] 5. Large projects stay quick. A generated three-hour project of 10,000 clips on 40 tracks, with markers, grades and keyframes, opens, scrolls, trims, ripples, saves and undoes within budgets counted in work done (layout passes, repaints, model passes, bytes written) with a generous time bound beside them; the slow paths found are fixed. **Test:** test_app `largeProjectStaysQuick`.
-- [ ] 6. Long runs leak nothing. Playback looped for the equivalent of eight hours, a long export, the review server with viewers joining and leaving, and a farm node taking jobs each end with memory, open files and threads back where they started (counted by the program). **Test:** test_render `soakLeavesNoGrowth`.
-- [ ] 7. A Linux package. An AppImage built by the Package workflow beside the DMG and the installer, with the same FFmpeg, licences and sources, a desktop file, icons and the `.montage` file type, launched and screenshotted like the others. **Test:** the Package workflow's Linux job (`--version`, launch, screenshot).
-- [ ] 8. The first run and a model manager. A first-run page shown once (Simple or Full mode, a sample project, where projects and caches go); a model manager in Preferences listing every optional model with its size, licence and source, downloading with resume and a checksum, and removing; each feature that needs a missing model names it and offers it. Offline, each says so plainly. **Test:** test_app `firstRunShownOnce`, `modelManagerDownloadsAndChecks` (a local server stands in).
-- [ ] 9. Crash reports kept on this computer, and a safe start. A crash writes a report (stack, version, platform, the last commands, loaded plug-ins; no project content) beside the recovery sessions, and the next start offers to show or copy it; nothing is sent anywhere. Starting with `--safe-mode`, with Shift held, or after two crashes in a row runs without plug-ins, GPU rendering, the saved layout and control surfaces, and says so. **Test:** test_app `crashReportWrittenAndOffered` (a helper process that crashes), `safeModeAfterTwoCrashes`.
-- [ ] 10. Accessibility and the keyboard everywhere. Every control in every panel and dialog has an accessible name and can be reached by keyboard (an automated walk over all of them); a high-contrast theme; the shortcut editor shows and refuses conflicts within a context; timeline clips and tracks have names for screen readers. **Test:** test_app `everyControlReachableAndNamed`, `shortcutConflictsShown`.
-- [ ] 11. Live and review leftovers. Media over QUIC with a GPL-compatible QUIC stack built in (OpenSSL 3.0 has none); Remote Grading keeping the client's own edits and merging them with the colourist's instead of replacing them; project history kept beside the project, falling back to the recovery folder where it cannot be written. **Test:** test_render `moqPublishAndPlay`, test_app `remoteGradingKeepsClientEdits`, `projectHistoryBesideTheProject`.
-- [ ] 12. Depth and GPU leftovers. The GPU depth network run on batches of frames with tiled kernels (the counted work per frame falls); Follow Focus on 360° clips, tracking on the sphere; a nested sequence's depth composited by its clips' alpha, with blend modes and transitions. **Test:** test_media `gpuDepthBatched`, `followFocusOn360`, `nestedDepthByAlpha`.
-- [ ] 13. Nightly leftovers. Side by Side and Master Beside rendered first off the window's thread; a head-locked stereo pair played with the sound field; Project Manager carrying mattes inside a compositing node's graph; MLV stepping back held to a tighter bound; OGraf jobs not hashed again when unchanged; ST 2094-60's one-byte fields; the IMF S-ADM check; the gyro trailer read in pieces; a shader loop's cost bounded, with cancellation carried into the shader run; Lip Sync on every face; a switched-off Y′CbCr splitter passing its input through. **Test:** each with its own test, named in its entry.
-- [ ] 14.† Reference video output and capture on Windows cards. The DeckLink path on Windows through its COM interfaces, tested against a stand-in COM server that takes and gives frames as the card would. **Test:** test_render `referenceOutputWindowsCard` (stand-in), run on the Windows package job; what a real card still needs is said in the entry.
-- [ ] 15. Beta notes and the manual in the app. A Help manual built from `docs/` into the app (offline, searchable, opened at the right page from each panel), release notes for the beta, a known-issues list gathered from every phase's Not done, an About box with the version and build, and translation drafts for every new text. **Test:** test_app `helpOpensAtThePanelsPage`, `everyTranslatableTextIsFound`.
+- [x] 1. Fuzzing every reader of outside files **Done.**
+  - `tests/fuzz/` (built with `-DMONTAGE_FUZZ=ON`): 57 fuzz targets, one for each reader that takes a file from
+    outside, as a function taking the file's bytes (`tests/fuzz/FuzzReaders.h/.cpp`, `fuzz::targets()`). They cover the
+    project file; the interchange readers (OTIO, EDL, FCP XML and the XML timelines, AAF, Avid bins, ALE, DAWproject,
+    marker lists, screenplays, compound files, ZIP, XLSX, presets, review notes); subtitles and captions (SRT/VTT and
+    the others the subtitle reader takes, SCC, MCC, TTML, EBU STL, ASS, DCSubtitle); LUTs and colour (.cube, .3dl, CLF,
+    CDL, AMF, FDL, film grain tables, HDR10+); containers and streams (MLV, MXF, broadcast MXF through bmx, IAMF, BWF,
+    ADM, MP4 boxes, IMF, DCP security, the H.264/HEVC/AV1 parameter sets and SEI the HRD check reads); images (DPX,
+    PSD, DNG opcodes, EXR, gain maps, JPEG XS, ACES containers); 3D (glTF, GLB, OBJ, USD, PLY, SPZ); and documents and
+    graphics (PDF, SVG, Lottie, OGraf). `tests/fuzz/targets.cmake` lists them; each is the program `fuzz_<name>`.
+  - With Clang each is a libFuzzer target (`-fsanitize=fuzzer`, Montage's code built with
+    `-fsanitize=fuzzer-no-link`). With GCC each is linked with `tests/fuzz/StandaloneDriver.cpp`, which takes
+    libFuzzer's command line (`-runs`, `-max_total_time`, `-timeout`, `-max_len`, `-dict`, `-artifact_prefix`), replays a
+    corpus and mutates it, led by the coverage GCC's `-fsanitize-coverage=trace-pc` gives of the engine. A crash, a
+    sanitizer's report or a hang writes the input first.
+  - Seeds: `montage_fuzz_seeds` (`tests/fuzz/SeedWriter.cpp`) writes small valid files of each kind; `tests/fuzz/seeds.txt`
+    adds the files of each kind in `tests/data`; `tests/data/fuzz/<target>/` adds what earlier runs found.
+    `tests/fuzz/run-fuzz.sh <build dir> <seconds> [targets]` runs each target for a fixed time, keeps what it finds in
+    `<build dir>/fuzz-finds/`, and fails if anything was found.
+  - Found and fixed at the cause (two passes over every target with GCC's ASan and UBSan, and a third over those
+    changed):
+    - timelines: a track index past the 1,000 an imported timeline can have is put on the first or last track (a
+      warning, once); FCP XML lanes are held to the same limit;
+    - marker lists and timecodes: a frame count past any sequence is refused;
+    - SCC: timecode fields of at most four digits; ASS: a Format line without its start, end or text is refused
+      instead of being indexed at -1;
+    - .cube LUTs: numbers read with strtod, and one past a float makes the LUT malformed (no exception); FDL: the
+      library's exceptions become an error;
+    - PSD: the picture, layers and masks are held to 268 million pixels and their edges to 2^29; a layer name is not
+      read past the end of the file; row counts cut short fail the read (before, the merged picture's empty planes
+      were read);
+    - glTF, GLB, OBJ, USD: a model file is read at its own size (QIODevice::read had sized its buffer to the 1 GB
+      limit), and glTF buffers larger than the model, or than their data: URI holds, are refused before cgltf makes
+      them; tinyobjloader's exponent check leaves room for the digit it adds;
+    - BWF/ADM: a chunk larger than the rest of the file is refused before it is read, and a sample of 1 to 7 bits
+      counts as one byte (it was a division by zero);
+    - H.264/HEVC parameter sets: exp-Golomb fields are read within the ranges the standards give
+      (`nal::Reader::ue(most)`; a value past one marks the data damaged): ids, chroma format, picture order count
+      type, reference frames, short-term reference picture sets and their picture counts (one sum overflowed an int);
+    - PDF: a hex string left open ends with the file, and numbers are held within a PDF's integers, so no count or
+      size is a double past an int; lists and dictionaries nested deeper than are read end (each read on without
+      moving, forever: the first run in CI);
+    - bmx and libMXF, mended at configure time as the JPEG XS change is: libMXF checks that an array's elements lie
+      within its item (both ways it indexes them) and frees a damaged Avid index table's segment (the first run in
+      CI), and bmx's essence reader makes its frame metadata reader last, so one it refuses is not leaked; its position
+      conversion refuses an edit rate of 0 and no longer calls itself without end for the lowest position (the second
+      run in CI);
+    - whole numbers read as decimals (projects, timelines, captions, review notes, the live link, the farm) and places
+      worked out from them: made whole through `wholeNumber`, `roundedNumber` and `wholeInt` (`core/Numbers.h`), held
+      within 2^53 either way (or an int), since casting one that does not fit is undefined (the second run in CI, and
+      a run of two minutes a target here). Every such cast in the readers was then gone through, not only those found;
+    - cgltf reads numbers of more than a byte by copying them: a model's data may lie at any address (the second run
+      in CI, and the third for its indices); tinyobjloader refuses a joint's number past an integer (the third run);
+    - a compound file (AAF's container) whose sector table's list, or a stream's chain of sectors, comes back to itself
+      is read no further than the sectors the file has (the third run in CI, and the second here; it went round for
+      minutes);
+    - an OpenEXR layer's memory is made only once the file is found long enough for the pixels its header claims (563
+      bytes claimed 3 GB), without refusing any real picture, however flat (the run here);
+    - an SVG arc whose angle cannot be worked out, and a PDF font's character codes below 0 (the run here).
+  - Each input that failed is kept in `tests/data/fuzz/<target>/` (34 inputs in 18 targets, each named for what it
+    did) and is read again by the ordinary tests.
+  - CI: the `fuzz` job builds the targets with Clang 18 (Ubuntu's `clang-18`, `libclang-rt-18-dev` and `libomp-18-dev`), ASan and
+    UBSan, and runs each for 60 seconds. A find fails the job and is uploaded as the `fuzz-finds` artifact.
+  - Tests: test_core `fuzzTargetsListedOnce` (the targets are the ones targets.cmake lists, each once and in its order)
+    and `fuzzRegressionsReadSafely` (the core readers' found inputs are read again, none slower than 10 s); test_media
+    `fuzzRegressionsReadSafely` (the media readers' inputs). Run under ASan and UBSan and plain.
+  - Not done: a run is 30 to 60 seconds a target, here with the GCC driver and in CI with libFuzzer. Not all readers were
+    fuzzed this way: those inside FFmpeg (its demuxers and decoders) and the other libraries' readers are fuzzed by
+    their own projects; Montage's fuzz targets reach them only through Montage's own readers.
+- [x] 2. Memory and undefined-behaviour checks in CI, and every listener checked **Done.**
+  - `-DMONTAGE_SANITIZE=address,undefined` (GCC or Clang) builds Montage's own code (its libraries, programs, tests
+    and fuzz targets) with those sanitizers and `-fno-sanitize-recover=all`, so any report stops the program. The
+    third-party libraries are built as they are. The stand-in plug-ins in `tests/plugins` are built without the
+    sanitizers: they stand for other people's code, and some fail on purpose, so what must catch their faults is
+    Montage's own guard.
+  - CI: the `sanitizers` job builds with it and runs test_core, test_plugins (with ASan's SIGSEGV and SIGBUS
+    handlers off, so the plug-in guard sees the deliberate crashes) and the fast part of test_media
+    (`MONTAGE_TEST_PART=fast`: every test except the 116 that each took 3 s or more in a run without sanitizers).
+    Leak checking is on. `tests/sanitizer/lsan.supp` suppresses one leak, in third-party code: libx265 3.5's SAO
+    buffers, which it does not free when the encoder closes.
+  - Reports fixed at their cause:
+    - the VST 3 host's IHostApplication leaked one per plug-in instance (the SDK's HostApplication does not count its
+      references); it is now owned by the host;
+    - OpenFX instances kept for reuse were never destroyed, so a plug-in's instance data leaked at exit. At exit, the
+      pool now sends kOfxActionDestroyInstance to each free instance, before the plug-ins are unloaded;
+    - ST 2110 ANC: a frame without packets copied from a null pointer;
+    - ThorVG: its objects are made by the program's own operator new, so ASan's new/delete pairing holds;
+    - the fuzz finds above.
+  - Under ASan, test_core's `shaderProgramDeepCode` gives its worker thread 4 × 512 KB of stack instead of 512 KB.
+    ASan's red zones make each stack frame several times larger, and the test measures the same nesting depth.
+  - Listeners:
+    - The OSC control listens on this computer only unless other computers are allowed to send to it. When they are,
+      it takes a key: a sender on another computer must first send `/montage/key` with the key, and nothing else
+      from it is taken until it has. The key is made and shown in the OSC settings and kept in the settings
+      (`osc/key`).
+    - The NMOS node listens on the address it is announced at, not on every address.
+    - The render farm server listens without a key (`--open`) only on an address the user names with `--address`.
+    - The rest were already right: the agent link (loopback, token), WHIP (127.0.0.1 unless the user gives another
+      address; a bearer token off the loopback), a live package's origin (127.0.0.1 unless told otherwise; it only
+      serves files), and remote review, Media over QUIC, remote grading and browser review (on the address the user
+      gave, with the passphrase).
+    - Senders and receivers that take no edits (OMT output, ST 2110, TURN, AF_XDP) bind where the user routes them.
+  - Tests:
+    - test_core `everyListenerBoundAndGuarded`: every listen or bind call in `src/` must be in the test's list, with
+      what it binds to and what a client must give, so a new one fails the test until it is added. Live, it checks
+      that the NMOS node, a live package origin and the farm server cannot be reached from the network, that a keyless
+      farm server needs an address, and that review and grading refuse to start without a passphrase.
+    - test_app `oscControl` adds the key.
+    - The sanitizer job's three test programs.
+  - Not done:
+    - NMOS IS-10 authorization: the node's IS-04/IS-05 APIs route the output but take no key.
+- [x] 3. Undo and redo proven by random edits **Done.**
+  - `tests/EveryKindProject.h` `testing::everyKindProject(data)`: one 192×108, 25 fps sequence with every kind of track
+    and clip (colour, gradient, bars, a title, a still, a nested sequence, an adjustment layer, a switched-off clip, a
+    locked track; speech on two audio tracks, one routed through a bus), with transitions and crossfades, keyframes
+    (smooth and hold), effects on clips, tracks, the bus and the master, a speed change, blend modes, in and out marks,
+    markers and chapters, captions, bins and a colour group. The undo test and the old-project fixtures share it.
+  - test_app `randomEditsUndoExactly`: four fixed seeds, 500 steps each, over that project: editor commands from the
+    menus (51 of Edit, Clip, Sequence and their submenus, on a random selection, playhead and target tracks), the edit
+    operations straight through the editor (razor, remove, move, trim, ripple trim, slip, slide, speed, transitions,
+    gaps, lift and extract, duplicate, frame hold, nest, swap, transition length, roll), drags as gestures and slider
+    moves merged into one step. After each command that changed the project there is exactly one new undo step, undo
+    gives back the project as saved before it byte for byte (the playhead apart, which undo leaves where the editor is)
+    and redo the project after it; every 50 steps a run of 2 to 9 undos and redos is checked step by step, and every 25
+    steps the project is saved and read again unchanged. The marks commands (which set in and out without an undo step)
+    are checked to change nothing else. A dialog opening counts as a failure.
+  - It found no difference: over 2,000 commands (more than 1,000 of them edits) every undo and redo gave back the
+    project exactly, so nothing needed fixing. The commands that never changed the project in it are logged (Copy, Add
+    Frame Hold, Extend Clip by 1 Second and to the Playhead, Join Through Edits, Remove Ramp, Split into Mono Clips,
+    Clear Marker at Playhead, Global Mute, Clear Solo and the three Select commands): each needs a selection or a
+    place the random project seldom gives it, and each adds no undo step when it changes nothing.
+  - Tests:
+    - app `randomEditsUndoExactly` (fixed seeds 1 to 4).
+  - Not done:
+    - Commands that open a dialog (Speed…, Project Manager…, and the like) and the inspector's own controls are not in
+      the random set; their edits go through the same `EditorState::edit` the test drives.
+- [x] 4. Old projects open and render as before **Done.**
+  - Fixtures `tests/data/projects/phase-01.montage` to `phase-25.montage`: the every-kind project as this build
+    writes it, read and written again by the project reader and writer of the commit that ended each phase (built
+    from that commit's own `src/core`), so each holds what that phase knew of it; media by relative path
+    (`../jfk.wav`, `../faces/jfk-color.jpg`). Frames 10, 45 and 85 of each are stored as
+    `projects/frames/phase-NN-F.png` (75 PNGs, 600 KB), the title in Oswald so that it is the same font everywhere.
+  - Project files carry a `level` (`core/ProjectCompat.h` `kProjectLevel`, 26 now) beside the format `version`:
+    raised when a build writes something an earlier build would drop. `projectOrigin(json)` says whether a file
+    comes from a newer Montage (a later version or level) and what this build would lose of it: every key it holds
+    that this build, reading it and writing it again, does not write, each named where it is
+    ("clips › lightField", "sequences › depthGrid"). `projectFileIsNewer(path)` reads just the version and level.
+  - A newer Montage's project is read as far as this build knows it (it used to be refused), and `saveProject`
+    will not write over it ("save it under another name"), so nothing in it is lost. The editor opens it read-only
+    (no lock taken, edits refused with "Save As to edit a copy in this version's format") and says so, naming what
+    saving it here would lose; Save As makes an editable copy in this version's format.
+  - Tests:
+    - render `everyOldProjectRendersAsBefore`: every project kept in `tests/data/projects` (38) opens, is not
+      newer, and saved again and read back is the same project with the same saved form (apart from the stereo and
+      chroma-siting marks every save writes); each phase's project renders frames 10, 45 and 85 as stored: away from
+      the title every channel within 4/255 on 99.5 % of values and 0.75/255 on average, and where the title is (what it
+      changes in the stored frame, grown by 3 px) the same amount of ink within 20 %. `MONTAGE_WRITE_FRAME_REFS=1`
+      stores the frames again; `MONTAGE_WRITE_EVERY_KIND=<file>` writes the every-kind project the fixtures start
+      from.
+    - core `newerProjectOpensReadOnly`: this build's level is written and is not newer; an old fixture (no level)
+      is not newer; a project one level on with three things this build does not know opens with its clips, is
+      newer, names the three where they are, and is not written over (the file unchanged); saved under another
+      name it is this build's own and saves again; a later format version, compact and without a level, is newer
+      too; a file that is not a project is not, and is written over as before.
+    - app `newerProjectOpensReadOnlyInTheEditor`: a project from a newer Montage opens read-only with what it would
+      lose said in the status bar, refuses edits ("Save As"), is left byte for byte as it was, and saved under another
+      name is this build's own and takes edits.
+  - Not done:
+    - The stored frames are this build's renders of each phase's project, not each phase's own renders: building
+      the old renderers was not attempted, so a change in rendering between a phase and now that is already in
+      these references is not caught (later changes are).
+- [x] 5. Large projects stay quick: a generated three-hour project (10,000 clips on 40 tracks, every picture clip graded with keyframed exposure, every sound clip with keyframed gain, 400 sequence markers and one on every tenth clip) opens, scrolls, trims, ripples, saves and undoes within budgets counted in the work done **Done.** core/WorkCount counts timeline layouts and repaints, clips looked at and drawn, whole-project copies and comparisons, Sequence Index builds and rows changed, and bytes written; the test holds each step to those counts and only to a generous time bound, so it holds on a slow runner as on a fast one.
+  - Slow paths fixed: the Sequence Index rebuilt its table of every clip and marker on every edit, shown or not (four fifths of an edit's time on this project). It is now made only when looked at (at once if shown, otherwise when next shown or asked), and an edit that changes a few rows changes those rows in place (rows gone taken out, new ones put in, only changed cells set; a new sequence or a change to more than an eighth of the rows still builds it anew). An edit copied the whole project twice: the copy made before it is now the undo step itself, and undo and redo trade the two states instead of copying. The timeline looked at every clip of every track on each repaint: it now finds the first clip in view by halving and stops past the right edge.
+  - Measured here (not budgets): open 2.9 s, scrolling end to end 41 repaints in 0.5 s (680 clips drawn), trim 0.6 s, undo 0.6 s.
+  - Tests: test_app largeProjectStaysQuick.
+  - Not done: saving a project this size writes 49 MB of indented JSON on the window's thread (about 3 s here), and the recovery copy kept for Project History writes it again on each save; the live autosave one second after an edit also serialises the whole project on the window's thread. These are counted (BytesWritten) and bounded by the test, not made faster. Under valgrind the test stops at its time bound on opening (no memory errors up to there).
+- [x] 6. Long runs leak nothing **Done.** core/ResourceUse counts what the program holds, by itself, on each system: memory handed out by the allocator (glibc mallinfo2; macOS malloc zones; Windows the process heaps' HeapSummary, private bytes where that is missing), memory resident, open files and sockets (/proc/self/fd, proc_pidinfo, handle count) and threads. test_render soakLeavesNoGrowth runs playback looped for eight hours of its clock (14,400 jumps round a two-second loop, two frames and a fresh sound mix each time), a two-minute export, a farm node taking twelve jobs, and review viewers joining and leaving the SRT stream, and checks that after each part, run once to fill its caches and start its threads, a second run leaves the heap within 512 KB and the files and threads no more than before. Each part (for the review viewers, eight of them) is repeated, three times at most, while a run leaves more behind: what every run keeps shows in all of them, what the system makes once (a lock, a thread of Windows' own pool) does not. On Windows the open handles are also listed by kind, and the threads by the module they began in.
+  - Tests: test_render soakLeavesNoGrowth.
+  - Found by it, on Windows alone: some review viewers left five handles behind for good (a condition variable's two semaphores and three events). SRT 1.5.7 never frees, on Windows, the condition variable its send timer waits on, one for each connection: hooking what makes and closes handles, over 72 viewers coming and going, named it. scripts/build-ffmpeg.sh now builds SRT with that freed for the Windows package, linked into FFmpeg; on the other systems SRT frees it already.
+  - Not done: of the review's ways out, only the SRT stream's viewers are in the soak (the browser review's and Media over QUIC's are not); the eight hours are of the loop's clock, played as fast as this computer renders.
+- [x] 7. A Linux package **Done.**
+  - The Package workflow has a third job, `linux` (ubuntu-24.04), beside the macOS DMG and the Windows installer:
+    setup-deps.sh's packages (system Qt 6.4, ONNX Runtime 1.32.0), FFmpeg built by `scripts/build-ffmpeg.sh` into a
+    prefix of its own (cached like the others, keyed on the Ubuntu libraries it is built with; Ubuntu's package names
+    now in the script's header), the C2PA library and SVT-JPEG-XS, a Release build with the app, a check that the build
+    really took that FFmpeg (CMakeCache's libavcodec), then `scripts/package-linux.sh build` with an AppImage runtime:
+    the self-contained folder, `Montage-<version>-linux-x86_64.tar.xz` and `Montage-<version>-linux-x86_64.AppImage`
+    (licences folder with BUNDLED.txt as before; on a release, deb-src is turned on so every bundled Debian package's
+    source, Qt's and the FFmpeg tarball go into `montage-linux-sources`). The release job now needs all three.
+  - whisper.cpp and its ggml are static libraries from the first configure on (CMakeLists.txt): on a first configure
+    whisper.cpp's own option made them shared ones, which the package then lacked (every CI build is a first one).
+  - The AppImage runtime is the AppImage project's type2-runtime, release 20251108, fetched by the job (not kept in the
+    tree) and checked against `APPIMAGE_RUNTIME_SHA256` in package.yml. FUSE is linked into it, so the system needs only
+    `fusermount3` (the `fuse3` package). Its parts' licences are in `packaging/linux/appimage-runtime` and go into the
+    package's licences folder, their sources beside a release's (libfuse is under the LGPL); package-linux.sh also checks it is an ELF type 2 AppImage
+    runtime (magic `AI\x02` at byte 8). The image is SquashFS, gzip unless `MONTAGE_APPIMAGE_COMPRESSION` says.
+  - The folder holds what Montage's own files ask for, but the system's own libraries; what those ask for in turn (X11's
+    libbsd, systemd's libcap) is the system's too, and is neither bundled nor counted as missing from the folder.
+  - Before packing, package-linux.sh checks the folder's desktop entry (`Exec=montage %F`, its icon, the
+    `application/x-montage-project` MIME type; `desktop-file-validate` where present), the `.montage` MIME XML (type and
+    `*.montage` glob) and the PNG icons 16 to 512; the job then runs `desktop-file-validate` and
+    `appstreamcli validate --no-net` on the packaged entry and metadata.
+  - Launched like the others: `scripts/check-linux-package.sh appimage` runs the AppImage with an emptied environment,
+    checks both `montage --version` and `montage-cli --version` say exactly `Montage <version>` (the version in
+    CMakeLists.txt), renders a frame through montage-cli (PSNR against the system FFmpeg's), starts the editor under
+    Xvfb on the package's own xcb plug-in and saves its window, uploaded as `screenshot-linux` (montage-linux.png). It
+    mounts the AppImage with FUSE where the machine has /dev/fuse and fusermount3 (or fusermount), else runs it with
+    APPIMAGE_EXTRACT_AND_RUN.
+  - **Tests:** the Package workflow's Linux job (`--version`, launch, screenshot). Locally: `bash -n` on every changed
+    script; package-linux.sh's new checks on a made-up folder (passes; a missing icon or MIME type fails it); the
+    runtime check on a made-up ELF with and without the magic; package.yml parsed with PyYAML (four jobs, release needs
+    macos, windows and linux; the macOS and Windows jobs unchanged).
+  - Not done: x86_64 only (no aarch64 AppImage); tried on Ubuntu 24.04 only, not on a clean other distribution; a system
+    without the `fuse3` package needs `--appimage-extract-and-run`.
+- [x] 8. The first run and a model manager **Done.**
+  - First run: the Start window, the first time only (until `welcome/seen`), has a "Before you start" section: where
+    projects go (new setting `projects/folder`, General; a Montage folder in Documents by default, where Open and Save
+    As start until a project has been opened or saved), where caches go (new restarting setting `cache/folder`,
+    env `MONTAGE_CACHE_DIR`; the system cache folder by default; the render cache, proxies, beats, video depth and OGraf
+    caches use it, `core/Folders`), where models go (`models/folder`), each with Change…, and Manage Models… which opens
+    Preferences at Models. Simple or Full mode and the sample project were already on it.
+  - Model manager (Preferences › Models, `ModelManager`): every model `scripts/fetch-models.sh` fetches, grouped, with
+    what it is for, its size, licence, source host and whether it is on this computer (whole, partly downloaded with
+    how much, not downloaded, or not runnable in this build); Download, Stop and Remove, one download at a time with a
+    progress bar (the face models and the face mesh share a folder, so they are one row). Downloads resume: a stopped or broken download keeps its `.part` and asks the server for the rest
+    (HTTP Range; a server that sends the whole file again is handled, 416 retried once), every file is checked against
+    its SHA-256 (a damaged one is removed and said so), and a model in a folder of the user's own (its environment
+    variable) is never removed. Offline (no route, name not found, refused) it says plainly the computer seems to be
+    offline and that what was downloaded is kept; a lost connection says so too.
+  - `scripts/fetch-models.sh --list` prints each file's folder, name, URL and SHA-256 without fetching anything; the
+    test checks the manager's catalogue against it, so the two cannot drift.
+  - **Tests:** test_app `firstRunShownOnce`, `modelManagerDownloadsAndChecks` (a local QTcpServer stands in: cut and
+    resumed with `Range: bytes=120000-`, a server that ignores ranges, a damaged file, a model this build cannot run,
+    remove and the user's own folder, stop while held, offline then resumed); `everySettingsKeyIsDeclared`,
+    `simpleModelDownloadsVerified`, `startWindowOffersWaysToStart`, `simpleFirstLaunchQuestion`, `keyboardShortcuts`
+    still pass; the new tests once under valgrind.
+  - Not done: the transcription (whisper) models of the Transcribe dialog have their own download there and are not in
+    the manager's list; the manager does not show download speed or time left.
+- [x] 9. Crash reports kept on this computer, and a safe start **Done.**
+  - `core/CrashReport` installs the handlers as Montage starts (`main.cpp`, before the window): on Linux and macOS for SIGSEGV, SIGBUS, SIGILL, SIGFPE and SIGABRT, on a stack of their own, with the stack written by `backtrace_symbols_fd`; on Windows for an exception nothing handled (each frame as module+offset, no dbghelp) and SIGABRT; everywhere `std::terminate`. The handlers allocate nothing: the header (version, Qt, system, CPU, ABI), the folder and the file names are made at start, the time and numbers are written by hand.
+  - A report goes to `crashes/crash-<UTC time>-<process>.txt` in the recovery folder (beside the sessions): Montage's version, Qt's, the system, how it ended (the signal or exception, and the faulting address), the last 32 commands by their keymap ids (noted before each command runs, so the one that crashed is last; never their text), the plug-ins and other libraries loaded through `DynLib` (file names only) and the stack. No project name, path, clip or exception text is written. The newest 20 are kept.
+  - The next start offers the newest (Crash Report: Show Report, Copy Report, Close, and the file's path); offered once, listed in `crashes/offered`. Nothing is sent anywhere.
+  - Safe mode: `--safe-mode`, Shift held as Montage starts, or two crashes in a row (`crashes/in-a-row`, counted by the handler, cleared by a normal close). It runs without plug-ins (the registry disabled, no scan), GPU rendering (for the session; the setting is kept), the saved layout (not restored, and not overwritten at close) and control surfaces (Mackie/HUI, OSC, MIDI Learn, Speed Editor, Tangent), and says so: "(Safe Mode)" in the title, a Safe Mode label in the status bar with the reason, and a status message.
+  - Tests: test_app `crashReportWrittenAndOffered` (a helper process opens a project with a secret name, folder and clip names, runs two commands, loads a library through DynLib and crashes: the report has the version, Qt, system, SIGSEGV/SIGBUS at 0x0 (EXCEPTION_ACCESS_VIOLATION on Windows), the two commands in order, the library, a stack, and none of the secrets; one crash in a row; the next start offers it, copies it and shows it exactly, and does not offer it again), `safeModeAfterTwoCrashes` (the decision for --safe-mode, Shift, other keys and 0 to 5 crashes; then two helper crashes, a start in safe mode checked (title, label, plug-ins, GPU, Speed Editor and Tangent off, the Colour workspace not restored) and closed normally (the count cleared, the saved workspace kept), and a start as usual with its layout back).
+  - Not done: macOS's own crash reporter and Windows Error Reporting are not asked for their reports; Windows stacks are module+offset without symbols; a crash on a thread whose stack has overflowed (other than the main thread's) may not be written (only the main thread has a stack for the handler); no menu item or desktop action restarts in safe mode (only `--safe-mode`, Shift, or two crashes in a row).
+- [x] 10. Accessibility and the keyboard everywhere **Done.**
+  - The shortcut editor knows where each key works (`app/Keymap` `keymap::uses`, `fixedKeys`): the window's
+    commands, the keys the window keeps for itself (1 to 9 cut to a multicam angle, Shift with them at the playhead,
+    the keypad's printer lights; Alt with them picks a multicam bank only until a command is given that key), and the
+    keys the Keyframes panel and the media bin keep while they have the keyboard. The fixed keys are listed in the
+    editor in groups of their own ("Window (fixed keys)", "Keyframes panel (fixed keys)", ...), and a fourth column,
+    Also Used, says what else uses each command's key, in red when it conflicts.
+  - A key that conflicts is said as it is typed and refused: one on another command ("Q is already the shortcut
+    for “Ripple Trim Previous Edit to Playhead”: choose another key, or Take It Over"), with Take It Over to move it;
+    one the window keeps for itself cannot be taken. A key a panel keeps for itself is given, with what it does
+    there said ("In the Keyframes panel, Insert does something of its own (Add a key at the playhead): there it will
+    not run this command"). `keymap::assign` refuses the same. (The old Yes/No question is gone.)
+  - Every control that is made not to take the focus on a click is still reached by Tab (Tab focus only), outside
+    toolbars, tab bars and the parts of spin and combo boxes.
+  - Ctrl+Tab and Ctrl+Shift+Tab leave a control that keeps Tab for itself (a text box, a table, a spin box), so the
+    keyboard never stays stuck in one.
+  - Tab goes on past a dialog's row of buttons: a button box sent the focus back to its first button, so the rest of
+    the row and what follows it in the dialog (the OSC and panel settings in Control Surface) were never reached.
+  - Each Preferences page is a pane named by its page for a screen reader, and the Deck Control's activity list has a
+    name.
+  - Timeline clips without a name of their own are read by what makes them, a title by its words ("Title “Ask not
+    what”, V1, ..."), not as "Untitled clip"; a track's row says what is set on it ("V1, output off, locked", "A2,
+    muted, solo").
+  - The high-contrast theme (Window › High Contrast) and the timeline read as a table were already there (Phase 11);
+    the walk below covers them in every workspace.
+  - Tests:
+    - app `everyControlReachableAndNamed`: every workspace's panels and every dialog the menus' "…" commands open
+      (with a clip selected; Qt's own file, colour, message, input and progress dialogs apart) are walked with Tab
+      from their first control round to it again: every shown, enabled control is reached and has a name and a role
+      for a screen reader, and no control keeps Tab and Ctrl+Tab both.
+    - app `shortcutConflictsShown`: no key is on two things in the window in Montage's layout or any preset; the
+      fixed keys are listed and cannot be picked; Q for Add Marker is refused with the conflict said and Take It Over
+      moves it; 1 is refused and cannot be taken over; Alt+1 is given with the bank said; Insert is given with the
+      Keyframes panel's use said and shown in the row; a conflict set outside the editor is shown in its row.
+    - app `timelineReadAsTable` gains the unnamed title and bars and a locked track whose output is off.
+    - app `keyboardShortcuts` takes the refusal and Take It Over in place of the question.
+  - Not done:
+    - The panels' own keys are a table in `Keymap.cpp` kept beside the panels' key handling by hand, not read from it.
+    - Not tried with a screen reader; the names and roles are checked through Qt's accessibility interfaces.
+- [x] 11. Live and review leftovers: Media over QUIC, Remote Grading keeping the client's own edits, project history beside the project **Done.**
+  - **Media over QUIC** (`render/Moq`): MOQT as draft-ietf-moq-transport-23 has it (ALPN `moqt-23`) straight over QUIC,
+    the QUIC being picoquic with picotls (both MIT; picotls's minimal crypto with micro-ecc, BSD-2-Clause, and cifra,
+    CC0), fetched at a pinned commit when Montage is configured (`MONTAGE_WITH_MOQ`, on where OpenSSL 3 is installed;
+    not on Windows yet), since OpenSSL 3.0 has no QUIC of its own. picotls does the TLS 1.3 handshake with OpenSSL's
+    crypto. The draft's variable-length integers (the count of leading 1 bits giving the length, up to nine bytes),
+    SETUP with its options (PATH, AUTHORITY, MOQT_IMPLEMENTATION) on each side's control stream, SUBSCRIBE on a
+    bidirectional request stream with its LOCATION_FILTER (none, the next object, a relative or an absolute start;
+    ranges with an end are refused as not supported) and its AUTHORIZATION TOKEN (the passphrase, by value),
+    SUBSCRIBE_OK with the LARGEST_OBJECT, REQUEST_ERROR (UNAUTHORIZED without the passphrase, DOES_NOT_EXIST for a
+    track it does not have), PUBLISH_DONE (TRACK_ENDED) and subgroup streams (SUBGROUP_HEADER, objects by id delta).
+  - A `moq::Publisher` is a QUIC server offering one track: each group a stream of its own, objects in order; a
+    subscriber starts at the start of the group being published (so it can join at any time), and one that has fallen
+    more than 4 MB behind when the next group starts has the old group's stream reset (counted) rather than waited for;
+    a stop sending on a group's stream moves that subscriber to the next group. Stopping ends each subscription
+    (PUBLISH_DONE, its streams finished), then closes the connections.
+  - A `moq::Subscriber` connects, checks the server's certificate (by its SHA-256 fingerprint for one of its own
+    making, given or in the address as `?fingerprint=`, else by this computer's authorities for the host named), sets
+    the session up, subscribes (with the passphrase, sent only once the certificate is the one wanted) and gives the
+    objects as one byte stream, groups in order (a group left unfinished when two later ones have come is skipped,
+    counted). Its errors say why: the certificate not the one named, no authority vouching for it, no passphrase or
+    another one, no such track, the publisher refused it, no answer at the address.
+  - Remote Review streams over it: the address `moqt://0.0.0.0:4443/montage/review` (any number of viewers, each
+    giving the review's passphrase, which a moqt:// stream must have; the certificate given, else Montage's own for
+    this computer, kept, so its fingerprint stays the same). The transport stream (HEVC or H.264 with stereo AAC) goes
+    out one muxed packet an object, each group from a key frame, its tables (PAT and PMT) at each. The panel gives the
+    links viewers open, each naming the certificate (`moqt://192.168.1.5:4443/montage/review?fingerprint=…`); MCP
+    `montage_remote_review` takes the address and gives the links and `certificate_fingerprint`. File › Watch Remote
+    Review watches such a link with the passphrase, and Capture records one (`moqt://` URL, options `fingerprint`
+    unless the link has it, `passphrase` and `wait`).
+  - **Remote Grading keeps the client's own edits** (`remote::mergeClientEdits`): when the colourist's next project
+    comes, a three-way merge of the project's JSON (the colourist's as last taken, that with the client's edits, the
+    colourist's new one). What only one side changed is taken from it; lists of things with ids (sequences, clips,
+    effects, media) are merged by id, an item the client added kept where it put it, one it removed left out; other
+    lists by their values. Where both changed the same value the client's is kept and listed; a change to something the
+    colourist removed cannot be kept and is listed. The Remote Grading panel shows the client's changes kept, those the
+    colourist also changed, and those dropped, each by the items it is in ("Sequence 1 › Blue › colorCorrect ›
+    exposure"), and Take the Colourist's lets them go. MCP `montage_remote_grade` `take_theirs`; `status` gives
+    `own_changes`, `own_overriding` and `own_dropped`.
+  - **Project history beside the project**: a saved project's saves, named versions and the project kept before a
+    restore go in a folder beside its file (`<project> History`), so they move with the project to another folder or
+    computer; where that folder cannot be made or written (a read-only volume, a file of that name) they go to the
+    recovery folder instead, and the History dialog says where and why; untitled projects and auto-saves of unsaved
+    work stay in the recovery folder. The dialog lists both folders' versions together.
+  - Tests: test_render `moqPublishAndPlay` (the draft's integer examples both ways; addresses; refusals with their
+    reasons (certificate, authority, passphrase, track); a subscriber joining at a group's start, the transport stream's tables first; Capture recording four
+    seconds of a 25 fps stream: at least 24 of every 25 frames, median lag under 12 frames and 95 % under 25 behind the
+    playhead, with picture and sound; File › Watch Remote Review watching it; the subscription ending at the server;
+    a subscriber told the track ended; in a build without Media over QUIC, Windows's for now, a moqt address refused
+    saying why), test_app `remoteGradingKeepsClientEdits`, `projectHistoryBesideTheProject`.
+  - Not done: Media over QUIC on Windows (picoquic's Windows socket loop is not built here; the option is off there);
+    only the group being published is kept for new subscribers (no FETCH of past groups); subscriptions are open-ended
+    (ranges with an end are refused); no PUBLISH_NAMESPACE, relays or WebTransport (so no browser plays it);
+    MOQT drafts change, and this speaks draft 23 only.
+- [x] 12. Depth and GPU leftovers from Phase 25 #5 **Done.**
+  - Nested depth by alpha: a nested sequence's depth is composited as its pictures are. A clip's depth covers the one beneath by its alpha (a keyed clip's holes and a track matte's holes show the depth beneath), a clip blended with a mode gives its depth where the result is its own, and a transition mixes its two clips' depths as it mixes their pictures (a dissolve by its progress, a wipe where each shows). Tests: test_media nestedDepthByAlpha (keyed, Lighten, dissolve and wipe, each against the depths of the clips that show: exact).
+  - Follow Focus on 360° clips: on a clip reframed from 360° footage the point is picked in the view, turned into a direction on the sphere and tracked in the footage itself through gnomonic views centred on it (media/Tracking trackSphereRegion), across the footage's left and right edges and near its poles, whichever way the view looks; its depth is the sphere's analysis there. The sphere tracker follows translation only (a size guessed from a few points drifts) and allows for the region brightening or darkening. Tests: test_media followFocusOn360.
+  - GPU depth batched, with tiled kernels: the encoder and decoder take up to 8 frames a run (fewer where the frames are large), one dispatch a layer for them all, and the convolutions (stride 1, kernels up to 3 x 3) and linear layers run in tiles of 64 outputs that read what they share once into the workgroup's memory, the same sums in the same order as the plain steps. `gpu::Stats` counts the values those steps read. Tests: test_media `gpuDepthBatched` (40 frames of a stand-in model: a quarter or less of the runs, steps and values read a frame, and the same depth as the plain steps and as ONNX Runtime; measured 0.45 runs a frame against 3, and 2.0e8 values read against 1.15e9).
+  - Not done: the batches were measured on software GPU drivers only (llvmpipe and lavapipe), so the time saved on a real GPU is not known.
+- [x] 13. Nightly leftovers **Done.** (each with its test; three were already fixed)
+  - Side by Side and Master Beside: their first picture, as they are turned on, is made off the window's thread (`followMasterBeside`, the edits passed to the Program monitor first); `refreshMasterBeside` is gone. Test: test_app `masterBesideTurnedOnOffTheWindowsThread` (nothing shown at once, the picture comes; both halves right), `trimPassesPanel` and `trimSideBySideFollowsPlayback` now wait for it.
+  - Head-locked stereo: `decodeAmbisonic` gives the pair after the field (two channels more, never a whole field's count) and the mixer plays it as it is, not turned or heard round the head: added to the clip's stereo (binaural or stereo decode) and to a speaker layout's front left and right. Test: test_media `spatialAudioHeadLockedStereo` (six channels decoded; a silent field with the pair's left only: heard left only at yaw 0, 90 and 180, binaurally and as stereo, and on 5.1's L only).
+  - Project Manager: mattes in a compositing graph's grade nodes are used media (collected, copied whole, consolidated). Test: test_media `consolidateKeepsCompositeGradeMattes`.
+  - MLV: a step back through a delta clip decodes one frame (the held frame less its difference, mod 2^16), when that is fewer than from the nearest kept frame. Test: test_media `magicLanternVideo` (77 back to 57, one decode a step; on again and to the start within 8).
+  - OGraf: a graphic's whole-clip job is made and hashed again only when its settings, its files or the browser change (looked at every two seconds), not every two seconds. Test: test_media `ografJobsKeptWhileUnchanged`.
+  - ST 2094-60: a field is read only at one or two bytes (the minimum anchors one byte, as the informative example; the writer already matched it); other widths are not read, and half an extended minimum anchor is reported. Test: test_render `hdrSdrLevelsOneByteFields`.
+  - IMF check: a track's S-ADM is read within the import's bound (32 times what the file holds and 256 MB over), one helper for both (`dcp::ImfTrackReader::SadmBudget`). Test: test_render `imfCheckSadmBounded`.
+  - Insta360 gyro trailer: read from the file in pieces (footer, record table in pieces, metadata ≤ 16 MB, readings 1 MiB at a time), never whole. Test: test_media `insta360TrailerReadInPieces`.
+  - Already fixed, with evidence: a shader loop's cost bounded and cancellation carried into the run (a073211, d34b939 and Phase 25 #8: `CompositeRender.cpp` passes `o.cancel` and the turn budget to `shader::run`, which checks it every 1024 turns; tests test_core `shaderLoopsCancelled`, `shaderFrameBudgetAndCompileLock`); Lip Sync on every face and a switched-off Y′CbCr splitter passing its input (994c70c; tests test_render `lipSyncEveryFaceFirstTrackDeleted`, `gradeSplitterCombiner`, both passing).
+  - Not done: the head-locked pair in an ambisonic sequence's mix (a field has no place for sound that does not turn; it is left out there, as before).
+- [x] 14.† Reference video output and capture on Windows cards **Done.**
+  - The DeckLink path on Windows through the driver's COM interfaces: `CoCreateInstance(CLSID_CDeckLinkIterator)`,
+    COM started on each thread that calls the card (a thread that already has COM keeps its apartment), the same
+    SDK 12 interfaces with Windows' types. The Windows headers are written from the SDK's own by
+    `scripts/decklink-win-headers.py` (its IDL's interfaces, enums and IIDs as C++, nothing else), under the SDK's
+    header licence (third_party/decklink/LICENSE).
+  - Capture from a card's input (`render/DeckLinkInput.h`), on every platform: the card's input as received ST 2110
+    frames are (`st2110::Input::FrameSource`), its pictures unpacked from v210 or UYVY, its sound as floats, its RP 188
+    time code; where the card detects the signal's format, a change starts the input again in the new mode (and the
+    signal's depth when 10-bit was asked for). Capture records it (device `decklink`, or a `decklink://<card>` URL;
+    `mode` auto or a mode name; `format` 8bit for 8-bit 4:2:2, else 10-bit; `channels` 2, 8 or 16).
+  - The stand-in card (`tests/plugins/fake_decklink`) is a COM server on Windows (it registers its class for the user
+    while the test runs, and takes it away after) and a library named by `MONTAGE_DECKLINK_LIBRARY` elsewhere; it
+    shows frames at the mode's rate, keeps what came, and gives frames of a test picture with time code and sound.
+  - Test: test_render `referenceOutputWindowsCard` (720p50 HDR v210 with metadata and sound, PAL 8-bit, the card
+    pacing the output; capture at 10 and 8 bits, a mode it lacks, a card that is not there, the signal's format found,
+    an 8-bit signal, a mode the signal is not; recorded through Capture), run here against the library and on the
+    Windows package job against the COM server. A card's frame rate is kept in its lowest terms (cards give 50000/1000).
+  - Not done: a real card on Windows has not been tried (no card here); what it still needs is a Desktop Video
+    install and a run of the Reference Output and Capture panels against it. Keying, and more than one card's input
+    at once in Capture, are not done.
+- [x] 15. Beta notes and the manual in the app **Done.**
+  - The manual, `docs/manual/*.md` (introduction; editing; colour; sound; words; delivery and Preferences), built into
+    the app as a resource (`:/montage/manual`) with `docs/release-notes.md` and `docs/known-issues.md`: Help › Manual,
+    Help › Manual for This Panel (Shift+F1: opened at the section about the panel the keyboard is in, from a
+    `<!-- panels: … -->` comment before each section's heading; every dock and the timeline has one), Help › Release
+    Notes and Help › Known Issues. `HelpManual`: the pages, a search box (pages without every word hidden, the words
+    marked, Enter for the next, across pages), offline.
+  - Release notes for the 0.1.0 beta (`docs/release-notes.md`): what Montage is, what is new, the packages (the Linux
+    AppImage needing the `fuse3` package or `--appimage-extract-and-run`), and where to report problems.
+  - Known issues: `scripts/known-issues.py` gathers every phase's Not done from PROGRESS.md into `docs/known-issues.md`
+    (263 issues from the phases so far, by phase and item); `--check` fails when the file is out of date, `--stdout`
+    prints it. Clauses naming other vendors' products are left out, and an item whose title names one is shown by its
+    number only.
+  - About box: the version, then "Beta. Build <commit> (<date>), <Release/Debug>, <compiler>, <arch>." from
+    `cmake/BuildInfo.cmake` (git at build time; `MONTAGE_BUILD_COMMIT`/`MONTAGE_BUILD_DATE` override, "unknown" without
+    git; the generated file rewritten only when it changes, so builds stay incremental).
+  - **Tests:** test_app `helpOpensAtThePanelsPage` (every dock and the timeline has a section; Manual for This Panel
+    from a focused widget in a dock opens at it; search, marks and Next across pages; release notes and known issues
+    built in and equal to the files, and the known issues equal to what the script makes from PROGRESS.md now; the
+    About box's version and build); `gettingStartedPage`, `hardwareSelfTestFromTheHelpMenu` still pass.
+  - Not done: the manual is English only
+    and has no pictures.
+
+Nightly fixes (20 December review: 22 findings and its minor points), each with a test:
+
+- The render farm: before a client is let in it may send one short hello, within 10 seconds, with limits on how many wait and connect; the queue asks for the job list in pages and without the projects; an outage no longer cancels renders or takes every job back; a notification address that trickles its answer is given up; a node service never runs as root and writes only in the folders it is given; keys are kept in files only their owner can read, and out of the settings and the process list. Tests: test_media `farmServerRefusesStrangers`, `farmServerTreeInPages`, `farmServerOutage`, `farmNotifyBounded`, `farmNodeOutputFolders`, `farmPrivateFiles`; test_app `renderNodeServiceAccount`, `renderFarmServerDownInTheQueue`.
+- Crafted files: a Spatial Audio box's channel map past the stream's channels, a DAWproject of many clips inside one another or with a linked media folder, a PDF's repeated object streams and stencils in many colours, an unreadable JPEG XS header unit on an ST 2110 stream, gyro readings past the time they run, and a camera file searched for an FDL. Tests: test_media `spatialAudioMapPastTheStream`, `pdfRepeatedObjectStreamsAndStencilColours`, `craftedFileCostsBounded`; test_core `dawSessionManyClipsInsideOne`, `dawSessionLinkedMediaFolder`; test_live `st2110OtherMakersJpegXs`; test_render `fdlInsideCameraFiles`.
+- Rendering: a frame that throws while made across devices fails the export with its message; a GPU lost for good fails depth analysis with the reason instead of crashing, and weights are kept on the GPU only once a run has finished; pictures an OpenFX plug-in keeps past an OpenCL render are let go safely. Tests: test_render `frameSpreadThrowsWhereTaken`, `gpuDepthAfterLostDevice`, `ofxOpenClKeptPicturesAndRefusals`; test_media `gpuDepthFailedRunsSay`, `stereoEyesStretchedAlike`.
+- Live: the WHEP player follows a session's address only at the server's own origin; a 486-line frame's lower field goes first over ST 2110, and MXL flows say they are interlaced; a narrow ST 2110 sender keeps its time when making a picture's packets is slow; a kernel-bypass send that fails counts as the path's error. Tests: test_live `whepPlayer`, `mxlFlowsReadBackExact`, `st2110NarrowKeepsTimeWhenMakingIsSlow`, `st2110BypassFailureIsNotADrop`; test_render `st2110LowerFieldFirst`.
+- The assistant's Stop drops the running step's waiting calls, and a new plan can still take back the last one's steps; Project History lists only a project's own versions; quiet Python panels import numpy and pandas and lose more ways to write or start programs; a separation model's checkpoint is checked weight by weight; budgets at 23.976, 29.97 and 59.94 are measured as recorded; a replaced IMF reel that opens on frames alike everywhere is placed by those that tell it apart. Tests: test_app `assistantPlanStopAndANewPlanAfterStepsRan`, `projectHistoryKeepsEachProjectsOwn`; test_media `pythonScriptPanels`, `banditCheckpointLayoutChecked`; test_render `budgetMeasuredAgainAsRecorded`, `exportsImfSegments`.
+
+Nightly fixes (23 December review of `main` after pull requests #87 to #92, 11 findings and its minor points; two of them were fixed here already):
+
+- The DeckLink headers for Windows had gained virtual destructors, which moved every method of the driver's interfaces by one place. The generator no longer writes them. Test: test_core `decklinkInterfacesHaveNoDestructors`.
+- Limits that refused real files: a ZIP entry over 1 GiB is refused only when it is compressed and grew more than 16 times; a clip whose sound starts late keeps its silence, handed on in pieces, up to 24 hours; a glTF model may take its pictures from the folder beside its own (one `../`). Tests: test_core's ZIP hardening; test_media `soundStartingLateStaysThere` and the model tests.
+- The render farm: failed keys count against the exact address and waiting connections against the network (IPv4 address or IPv6 /64); a newcomer takes the place of the longest waiting connection of the network with the most; a locked-out node is told to try later. Test: test_media `farmServerRefusesStrangers`.
+- NMOS: a control system's page on the local network (a local address or name, or the facility's own domain) may route the node; public pages are still refused. The node also listens on 127.0.0.1. Tests: test_live `nmosCorsAndSmugglingHardening`; test_core `everyListenerBoundAndGuarded`.
+- Remote Grading: what each side added under the same numbers is renumbered, and shifted lists and keyframes are merged by what they hold, not by place. Test: test_core `remoteGradeMergeOwnItems`.
+- Project History: a save or a named version is written beside the project even when an auto-save already holds the same. Test: test_app `projectHistoryBesideTheProject`.
+- Sound through PortAudio: each part of a block longer than 2,048 frames has its own time (no test: no device here gives such blocks). Monitor calibration stops at once when cancelled, also while a patch settles. Tests: test_render's calibration test; test_app `monitorCalibrationDialogDestroysCleanlyDuringProbe`.
+- Crash reports name program files without their folders; `--print-service` with a bad name says so and ends with 2; Live Link lets a sender go that sends next to nothing; the assistant's streaming tool can use an earlier package's folder again; test_plugins `rtGuardWakeNeverLosesWakeup` now detects a lost wake-up.
+- Found by the first Windows run of this phase: a farm server's new key was not kept for the next session (the file it replaces was still open, which Windows refuses); `montage-cli node --print-service` did not say the account the service runs as; farm jobs sent within one tick of the clock (some 15 ms there) could run in another order (each id is now at least a millisecond after the one before); and drop-down lists in tables, and Deck Control's frame rate, had no name for a screen reader (a table's are now named by their column and row; `everyControlReachableAndNamed` asks for a name of their own on every system).
+- Found while testing: each viewer of a review stream left 17 to 33 MB resident in the program watching it (Linux); its thread now hands that back. Tests: test_core `threadsHandBackWhatTheyFreed`; test_render `soakLeavesNoGrowth`. A row put into the Sequence Index while a column is sorted crashed; it keeps its cells now (test_app `admOscMovesObjects` found it).
+- Not done: a stack overflow on a worker thread leaves no crash report (only the main thread has a stack for the handler); the farm's key proof is still version 1; PSDs over 268 million pixels are refused; model packs are hashed, and Remote Grading merged, on the window's thread.
+
+What the nightly fixes leave: farm traffic after the key exchange is not encrypted (use it on a network you trust); the farm server's own Windows service runs as the system account; each segment of a segmented job keeps a copy of the project on the farm.
+
+Fixes made on `main` beside this phase (pull requests #87 to #92: file readers, network services, window lifetimes, sound threads and the Windows build) are merged here. Where both had bounded the same reader or server, the stricter check was kept, except the number of tracks an imported timeline may have: 1,000, not 256, so large sessions come in whole. An import holds at most 100,000 clips.

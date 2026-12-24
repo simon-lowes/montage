@@ -12,6 +12,7 @@
 #include "EditorState.h"
 #include "LiveLink.h"
 #include "Settings.h"
+#include "automation/McpServer.h"
 #include "core/ProjectMerge.h"
 #include "media/Decoder.h"
 
@@ -162,6 +163,9 @@ void AssistantSession::stop() {
     if (!busy_) return;
     ++generation_;
     if (reply_) reply_->abort();
+    // A plan step's calls still to come or running (asked for at once or in the background) are dropped or not
+    // applied: the step is over, and its changes are the ones made before this.
+    if (runningStep_ >= 0 && link_) link_->cancelScript(stepGroup_);
     // Drop the half-finished exchange so the conversation stays well formed.
     while (!messages_.isEmpty()) {
         const QJsonObject last = messages_.last().toObject();
@@ -219,6 +223,19 @@ QJsonObject AssistantSession::takePlan(const QJsonObject& input, bool& isError) 
         if (!step.title.isEmpty()) plan.steps.push_back(step);
     }
     if (plan.steps.isEmpty()) return refuse(QStringLiteral("A plan needs at least one step, each with a title."));
+    // A plan carried out (in part) in this project and not reverted is kept with the new one, so Revert Plan still takes
+    // its steps back (with the new plan's): the project as it was before the first of them.
+    EditorState* st = link_ ? link_->editorState() : nullptr;
+    if (plan_.started && st && plan_.generation == st->projectGeneration()) {
+        for (const QList<AssistantPlanStep>* list : {&plan_.earlier, &plan_.steps})
+            for (const AssistantPlanStep& step : *list)
+                if (!step.undoLabel.isEmpty() && step.status != AssistantPlanStep::Reverted) plan.earlier.push_back(step);
+        if (!plan.earlier.isEmpty()) {
+            plan.started = true;
+            plan.before = plan_.before;
+            plan.generation = plan_.generation;
+        }
+    }
     plan.number = ++plansMade_;
     runQueue_.clear();
     plan_ = std::move(plan);
@@ -324,18 +341,21 @@ bool AssistantSession::revertPlan(QString* why, int* kept) {
     EditorState* st = link_ ? link_->editorState() : nullptr;
     if (!st) return fail(tr("The agent link is gone"));
     if (busy_) return fail(tr("The Assistant is busy: wait for it, or stop it"));
-    bool any = false;
-    for (const AssistantPlanStep& step : plan_.steps) any |= !step.undoLabel.isEmpty() && step.status != AssistantPlanStep::Reverted;
-    if (!any) return fail(tr("Nothing of the plan has been carried out"));
+    if (!plan_.carriedOut()) return fail(tr("Nothing of the plan has been carried out"));
     if (plan_.generation != st->projectGeneration()) return fail(tr("The plan was carried out in another project"));
     if (st->readOnly()) return fail(tr("The project is open read-only"));
     // Each step taken back in turn, the last first: where nothing changed since, the project as it was before the step;
     // otherwise the step's own changes taken out of what is there now (a three-way merge from the project after the
     // step), so changes the editor made since stay. Where both changed the same thing, the editor's stands.
+    // (this plan's steps, then those of the plans before it, the newest first)
+    QList<const AssistantPlanStep*> order;
+    QList<int> numbers;
+    for (int i = int(plan_.steps.size()) - 1; i >= 0; --i) order << &plan_.steps[i], numbers << i + 1;
+    for (int i = int(plan_.earlier.size()) - 1; i >= 0; --i) order << &plan_.earlier[i], numbers << 0;
     Project now = st->project();
     int conflicts = 0;
-    for (int i = int(plan_.steps.size()) - 1; i >= 0; --i) {
-        const AssistantPlanStep& step = plan_.steps[i];
+    for (int k = 0; k < order.size(); ++k) {
+        const AssistantPlanStep& step = *order[k];
         if (step.undoLabel.isEmpty() || step.status == AssistantPlanStep::Reverted) continue;
         if (withoutMarks(now) == withoutMarks(step.after)) {
             Project back = step.before;
@@ -344,7 +364,9 @@ bool AssistantSession::revertPlan(QString* why, int* kept) {
             continue;
         }
         MergeResult merged = mergeProjects(step.after, now, step.before);
-        if (!merged.ok) return fail(tr("Step %1 could not be taken out: %2").arg(i + 1).arg(QString::fromStdString(merged.error)));
+        if (!merged.ok)
+            return fail(numbers[k] ? tr("Step %1 could not be taken out: %2").arg(numbers[k]).arg(QString::fromStdString(merged.error))
+                                   : tr("A step of an earlier plan (%1) could not be taken out: %2").arg(step.title, QString::fromStdString(merged.error)));
         conflicts += int(merged.conflicts.size());
         Project back = std::move(merged.project);
         back.mergeBase = now.mergeBase;
@@ -361,8 +383,9 @@ bool AssistantSession::revertPlan(QString* why, int* kept) {
     });
     for (const MediaItem& m : st->project().media)
         if (!had.count(m.id) && m.hasAudio) st->startAudioDecode(m);
-    for (AssistantPlanStep& step : plan_.steps)
-        if (!step.undoLabel.isEmpty()) step.status = AssistantPlanStep::Reverted;
+    for (QList<AssistantPlanStep>* list : {&plan_.steps, &plan_.earlier})
+        for (AssistantPlanStep& step : *list)
+            if (!step.undoLabel.isEmpty()) step.status = AssistantPlanStep::Reverted;
     if (kept) *kept = conflicts;
     emit planChanged();
     return true;
@@ -507,7 +530,7 @@ void AssistantSession::runCalls(QList<Call> calls, QJsonArray results) {
         if (text.size() > kMaxResultChars) text = text.left(kMaxResultChars) + "\n[cut short]";
         if (text.isEmpty()) text = isError ? QStringLiteral("Failed") : QStringLiteral("Done");
         emit self->toolFinished(name, summary, isError);
-        if (!self || generation != self->generation_) return;
+        if (!self || generation != self->generation_) return;  // (stopped meanwhile: the calls after it are not made)
         if (openai) {
             results.append(QJsonObject{{"role", "tool"}, {"tool_call_id", call.id}, {"content", text}});
         } else {
@@ -520,12 +543,22 @@ void AssistantSession::runCalls(QList<Call> calls, QJsonArray results) {
     };
     // Plan first: the plan is taken here, and nothing that changes the project runs until the editor approves (the
     // context tool only moves the playhead or selection, which are not changes to the project).
+    // A tool that leaves the project as it is may still write a file where it is asked to (an export, a frame saved, a
+    // production made): not before a plan is approved either.
     const bool planning = planMode_ && runningStep_ < 0;
-    if (call.name == kPlanTool || (planning && call.name != QLatin1String("montage_live_context") && !readOnlyTool(call.name))) {
+    QString writes;
+    if (planning && call.name != kPlanTool && call.name != QLatin1String("montage_live_context") && readOnlyTool(call.name))
+        writes = mcpCallPaths(call.name, call.input, true).writtenAs.join(QStringLiteral(", "));
+    if (call.name == kPlanTool || (planning && call.name != QLatin1String("montage_live_context") && (!readOnlyTool(call.name) || !writes.isEmpty()))) {
         bool isError = false;
         QJsonObject said;
         if (call.name == kPlanTool) {
             said = takePlan(call.input, isError);
+        } else if (!writes.isEmpty()) {
+            isError = true;
+            said = QJsonObject{{"text", QStringLiteral("Not run: plan first is on, and this call writes %1. Look without writing files, "
+                                                       "or propose it as a step with %2.")
+                                            .arg(writes, QLatin1String(kPlanTool))}};
         } else {
             isError = true;
             said = QJsonObject{{"text", QStringLiteral("Not run: plan first is on, so nothing changes until the editor approves a plan. "

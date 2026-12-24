@@ -8,6 +8,7 @@
 #pragma once
 
 #include <QFutureWatcher>
+#include <QSet>
 #include <QWidget>
 
 #include "render/RenderFarm.h"
@@ -29,11 +30,14 @@ class RenderQueuePanel : public QWidget {
 public:
     explicit RenderQueuePanel(RenderQueue* queue, QWidget* parent = nullptr);
 
-    // The farm's folder ("" none), kept in the settings.
+    // The farm's folder ("" none), kept in the settings: a farm server's address there without its key, which is kept
+    // in a file beside them that only this user may read (farmServerKeyFile).
     QString farmFolder() const { return farm_; }
     void setFarmFolder(const QString& folder);
+    static QString farmServerKeyFile();
     // The local job `id` (waiting, failed or cancelled) sent to the farm and taken off the queue; false with the error
-    // shown.
+    // shown. To a farm server it is sent on a worker (true once on its way): it leaves the queue once the server has
+    // it, and a failure is shown then.
     bool sendToFarm(int id);
     void refreshFarm();
     // The dialogs' background tasks (DialogJobs.h) listed under the queue while there are any: those running or
@@ -56,6 +60,7 @@ private:
     void showFarm(const FarmView& view);
     int selectedJob() const;
     std::string selectedFarmJob() const;
+    void farmWarning(const QString& text);  // shown without holding the window
 
     RenderQueue* queue_;
     DialogJobs* tasks_ = nullptr;
@@ -89,6 +94,8 @@ private:
     FarmHeartbeats beats_;  // (rendering jobs and nodes that stopped answering)
     QFutureWatcher<FarmView> reading_;
     bool readAgain_ = false;  // a farm server read again once the read going ends
+    int farmBusy_ = 0;        // Cancel, Retry or Remove asked of a farm server, on a worker
+    QSet<int> sending_;       // local jobs on their way to a farm server
 };
 
 }  // namespace montage

@@ -1,5 +1,8 @@
 #include "History.h"
 
+#include "WorkCount.h"
+#include "core/Numbers.h"
+
 #include <cctype>
 #include <cmath>
 #include <cstdio>
@@ -10,7 +13,12 @@
 namespace montage {
 
 void History::push(const std::string& label, const Project& before) {
-    undo_.push_back({label, before});
+    work::add(work::Kind::ProjectCopies);
+    push(label, Project(before));
+}
+
+void History::push(const std::string& label, Project&& before) {
+    undo_.push_back({label, std::move(before)});
     while (undo_.size() > limit_) undo_.pop_front();
     redo_.clear();
     ++revision_;
@@ -20,8 +28,8 @@ bool History::undo(Project& current) {
     if (undo_.empty()) return false;
     Entry e = std::move(undo_.back());
     undo_.pop_back();
-    redo_.push_back({e.label, current});
-    current = std::move(e.state);
+    redo_.push_back({e.label, std::move(current)});
+    current = std::move(e.state);  // (the states trade places: neither is copied)
     ++revision_;
     return true;
 }
@@ -30,8 +38,8 @@ bool History::redo(Project& current) {
     if (redo_.empty()) return false;
     Entry e = std::move(redo_.back());
     redo_.pop_back();
-    undo_.push_back({e.label, current});
-    current = std::move(e.state);
+    undo_.push_back({e.label, std::move(current)});
+    current = std::move(e.state);  // (the states trade places: neither is copied)
     ++revision_;
     return true;
 }
@@ -89,7 +97,7 @@ std::string formatTimecodeSamples(double frames, Rational fps, int rate, bool dr
     const double perFrame = double(rate) / fps.toDouble();
     // Rounded to the sample, which may carry it into the next frame.
     const double samples = std::round(frames * perFrame);
-    FrameTime f = FrameTime(std::floor(samples / perFrame + 1e-9));
+    FrameTime f = wholeNumber(std::floor(samples / perFrame + 1e-9));
     long long into = std::llround(samples - std::round(double(f) * perFrame));
     if (into < 0) into += std::llround(perFrame), --f;
     const int width = perFrame >= 10000 ? 5 : 4;
@@ -123,7 +131,9 @@ bool parseTimecode(const std::string& textIn, Rational fps, FrameTime& out) {
             allDigits = false;
     if (allDigits) {
         try {
-            out = std::stoll(text);
+            const long long frames = std::stoll(text);
+            if (frames > 1000000000000000LL || frames < -1000000000000000LL) return false;  // (beyond any sequence, as above)
+            out = frames;
             return true;
         } catch (...) {
             return false;

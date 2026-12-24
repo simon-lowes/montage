@@ -183,7 +183,7 @@ bool hevcHrd(nal::Reader& r, bool commonInf, int maxSub, hrd::Params& nalP, hrd:
         if (withinCvs) r.ue();
         else lowDelay = r.flag();
         int count = 1;
-        if (!lowDelay) count = int(r.ue()) + 1;
+        if (!lowDelay) count = r.ue(31) + 1;  // cpb_cnt_minus1
         if (count > 32) return false;
         hrd::Params n, v;
         if (nalPresent) hevcSubLayerHrd(r, count, subPic, n, rateScale, sizeScale);
@@ -209,7 +209,7 @@ int hevcStRps(nal::Reader& r, int idx, int count, const std::vector<int>& deltas
     if (idx != 0) inter = r.flag();
     if (inter) {
         int delta = 1;
-        if (idx == count) delta = int(r.ue()) + 1;
+        if (idx == count) delta = r.ue(std::max(0, idx - 1)) + 1;  // delta_idx_minus1
         r.flag();
         r.ue();
         const int ref = idx - delta;
@@ -226,11 +226,8 @@ int hevcStRps(nal::Reader& r, int idx, int count, const std::vector<int>& deltas
         }
         return n;
     }
-    const int neg = int(r.ue()), pos = int(r.ue());
-    if (neg > 32 || pos > 32) {
-        r.ok = false;
-        return 0;
-    }
+    const int neg = r.ue(32), pos = r.ue(32);  // (num_negative_pics, num_positive_pics: within the picture buffer's 16)
+    if (!r.ok) return 0;
     for (int i = 0; i < neg + pos; ++i) r.ue(), r.flag();
     return neg + pos;
 }
@@ -277,7 +274,7 @@ std::vector<uint8_t> buildSei(const uint8_t* header, int headerSize, const std::
 bool readBp(int codec, const std::vector<uint8_t>& payload, const std::map<int, hrd::Sps>& sps, hrd::BufferingPeriod& bp) {
     nal::Reader r(payload);
     bp = {};
-    bp.spsId = int(r.ue());
+    bp.spsId = r.ue(31);
     auto it = sps.find(bp.spsId);
     if (it == sps.end() || !r.ok) return false;
     const hrd::Sps& s = it->second;
@@ -562,19 +559,19 @@ Sps parseH264Sps(const uint8_t* d, size_t n) {
     const int constraints = int(r.u(8));
     s.level = int(r.u(8));
     if (s.level == 11 && (constraints & 0x10)) s.level = 9;  // (level 1b)
-    s.id = int(r.ue());
+    s.id = r.ue(31);
     if (h264HighProfile(s.profile)) {
-        s.chromaFormat = int(r.ue());
+        s.chromaFormat = r.ue(3);
         if (s.chromaFormat == 3) s.separateColourPlane = r.flag();
         r.ue(), r.ue(), r.flag();
         if (r.flag())
             for (int i = 0; i < (s.chromaFormat != 3 ? 8 : 12); ++i)
                 if (r.flag()) skipScalingList(r, i < 6 ? 16 : 64);
     }
-    s.log2MaxFrameNum = int(r.ue()) + 4;
-    s.pocType = int(r.ue());
+    s.log2MaxFrameNum = r.ue(12) + 4;
+    s.pocType = r.ue(2);
     if (s.pocType == 0) {
-        s.log2MaxPocLsb = int(r.ue()) + 4;
+        s.log2MaxPocLsb = r.ue(12) + 4;
     } else if (s.pocType == 1) {
         s.deltaPicOrderAlwaysZero = r.flag();
         r.se(), r.se();
@@ -582,7 +579,7 @@ Sps parseH264Sps(const uint8_t* d, size_t n) {
         if (cycle > 255) return s;
         for (uint64_t i = 0; i < cycle; ++i) r.se();
     }
-    s.maxNumRefFrames = int(r.ue());
+    s.maxNumRefFrames = r.ue(16);
     s.gapsAllowed = r.flag();
     r.ue(), r.ue();
     s.frameMbsOnly = r.flag();
@@ -622,17 +619,17 @@ Pps parseH264Pps(const uint8_t* d, size_t n, const std::map<int, Sps>& sps) {
     if (n < 2) return p;
     const std::vector<uint8_t> rbsp = nal::unescape(d, n);
     nal::Reader r(rbsp, 8);
-    p.id = int(r.ue());
-    p.spsId = int(r.ue());
+    p.id = r.ue(255);
+    p.spsId = r.ue(31);
     p.cabac = r.flag();
     p.bottomFieldPicOrder = r.flag();
-    p.numSliceGroups = int(r.ue()) + 1;
+    p.numSliceGroups = r.ue(7) + 1;
     if (p.numSliceGroups > 1) {
         p.valid = false;  // (slice groups: Baseline's FMO, not read further)
         return p;
     }
-    p.numRefIdxL0 = int(r.ue()) + 1;
-    p.numRefIdxL1 = int(r.ue()) + 1;
+    p.numRefIdxL0 = r.ue(31) + 1;
+    p.numRefIdxL1 = r.ue(31) + 1;
     p.weightedPred = r.flag();
     p.weightedBipred = int(r.u(2));
     r.se(), r.se(), r.se();
@@ -654,13 +651,13 @@ Sps parseHevcSps(const uint8_t* d, size_t n) {
     s.maxSubLayersMinus1 = int(r.u(3));
     r.flag();
     hevcPtl(r, s.maxSubLayersMinus1, &s);
-    s.id = int(r.ue());
-    s.chromaFormat = int(r.ue());
+    s.id = r.ue(15);
+    s.chromaFormat = r.ue(3);
     if (s.chromaFormat == 3) s.separateColourPlane = r.flag();
     r.ue(), r.ue();
     if (r.flag()) r.ue(), r.ue(), r.ue(), r.ue();
     r.ue(), r.ue();
-    const int log2MaxPocLsb = int(r.ue()) + 4;
+    const int log2MaxPocLsb = r.ue(12) + 4;
     s.log2MaxPocLsb = log2MaxPocLsb;
     const bool ordering = r.flag();
     for (int i = ordering ? 0 : s.maxSubLayersMinus1; i <= s.maxSubLayersMinus1; ++i) r.ue(), r.ue(), r.ue();
@@ -679,8 +676,8 @@ Sps parseHevcSps(const uint8_t* d, size_t n) {
     }
     r.flag(), r.flag();
     if (r.flag()) r.u(4), r.u(4), r.ue(), r.ue(), r.flag();
-    const int sets = int(r.ue());
-    if (sets > 64) return s;
+    const int sets = r.ue(64);
+    if (!r.ok) return s;
     std::vector<int> deltas;
     for (int i = 0; i < sets && r.ok; ++i) deltas.push_back(hevcStRps(r, i, sets, deltas));
     if (r.flag()) {
@@ -720,8 +717,8 @@ Pps parseHevcPps(const uint8_t* d, size_t n) {
     if (n < 3) return p;
     const std::vector<uint8_t> rbsp = nal::unescape(d, n);
     nal::Reader r(rbsp, 16);
-    p.id = int(r.ue());
-    p.spsId = int(r.ue());
+    p.id = r.ue(63);
+    p.spsId = r.ue(15);
     p.dependentSliceSegments = r.flag();
     p.outputFlagPresent = r.flag();
     p.numExtraSliceHeaderBits = int(r.u(3));

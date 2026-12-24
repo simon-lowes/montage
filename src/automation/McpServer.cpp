@@ -40,6 +40,7 @@
 #include "core/ShaderProgram.h"
 #include "core/GradeGraph.h"
 #include "core/AudioChannels.h"
+#include "core/Numbers.h"
 #include "core/TakeLanes.h"
 #include "core/TrackGroups.h"
 #include "core/TranscriptCorrect.h"
@@ -2118,8 +2119,8 @@ ToolResult McpServer::Impl::renderLive(const QJsonObject& a) {
             throw ArgError{"When \"serve\" is true, the live package output folder cannot be a root or home directory"};
         if (folderInfo.exists()) {
             if (!folderInfo.isDir()) throw ArgError{"The live package output must be a folder"};
-            if (!folderDir.isEmpty(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden | QDir::System))
-                throw ArgError{"When \"serve\" is true, the live package output folder must be new or empty"};
+            if (!streamingPackageFolder(folderDir.absolutePath().toStdString()))  // (everything in it is served)
+                throw ArgError{"When \"serve\" is true, the live package output folder must be new, empty or an earlier package's"};
         }
     }
 
@@ -14587,7 +14588,7 @@ void McpServer::Impl::addTools() {
             for (const QJsonValue& v : a.value("segment_starts").toArray()) {
                 const QJsonObject o = v.toObject();
                 if (!wholeJsonNumber(o.value("frame")) || o.value("frame").toDouble() < 0) throw ArgError{"Each of segment_starts has a whole \"frame\""};
-                st.segments.push_back({FrameTime(o.value("frame").toDouble()), str(o, "name").toStdString()});
+                st.segments.push_back({wholeNumber(o.value("frame").toDouble()), str(o, "name").toStdString()});
             }
             if (a.contains("replace_segment")) {
                 if (!wholeJsonNumber(a.value("replace_segment")) || a.value("replace_segment").toDouble() < 1 ||
@@ -14659,7 +14660,7 @@ void McpServer::Impl::addTools() {
             st.adm = a.value("adm").toBool();
             for (const QJsonValue& v : a.value("target_frames").toArray()) {
                 if (!wholeJsonNumber(v) || v.toDouble() < 0) throw ArgError{QStringLiteral("target_frames are whole frame numbers")};
-                st.targetFrames.push_back(FrameTime(v.toDouble()));
+                st.targetFrames.push_back(wholeNumber(v.toDouble()));
             }
             const QString folder = absolute(need(a, "folder"));
             if (a.contains("farm")) {
@@ -15938,7 +15939,7 @@ void McpServer::Impl::addTools() {
                         for (const QJsonValue& v : it.value().toArray()) {
                             const QJsonObject k = v.toObject();
                             const QByteArray value = QJsonDocument(QJsonArray{k.value("value")}).toJson(QJsonDocument::Compact);
-                            list.push_back({FrameTime(std::llround(k.value("frame").toDouble())), value.mid(1, value.size() - 2).toStdString(),
+                            list.push_back({roundedNumber(k.value("frame").toDouble()), value.mid(1, value.size() - 2).toStdString(),
                                             k.value("hold").toBool(false)});
                         }
                     }
@@ -16656,7 +16657,7 @@ void McpServer::Impl::addTools() {
             const auto loc = edit::locate(l.seq(), c.id);
             if (!loc || loc->track.kind != TrackKind::Audio) throw ArgError{"clip is an audio clip"};
             if (a.contains("at") && !wholeJsonNumber(a.value("at"))) throw ArgError{"at is a timeline frame (a whole number)"};
-            const FrameTime at = a.contains("at") ? FrameTime(a.value("at").toDouble()) : c.start + c.duration / 2;
+            const FrameTime at = a.contains("at") ? wholeNumber(a.value("at").toDouble()) : c.start + c.duration / 2;
             if (at < c.start || at >= c.end()) throw ArgError{"at is a frame inside the clip"};
             if (a.contains("x") != a.contains("y")) throw ArgError{"Give both x and y, or neither"};
             double x = 0.5, y = 0.5;

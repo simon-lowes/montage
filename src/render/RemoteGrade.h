@@ -145,6 +145,11 @@ struct MergedEdits {
     std::vector<std::string> overridden, dropped;
 };
 bool mergeClientEdits(const std::string& base, const std::string& local, const std::string& theirs, MergedEdits& out);
+// The same with the client's project as it is: what the client made that has the id of something the colourist made is
+// given a new one first (both are kept), and the playhead and the sequence in view are the colourist's. False,
+// and why, when a project cannot be read.
+bool mergeClientProject(const std::string& base, Project mine, const std::string& theirs, Project& merged, MergedEdits& out,
+                        std::string* error = nullptr);
 
 // The client's own media in place of the colourist's: each media item it also has (by id, of the same kind, size and
 // length) keeps its files; the colourist's network-share paths are not kept.

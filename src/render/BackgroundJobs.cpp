@@ -20,6 +20,7 @@
 #include <mutex>
 #include <thread>
 
+#include "core/Numbers.h"
 #include "core/ProjectLock.h"
 #include "core/Preferences.h"
 
@@ -238,7 +239,7 @@ Record fromJson(const QJsonObject& o) {
     r.progress = o.value("progress").toDouble();
     r.step = o.value("step").toString();
     r.error = o.value("error").toString();
-    r.pid = qint64(o.value("pid").toDouble());
+    r.pid = wholeNumber(o.value("pid").toDouble());
     r.process = o.value("process").toString();
     r.created = o.value("created").toString();
     r.updated = o.value("updated").toString();

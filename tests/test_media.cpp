@@ -4,6 +4,8 @@
 #include <QElapsedTimer>
 #ifdef Q_OS_UNIX
 #include <sys/stat.h>
+#include <pwd.h>
+#include <unistd.h>
 #endif
 #include <QCryptographicHash>
 #include <QtEndian>
@@ -293,10 +295,13 @@
 #include "core/Xlsx.h"
 #include "core/FilmCount.h"
 #include "render/Compositor.h"
+#include "render/GpuCompositor.h"
+#include "render/VideoDepthGpu.h"
 #include "render/Titles.h"
 #include "render/Exporter.h"
 #include "render/RenderFarm.h"
 #include "render/FarmServer.h"
+#include "render/FarmService.h"
 #include "render/FarmStore.h"
 #include "render/FarmWire.h"
 #include "render/DcpMxf.h"
@@ -333,6 +338,8 @@
 #include "media/TakeChoice.h"
 #include "render/ImageSubtitles.h"
 #include "render/SurfaceTrack.h"
+
+#include "FuzzReaders.h"
 
 extern "C" {
 #include <libavcodec/avcodec.h>
@@ -10047,8 +10054,8 @@ private slots:
         }
         // With no industry headers but user data after the file's headers (1000 bytes, the picture at 4096 or right after
         // them; 200 bytes, the picture before 2048): the headers put in before the user data, which is kept byte for
-        // byte, as is the picture.
-        for (int imageAt : {4096, 2664, 1864}) {
+        // byte, as is the picture. (Nightly 20 Dec, of 17 Dec #17: and with their size undefined, all ones, as with none.)
+        for (const auto& [imageAt, undefined] : {std::pair{4096, false}, {2664, false}, {1864, false}, {4096, true}, {2664, true}}) {
             const std::string file = path("header-user.dpx");
             QVERIFY(makeDpx(file, false));
             const std::vector<uint16_t> before = picture(file);
@@ -10063,6 +10070,7 @@ private slots:
                 for (int i = 0; i < 4; ++i) made[at + i] = char(v >> (8 * i));
             };
             put32(4, uint32_t(imageAt)), put32(16, uint32_t(made.size())), put32(32, uint32_t(user.size())), put32(808, uint32_t(imageAt));
+            if (undefined) put32(28, 0xFFFFFFFFu);
             QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
             QCOMPARE(f.write(made), made.size());
             f.close();
@@ -14606,6 +14614,174 @@ private slots:
         QVERIFY2(std::fabs(rmsOf(six, 6, 0) - want) < 0.05 * want, qPrintable(QString("L %1 for %2").arg(rmsOf(six, 6, 0)).arg(want)));
         for (int ch = 1; ch < 6; ++ch)
             QVERIFY2(rmsOf(six, 6, ch) < 0.01 * want, qPrintable(QString("speaker %1: %2").arg(ch).arg(rmsOf(six, 6, ch))));
+    }
+
+    // Nightly 23 Dec: sound that starts long after its file does (six minutes) kept only its first minutes of silence, and
+    // so played early. It starts where the file says, whether read whole or a block at a time.
+    void soundStartingLateStaysThere() {
+        const int rate = 48000;
+        const int64_t start = int64_t(360) * rate;
+        const std::string mkv = path("late-sound.mkv");
+        {
+            // Two streams of 16-bit sound: a moment of silence at 0, and a tenth of a second at half level at 360 s.
+            AVFormatContext* oc = nullptr;
+            QVERIFY(avformat_alloc_output_context2(&oc, nullptr, "matroska", mkv.c_str()) >= 0);
+            for (int s = 0; s < 2; ++s) {
+                AVStream* st = avformat_new_stream(oc, nullptr);
+                st->codecpar->codec_type = AVMEDIA_TYPE_AUDIO;
+                st->codecpar->codec_id = AV_CODEC_ID_PCM_S16LE;
+                st->codecpar->sample_rate = rate;
+                st->codecpar->bits_per_coded_sample = 16;
+                av_channel_layout_default(&st->codecpar->ch_layout, 1);
+                st->time_base = {1, rate};
+            }
+            QVERIFY(avio_open(&oc->pb, mkv.c_str(), AVIO_FLAG_WRITE) >= 0);
+            QVERIFY(avformat_write_header(oc, nullptr) >= 0);
+            for (int s = 0; s < 2; ++s) {
+                AVPacket* pkt = av_packet_alloc();
+                const int frames = rate / 10;
+                QVERIFY(av_new_packet(pkt, frames * 2) >= 0);
+                auto* d = reinterpret_cast<int16_t*>(pkt->data);
+                std::fill(d, d + frames, int16_t(s ? 16384 : 0));
+                pkt->stream_index = s;
+                pkt->pts = pkt->dts = av_rescale_q(s ? start : 0, AVRational{1, rate}, oc->streams[s]->time_base);
+                pkt->duration = av_rescale_q(frames, AVRational{1, rate}, oc->streams[s]->time_base);
+                pkt->flags |= AV_PKT_FLAG_KEY;
+                QVERIFY(av_interleaved_write_frame(oc, pkt) >= 0);
+                av_packet_free(&pkt);
+            }
+            QVERIFY(av_write_trailer(oc) >= 0);
+            avio_closep(&oc->pb);
+            avformat_free_context(oc);
+        }
+        std::string err;
+        int64_t frame = 0, first = -1;
+        QVERIFY2(decodeAudioStereoBlocks(mkv, rate, size_t(rate), [&](const std::vector<float>& s) {
+                     for (size_t i = 0; first < 0 && i < s.size(); i += 2)
+                         if (std::fabs(s[i]) > 0.1f) first = frame + int64_t(i / 2);
+                     frame += int64_t(s.size() / 2);
+                     return true;
+                 }, &err, nullptr, {1}), err.c_str());
+        QCOMPARE(first, start);
+        QCOMPARE(frame, start + rate / 10);
+        const AudioBufferPtr whole = decodeAudio(mkv, rate, &err, nullptr, {1});
+        QVERIFY2(whole, err.c_str());
+        int64_t at = 0;
+        while (at < int64_t(whole->samples.size() / 2) && std::fabs(whole->samples[size_t(at) * 2]) <= 0.1f) ++at;
+        QCOMPARE(at, start);
+    }
+
+    // Nightly 20 Dec #3: a crafted Spatial Audio box whose map names channels the stream does not have. A four-channel
+    // AAC file carrying a box for a six-channel field with head-locked stereo, mapped 5, 4, 3, 2 (the field) and 1, 0
+    // (the pair): the box's map is checked against its own six channels, so it read as valid, and the field was taken
+    // from channels 5 and 4 of a four-channel stream (the next frame's samples, and past the end at the last). Now a map
+    // naming a channel past the stream's is not followed: the four channels decode in their own order, as without a box.
+    void spatialAudioMapPastTheStream() {
+        const int rate = 48000, frames = 48000;
+        const float level[4] = {0.4f, 0.2f, 0.1f, 0.3f};
+        const std::string m4a = path("sa3d-past.mp4");
+        {
+            // Four channels of a 500 Hz tone, channel c at level[c], in AAC in MP4 (as speakers, so no box of FFmpeg's).
+            AVFormatContext* oc = nullptr;
+            QVERIFY(avformat_alloc_output_context2(&oc, nullptr, "mp4", m4a.c_str()) >= 0);
+            const AVCodec* codec = avcodec_find_encoder(AV_CODEC_ID_AAC);
+            QVERIFY(codec);
+            AVCodecContext* c = avcodec_alloc_context3(codec);
+            c->sample_rate = rate;
+            c->sample_fmt = AV_SAMPLE_FMT_FLTP;
+            c->bit_rate = 256000;
+            const AVChannelLayout quad = AV_CHANNEL_LAYOUT_4POINT0;
+            av_channel_layout_copy(&c->ch_layout, &quad);
+            c->time_base = {1, rate};
+            if (oc->oformat->flags & AVFMT_GLOBALHEADER) c->flags |= AV_CODEC_FLAG_GLOBAL_HEADER;
+            QVERIFY(avcodec_open2(c, codec, nullptr) >= 0);
+            AVStream* st = avformat_new_stream(oc, nullptr);
+            avcodec_parameters_from_context(st->codecpar, c);
+            st->time_base = c->time_base;
+            QVERIFY(avio_open(&oc->pb, m4a.c_str(), AVIO_FLAG_WRITE) >= 0);
+            QVERIFY(avformat_write_header(oc, nullptr) >= 0);
+            AVFrame* fr = av_frame_alloc();
+            AVPacket* pkt = av_packet_alloc();
+            auto drain = [&] {
+                while (avcodec_receive_packet(c, pkt) >= 0) {
+                    av_packet_rescale_ts(pkt, c->time_base, st->time_base);
+                    pkt->stream_index = st->index;
+                    av_interleaved_write_frame(oc, pkt);
+                }
+            };
+            for (int at = 0; at < frames; at += c->frame_size) {
+                fr->nb_samples = c->frame_size;
+                fr->format = c->sample_fmt;
+                av_channel_layout_copy(&fr->ch_layout, &c->ch_layout);
+                fr->sample_rate = rate;
+                QVERIFY(av_frame_get_buffer(fr, 0) >= 0);
+                for (int ch = 0; ch < 4; ++ch) {
+                    float* d = reinterpret_cast<float*>(fr->data[ch]);
+                    for (int i = 0; i < fr->nb_samples; ++i) d[i] = level[ch] * float(std::sin(2 * M_PI * 500 * (at + i) / double(rate)));
+                }
+                fr->pts = at;
+                QVERIFY(avcodec_send_frame(c, fr) >= 0);
+                av_frame_unref(fr);
+                drain();
+            }
+            avcodec_send_frame(c, nullptr);
+            drain();
+            av_write_trailer(oc);
+            av_frame_free(&fr);
+            av_packet_free(&pkt);
+            avcodec_free_context(&c);
+            avio_closep(&oc->pb);
+            avformat_free_context(oc);
+        }
+        QCOMPARE(readSpatialAudioBox(m4a), 0);
+        // The sample entry said to hold six channels while the box goes in (a field of four and a pair), the box's map
+        // made 5 4 3 2 | 1 0, then the entry's own count of four put back: the stream is four channels, the box six.
+        auto bytesOf = [&] {
+            QFile f(QString::fromStdString(m4a));
+            return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+        };
+        auto save = [&](const QByteArray& b) {
+            QFile f(QString::fromStdString(m4a));
+            return f.open(QIODevice::WriteOnly) && f.write(b) == b.size();
+        };
+        auto setChannels = [&](int n) {
+            QByteArray b = bytesOf();
+            const qsizetype entry = b.indexOf("mp4a");  // (its box type; the channel count 20 bytes on)
+            if (entry < 4 || entry + 22 > b.size()) return false;
+            b[entry + 20] = char(n >> 8), b[entry + 21] = char(n & 0xff);
+            return save(b);
+        };
+        QVERIFY(setChannels(6));
+        std::string err;
+        QVERIFY2(writeSpatialAudioBox(m4a, 1, &err, true), err.c_str());
+        {
+            QByteArray b = bytesOf();
+            const qsizetype box = b.indexOf("SA3D") - 4;
+            QVERIFY(box > 0);
+            for (int c = 0; c < 6; ++c) {
+                const qsizetype at = box + 20 + 4 * c;
+                b[at] = 0, b[at + 1] = 0, b[at + 2] = 0, b[at + 3] = char(5 - c);
+            }
+            QVERIFY(save(b));
+        }
+        QVERIFY(setChannels(4));
+        std::vector<int> map, locked;
+        bool present = false;
+        QCOMPARE(readSpatialAudioBox(m4a, &map, &present, nullptr, &locked), 1);
+        QVERIFY(map == (std::vector<int>{5, 4, 3, 2}));
+        QVERIFY(locked == (std::vector<int>{1, 0}));
+        // Decoded: the stream's four channels in their own order, no more.
+        AudioBufferPtr b = decodeAmbisonic(m4a, rate, &err);
+        QVERIFY2(b, err.c_str());
+        QCOMPARE(b->channels, 4);
+        const size_t n = b->samples.size() / 4;
+        QVERIFY(n > size_t(rate) / 2);
+        for (int c = 0; c < 4; ++c) {
+            double e = 0;
+            for (size_t i = n / 4; i < n * 3 / 4; ++i) e += double(b->samples[i * 4 + size_t(c)]) * b->samples[i * 4 + size_t(c)];
+            const double got = std::sqrt(e / double(n / 2)), want = level[c] / std::sqrt(2.0);
+            QVERIFY2(std::fabs(got - want) < 0.1 * want, qPrintable(QString("channel %1: %2 for %3").arg(c).arg(got).arg(want)));
+        }
     }
 
     void ambisonicAudio() {
@@ -21885,7 +22061,8 @@ private slots:
             QVERIFY(rs && rs->audioTracks.size() == 1 && rs->audioTracks[0].clips.size() == 1);
             const Track& t = rs->audioTracks[0];
             const Clip& rc = t.clips[0];
-            QCOMPARE(rc.duration, FrameTime(length));
+            // (a length past 2^53 frames, damage, is taken as 2^53: core/Numbers.h, wholeNumber)
+            QCOMPARE(rc.duration, FrameTime(std::min(length, int64_t(1) << 53)));
             QVERIFY(rc.audio.params.count("gain_db"));
             const Param& rg = rc.audio.params.at("gain_db");
             // A few keys each, in order, however far apart the points.
@@ -27904,9 +28081,53 @@ if ui["pressed"] == "add":
         QVERIFY(!runScript(QStringLiteral("import os\nos.open(r'%1', os.O_WRONLY | os.O_CREAT)").arg(target), "q.py", o, &error));
         QVERIFY(!runScript(QStringLiteral("import pathlib\npathlib.Path(r'%1').write_text('x')").arg(target), "q.py", o, &error));
         QVERIFY(!runScript(QStringLiteral("import os\nos.remove(r'%1')").arg(project), "q.py", o, &error));
-        QVERIFY(!runScript("import ctypes\nctypes.CDLL(None)", "q.py", o, &error) && error.contains("ctypes"));
+        // (The program itself, or on Windows, where that has no name, a library it always has.)
+        QVERIFY(!runScript("import ctypes, os\nctypes.CDLL('kernel32' if os.name == 'nt' else None)", "q.py", o, &error));
+        QVERIFY2(error.contains("ctypes"), qPrintable(error));
         QVERIFY(!runScript(QStringLiteral("import sqlite3\nsqlite3.connect(r'%1/x.db')").arg(dir.path()), "q.py", o, &error) && error.contains("sqlite3"));
         QVERIFY(!runScript("import multiprocessing\nmultiprocessing.get_context('spawn').Process(target=print).start()", "q.py", o, &error));
+        // Nightly 20 Dec #10 and #14: the guard's gaps closed (a fresh _posixsubprocess, extended attributes, a
+        // process group); ctypes imports, as libraries import it (pandas whether or not it uses it), and what it does
+        // is refused, its memory calls with it; a fresh ctypes is refused as a module that is not there.
+        QVERIFY(!runScript("import sys\nsys.modules.pop('_posixsubprocess', None)\nimport _posixsubprocess", "q.py", o, &error));
+        QVERIFY2(error.contains("_posixsubprocess"), qPrintable(error));
+#if !defined(Q_OS_WIN)  // (Windows has no process groups to signal, nor Python a call for them there)
+        QVERIFY(!runScript("import os\nos.killpg(os.getpgid(0), 0)", "q.py", o, &error) && error.contains("os.killpg"));
+#endif
+#if defined(Q_OS_LINUX)  // (Python has them on Linux alone)
+        {
+            QFile mine(dir.path() + "/mine.txt");
+            QVERIFY(mine.open(QIODevice::WriteOnly));
+            mine.close();
+            QVERIFY(!runScript(QStringLiteral("import os\nos.setxattr(r'%1', 'user.montage', b'1')").arg(mine.fileName()), "q.py", o, &error));
+            QVERIFY2(error.contains("os.setxattr"), qPrintable(error));
+            QVERIFY(!runScript(QStringLiteral("import os\nos.removexattr(r'%1', 'user.montage')").arg(mine.fileName()), "q.py", o, &error));
+            QVERIFY2(error.contains("os.removexattr"), qPrintable(error));
+        }
+#endif
+        printed.clear();
+        QVERIFY2(runScript("import ctypes\nprint(ctypes.sizeof(ctypes.c_int))", "q.py", o, &error), qPrintable(error));
+        QCOMPARE(printed, QStringList{"4"});
+        QVERIFY(!runScript("import ctypes\nctypes.memset(id(1), 0, 1)", "q.py", o, &error) && error.contains("ctypes"));
+        QVERIFY(!runScript("import ctypes\nctypes.pythonapi.Py_GetVersion", "q.py", o, &error) && error.contains("ctypes"));
+        printed.clear();
+        QVERIFY2(runScript("import sys\nfor m in ('ctypes', '_ctypes'):\n    sys.modules.pop(m, None)\ntry:\n    import ctypes\n"
+                           "except ImportError as e:\n    print(type(e).__name__)",
+                           "q.py", o, &error),
+                 qPrintable(error));
+        QCOMPARE(printed, QStringList{"ModuleNotFoundError"});
+        {
+            // numpy and pandas, where this Python has them, import as they do anywhere.
+            o.quiet = false;
+            const bool has = runScript("import numpy, pandas", "q.py", o, &error);
+            o.quiet = true;
+            if (has) {
+                printed.clear();
+                QVERIFY2(runScript("import numpy, pandas\nprint(int(numpy.arange(4).sum()), len(pandas.DataFrame({'a': [1, 2]})))", "q.py", o, &error),
+                         qPrintable(error));
+                QCOMPARE(printed, QStringList{"6 2"});
+            }
+        }
         QVERIFY2(runScript("import os, sqlite3\nos.putenv('MONTAGE_X', '1')\nsqlite3.connect(':memory:')", "q.py", o, &error), qPrintable(error));
         QVERIFY(!QFileInfo::exists(dir.path() + "/x.db"));
         QVERIFY2(runScript(QStringLiteral("import json, collections\ncollections.namedtuple('P', 'x')\nprint(open(r'%1').read() if False else 'read')")
@@ -37328,6 +37549,614 @@ private slots:
         server.stop();
     }
 
+    // Nightly 20 Dec: no one without the farm's key can make its server hold memory or connections. Before a client has
+    // proved it holds the key, only a frame as short as an answer to the hello is read (one claiming more is refused
+    // before it is read in), a client that has not answered in time is let go, and past a few such clients (or many in
+    // all) a connection is closed at once; clients with the key are let in as ever.
+    void farmServerRefusesStrangers() {
+        QTemporaryDir dir;
+        std::mutex logged;
+        QStringList serverLog;
+        FarmServerOptions so;
+        so.database = (dir.path() + "/farm.db").toStdString();
+        so.port = 0;
+        so.watch = false;
+        so.helloMs = 1500;
+        so.maxWaiting = 3;
+        so.maxClients = 5;
+        so.log = [&](const std::string& l) {
+            std::lock_guard<std::mutex> lock(logged);
+            serverLog << QString::fromStdString(l);
+        };
+        auto said = [&](const QString& what) {
+            std::lock_guard<std::mutex> lock(logged);
+            return serverLog.join('\n').contains(what);
+        };
+        FarmServerThread server;
+        std::string err;
+        QVERIFY2(server.start(so, &err), err.c_str());
+        const quint16 port = quint16(server.port());
+        auto reach = [&](QTcpSocket& s) {
+            s.connectToHost(QHostAddress::LocalHost, port);
+            return s.waitForConnected(5000);
+        };
+        // (the server's hello read, then the key proved, as a client does)
+        auto letIn = [](QTcpSocket& s, const FarmServerThread& to) {
+            s.connectToHost(QHostAddress::LocalHost, quint16(to.port()));
+            if (!s.waitForConnected(5000)) return false;
+            QByteArray buffer;
+            QJsonObject header;
+            QByteArray payload;
+            bool bad = false;
+            while (!farmwire::takeFrame(buffer, &header, &payload, &bad) && !bad && s.waitForReadyRead(5000)) buffer += s.readAll();
+            const QByteArray nonce = header.value("nonce").toString().toLatin1();
+            if (nonce.isEmpty()) return false;
+            s.write(farmwire::frame({{"op", "auth"}, {"version", 1}, {"client", "raw"},
+                                     {"proof", QString::fromLatin1(farmwire::proof(QByteArray::fromStdString(to.key()), nonce, "raw"))}}));
+            buffer.clear();
+            while (!farmwire::takeFrame(buffer, &header, &payload, &bad) && !bad && s.waitForReadyRead(5000)) buffer += s.readAll();
+            return header.value("ok").toBool();
+        };
+        auto closed = [](QTcpSocket& s, int ms) { return s.state() == QAbstractSocket::UnconnectedState || s.waitForDisconnected(ms); };
+
+        // A frame far longer than an answer to the hello: refused before it is read in.
+        {
+            QTcpSocket big;
+            QVERIFY(reach(big));
+            QByteArray length(4, 0);
+            qToBigEndian<quint32>(8u << 20, length.data());
+            big.write(length + QByteArray(256 << 10, '{'));
+            QVERIFY(closed(big, 5000));
+            QTRY_VERIFY(said("sent more than a farm client sends before it is let in"));
+        }
+        // A short header with a payload (a project, say) before the key: refused too.
+        {
+            QTcpSocket carrying;
+            QVERIFY(reach(carrying));
+            QByteArray frame(4, 0);
+            qToBigEndian<quint32>(2, frame.data());
+            frame += "{}";
+            QByteArray length(4, 0);
+            qToBigEndian<quint32>(100u << 20, length.data());
+            carrying.write(frame + length + QByteArray(64 << 10, 'x'));
+            QVERIFY(closed(carrying, 5000));
+        }
+        // A client that never answers: let go once its time is up.
+        {
+            QTcpSocket quiet;
+            QVERIFY(reach(quiet));
+            QElapsedTimer t;
+            t.start();
+            QVERIFY(closed(quiet, 15000));
+            QVERIFY2(t.elapsed() >= 1000, qPrintable(QString::number(t.elapsed())));
+        }
+        // Three waiting at once: a fourth is greeted in the place of the one waiting longest, and a client with the key
+        // gets in while the others still hold every place, however often they come back.
+        {
+            QTcpSocket a, b, c;
+            for (QTcpSocket* s : {&a, &b, &c}) {
+                QVERIFY(reach(*s));
+                QVERIFY(s->waitForReadyRead(5000));  // (its hello: it is counted)
+            }
+            QTcpSocket d;
+            QVERIFY(reach(d));
+            QVERIFY(d.waitForReadyRead(5000));
+            QVERIFY(d.readAll().contains("montage-farm"));
+            QVERIFY(closed(a, 1000));  // (sooner than its time is up)
+            QTcpSocket keyed;
+            QVERIFY(letIn(keyed, server));
+            keyed.abort();
+        }
+        // An address that failed its key ten times in a minute is refused there, told to come back later.
+        {
+            auto wrongKey = [&](QTcpSocket& s) {
+                if (!reach(s)) return QJsonObject{};
+                QByteArray buffer;
+                QJsonObject header;
+                QByteArray payload;
+                bool bad = false;
+                while (!farmwire::takeFrame(buffer, &header, &payload, &bad) && !bad && s.waitForReadyRead(5000)) buffer += s.readAll();
+                s.write(farmwire::frame({{"op", "auth"}, {"version", 1}, {"client", "raw"}, {"proof", QString(64, '0')}}));
+                buffer.clear();
+                header = {};
+                while (!farmwire::takeFrame(buffer, &header, &payload, &bad) && !bad && s.waitForReadyRead(5000)) buffer += s.readAll();
+                return header;
+            };
+            for (int i = 0; i < 10; ++i) {
+                QTcpSocket s;
+                const QJsonObject answer = wrongKey(s);
+                QVERIFY(answer.value("error").toString().contains("not the farm's") && !answer.value("later").toBool());
+            }
+            QTcpSocket s;
+            QVERIFY(wrongKey(s).value("later").toBool());
+            // Another address, though in the same IPv6 network, is not kept out with it; an IPv4 one is itself however written.
+            QVERIFY(farmPeerAddress(QHostAddress("2001:db8:1:2::10")) != farmPeerAddress(QHostAddress("2001:db8:1:2::11")));
+            QCOMPARE(farmPeerAddress(QHostAddress("::ffff:192.0.2.7")), farmPeerAddress(QHostAddress("192.0.2.7")));
+        }
+        server.stop();
+        // Five let in: a sixth is closed at once, whatever it would prove.
+        FarmServerThread full;
+        so.database = (dir.path() + "/full.db").toStdString();
+        QVERIFY2(full.start(so, &err), err.c_str());
+        QTcpSocket in[5];
+        for (QTcpSocket& s : in) QVERIFY(letIn(s, full));
+        QTcpSocket sixth;
+        QVERIFY(!letIn(sixth, full));
+        QVERIFY(closed(sixth, 5000));
+        // (those let in stay in: one still answers after the full one was turned away)
+        in[0].write(farmwire::frame({{"op", "time"}, {"client", "raw"}, {"seq", 1}}));
+        QByteArray buffer;
+        QJsonObject header;
+        QByteArray payload;
+        bool bad = false;
+        while (!farmwire::takeFrame(buffer, &header, &payload, &bad) && !bad && in[0].waitForReadyRead(5000)) buffer += in[0].readAll();
+        QVERIFY(header.value("ok").toBool());
+        QVERIFY(header.value("started").toDouble() > 0);
+        full.stop();
+    }
+
+    // Nightly 20 Dec: the Render Queue's look at a farm server's jobs leaves out every job's copy of its project (which it
+    // never reads), and a server hands a tree over in pages of bounded size, so a queue of any size is shown (one whole
+    // answer stopped at the frame's limit, and then no job showed). Nodes' heartbeats are not waited onto the disk (each
+    // node made a few disk flushes a second). A folder renamed on the server takes what is in it along whatever its name
+    // (SQLite counts a name's characters, not a QString's units).
+    void farmServerTreeInPages() {
+        QTemporaryDir dir;
+        FarmServerOptions so;
+        so.database = (dir.path() + "/farm.db").toStdString();
+        so.port = 0;
+        so.watch = false;
+        so.treeEntries = 5;
+        so.treeData = 2048;
+        FarmServerThread server;
+        std::string err;
+        QVERIFY2(server.start(so, &err), err.c_str());
+        const std::string farm = server.url();
+        Project p = makeDefaultProject();
+        p.active()->width = 320;
+        p.active()->height = 180;
+        edit::overwrite(p, *p.active(), {TrackKind::Video, 0}, makeGeneratorClip(p, "color", 25));
+        std::vector<std::string> sent;
+        for (int i = 0; i < 6; ++i) {
+            ExportSettings st;
+            st.audioCodec = "none";
+            st.path = (dir.path() + QString("/out/%1.mp4").arg(i)).toStdString();
+            std::string id;
+            QVERIFY2(submitFarmJob(farm, "Job " + std::to_string(i), p, p.active()->id, st, 0, &id, &err), err.c_str());
+            sent.push_back(id);
+        }
+        // Every job, in pages of five entries.
+        std::vector<std::string> seen;
+        for (const FarmJob& j : farmJobs(farm)) seen.push_back(j.id);
+        QCOMPARE(seen, sent);
+        const std::shared_ptr<FarmStore> fs = FarmStore::open(farm);
+        const std::vector<FarmEntry> whole = fs->tree(QStringLiteral("jobs"), 1 << 20);
+        const std::vector<FarmEntry> left = fs->tree(QStringLiteral("jobs"), 1 << 20, {QStringLiteral("project.json")});
+        QCOMPARE(left.size(), whole.size());
+        int projects = 0;
+        for (size_t k = 0; k < left.size(); ++k) {
+            QCOMPARE(left[k].path, whole[k].path);
+            if (left[k].path.endsWith(QLatin1String("/project.json"))) {
+                ++projects;
+                QVERIFY(!whole[k].data.isEmpty());
+                QVERIFY(left[k].data.isEmpty() && !left[k].whole);  // (listed, its data left on the server)
+                QCOMPARE(left[k].size, whole[k].size);
+            } else if (!left[k].folder) {
+                QCOMPARE(left[k].data, whole[k].data);
+            }
+        }
+        QCOMPARE(projects, 6);
+        // One page as a client asks for it: no more than its share, and where the next starts.
+        {
+            QTcpSocket raw;
+            raw.connectToHost(QHostAddress::LocalHost, quint16(server.port()));
+            QVERIFY(raw.waitForConnected(5000));
+            QByteArray buffer;
+            auto next = [&](QJsonObject* header, QByteArray* payload) {
+                bool bad = false;
+                while (!farmwire::takeFrame(buffer, header, payload, &bad))
+                    if (bad || !raw.waitForReadyRead(5000)) return false;
+                    else buffer += raw.readAll();
+                return true;
+            };
+            QJsonObject header;
+            QByteArray payload;
+            QVERIFY(next(&header, &payload));
+            const QByteArray nonce = header.value("nonce").toString().toLatin1();
+            raw.write(farmwire::frame({{"op", "auth"}, {"version", 1}, {"client", "pager"},
+                                       {"proof", QString::fromLatin1(farmwire::proof(QByteArray::fromStdString(server.key()), nonce, "pager"))}}));
+            QVERIFY(next(&header, &payload) && header.value("ok").toBool());
+            raw.write(farmwire::frame({{"op", "tree"}, {"key", "jobs"}, {"limit", 1 << 20}, {"page", true}, {"client", "pager"}, {"seq", 1}}));
+            QVERIFY(next(&header, &payload));
+            QVERIFY(header.value("ok").toBool());
+            QVERIFY(header.value("more").toBool());
+            const QJsonArray entries = header.value("entries").toArray();
+            QVERIFY(!entries.isEmpty() && entries.size() <= 5);
+            QVERIFY(payload.size() <= 2048 + (1 << 20));
+            QVERIFY(header.value("next").toString().startsWith(QLatin1String("jobs/")));
+            // (an old client, asking no page, still gets it whole)
+            raw.write(farmwire::frame({{"op", "tree"}, {"key", "jobs"}, {"limit", 1 << 20}, {"client", "pager"}, {"seq", 2}}));
+            QVERIFY(next(&header, &payload));
+            QCOMPARE(qsizetype(header.value("entries").toArray().size()), qsizetype(whole.size()));
+            QVERIFY(!header.value("more").toBool());
+        }
+        // A node's heartbeat and a render's progress (written over every half second by each node) are not waited onto the
+        // disk; every other change is, before it is answered.
+        const int64_t synced = farmServerSyncedChanges();
+        const QString status = "jobs/" + QString::fromStdString(sent[0]) + "/status.json";
+        for (int k = 0; k < 10; ++k) {
+            QVERIFY(fs->write(QStringLiteral("nodes/beat.json"), QByteArray::number(k)));
+            QVERIFY(fs->write(status, QByteArray(R"({"state": "rendering", "beat": )") + QByteArray::number(k) + "}"));
+        }
+        QCOMPARE(farmServerSyncedChanges(), synced);
+        QVERIFY(fs->write(status, R"({"state": "done"})"));
+        QVERIFY(fs->create(QStringLiteral("nodes/other.json"), "x"));
+        QCOMPARE(farmServerSyncedChanges(), synced + 2);
+        // A folder named outside the Basic Multilingual Plane (two of a QString's units, one character to SQLite) renamed:
+        // what is inside goes with it, named as it was.
+        const QString clef = QString::fromUtf8("nodes/\xF0\x9D\x84\x9E-folder");
+        QVERIFY(fs->makeFolder(clef));
+        QVERIFY(fs->makeFolder(clef + "/inner"));
+        QVERIFY(fs->write(clef + "/inner/file", "inside"));
+        QVERIFY(fs->rename(clef, QStringLiteral("nodes/plain")));
+        QByteArray got;
+        QVERIFY(fs->read(QStringLiteral("nodes/plain/inner/file"), &got));
+        QCOMPARE(got, QByteArray("inside"));
+        QCOMPARE(fs->list(QStringLiteral("nodes/plain"), FarmStore::Kind::Folders), QStringList{"inner"});
+        // ...and back, into a name outside it.
+        QVERIFY(fs->rename(QStringLiteral("nodes/plain"), clef));
+        QVERIFY(fs->read(clef + "/inner/file", &got));
+        QCOMPARE(fs->list(clef + "/inner", FarmStore::Kind::Files), QStringList{"file"});
+        server.stop();
+    }
+
+    // Nightly 20 Dec: the farm server out of reach for longer than its clients wait for it, and for longer than a node may
+    // stay silent: the node rendering goes on (its claim is not known to be lost while nothing can be read), and once the
+    // server is back no job is taken back for the time it was away; the render ends done, by the node that had it.
+    void farmServerOutage() {
+        QTemporaryDir dir;
+        std::mutex logged;
+        QStringList serverLog, nodeLog;
+        FarmServerOptions so;
+        so.database = (dir.path() + "/farm.db").toStdString();
+        so.port = 0;
+        so.staleMs = 3000;
+        so.log = [&](const std::string& l) {
+            std::lock_guard<std::mutex> lock(logged);
+            serverLog << QString::fromStdString(l);
+        };
+        FarmServerThread server;
+        std::string err;
+        QVERIFY2(server.start(so, &err), err.c_str());
+        const std::string farm = server.url();
+        struct Patience {
+            int was = farmServerPatience();
+            ~Patience() { setFarmServerPatience(was); }
+        } patience;
+        setFarmServerPatience(1000);
+        // A job of a few seconds' rendering at least.
+        Project p = makeDefaultProject();
+        Sequence& seq = *p.active();
+        seq.width = 1280;
+        seq.height = 720;
+        edit::overwrite(p, seq, {TrackKind::Video, 0}, makeGeneratorClip(p, "color", 25 * 600));
+        ExportSettings st;
+        st.audioCodec = "none";
+        st.videoCodec = "prores_ks";
+        st.profile = "4444";
+        st.path = (dir.path() + "/out/long.mov").toStdString();
+        std::string id;
+        QVERIFY2(submitFarmJob(farm, "Long", p, seq.id, st, 0, &id, &err), err.c_str());
+        std::atomic<bool> stop{false};
+        int rendered = 0;
+        FarmNodeOptions o;
+        o.farm = farm;
+        o.name = "Steady";
+        o.staleMs = 3000;
+        o.pollMs = 200;
+        o.stopped = [&] { return stop.load(); };
+        o.log = [&](const std::string& l) {
+            std::lock_guard<std::mutex> lock(logged);
+            nodeLog << QString::fromStdString(l);
+        };
+        struct Node {
+            std::thread t;
+            std::atomic<bool>* stop;
+            ~Node() {
+                *stop = true;
+                if (t.joinable()) t.join();
+            }
+        } node{std::thread([&] { runFarmNode(o, &rendered); }), &stop};
+        auto job = [&] {
+            for (const FarmJob& j : farmJobs(farm))
+                if (j.id == id) return j;
+            return FarmJob{};
+        };
+        QTRY_VERIFY_WITH_TIMEOUT(job().state == FarmState::Rendering && job().progress > 0, 60000);
+        // Away for five seconds: longer than the node waits for an answer, and than a node may stay silent.
+        const int port = server.port();
+        server.stop();
+        std::this_thread::sleep_for(std::chrono::seconds(5));
+        so.port = port;
+        QVERIFY2(server.start(so, &err), err.c_str());
+        // Back: still rendering on the same node, its progress moving, for longer than a silent node is given.
+        const double before = job().progress;
+        QTRY_VERIFY_WITH_TIMEOUT(job().progress > before, 30000);
+        std::this_thread::sleep_for(std::chrono::milliseconds(4500));
+        const FarmJob now = job();
+        QVERIFY2(now.state == FarmState::Rendering && now.node == "Steady", (std::string(farmStateName(now.state)) + " " + now.node + " " + now.error).c_str());
+        {
+            std::lock_guard<std::mutex> lock(logged);
+            QVERIFY2(!serverLog.join('\n').contains("Took back"), qPrintable(serverLog.join('\n')));
+            QVERIFY2(!nodeLog.join('\n').contains("ancel"), qPrintable(nodeLog.join('\n')));
+        }
+        stop = true;
+        node.t.join();
+        server.stop();
+    }
+
+    // Nightly 20 Dec: a notification address that answers slowly, or trickles its answer a byte at a time, holds up the
+    // farm's watcher and nodes no longer than the notification time (each of its three tries), and a redirect is followed
+    // only on the same scheme, host and port: never to another computer the farm can reach.
+    void farmNotifyBounded() {
+        struct Web {
+            std::thread thread;
+            std::atomic<bool> stop{false};
+            int port = 0;
+            std::mutex m;
+            QStringList posted;  // (the paths posted to and answered)
+            Web() {
+                std::promise<int> ready;
+                std::future<int> listening = ready.get_future();
+                thread = std::thread([this, &ready] {
+                    QEventLoop loop;
+                    QTcpServer server;
+                    server.listen(QHostAddress::Any, 0);
+                    QTimer trickle;
+                    std::vector<QPointer<QTcpSocket>> slow;
+                    QObject::connect(&trickle, &QTimer::timeout, &server, [&] {
+                        for (const QPointer<QTcpSocket>& s : slow)
+                            if (s) s->write(" "), s->flush();
+                    });
+                    trickle.start(100);
+                    QObject::connect(&server, &QTcpServer::newConnection, &server, [this, &server, &slow] {
+                        while (QTcpSocket* s = server.nextPendingConnection()) {
+                            auto buffer = std::make_shared<QByteArray>();
+                            QObject::connect(s, &QTcpSocket::readyRead, s, [this, s, buffer, &slow] {
+                                *buffer += s->readAll();
+                                const qsizetype end = buffer->indexOf("\r\n\r\n");
+                                if (end < 0) return;
+                                const QString head = QString::fromLatin1(buffer->left(end));
+                                const QString path = head.section(' ', 1, 1);
+                                buffer->clear();
+                                if (path == QLatin1String("/trickle")) {
+                                    s->write("HTTP/1.1 200 OK\r\nContent-Length: 1000000\r\n\r\n");
+                                    slow.emplace_back(s);
+                                    return;
+                                }
+                                if (path == QLatin1String("/away")) {
+                                    s->write(QByteArray("HTTP/1.1 307 Temporary Redirect\r\nLocation: http://localhost:") + QByteArray::number(port) +
+                                             "/caught\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                                } else if (path == QLatin1String("/near")) {
+                                    s->write("HTTP/1.1 307 Temporary Redirect\r\nLocation: /landed\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                                } else {
+                                    {
+                                        std::lock_guard<std::mutex> lock(m);
+                                        posted << path;
+                                    }
+                                    s->write("HTTP/1.1 204 No Content\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                                }
+                                s->disconnectFromHost();
+                            });
+                            QObject::connect(s, &QTcpSocket::disconnected, s, &QObject::deleteLater);
+                        }
+                    });
+                    ready.set_value(server.serverPort());
+                    QTimer ask;
+                    QObject::connect(&ask, &QTimer::timeout, &loop, [&] {
+                        if (stop) loop.quit();
+                    });
+                    ask.start(20);
+                    loop.exec();
+                    for (const QPointer<QTcpSocket>& s : slow)
+                        if (s) s->abort();
+                });
+                port = listening.get();
+            }
+            ~Web() {
+                stop = true;
+                thread.join();
+            }
+            std::string url(const char* path) const { return "http://127.0.0.1:" + std::to_string(port) + path; }
+            QStringList got() {
+                std::lock_guard<std::mutex> lock(m);
+                return posted;
+            }
+        } web;
+        QVERIFY(web.port > 0);
+        struct Timeout {
+            int was = farmNotifyTimeout();
+            ~Timeout() { setFarmNotifyTimeout(was); }
+        } timeout;
+        QCOMPARE(farmNotifyTimeout(), 10000);
+        setFarmNotifyTimeout(1000);
+        QTemporaryDir dir;
+        const std::string farm = (dir.path() + "/farm").toStdString();
+        Project p = makeDefaultProject();
+        p.active()->width = 320;
+        p.active()->height = 180;
+        edit::overwrite(p, *p.active(), {TrackKind::Video, 0}, makeGeneratorClip(p, "color", 25));
+        ExportSettings st;
+        st.audioCodec = "none";
+        st.path = (dir.path() + "/out/x.mp4").toStdString();
+        std::string id, err;
+        QVERIFY2(submitFarmJob(farm, "Told", p, p.active()->id, st, 0, &id, &err), err.c_str());
+        const FarmJob j = farmJobs(farm).front();
+        auto sentTo = [&](const QString& mark) {
+            QFile f(QDir(QString::fromStdString(farm)).filePath("jobs/" + QString::fromStdString(id) + "/" + mark));
+            return f.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(f.readAll()).object().value("sent").toArray() : QJsonArray();
+        };
+        // Trickled: given up within its three tries' time, not held for as long as the address keeps sending.
+        QVERIFY(setFarmNotifySettings(farm, {{web.url("/trickle")}, 60}, &err));
+        QElapsedTimer t;
+        t.start();
+        std::atomic<bool> told{false};
+        struct Sending {
+            std::thread t;
+            Web& web;
+            ~Sending() {
+                if (t.joinable()) web.stop = true, t.join();  // (the address gone: what is sending ends)
+            }
+        } sending{std::thread([&] { told = notifyFarmJob(farm, j, "done", "", "a test"); }), web};
+        QTRY_VERIFY_WITH_TIMEOUT(told.load(), 30000);
+        sending.t.join();
+        QVERIFY2(t.elapsed() < 20000, qPrintable(QString::number(t.elapsed())));
+        QCOMPARE(sentTo("notified-done").at(0).toObject().value("status").toInt(), -1);
+        // Sent on to another computer (here the same one by another name): not followed.
+        QVERIFY(setFarmNotifySettings(farm, {{web.url("/away")}, 60}, &err));
+        QVERIFY(notifyFarmJob(farm, j, "failed", "test", "a test"));
+        QVERIFY2(!web.got().contains("/caught"), qPrintable(web.got().join(',')));
+        QVERIFY(sentTo("notified-failed").at(0).toObject().value("status").toInt() != 204);
+        // Sent on within the same address: followed.
+        QVERIFY(setFarmNotifySettings(farm, {{web.url("/near")}, 60}, &err));
+        QVERIFY(notifyFarmJob(farm, j, "cancelled", "test", "a test"));
+        QVERIFY2(web.got().contains("/landed"), qPrintable(web.got().join(',')));
+        QCOMPARE(sentTo("notified-cancelled").at(0).toObject().value("status").toInt(), 204);
+    }
+
+    // Nightly 20 Dec: a node given the folders it writes in renders only jobs whose output (and anything else they would
+    // write) lies within one of them where the file system puts it, through links too; any other fails on it, saying
+    // what it would have written where, and why. One given none writes where its jobs say, as before, and says so.
+    void farmNodeOutputFolders() {
+        QTemporaryDir dir;
+        const QString allowed = dir.path() + "/renders", elsewhere = dir.path() + "/elsewhere";
+        QVERIFY(QDir().mkpath(allowed) && QDir().mkpath(elsewhere));
+        const std::string farm = (dir.path() + "/farm").toStdString();
+        Project p = makeDefaultProject();
+        p.active()->width = 320;
+        p.active()->height = 180;
+        edit::overwrite(p, *p.active(), {TrackKind::Video, 0}, makeGeneratorClip(p, "color", 25));
+        auto send = [&](const QString& out) {
+            ExportSettings st;
+            st.audioCodec = "none";
+            st.path = out.toStdString();
+            std::string id, err;
+            if (!submitFarmJob(farm, "Job", p, p.active()->id, st, 0, &id, &err)) return std::string();
+            return id;
+        };
+        auto job = [&](const std::string& id) {
+            for (const FarmJob& j : farmJobs(farm))
+                if (j.id == id) return j;
+            return FarmJob{};
+        };
+        const std::string inside = send(allowed + "/shots/in.mp4");
+        const std::string outside = send(elsewhere + "/out.mp4");
+        const std::string climbing = send(allowed + "/../elsewhere/up.mp4");
+        std::string through;
+#ifdef Q_OS_UNIX
+        QVERIFY(QFile::link(elsewhere, allowed + "/link"));
+        through = send(allowed + "/link/through.mp4");
+#endif
+        QStringList said;
+        FarmNodeOptions o;
+        o.farm = farm;
+        o.name = "Kept";
+        o.once = true;
+        o.outputs = {allowed.toStdString()};
+        o.log = [&](const std::string& l) { said << QString::fromStdString(l); };
+        int rendered = 0;
+        QVERIFY(runFarmNode(o, &rendered));
+        QCOMPARE(job(inside).state, FarmState::Done);
+        QVERIFY(QFileInfo::exists(allowed + "/shots/in.mp4"));
+        for (const std::string& id : {outside, climbing, through}) {
+            if (id.empty()) continue;
+            const FarmJob j = job(id);
+            QVERIFY2(j.state == FarmState::Failed, farmStateName(j.state));
+            QVERIFY2(j.error.find("outside the folders node Kept writes in (" + allowed.toStdString() + ")") != std::string::npos, j.error.c_str());
+            QVERIFY2(j.error.find("--output-folder") != std::string::npos, j.error.c_str());
+        }
+        QCOMPARE(QDir(elsewhere).entryList(QDir::Files | QDir::NoDotAndDotDot), QStringList{});
+        QVERIFY(!said.join('\n').contains("writes wherever its jobs say"));
+        // None given: wherever its jobs say (as far as its account may), said when it starts.
+        QVERIFY(retryFarmJob(farm, outside));
+        o.outputs.clear();
+        o.name = "Free";
+        said.clear();
+        QVERIFY(runFarmNode(o, &rendered));
+        QCOMPARE(job(outside).state, FarmState::Done);
+        QVERIFY(said.join('\n').contains("writes wherever its jobs say"));
+    }
+
+    // Nightly 20 Dec: a file holding a farm's key (or a service's settings with it) is readable by its owner only from the
+    // moment it is made, never for a moment by others first; one written over is made anew, so no one who opened the old
+    // one (readable then) reads the new key through it.
+    void farmPrivateFiles() {
+        QTemporaryDir dir;
+        const QString file = dir.path() + "/private/farm.env";
+        std::string err;
+#ifdef Q_OS_UNIX
+        const mode_t mask = umask(0);  // (so nothing narrows what a file is made with: only how it was made counts)
+        struct Restore {
+            mode_t mask;
+            ~Restore() { umask(mask); }
+        } restore{mask};
+#endif
+        QVERIFY2(writePrivateFile(file.toStdString(), "MONTAGE_FARM_KEY=first\n", true, true, &err), err.c_str());
+#ifdef Q_OS_UNIX
+        struct stat made {};
+        QVERIFY(stat(QFile::encodeName(file).constData(), &made) == 0);
+        QCOMPARE(int(made.st_mode & 0777), 0600);
+        // Opened (by someone who could, earlier) before it is written over: what they hold is not the new one.
+        QVERIFY(chmod(QFile::encodeName(file).constData(), 0644) == 0);
+        QFile held(file);
+        QVERIFY(held.open(QIODevice::ReadOnly));
+#endif
+        QVERIFY2(writePrivateFile(file.toStdString(), "MONTAGE_FARM_KEY=second\n", true, true, &err), err.c_str());
+#ifdef Q_OS_UNIX
+        QVERIFY(!held.readAll().contains("second"));
+#endif
+        QFile now(file);
+        QVERIFY(now.open(QIODevice::ReadOnly));
+        QCOMPARE(now.readAll(), QByteArray("MONTAGE_FARM_KEY=second\n"));
+#ifdef Q_OS_UNIX
+        QVERIFY(stat(QFile::encodeName(file).constData(), &made) == 0);
+        QCOMPARE(int(made.st_mode & 0777), 0600);
+        // Not private (a service's definition): readable by all, never writable by others.
+        const QString open = dir.path() + "/private/unit";
+        QVERIFY(writePrivateFile(open.toStdString(), "[Unit]\n", false, true, &err));
+        QVERIFY(stat(QFile::encodeName(open).constData(), &made) == 0);
+        QCOMPARE(int(made.st_mode & 0777), 0644);
+        // Made another user's (a service's key, for the user it runs as): an administrator can, and nobody can for a
+        // user the computer does not have.
+        const std::string theirs = (dir.path() + "/private/node.key").toStdString();
+        QVERIFY(!writePrivateFile(theirs, "key\n", true, true, &err, "no-such-user-here") && err.find("no-such-user-here") != std::string::npos);
+        const passwd* nobody = getpwnam("nobody");
+        const uid_t uid = nobody ? nobody->pw_uid : 0;
+        if (uid && geteuid() == 0) {
+            QVERIFY2(writePrivateFile(theirs, "key\n", true, true, &err, "nobody"), err.c_str());
+            QVERIFY(stat(theirs.c_str(), &made) == 0);
+            QCOMPARE(int(made.st_mode & 0777), 0600);
+            QCOMPARE(made.st_uid, uid);
+        } else if (uid) {
+            QVERIFY(!writePrivateFile(theirs, "key\n", true, true, &err, "nobody"));
+            QVERIFY(!QFile::exists(QString::fromStdString(theirs)));
+        }
+#endif
+        // Not replacing: one already there is left as it is.
+        QVERIFY(!writePrivateFile(file.toStdString(), "other", true, false, &err));
+        QVERIFY(now.seek(0));
+        QCOMPARE(now.readAll(), QByteArray("MONTAGE_FARM_KEY=second\n"));
+        // A farm server's key file, made for it: readable by its owner only.
+        std::string key;
+        bool madeKey = false;
+        QVERIFY2(farmServerKey((dir.path() + "/server/farm.db.key").toStdString(), &key, &err, &madeKey), err.c_str());
+        QVERIFY(madeKey && key.size() == 43);
+#ifdef Q_OS_UNIX
+        QVERIFY(stat(QFile::encodeName(dir.path() + "/server/farm.db.key").constData(), &made) == 0);
+        QCOMPARE(int(made.st_mode & 0777), 0600);
+#endif
+    }
+
     void mcpBuildsACutFromAScript() {
         // Two takes of a two-line scene; the second take fluffs line one.
         Project p = makeDefaultProject();
@@ -45569,6 +46398,78 @@ private slots:
         QVERIFY(svg.size() < (size_t(260) << 20));
     }
 
+    void pdfRepeatedObjectStreamsAndStencilColours() {
+        // Nightly 20 Dec #7. One object stream defined 2,000 times over (the same "6 0 obj", each inflating to 8 MB): each
+        // definition was inflated and read through again (16 GB of work from 16 MB of file); now each stream is read
+        // once, the file in seconds. One 4000 x 4000 stencil drawn in 3,000 colours: it was made into a picture again
+        // for each colour (48 billion pixels set); now it is made once and drawn in each colour by its palette, the
+        // file in seconds, each colour's picture the stencil in that colour (the first and the last looked at).
+        auto flate = [](const std::string& text) { return qCompress(QByteArray::fromStdString(text), 9).mid(4).toStdString(); };
+        auto streamOf = [](const std::string& dict, const std::string& data) {
+            return "<< " + dict + " /Length " + std::to_string(data.size()) + " >>\nstream\n" + data + "\nendstream";
+        };
+        auto pdfOf = [](const std::vector<std::pair<int, std::string>>& objects) {
+            std::string pdf = "%PDF-1.7\n";
+            for (const auto& [n, text] : objects) pdf += std::to_string(n) + " 0 obj\n" + text + "\nendobj\n";
+            return pdf + "trailer\n<< /Root 1 0 R >>\n%%EOF\n";
+        };
+        auto pageWith = [&](const std::string& content, const std::string& resources) {
+            return std::vector<std::pair<int, std::string>>{
+                {1, "<< /Type /Catalog /Pages 2 0 R >>"},
+                {2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>"},
+                {3, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] /Contents 4 0 R /Resources << " + resources + " >> >>"},
+                {4, streamOf("", content)}};
+        };
+        std::string svg, err;
+        QElapsedTimer t;
+
+        std::string array = "[";
+        while (array.size() < (size_t(8) << 20)) array += "0 0 0 0 0 0 0 0 ";
+        array += "]";
+        const std::string head = "1000 0 ";
+        const std::string packed = flate(head + array);
+        auto objects = pageWith("0 0 1 rg 10 10 50 50 re f\n", "");
+        for (int i = 0; i < 2000; ++i)
+            objects.push_back({6, streamOf("/Type /ObjStm /N 1 /First " + std::to_string(head.size()) + " /Filter /FlateDecode", packed)});
+        writeBytes(path("repeated-objstm.pdf"), pdfOf(objects));
+        t.start();
+        QVERIFY2(pdfToSvg(path("repeated-objstm.pdf"), svg, &err), err.c_str());
+        QVERIFY2(t.elapsed() < 60000, qPrintable(QString::number(t.elapsed())));
+        QVERIFY(svg.find("#0000ff") != std::string::npos);
+
+        const int side = 4000, colours = 3000;
+        std::string draws;
+        auto rgOf = [](int i) { return std::to_string((i % 256) / 255.0) + " " + std::to_string((i / 256) / 255.0) + " 0.5 rg "; };
+        for (int i = 0; i < colours; ++i) draws += rgOf(i) + "q 10 0 0 10 " + std::to_string(i % 190) + " 0 cm /S Do Q\n";
+        auto stencil = pageWith(draws, "/XObject << /S 5 0 R >>");
+        const std::string bits = flate(std::string(size_t(side / 8) * size_t(side), '\xaa'));
+        stencil.push_back({5, streamOf("/Type /XObject /Subtype /Image /Width " + std::to_string(side) + " /Height " + std::to_string(side) +
+                                           " /ImageMask true /BitsPerComponent 1 /Filter /FlateDecode",
+                                       bits)});
+        writeBytes(path("stencil-colours.pdf"), pdfOf(stencil));
+        t.start();
+        QVERIFY2(pdfToSvg(path("stencil-colours.pdf"), svg, &err), err.c_str());
+        QVERIFY2(t.elapsed() < 60000, qPrintable(QString::number(t.elapsed())));
+        std::vector<std::string> uris;
+        const std::string mark = "xlink:href=\"data:image/png;base64,";
+        for (size_t at = svg.find(mark); at != std::string::npos; at = svg.find(mark, at + 1)) {
+            const size_t from = at + mark.size(), to = svg.find('"', from);
+            uris.push_back(svg.substr(from, to - from));
+        }
+        QCOMPARE(int(uris.size()), colours);
+        for (const int i : {0, colours - 1}) {
+            const QImage img = QImage::fromData(QByteArray::fromBase64(QByteArray::fromStdString(uris[size_t(i)]))).convertToFormat(QImage::Format_ARGB32);
+            QCOMPARE(img.size(), QSize(side, side));
+            // (bits 1 0 1 0 ...: the colour, then clear)
+            const QRgb on = img.pixel(0, side - 1), off = img.pixel(1, 0);
+            // (each component as the page gives it, in six decimals, at 255 a unit)
+            const int r = int(std::stod(std::to_string((i % 256) / 255.0)) * 255), g = int(std::stod(std::to_string((i / 256) / 255.0)) * 255);
+            QVERIFY2(qAlpha(on) == 255 && qRed(on) == r && qGreen(on) == g && qBlue(on) == int(0.5 * 255),
+                     qPrintable(QString("colour %1: %2").arg(i).arg(on, 8, 16)));
+            QCOMPARE(qAlpha(off), 0);
+        }
+    }
+
     void layeredVectorImport() {
         if (!vectorSupport()) QSKIP("Built without ThorVG");
         QVERIFY(QFontDatabase::addApplicationFont(QStringLiteral(MONTAGE_TEST_DATA_DIR "/fonts/Oswald-wght.ttf")) >= 0);
@@ -47817,6 +48718,23 @@ private slots:
 </context></TS>)";
         QVERIFY(repairInterfaceDrafts(arabic, again));
         QVERIFY2(again.find("<translation type=\"unfinished\">&amp;احفظها؟</translation>") != std::string::npos, again.c_str());
+        // A text without words is not the model's to translate: what it made up goes back to the source, and the
+        // language's own way of writing the signs stays. An untranslated one is its own draft, never asked for.
+        auto signs = [](const char* source, const char* draft) {
+            return std::string("<TS version=\"2.1\" language=\"fr\"><context><name>X</name>\n    <message>\n        <source>") + source +
+                   "</source>\n        <translation type=\"unfinished\">" + draft + "</translation>\n    </message>\n</context></TS>";
+        };
+        for (const auto& [source, draft, expected] : std::vector<std::array<const char*, 3>>{
+                 {"°", "° ° ° °", "°"}, {"%1 “%2”", "%1 -%2 -%", "%1 “%2”"}, {"1/16", "16页", "1/16"}, {" (%1)", " %1", " (%1)"},
+                 {"−", "-", "−"}, {"“%1”", "« %1 »", "« %1 »"}, {"%1: %2", "%1 : %2", "%1 : %2"}, {"%1 (%2, %3)", "%1（%2，%3）", "%1（%2，%3）"}}) {
+            QVERIFY(repairInterfaceDrafts(signs(source, draft), again));
+            QCOMPARE(again, signs(source, expected));
+        }
+        QVERIFY(draftInterfaceTranslation(signs("%1 → %2", ""), [](const std::vector<std::string>& in, std::vector<std::string>& o) {
+            o.assign(in.size(), "%1 ≥ %2");
+            return true;
+        }, again));
+        QCOMPARE(again, signs("%1 → %2", "%1 → %2"));
 
         // The review sheet: each unfinished text (a plural a row a form), in a spreadsheet's CSV; a text that starts
         // like a formula behind an apostrophe.
@@ -49050,6 +49968,30 @@ private slots:
         std::vector<ExrCopiedLayer> copied;
         QVERIFY(!readExrChannels(path("wide-flat.exr"), cw, ch, copied, nullptr, &err));
         QVERIFY(copied.empty());
+
+        // A window of a size Montage reads over the same few hundred bytes (4.3 GB as this picture's channels) is refused
+        // too, before the memory is made: the file is too short for it. A real picture never is, however flat and however
+        // small it packs: 2048 x 1024 pixels of one value read back in every compression.
+        for (const std::string& packed : exrCompressions()) {
+            const std::string file = path(("claims-" + packed + ".exr").c_str()), flat = path(("flat-" + packed + ".exr").c_str());
+            QVERIFY2(writeExr(file, 8, 2, {main}, packed, {}, &err), (packed + ": " + err).c_str());
+            claim(file, 1023, 262'143);
+            QVERIFY2(readExrInfo(file, info, &err), err.c_str());
+            rgba.clear(), copied.clear();
+            QVERIFY(!readExrLayer(file, "", w, h, rgba, &err));
+            QVERIFY2(QString::fromStdString(err).contains("bytes can hold"), (packed + ": " + err).c_str());
+            QVERIFY(rgba.empty());
+            QVERIFY(!readExrChannels(file, cw, ch, copied, nullptr, &err));
+            QVERIFY2(QString::fromStdString(err).contains("bytes can hold"), (packed + ": " + err).c_str());
+            QVERIFY(copied.empty());
+
+            const ExrOutLayer even{"", {"R", "G", "B", "A"}, std::vector<float>(2048 * 1024 * 4, 0.5f)};
+            QVERIFY2(writeExr(flat, 2048, 1024, {even}, packed, {}, &err), err.c_str());
+            QVERIFY2(readExrLayer(flat, "", w, h, rgba, &err), (packed + ": " + err).c_str());
+            QVERIFY(w == 2048 && h == 1024 && std::fabs(rgba[size_t(1023 * 2048 + 2047) * 4] - 0.5f) < 0.01f);
+            QVERIFY2(readExrChannels(flat, cw, ch, copied, nullptr, &err), (packed + ": " + err).c_str());
+            QCOMPARE(copied.size(), size_t(1));
+        }
     }
 
     void deepCompositing() {
@@ -49277,6 +50219,25 @@ private slots:
         QVERIFY(!loadModel(path("missing.obj"), cube, &err));
         writeTextFile(path("broken.gltf"), "{\"asset\": {\"version\": \"2.0\"}, \"meshes\": [}");
         QVERIFY(!loadModel(path("broken.gltf"), cube, &err));
+        // A glTF's textures in a folder beside its own ("../textures"), as many are exported, are read; one further up is not.
+        {
+            QFile fixture(QStringLiteral(MONTAGE_TEST_DATA_DIR "/models/cube.gltf"));
+            QVERIFY(fixture.open(QIODevice::ReadOnly));
+            const QByteArray gltf = fixture.readAll();
+            QVERIFY(gltf.contains("\"checker.png\""));
+            const QDir kit(QString::fromStdString(path("kit")));
+            QVERIFY(kit.mkpath("chairs/one") && kit.mkpath("chairs/textures"));
+            for (const char* to : {"chairs/textures/checker.png", "checker.png"})
+                QVERIFY(QFile::copy(QStringLiteral(MONTAGE_TEST_DATA_DIR "/models/checker.png"), kit.filePath(to)));
+            const std::string file = kit.filePath("chairs/one/cube.gltf").toStdString();
+            for (const auto& [uri, read] : {std::pair("../textures/checker.png", true), std::pair("../../checker.png", false), std::pair("../textures/../../checker.png", false)}) {
+                QByteArray text = gltf;
+                writeTextFile(file, text.replace("\"checker.png\"", QByteArray("\"") + uri + "\"").toStdString());
+                Model shared;
+                QVERIFY2(loadModel(file, shared, &err), err.c_str());
+                QVERIFY2(shared.textures.empty() != read, uri);
+            }
+        }
         QVERIFY(isModelPath("a.GLB") && isModelPath("b.obj") && !isModelPath("c.png"));
 
         // A colour texture's smaller levels are averaged in linear light: black and white make 0.5, not sRGB's 0.5.
@@ -57468,6 +58429,8 @@ private slots:
     // Nightly 13 Dec #12: every language's checkpoint is read through the English graph, on the understanding that each
     // holds the same weights at the same offsets; only its checksum was checked. Now each external weight the graph
     // reads must lie inside one stored entry of the checkpoint's ZIP, or the checkpoint is refused before it is loaded.
+    // Nightly 20 Dec #21: and be the tensor of its name, where the checkpoint's index (data.pkl) puts it: same-sized
+    // tensors swapped between storages were let through.
     void banditCheckpointLayoutChecked() {
         auto varint = [](std::string& out, uint64_t v) {
             while (v >= 0x80) out += char(0x80 | (v & 0x7f)), v >>= 7;
@@ -57479,22 +58442,41 @@ private slots:
             varint(out, value.size());
             return out + value;
         };
-        // A model whose graph reads each (offset, length) from the checkpoint.
-        auto model = [&](const std::vector<std::pair<uint64_t, uint64_t>>& weights) {
+        // A model whose graph reads each named weight's (offset, length) from the checkpoint.
+        auto model = [&](const std::vector<std::tuple<std::string, uint64_t, uint64_t>>& weights) {
             std::string graph;
-            for (const auto& [offset, length] : weights) {
+            for (const auto& [name, offset, length] : weights) {
                 auto entry = [&](const std::string& k, const std::string& v) { return field(13, field(1, k) + field(2, v)); };
-                const std::string tensor = field(8, "w") + entry("location", "checkpoint.ckpt") + entry("offset", std::to_string(offset)) +
+                const std::string tensor = field(8, name) + entry("location", "checkpoint.ckpt") + entry("offset", std::to_string(offset)) +
                                            entry("length", std::to_string(length));
                 graph += field(5, tensor);
             }
             return field(7, graph);
         };
+        // A checkpoint's index as PyTorch pickles one: each name's tensor (its storage's type and key, and its first
+        // element there), the state dictionary on its own or inside a Lightning checkpoint's.
+        auto le = [](std::string& out, uint64_t v, int n) {
+            for (int i = 0; i < n; ++i) out += char((v >> (8 * i)) & 0xff);
+        };
+        auto str = [&](const std::string& t) {
+            std::string out = "X";
+            le(out, t.size(), 4);
+            return out + t;
+        };
+        auto index = [&](const std::vector<std::tuple<std::string, std::string, std::string, uint32_t>>& named, bool lightning) {
+            std::string dict("}q\x00(", 4);
+            for (const auto& [name, type, key, offset] : named) {
+                std::string offsetOp = "J";
+                le(offsetOp, offset, 4);
+                dict += str(name) + "ctorch._utils\n_rebuild_tensor_v2\n" + "((" + str("storage") + "ctorch\n" + type + "\n" + str(key) +
+                        str("cpu") + "K\x01tQ" + offsetOp + "K\x01\x85K\x01\x85\x89" "ccollections\nOrderedDict\n)Rtq\x01R";
+            }
+            dict += "u";
+            if (lightning) dict = std::string("}(") + str("epoch") + "K\x03" + str("state_dict") + dict + str("hyper_parameters") + "}u";
+            return std::string("\x80\x02", 2) + dict + ".";
+        };
         // A ZIP of entries (name, bytes, stored or not) as PyTorch writes one; where each entry's bytes begin.
-        auto zip = [](const QString& file, const std::vector<std::tuple<std::string, std::string, bool>>& entries) {
-            auto le = [](std::string& out, uint64_t v, int n) {
-                for (int i = 0; i < n; ++i) out += char((v >> (8 * i)) & 0xff);
-            };
+        auto zip = [&](const QString& file, const std::vector<std::tuple<std::string, std::string, bool>>& entries) {
             std::string body, dir;
             std::vector<uint64_t> starts;
             for (const auto& [name, bytes, stored] : entries) {
@@ -57520,19 +58502,54 @@ private slots:
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
         const QString ckpt = dir.filePath("checkpoint.ckpt");
-        const std::vector<uint64_t> at = zip(ckpt, {{"archive/data.pkl", std::string(40, 'p'), true},
+        const std::string named = index({{"w0", "FloatStorage", "0", 0}, {"w1", "FloatStorage", "1", 16}, {"w2", "FloatStorage", "2", 0},
+                                         {"d", "DoubleStorage", "1", 4}, {"a", "FloatStorage", "3", 0}, {"b", "FloatStorage", "4", 0}},
+                                        false);
+        const std::vector<uint64_t> at = zip(ckpt, {{"archive/data.pkl", named, true},
                                                     {"archive/data/0", std::string(256, 'a'), true},
                                                     {"archive/data/1", std::string(128, 'b'), true},
-                                                    {"archive/data/2", std::string(64, 'c'), false}});
-        QCOMPARE(at.size(), size_t(4));
+                                                    {"archive/data/2", std::string(64, 'c'), false},
+                                                    {"archive/data/3", std::string(64, 'd'), true},
+                                                    {"archive/data/4", std::string(64, 'e'), true}});
+        QCOMPARE(at.size(), size_t(6));
         std::string why;
-        // Each weight within an entry's bytes (one filling the whole of one): it fits.
-        QVERIFY2(checkpointFitsGraph(model({{at[1], 256}, {at[2] + 64, 64}}), ckpt.toStdString(), &why), why.c_str());
+        // Each weight where its name's tensor is (one filling the whole of its entry, one part way in, in floats and in
+        // doubles): it fits.
+        QVERIFY2(checkpointFitsGraph(model({{"w0", at[1], 256}, {"w1", at[2] + 64, 64}, {"d", at[2] + 32, 64}, {"a", at[4], 64}}),
+                                     ckpt.toStdString(), &why),
+                 why.c_str());
+        // Two tensors of the same size swapped between their storages, each inside a stored entry: refused, both of them.
+        QVERIFY(!checkpointFitsGraph(model({{"a", at[5], 64}, {"b", at[4], 64}}), ckpt.toStdString(), &why));
+        QVERIFY2(why.find("2 of 2") != std::string::npos, why.c_str());
+        // Part way into the right storage but not at the tensor's first element, or a name the checkpoint has not: refused.
+        QVERIFY(!checkpointFitsGraph(model({{"w1", at[2] + 60, 64}}), ckpt.toStdString(), &why));
+        QVERIFY(!checkpointFitsGraph(model({{"d", at[2] + 16, 64}}), ckpt.toStdString(), &why));
+        QVERIFY(!checkpointFitsGraph(model({{"w0", at[1], 256}, {"none", at[1], 16}}), ckpt.toStdString(), &why));
+        QVERIFY2(why.find("1 of 2") != std::string::npos, why.c_str());
         // One running past its entry's end, one in a compressed entry, one between entries: refused, saying how many.
-        QVERIFY(!checkpointFitsGraph(model({{at[1], 257}, {at[2], 16}}), ckpt.toStdString(), &why));
+        QVERIFY(!checkpointFitsGraph(model({{"w0", at[1], 257}, {"w1", at[2] + 64, 64}}), ckpt.toStdString(), &why));
         QVERIFY2(why.find("1 of 2") != std::string::npos && why.find("checkpoint.ckpt") != std::string::npos, why.c_str());
-        QVERIFY(!checkpointFitsGraph(model({{at[3], 16}}), ckpt.toStdString(), &why));
-        QVERIFY(!checkpointFitsGraph(model({{at[2] - 10, 16}}), ckpt.toStdString(), &why));
+        QVERIFY(!checkpointFitsGraph(model({{"w2", at[3], 16}}), ckpt.toStdString(), &why));
+        QVERIFY(!checkpointFitsGraph(model({{"w1", at[2] - 10, 16}}), ckpt.toStdString(), &why));
+        // A Lightning checkpoint: its state dictionary inside.
+        {
+            const std::vector<uint64_t> l = zip(ckpt, {{"ckpt/data.pkl", index({{"m.w", "FloatStorage", "7", 2}}, true), true},
+                                                       {"ckpt/data/7", std::string(32, 'a'), true}});
+            QVERIFY2(checkpointFitsGraph(model({{"m.w", l[1] + 8, 24}}), ckpt.toStdString(), &why), why.c_str());
+            QVERIFY(!checkpointFitsGraph(model({{"m.w", l[1], 24}}), ckpt.toStdString(), &why));
+        }
+        // An index that cannot be read (cut short, an unknown code, more objects than any checkpoint's), or none: refused.
+        for (const std::string& bad : {named.substr(0, named.size() / 2), std::string("\x80\x02\xff.", 4),
+                                       std::string("\x80\x02", 2) + std::string(2000000, ']') + "."}) {
+            const std::vector<uint64_t> b = zip(ckpt, {{"archive/data.pkl", bad, true}, {"archive/data/0", std::string(256, 'a'), true}});
+            QVERIFY(!checkpointFitsGraph(model({{"w0", b[1], 256}}), ckpt.toStdString(), &why));
+            QVERIFY2(why.find("index") != std::string::npos, why.c_str());
+        }
+        {
+            const std::vector<uint64_t> b = zip(ckpt, {{"archive/data/0", std::string(256, 'a'), true}});
+            QVERIFY(!checkpointFitsGraph(model({{"w0", b[0], 256}}), ckpt.toStdString(), &why));
+            QVERIFY2(why.find("index") != std::string::npos, why.c_str());
+        }
         // Not a ZIP, a ZIP cut short, or a graph that cannot be read: refused too.
         const QString text = dir.filePath("text.ckpt");
         {
@@ -57540,20 +58557,40 @@ private slots:
             QVERIFY(f.open(QIODevice::WriteOnly));
             f.write(QByteArray(4096, 'x'));
         }
-        QVERIFY(!checkpointFitsGraph(model({{0, 16}}), text.toStdString(), &why) && why.find("ZIP") != std::string::npos);
+        QVERIFY(!checkpointFitsGraph(model({{"w0", 0, 16}}), text.toStdString(), &why) && why.find("ZIP") != std::string::npos);
+        QCOMPARE(zip(ckpt, {{"archive/data.pkl", named, true}, {"archive/data/0", std::string(256, 'a'), true}}).size(), size_t(2));
         {
             QFile f(ckpt);
             QVERIFY(f.open(QIODevice::ReadWrite));
             QVERIFY(f.resize(f.size() - 30));
         }
-        QVERIFY(!checkpointFitsGraph(model({{at[1], 16}}), ckpt.toStdString(), &why));
+        QVERIFY(!checkpointFitsGraph(model({{"w0", at[1], 16}}), ckpt.toStdString(), &why));
         QVERIFY(!checkpointFitsGraph(std::string("\xff\xff\xff", 3), ckpt.toStdString(), &why));
         // The graph Montage brings, with a checkpoint laid out otherwise: refused.
-        const std::vector<uint64_t> small = zip(ckpt, {{"archive/data/0", std::string(1024, 'a'), true}});
-        QCOMPARE(small.size(), size_t(1));
+        const std::vector<uint64_t> small = zip(ckpt, {{"archive/data.pkl", named, true}, {"archive/data/0", std::string(1024, 'a'), true}});
+        QCOMPARE(small.size(), size_t(2));
         const std::string english(reinterpret_cast<const char*>(kBanditEngGraph), kBanditEngGraphSize);
         QVERIFY(!checkpointFitsGraph(english, ckpt.toStdString(), &why));
         QVERIFY2(why.find("would be read from the wrong place") != std::string::npos, why.c_str());
+        // A real checkpoint, where one is installed (the speakers' graph and its authors' file, laid out by the same
+        // rule): it fits, and two of its same-sized tensors swapped in the graph do not.
+        if (stemModel(kSpeakerStems).installed()) {
+            QFile graph(QStringLiteral(MONTAGE_TEST_DATA_DIR "/../../src/media/convtasnet-libri2mix-16k.onnx"));
+            QVERIFY(graph.open(QIODevice::ReadOnly));
+            const std::string speakers = graph.readAll().toStdString();
+            const std::string bin = stemModel(kSpeakerStems).directory() + "/pytorch_model.bin";
+            QVERIFY2(checkpointFitsGraph(speakers, bin, &why), why.c_str());
+            // (the names of two tensors of one length traded where the weights name them, TensorProto.name: equal
+            // lengths, so the rest stands)
+            const std::string first = "masker.TCN.0.res_conv.weight", second = "masker.TCN.1.res_conv.weight";
+            const std::string tag = std::string("\x42") + char(first.size());
+            std::string traded = speakers;
+            const size_t i = traded.find(tag + first), j = traded.find(tag + second);
+            QVERIFY(i != std::string::npos && j != std::string::npos && first.size() == second.size());
+            traded.replace(i + 2, first.size(), second), traded.replace(j + 2, second.size(), first);
+            QVERIFY(!checkpointFitsGraph(traded, bin, &why));
+            QVERIFY2(why.find("2 of 345") != std::string::npos, why.c_str());
+        }
     }
 
     void speakerSeparationChunks() {
@@ -59934,6 +60971,37 @@ private slots:
                     QVERIFY(d.samples.size() < 1000);
                 }
             }
+        }
+        // Nightly 20 Dec (of 17 Dec #8): the same 700,000 readings, running a second, with the clip's length not given
+        // or given as a day: refused all the same, held to the time they run. Ten minutes of them at 200 a second, the
+        // length not given: read.
+        {
+            for (const double clip : {0.0, 86400.0}) {
+                std::vector<uint8_t> meta, gyro;
+                pbUint(meta, 24, 5000000);
+                pbUint(meta, 62, 1);
+                gyro.reserve(size_t(700000) * 20);
+                for (int k = 0; k < 700000; ++k) {
+                    putLE(gyro, uint64_t(5000000 + 2500 * int64_t(k % 400)), 8);
+                    for (int c = 0; c < 6; ++c) putLE(gyro, uint16_t(32768), 2);
+                }
+                const std::vector<uint8_t> t = insta360Trailer(meta, gyro);
+                MotionData d;
+                QVERIFY(!parseInsta360(t.data(), t.size(), d, &err, clip));
+                QVERIFY2(err.find("more gyro readings") != std::string::npos, err.c_str());
+                QVERIFY(d.samples.empty());
+            }
+            std::vector<uint8_t> meta, gyro;
+            pbUint(meta, 24, 5000);
+            pbUint(meta, 62, 0);
+            for (int n = 0; n < 120000; ++n) {
+                putLE(gyro, uint64_t(5000 + 5 * n), 8);
+                for (int c = 0; c < 6; ++c) putLE(gyro, doubleU(0.1 * c), 8);
+            }
+            const std::vector<uint8_t> t = insta360Trailer(meta, gyro);
+            MotionData d;
+            QVERIFY2(parseInsta360(t.data(), t.size(), d, &err, 0), err.c_str());
+            QCOMPARE(d.samples.size(), size_t(120000));
         }
         // A .lottie package naming one 3 MB picture from 200 assets: each picture put in once encoded, and the whole
         // refused past 512 MB; two assets naming it are read as before.
@@ -65711,6 +66779,544 @@ private slots:
         QVERIFY(r.value("isError").toBool());
     }
 
+    // A nested sequence's depth follows its clips' pictures, not their frames: a keyed clip's holes show the depth of
+    // the clip beneath, a clip blended Lighten gives its depth only where it is the lighter, and a transition inside
+    // mixes its two clips' depths as it mixes their pictures (a dissolve by its progress, a wipe where each shows).
+    void nestedDepthByAlpha() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        qputenv("MONTAGE_DEPTH_CACHE", (dir.path() + "/depth").toUtf8());
+        const auto cacheOff = qScopeGuard([] { qunsetenv("MONTAGE_DEPTH_CACHE"); });
+        ModelStandIns standIns;  // (the still model: flat, where no clip's analysis reaches)
+        standIns.depth = [](const Image&) {
+            auto d = std::make_shared<DepthMap>();
+            d->width = 4, d->height = 4;
+            d->values.assign(16, 0.5f);
+            return std::shared_ptr<const DepthMap>(d);
+        };
+        setModelStandInsForTesting(standIns);
+        const auto standInsOff = qScopeGuard([] { setModelStandInsForTesting({}); });
+        // Each frame's depth made from its brightness, in the model's place.
+        const VideoDepthEstimate fromBrightness = [](int count, const std::function<bool(int, Image&)>& frameAt,
+                                                     const std::function<bool(int, const DepthMap&)>& sink, float& lo, float& hi) {
+            for (int i = 0; i < count; ++i) {
+                Image img;
+                if (!frameAt(i, img)) return false;
+                DepthMap d;
+                d.width = img.width, d.height = img.height;
+                for (int y = 0; y < img.height; ++y)
+                    for (int x = 0; x < img.width; ++x) {
+                        const float* px = img.at(x, y);
+                        d.values.push_back(0.2126f * px[0] + 0.7152f * px[1] + 0.0722f * px[2]);
+                    }
+                if (!sink(i, d)) return false;
+            }
+            lo = 0.05f, hi = 0.95f;
+            return true;
+        };
+        std::string err;
+        Project p = makeDefaultProject();
+        p.active()->width = 96, p.active()->height = 54;
+        const Id main = p.active()->id;
+        const Rational fps = p.active()->fps;
+        // A still grey picture f(u, v), 30 frames of it as a lossless video (16-bit RGB), imported and analysed.
+        auto video = [&](const QString& name, const std::function<float(double, double)>& f) -> Id {
+            QImage q(96, 54, QImage::Format_RGBA64);
+            for (int y = 0; y < 54; ++y)
+                for (int x = 0; x < 96; ++x) {
+                    const float g = std::clamp(f((x + 0.5) / 96, (y + 0.5) / 54), 0.0f, 1.0f);
+                    q.setPixelColor(x, y, QColor::fromRgbF(g, g, g, 1.0f));
+                }
+            const QString png = dir.filePath(name + ".png");
+            if (!q.save(png)) return 0;
+            MediaItem still;
+            if (!probeMedia(png.toStdString(), still)) return 0;
+            still.id = p.newId();
+            p.media.push_back(still);
+            Sequence& q2 = p.sequences.emplace_back(makeSequence(p, name.toStdString(), 96, 54, fps, 1, 0));
+            const Id qid = q2.id;
+            if (!edit::placeMedia(p, q2, still.id, 0, 0, 30, {TrackKind::Video, 0}, {}, false).ok) return 0;
+            ExportSettings st;
+            st.path = dir.filePath(name + ".mkv").toStdString();
+            st.videoCodec = "ffv1";
+            st.pixFmt = "gbrp16le";
+            st.audioCodec = "none";
+            st.in = 0, st.out = 30;
+            if (!exportSequence(p, *p.findSequence(qid), st, nullptr, nullptr, &err)) return 0;
+            MediaItem m;
+            if (!probeMedia(st.path, m)) return 0;
+            m.id = p.newId();
+            p.media.push_back(m);
+            if (!analyzeVideoDepth(m.path, 0, 30, fromBrightness, 70, &err)) return 0;
+            return m.id;
+        };
+        auto leftGrey = [](double u, double v) { return float(0.15 + 0.7 * u + 0.1 * std::sin(5 * v)); };
+        auto rightGrey = [](double u, double v) { return float(0.85 - 0.7 * v + 0.1 * std::cos(4 * u)); };
+        const Id left = video("left", leftGrey), right = video("right", rightGrey);
+        QVERIFY2(left && right, err.c_str());
+        Sequence& inner = p.sequences.emplace_back(makeSequence(p, "inner", 96, 54, fps, 2, 0));
+        const Id innerId = inner.id;
+        MediaItem nestedMedia;
+        nestedMedia.id = p.newId();
+        nestedMedia.kind = MediaKind::Sequence;
+        nestedMedia.sequenceId = innerId;
+        nestedMedia.hasVideo = true;
+        nestedMedia.width = 96, nestedMedia.height = 54;
+        p.media.push_back(nestedMedia);
+        auto seq = [&]() -> Sequence& { return *p.findSequence(main); };
+        auto in = [&]() -> Sequence& { return *p.findSequence(innerId); };
+        // `media` alone in the main sequence (or with `how` done to it), shown through the Depth Map effect, at frame `at`.
+        auto depthOf = [&](Id media, int at, const std::function<void(Clip&)>& how = {}) {
+            for (Track& t : seq().videoTracks) t.clips.clear(), t.transitions.clear();
+            auto r = edit::placeMedia(p, seq(), media, 0, 0, 30, {TrackKind::Video, 0}, {}, false);
+            if (!r.ok) return Image();
+            Clip* c = edit::clipById(seq(), r.created[0]);
+            if (how) how(*c);
+            c->effects.push_back(makeEffect(p, "depth_map"));
+            RenderOptions o;
+            o.gpu = false;
+            return renderProgramFrame(p, seq(), at, o);
+        };
+        auto picture = [&](Id media, int at) {
+            for (Track& t : seq().videoTracks) t.clips.clear(), t.transitions.clear();
+            if (!edit::placeMedia(p, seq(), media, 0, 0, 30, {TrackKind::Video, 0}, {}, false).ok) return Image();
+            RenderOptions o;
+            o.gpu = false;
+            return renderProgramFrame(p, seq(), at, o);
+        };
+        const Image under = depthOf(left, 15), over = depthOf(right, 15);
+        QVERIFY(!under.empty() && !over.empty());
+        // The nested depth, against what it should be where `want` says (`want` < 0: not checked there): mean and worst
+        // over the pixels checked, a pixel in from the edges.
+        auto check = [&](const Image& got, const std::function<double(int, int)>& want, const char* what, int least) {
+            QCOMPARE(got.width, 96);
+            double mean = 0, worst = 0;
+            int n = 0;
+            for (int y = 2; y < 52; ++y)
+                for (int x = 2; x < 94; ++x) {
+                    const double w = want(x, y);
+                    if (w < 0) continue;
+                    const double d = std::fabs(double(got.at(x, y)[1]) - w);
+                    mean += d, worst = std::max(worst, d), ++n;
+                }
+            mean /= std::max(1, n);
+            qInfo("%s: %d pixels, %.4f on average, %.4f at worst", what, n, mean, worst);
+            QVERIFY2(n >= least, qPrintable(QString("%1: %2 pixels").arg(what).arg(n)));
+            QVERIFY2(mean < 0.01 && worst < 0.05, qPrintable(QString("%1: %2 on average, %3 at worst").arg(what).arg(mean).arg(worst)));
+        };
+        auto G = [](const Image& im, int x, int y) { return double(im.at(x, y)[1]); };
+        auto U = [](int x) { return (x + 0.5) / 96; };
+        auto V = [](int y) { return (y + 0.5) / 54; };
+
+        // Keyed: `right` over `left`, its darks keyed out (below half grey): where it is kept, its depth; where keyed
+        // out, `left`'s beneath (by its frame alone, it would be `right`'s everywhere).
+        for (Track& t : in().videoTracks) t.clips.clear(), t.transitions.clear();
+        QVERIFY(edit::placeMedia(p, in(), left, 0, 0, 30, {TrackKind::Video, 0}, {}, false).ok);
+        auto top = edit::placeMedia(p, in(), right, 0, 0, 30, {TrackKind::Video, 1}, {}, false);
+        QVERIFY(top.ok);
+        {
+            Effect key = makeEffect(p, "luma_key");
+            key.params["threshold"] = Param(0.5);
+            key.params["softness"] = Param(0.02);
+            edit::clipById(in(), top.created[0])->effects.push_back(key);
+        }
+        const Image keyed = depthOf(nestedMedia.id, 15);
+        check(keyed, [&](int x, int y) {
+            const double g = rightGrey(U(x), V(y));
+            return g > 0.56 ? G(over, x, y) : g < 0.44 ? G(under, x, y) : -1.0;
+        }, "keyed", 1500);
+        int beneath = 0;  // (and the keyed-out part is a real share of the frame)
+        for (int y = 2; y < 52; ++y)
+            for (int x = 2; x < 94; ++x) beneath += rightGrey(U(x), V(y)) < 0.44;
+        QVERIFY2(beneath > 1000, qPrintable(QString::number(beneath)));
+
+        // Lighten: `right` blended Lighten over `left`: its depth where it is the lighter, `left`'s where it is not.
+        edit::clipById(in(), top.created[0])->effects.clear();
+        edit::clipById(in(), top.created[0])->blendMode = "lighten";
+        const Image lighter = depthOf(nestedMedia.id, 15);
+        check(lighter, [&](int x, int y) {
+            const double r = rightGrey(U(x), V(y)), l = leftGrey(U(x), V(y));
+            return r > l + 0.04 ? G(over, x, y) : r < l - 0.04 ? G(under, x, y) : -1.0;
+        }, "lighten", 1500);
+
+        // A transition inside: `left` (frames 0 to 15) into `right` (15 to 30, from its own frame 5), over ten frames
+        // centred on the cut (10 to 20).
+        for (Track& t : in().videoTracks) t.clips.clear(), t.transitions.clear();
+        QVERIFY(edit::placeMedia(p, in(), left, 0, 0, 15, {TrackKind::Video, 0}, {}, false).ok);
+        auto b = edit::placeMedia(p, in(), right, 15, 5, 20, {TrackKind::Video, 0}, {}, false);
+        QVERIFY(b.ok);
+        QVERIFY(edit::addTransition(p, in(), b.created[0], edit::Edge::In, "cross_dissolve", 10).ok);
+        QCOMPARE(in().videoTracks[0].transitions.size(), size_t(1));
+        // A dissolve: at frame 13, 3.5 of its 10 frames in, the depths mixed 0.65 to 0.35.
+        const Image dissolved = depthOf(nestedMedia.id, 13);
+        check(dissolved, [&](int x, int y) { return 0.65 * G(under, x, y) + 0.35 * G(over, x, y); }, "dissolve", 4000);
+        // A wipe: half way, where the picture is `left`'s, its depth; where `right`'s, that.
+        Transition& tr = in().videoTracks[0].transitions[0];
+        tr.type = "wipe";
+        tr.params = makeEffect("wipe", p.newId());
+        tr.params.params["softness"] = Param(0.0);
+        const Image wiped = depthOf(nestedMedia.id, 15);
+        const Image wipedPicture = picture(nestedMedia.id, 15), leftPicture = picture(left, 15), rightPicture = picture(right, 15);
+        int leftSide = 0, rightSide = 0;
+        check(wiped, [&](int x, int y) {
+            const double w = G(wipedPicture, x, y), l = G(leftPicture, x, y), r = G(rightPicture, x, y);
+            if (std::fabs(l - r) < 0.05) return -1.0;
+            if (std::fabs(w - l) < 0.002) return ++leftSide, G(under, x, y);
+            if (std::fabs(w - r) < 0.002) return ++rightSide, G(over, x, y);
+            return -1.0;
+        }, "wipe", 3000);
+        QVERIFY2(leftSide > 1000 && rightSide > 1000, qPrintable(QString("%1 %2").arg(leftSide).arg(rightSide)));
+    }
+
+    // Follow Focus on a view reframed from 360° footage: a textured ball, nearing as it brightens, travels across the
+    // footage's left and right edges (behind the viewer's back in the footage, in front of the view). Tracked on the
+    // sphere it is followed across the edge and, elsewhere, round near a pole where the footage stretches; the focus
+    // keyed from the point picked in the view follows the ball's distance on every frame.
+    void followFocusOn360() {
+        qputenv("MONTAGE_DEPTH_CACHE", path("depth-cache-360").c_str());
+        const auto cacheOff = qScopeGuard([] { qunsetenv("MONTAGE_DEPTH_CACHE"); });
+        const int W = 720, H = 360, N = 30;
+        auto dirOf = [](double yaw, double pitch, double out[3]) {
+            const double y = yaw * M_PI / 180, q = pitch * M_PI / 180;
+            out[0] = std::cos(q) * std::sin(y), out[1] = std::sin(q), out[2] = std::cos(q) * std::cos(y);
+        };
+        auto hash = [](int x, int y) {
+            uint32_t h = uint32_t(x) * 668265263u + uint32_t(y) * 2246822519u + 99u;
+            h = (h ^ (h >> 13)) * 1274126177u;
+            return double(h ^ (h >> 16)) / 4294967295.0;
+        };
+        // The footage: a dim mottled sphere and a ball 9° across in radius at (yaw, pitch), its grey `bright` mottled
+        // in patches 1.5° across that it carries.
+        auto sphereFrame = [&](double yaw, double pitch, double bright) {
+            QImage q(W, H, QImage::Format_RGB32);
+            double c[3], e[3], n[3];
+            dirOf(yaw, pitch, c);
+            dirOf(yaw + 90, 0, e);
+            n[0] = c[1] * e[2] - c[2] * e[1], n[1] = c[2] * e[0] - c[0] * e[2], n[2] = c[0] * e[1] - c[1] * e[0];
+            for (int y = 0; y < H; ++y)
+                for (int x = 0; x < W; ++x) {
+                    double d[3];
+                    dirOf(((x + 0.5) / W - 0.5) * 360, (0.5 - (y + 0.5) / H) * 180, d);
+                    const double cosA = d[0] * c[0] + d[1] * c[1] + d[2] * c[2];
+                    double g;
+                    if (cosA > std::cos(9 * M_PI / 180)) {
+                        const double lx = std::asin(std::clamp(d[0] * e[0] + d[1] * e[1] + d[2] * e[2], -1.0, 1.0)) * 180 / M_PI;
+                        const double ly = std::asin(std::clamp(d[0] * n[0] + d[1] * n[1] + d[2] * n[2], -1.0, 1.0)) * 180 / M_PI;
+                        // (mottled, not a repeating pattern: one moved by half its repeat would look the same either way)
+                        const double fx = (lx + 20) / 1.5, fy = (ly + 20) / 1.5;
+                        const int ix = int(fx), iy = int(fy);
+                        const double u = fx - ix, v = fy - iy;
+                        g = bright + 0.2 * ((hash(ix + 500, iy) * (1 - u) + hash(ix + 501, iy) * u) * (1 - v) +
+                                            (hash(ix + 500, iy + 1) * (1 - u) + hash(ix + 501, iy + 1) * u) * v - 0.5);
+                    } else {
+                        const double fx = x / 12.0, fy = y / 12.0;
+                        const int ix = int(fx), iy = int(fy);
+                        const double u = fx - ix, v = fy - iy;
+                        g = 0.12 + 0.18 * ((hash(ix % (W / 12), iy) * (1 - u) + hash((ix + 1) % (W / 12), iy) * u) * (1 - v) +
+                                           (hash(ix % (W / 12), iy + 1) * (1 - u) + hash((ix + 1) % (W / 12), iy + 1) * u) * v);
+                    }
+                    const int k = std::clamp(int(std::lround(g * 255)), 0, 255);
+                    q.setPixel(x, y, qRgb(k, k, k));
+                }
+            return q;
+        };
+        auto angle = [&](double y1, double p1, double y2, double p2) {
+            double a[3], b[3];
+            dirOf(y1, p1, a), dirOf(y2, p2, b);
+            return std::acos(std::clamp(a[0] * b[0] + a[1] * b[1] + a[2] * b[2], -1.0, 1.0)) * 180 / M_PI;
+        };
+        // Across the edge: from 165° to 223° (-137°) at 10° up, brightening from 0.5 to 0.85.
+        std::vector<QImage> frames;
+        auto ballYaw = [](int i) { return 165.0 + 2.0 * i; };
+        auto ballBright = [&](int i) { return 0.5 + 0.35 * i / (N - 1); };
+        for (int i = 0; i < N; ++i) frames.push_back(sphereFrame(ballYaw(i), 10, ballBright(i)));
+        const std::string video = path("sphere-ball.mp4");
+        writeFrames(video, frames, 25);
+        // Near a pole: round at 72° up, 5° of longitude a frame (in the footage, three times as far as on the sphere).
+        std::vector<QImage> polar;
+        for (int i = 0; i < 12; ++i) polar.push_back(sphereFrame(-40.0 + 5.0 * i, 72, 0.7));
+        const std::string polarVideo = path("sphere-pole.mp4");
+        writeFrames(polarVideo, polar, 25);
+        for (const auto& [file, count, yaw0, step, pitch] : {std::tuple{video, N, 165.0, 2.0, 10.0}, std::tuple{polarVideo, 12, -40.0, 5.0, 72.0}}) {
+            std::string err;
+            const std::vector<SphereRegion> run = trackSphereRegion(file, 0, (count - 1) / 25.0, SphereRegion{yaw0, pitch, 5}, 360, {}, nullptr, &err);
+            QVERIFY2(int(run.size()) == count, qPrintable(QString("%1: %2 of %3 frames %4").arg(QString::fromStdString(file)).arg(run.size()).arg(count).arg(QString::fromStdString(err))));
+            double worst = 0;
+            for (int i = 0; i < count; ++i) worst = std::max(worst, angle(run[size_t(i)].yaw, run[size_t(i)].pitch, yaw0 + step * i, pitch));
+            qInfo("tracked on the sphere at %.0f° up: %.2f° off at worst", pitch, worst);
+            QVERIFY2(worst < 1.5, qPrintable(QString::number(worst)));
+            // And back the other way.
+            const std::vector<SphereRegion> back =
+                trackSphereRegion(file, (count - 1) / 25.0, 0, SphereRegion{yaw0 + step * (count - 1), pitch, 5}, 360, {}, nullptr, &err);
+            QCOMPARE(int(back.size()), count);
+            QVERIFY(angle(back.back().yaw, back.back().pitch, yaw0, pitch) < 1.5);
+        }
+
+        // The clip: the footage seen through a 90° view looking back at the edge, its depth analysed (each frame's
+        // brightness standing in for the model's).
+        Project p = makeDefaultProject();
+        Sequence& s = *p.active();
+        s.width = 320, s.height = 180, s.fps = Rational{25, 1};
+        MediaItem m = probeOrFail(p, video);
+        p.media.push_back(m);
+        QVERIFY(edit::placeMedia(p, s, m.id, 0, 0, -1, {TrackKind::Video, 0}, {TrackKind::Audio, 0}, false).ok);
+        Clip& clip = s.videoTracks[0].clips.at(0);
+        QCOMPARE(clip.duration, FrameTime(N));
+        Effect vr = makeEffect(p, "reframe_360");
+        vr.params["yaw"] = Param(180.0), vr.params["pitch"] = Param(0.0), vr.params["fov"] = Param(90.0);
+        clip.effects.push_back(vr);
+        const VideoDepthEstimate fromBrightness = [](int count, const std::function<bool(int, Image&)>& frameAt,
+                                                     const std::function<bool(int, const DepthMap&)>& sink, float& lo, float& hi) {
+            for (int i = 0; i < count; ++i) {
+                Image img;
+                if (!frameAt(i, img)) return false;
+                DepthMap d;
+                d.width = img.width, d.height = img.height;
+                for (int y = 0; y < img.height; ++y)
+                    for (int x = 0; x < img.width; ++x) d.values.push_back(img.at(x, y)[1]);
+                if (!sink(i, d)) return false;
+            }
+            lo = 0.05f, hi = 0.95f;
+            return true;
+        };
+        std::string err;
+        QVERIFY2(analyzeVideoDepth(m.path, 0, (N - 1) / 25.0, fromBrightness, 140, &err), err.c_str());
+        QVERIFY(clipDepthAnalysed(p, s, clip));
+        // The ball as the view shows it on frame 0 (165° is 15° left of the view's middle, 10° up).
+        double vx = 0, vy = 0;
+        {
+            const double t = std::tan(45 * M_PI / 180);
+            const double yaw = (165.0 - 180) * M_PI / 180, pitch = 10 * M_PI / 180;
+            const double dx = std::cos(pitch) * std::sin(yaw), dy = std::sin(pitch), dz = std::cos(pitch) * std::cos(yaw);
+            vx = 0.5 + dx / dz / t / 2, vy = 0.5 - dy / dz / t / 2 * (320.0 / 180);
+        }
+        // (and it is there: the view's picture is bright round that point)
+        const Image shown = renderSequenceFrame(p, s, 0, {});
+        QVERIFY2(shown.at(int(vx * 320), int(vy * 180))[1] > 0.4f, qPrintable(QString("%1,%2").arg(vx).arg(vy)));
+        Effect lens = makeEffect(p, "depth_blur");
+        FollowFocusSettings fs;
+        fs.target = FocusTarget::Point;
+        fs.x = vx, fs.y = vy;
+        fs.ease = 0;
+        Param focus;
+        double reached = 0;
+        QVERIFY2(followFocus(p, s, clip, lens, fs, focus, [&](double f) { reached = f; return true; }, &err), err.c_str());
+        QCOMPARE(reached, 1.0);
+        double worst = 0;
+        for (int i = 0; i < N; ++i) {
+            const double want = 100 * (ballBright(i) - 0.05) / 0.9;
+            worst = std::max(worst, std::fabs(focus.at(i) - want));
+        }
+        qInfo("the focus %.1f to %.1f, %.2f off the ball's distance at worst", focus.at(0), focus.at(N - 1), worst);
+        QVERIFY2(worst < 4, qPrintable(QString::number(worst)));
+        // Picked off the ball, on the wall behind, it stays on the wall's distance.
+        fs.x = 0.8, fs.y = 0.8;
+        Param wall;
+        QVERIFY2(followFocus(p, s, clip, lens, fs, wall, {}, &err), err.c_str());
+        for (int i = 0; i < N; i += 7) QVERIFY2(wall.at(i) < 30, qPrintable(QString("%1: %2").arg(i).arg(wall.at(i))));
+    }
+
+    // The video depth network on the GPU, run on batches of frames with tiled kernels: a 40-frame analysis (a stand-in
+    // model with random weights) takes far fewer runs and dispatches a frame than each frame on its own, its
+    // convolutions and linear layers read far fewer values from the device's memory, and the depth is the same as each
+    // frame on its own with the plain kernels, and as ONNX Runtime's.
+    void gpuDepthBatched() {
+        std::string why;
+        if (!videoDepthAvailable()) QSKIP("This build has no ONNX Runtime");
+        if (!gpu::initialize(&why)) QSKIP(why.c_str());
+        if (!gpu::runsNets(&why)) QSKIP(why.c_str());
+        qInfo("on %s", gpu::deviceName().c_str());
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        QVERIFY2(makeVideoDepthStandIn(dir.path().toStdString(), 7, &why), why.c_str());
+        const auto onGpu = videoDepthGpu(dir.path().toStdString(), &why);
+        QVERIFY2(onGpu, why.c_str());
+        const auto onnx = videoDepthOnnx(dir.path().toStdString(), &why);
+        QVERIFY2(onnx, why.c_str());
+        const auto back = qScopeGuard([] {
+            setVideoDepthBatchForTesting(0);
+            setTiledVideoDepthForTesting(true);
+        });
+        // A bright disc moving across a gradient, 40 frames at 56 x 42 (4 x 3 patches).
+        const int N = 40;
+        auto frameAt = [](int i, Image& img) {
+            img = Image(56, 42);
+            for (int y = 0; y < 42; ++y)
+                for (int x = 0; x < 56; ++x) {
+                    const double dx = x - (10 + 0.9 * i), dy = y - 21;
+                    const float disc = dx * dx + dy * dy < 9 * 9 ? 0.6f : 0.0f, ground = 0.2f + 0.5f * float(y) / 42;
+                    float* p = img.at(x, y);
+                    p[0] = std::min(1.0f, ground + disc), p[1] = ground * 0.8f + disc * 0.5f, p[2] = 0.3f, p[3] = 1;
+                }
+            return true;
+        };
+        struct Run {
+            std::vector<std::vector<float>> depth;
+            float lo = 0, hi = 0;
+            double runs = 0, steps = 0, loads = 0;  // (a frame)
+        };
+        auto analyse = [&](VideoDepthStages& stages, int batch, bool tiled, Run& out) {
+            setVideoDepthBatchForTesting(batch);
+            setTiledVideoDepthForTesting(tiled);
+            out.depth.assign(N, {});
+            gpu::resetStats();
+            if (!estimateVideoDepth(stages, N, frameAt, [&](int i, const DepthMap& d) { return out.depth[size_t(i)] = d.values, true; }, out.lo,
+                                    out.hi, 42, {}, &why))
+                return false;
+            const gpu::Stats st = gpu::stats();
+            out.runs = double(st.netRuns) / N, out.steps = double(st.netSteps) / N, out.loads = st.netLoads / N;
+            return true;
+        };
+        Run single, batched, reference;
+        QVERIFY2(analyse(*onGpu, 1, false, single), why.c_str());
+        QVERIFY2(analyse(*onGpu, 0, true, batched), why.c_str());
+        QCOMPARE(videoDepthBatch(), 8);
+        QVERIFY2(analyse(*onnx, 0, true, reference), why.c_str());
+        qInfo("a frame: %.2f runs, %.0f steps, %.3g values read on its own; %.2f runs, %.0f steps, %.3g values read batched and tiled",
+              single.runs, single.steps, single.loads, batched.runs, batched.steps, batched.loads);
+        // (each frame encoded and decoded on its own: two runs a frame and a window's temporal pass)
+        QVERIFY2(single.runs >= 2, qPrintable(QString::number(single.runs)));
+        QVERIFY2(batched.runs * 4 <= single.runs, qPrintable(QString("%1 %2").arg(batched.runs).arg(single.runs)));
+        QVERIFY2(batched.steps * 4 <= single.steps, qPrintable(QString("%1 %2").arg(batched.steps).arg(single.steps)));
+        QVERIFY2(batched.loads * 4 <= single.loads, qPrintable(QString("%1 %2").arg(batched.loads).arg(single.loads)));
+        // The same depth: against each frame on its own, and ONNX Runtime's.
+        auto apart = [&](const Run& a, const Run& b, const char* what) {
+            const double range = std::max(1e-6f, b.hi - b.lo);
+            double worst = 0;
+            for (int i = 0; i < N; ++i) {
+                if (a.depth[size_t(i)].size() != b.depth[size_t(i)].size()) return QString("%1: frame %2's size").arg(what).arg(i);
+                for (size_t k = 0; k < a.depth[size_t(i)].size(); ++k)
+                    worst = std::max(worst, double(std::fabs(a.depth[size_t(i)][k] - b.depth[size_t(i)][k])));
+            }
+            qInfo("%s: %.3g of the range at worst", what, worst / range);
+            return worst <= 1e-3 * range ? QString() : QString("%1: %2 of the range").arg(what).arg(worst / range);
+        };
+        QString off = apart(batched, single, "batched against each frame on its own");
+        QVERIFY2(off.isEmpty(), qPrintable(off));
+        off = apart(batched, reference, "against ONNX Runtime");
+        QVERIFY2(off.isEmpty(), qPrintable(off));
+        // A frame's depth is not its neighbours': the disc moves from one to the next.
+        QVERIFY(batched.depth[0] != batched.depth[N - 1]);
+    }
+
+    // A run of the video depth network on the GPU that fails says why and leaves nothing behind (nightly 20 Dec #19).
+    // A buffer larger than the device lets a shader read is not bound: the run fails, naming the sizes, partway through
+    // making the weights' buffers; those it made are not kept as though their numbers were on the device, so the next
+    // run, within the limit, gives ONNX Runtime's depth. And a weight the model lacks fails the stage that needs it,
+    // naming it, rather than another layer's of the same shape and a name like it being taken in its place.
+    void gpuDepthFailedRunsSay() {
+        std::string why;
+        if (!videoDepthAvailable()) QSKIP("This build has no ONNX Runtime");
+        if (!gpu::initialize(&why)) QSKIP(why.c_str());
+        if (!gpu::runsNets(&why)) QSKIP(why.c_str());
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const std::string folder = dir.path().toStdString();
+        QVERIFY2(makeVideoDepthStandIn(folder, 9, &why), why.c_str());
+        const auto onGpu = videoDepthGpu(folder, &why);
+        QVERIFY2(onGpu, why.c_str());
+        const auto onnx = videoDepthOnnx(folder, &why);
+        QVERIFY2(onnx, why.c_str());
+        const auto back = qScopeGuard([] { gpu::setStorageBufferLimitForTesting(0); });
+        const int N = 4;
+        auto frameAt = [](int i, Image& img) {
+            img = Image(42, 28);
+            for (int y = 0; y < 28; ++y)
+                for (int x = 0; x < 42; ++x) {
+                    float* q = img.at(x, y);
+                    q[0] = float(x + 3 * i) / 54, q[1] = float(y) / 28, q[2] = 0.5f - float(x) / 100, q[3] = 1;
+                }
+            return true;
+        };
+        auto analyse = [&](VideoDepthStages& stages, std::vector<std::vector<float>>& depth) {
+            depth.assign(N, {});
+            float lo, hi;
+            return estimateVideoDepth(stages, N, frameAt, [&](int i, const DepthMap& d) { return depth[size_t(i)] = d.values, true; }, lo, hi, 42,
+                                      {}, &why);
+        };
+        std::vector<std::vector<float>> got, want;
+        gpu::setStorageBufferLimitForTesting(size_t(64) << 10);
+        QVERIFY(!analyse(*onGpu, got));
+        QVERIFY2(why.find("is larger than the graphics device lets a shader read (64 KB)") != std::string::npos, why.c_str());
+        gpu::setStorageBufferLimitForTesting(0);
+        QVERIFY2(analyse(*onGpu, got), why.c_str());
+        QVERIFY2(analyse(*onnx, want), why.c_str());
+        double worst = 0, lo = 1e300, hi = -1e300;
+        for (int i = 0; i < N; ++i) {
+            QCOMPARE(got[size_t(i)].size(), want[size_t(i)].size());
+            for (size_t k = 0; k < want[size_t(i)].size(); ++k) {
+                worst = std::max(worst, double(std::fabs(got[size_t(i)][k] - want[size_t(i)][k])));
+                lo = std::min(lo, double(want[size_t(i)][k])), hi = std::max(hi, double(want[size_t(i)][k]));
+            }
+        }
+        qInfo("after the failed run: %.3g of the range from ONNX Runtime's at worst", worst / std::max(1e-6, hi - lo));
+        QVERIFY2(worst <= 1e-3 * std::max(1e-6, hi - lo), qPrintable(QString::number(worst / std::max(1e-6, hi - lo))));
+        // A weight the model lacks, where another layer has one of its shape.
+        std::map<std::string, VideoDepthTensor> weights;
+        QVERIFY2(videoDepthWeights(folder, weights, &why), why.c_str());
+        const std::string lacking = "net.head.scratch.refinenet1.out_conv.weight", like = "net.head.scratch.refinenet2.out_conv.weight";
+        QVERIFY(weights.count(like) && weights.count(lacking) && weights[like].dims == weights[lacking].dims);
+        weights.erase(lacking);
+        const auto without = videoDepthGpu(std::move(weights), &why);
+        QVERIFY2(without, why.c_str());
+        why.clear();
+        QVERIFY(!analyse(*without, got));
+        QVERIFY2(why.find(lacking) != std::string::npos, why.c_str());
+    }
+
+    // A stereo clip's two eyes, each analysed on its own, stretched over one range (nightly 20 Dec, GPU and export
+    // minors): stretched each over its own, one distance is two depths; stretched over the wider of the two, it is the
+    // same depth in either eye, and what was read of either before is not given again. Without an analysis of one of
+    // them nothing is changed.
+    void stereoEyesStretchedAlike() {
+        qputenv("MONTAGE_DEPTH_CACHE", path("depth-cache-eyes").c_str());
+        std::vector<QImage> frames;
+        for (int i = 0; i < 4; ++i) {
+            QImage q(64, 36, QImage::Format_RGB32);
+            q.fill(QColor(90, 120, 150));
+            frames.push_back(q);
+        }
+        const std::string left = path("eyes-left.mp4"), right = path("eyes-right.mp4");
+        writeFrames(left, frames, 25);
+        writeFrames(right, frames, 25);
+        // Each eye's depth a ramp across the picture (as a network gives one scene alike in both eyes), the right
+        // eye's analysis stretched over twice the left's range.
+        auto ramp = [](float top) -> VideoDepthEstimate {
+            return [top](int count, const std::function<bool(int, Image&)>& frameAt, const std::function<bool(int, const DepthMap&)>& sink, float& lo,
+                         float& hi) {
+                for (int i = 0; i < count; ++i) {
+                    Image img;
+                    if (!frameAt(i, img)) return false;
+                    DepthMap d;
+                    d.width = img.width, d.height = img.height;
+                    for (int y = 0; y < img.height; ++y)
+                        for (int x = 0; x < img.width; ++x) d.values.push_back(float(x) / float(img.width - 1));
+                    if (!sink(i, d)) return false;
+                }
+                lo = 0, hi = top;
+                return true;
+            };
+        };
+        std::string err;
+        QVERIFY2(analyzeVideoDepth(left, 0, 1, ramp(1), 70, &err), err.c_str());
+        QVERIFY2(analyzeVideoDepth(right, 0, 1, ramp(2), 70, &err), err.c_str());
+        auto at = [](const std::string& file, double u) {
+            const auto d = analysedDepth(file, 0.04);
+            if (!d || d->width < 2) return -1.0f;
+            return d->values[size_t(std::lround(u * (d->width - 1)))];
+        };
+        QVERIFY(std::fabs(at(left, 0.5) - 2 * at(right, 0.5)) < 0.01);  // (each stretched over its own)
+        const std::string stamp = analysedDepthStamp(right);
+        QVERIFY(!shareAnalysedDepthRange({left, path("eyes-none.mp4")}, &err));
+        QVERIFY(std::fabs(at(left, 0.5) - 2 * at(right, 0.5)) < 0.01);
+        QVERIFY2(shareAnalysedDepthRange({left, right}, &err), err.c_str());
+        QVERIFY(analysedDepthStamp(right) != stamp);
+        for (double u : {0.0, 0.25, 0.5, 0.75, 1.0}) {
+            QVERIFY2(std::fabs(at(left, u) - at(right, u)) < 1.0f / 1000, qPrintable(QString("%1: %2 %3").arg(u).arg(at(left, u)).arg(at(right, u))));
+            QVERIFY2(std::fabs(at(left, u) - float(u) / 2) < 0.02, qPrintable(QString("%1: %2").arg(u).arg(at(left, u))));
+        }
+    }
+
     void followFocusOnABall() {
         if (!videoDepthAvailable() || !videoDepthModel().installed()) QSKIP("Set MONTAGE_VIDEO_DEPTH_MODEL to Video Depth Anything Small");
         qputenv("MONTAGE_DEPTH_CACHE", path("depth-cache").c_str());
@@ -67113,10 +68719,88 @@ private slots:
         QVERIFY(!validRecoverPictureSlice(0, 1, 0));
         QVERIFY(!validRecoverPictureSlice(0, 1, -10));
     }
+
+    // The inputs fuzzing found the media readers failing on (tests/data/fuzz/<target>/, tests/fuzz): each read again as
+    // its fuzz target reads it, now without a fault, and quickly.
+    void fuzzRegressionsReadSafely() {
+        const fuzz::Replayed r = fuzz::replayFound("media", MONTAGE_TEST_DATA_DIR);
+        QVERIFY2(r.error.empty(), r.error.c_str());
+        QVERIFY(r.inputs > 0);
+        QVERIFY2(r.slowestMs < 10000, qPrintable(QStringLiteral("%1 took %2 ms").arg(QString::fromStdString(r.slowest)).arg(r.slowestMs)));
+    }
 };
 
+// MONTAGE_TEST_PART=fast (the sanitizer job in .github/workflows/ci.yml): every test but the slow ones named here,
+// those that took 3 s or more each in a run without sanitizers (December 2026), which run under them several times
+// slower; test functions named on the command line run as named. Without it every test runs, as before.
+#define main montageTestMediaMain
 QTEST_MAIN(TestMedia)
+#undef main
 #include "test_media.moc"
+
+int main(int argc, char* argv[]) {
+    const QByteArray part = qgetenv("MONTAGE_TEST_PART");
+    if (part.isEmpty()) return montageTestMediaMain(argc, argv);
+    if (part != "fast") {
+        std::fprintf(stderr, "MONTAGE_TEST_PART is fast, not %s\n", part.constData());
+        return 2;
+    }
+    static const std::set<QByteArray> slow = {
+        "captureFromFeeds", "captureFromTheSameReception", "captureHdrMetadataRecorded", "captureFromOmt",
+        "captureFromSt2110", "deckControlOverTheCable", "grainOverMcp", "dialogueIntelligibility", "soundLibrary",
+        "stereoPhaseAndSpectrum", "upmixStereoToSurround", "dialogueGatedLoudness", "namedGrainProfiles",
+        "dialogueRepair", "steadyStretchMatchesWholeStretch", "learnedEffectFromAClip", "dngOpcodesCancel",
+        "extendClipPastItsEnd", "broadcastMxf", "broadcastMxfByTheBook", "readingTextInPictures",
+        "mcpStreamingPackage", "mcpLivePackage", "mcpLiveRendersShareARecording", "mcpLiveLanguagesAndCues",
+        "recoverInterruptedRecordings", "describedExportAndMcp", "aafExportWithAvidMedia", "motionDeblurring",
+        "superScaleUpscaling", "backgroundToolCalls", "backgroundJobsSideBySideAndKept", "luaShellCalls",
+        "pythonScriptEnvironments", "consolidateForFinishing", "longGopSmartRendering",
+        "joinsWaitNoLongerThanTheirReordering", "longGopBufferModel", "av1ExportStatesDecoderModel",
+        "vp9SmartRenderCopiesGops", "smartRenderingLimits", "speakerLabels", "findSimilarShotsByFrame", "depthMaps",
+        "wordsTimedFromGeneratedSpeech", "textToSpeech", "objectRemoval", "redactFacesFollowsPeople",
+        "renderFarmJobs", "renderFarmSegments", "farmMastersInSegments", "farmNotifications", "farmDatabase",
+        "autoHighlights", "makeShortsFromFootage", "objectMasksFollowAnObject", "objectMasksSeveralObjects",
+        "cameraMotionTakenUp", "polishIdeas", "ideasFromRealMedia", "simpleExportFiles", "exportVersionsWithTrims",
+        "calibrateLensFromBoards", "calibrateLensOverMcp", "cameraTrackingFootage", "cameraTrackingZoom",
+        "cameraTrackingMasked", "cameraTrackingMaskedFootage", "ografGraphics", "ografJobsKeptWhileUnchanged",
+        "ografLiveOutput", "interfaceTranslationChecksAndReview", "translation", "soundSearch", "sdhCaptionsHeard",
+        "stemSeparation", "paperworkVocalSuggestion", "imageSubtitlesInVideo", "openPbrMaterials",
+        "svgImportOpacityDashesCssText", "svgTextLengthsBaselinesAndSpans", "dialogueMusicEffectsChunks",
+        "speakerSeparation", "dubIntoEnglish", "audioRolesAndAutoMix", "gyroStabilization", "gyroLensDistortion",
+        "conformCheck", "transformMatching", "conformTakeLookup", "elasticAudio", "filmScansOnFootage",
+        "roomResponse", "dialogueMatch", "matchEqAndLevel", "dialogueMatchStereoAndTails", "beatsAndFittingMusic",
+        "noiseReductionAndVoiceIsolation", "pulldownAndFrameRates", "morePulldownCadences",
+        "speedChangeAndStandardsConversion", "steadyVideoDepth", "steadyDepthCoverage", "tapeRepairQuickWithProgress",
+        "tapeRepairInHalfTheTime", "tapeAndArchiveRepair", "speechWowAndMultichannelAzimuth", "surfaceTrackerOnAClip",
+        "followFocusOn360", "followFocusOnABall", "bandwidthExtension", "languageModelKeepsToItsGrammar",
+        "languageModelSeededVariety", "damagedFramesFoundAndRepaired", "learnedEffectNetwork",
+        "learnedEffectTraining"
+    };
+    // (the test functions as Qt Test finds them: private slots returning nothing and without arguments, in the order
+    // they are written)
+    std::vector<QByteArray> names;
+    const QMetaObject& meta = TestMedia::staticMetaObject;
+    for (int i = meta.methodOffset(); i < meta.methodCount(); ++i) {
+        const QMetaMethod m = meta.method(i);
+        const QByteArray name = m.name();
+        if (m.methodType() != QMetaMethod::Slot || m.access() != QMetaMethod::Private || m.parameterCount() != 0 ||
+            m.returnType() != QMetaType::Void)
+            continue;
+        if (name == "initTestCase" || name == "cleanupTestCase" || name == "init" || name == "cleanup" || name.endsWith("_data")) continue;
+        if (!slow.count(name)) names.push_back(name);
+    }
+    // Test functions named on the command line (a test running one of its own in another process, or a person) run
+    // as named, the slow ones too.
+    for (int i = 1; i < argc; ++i) {
+        const QByteArray given = QByteArray(argv[i]).split(':').front().split('(').front();
+        for (int m = meta.methodOffset(); m < meta.methodCount(); ++m)
+            if (meta.method(m).name() == given) return montageTestMediaMain(argc, argv);
+    }
+    std::vector<char*> args(argv, argv + argc);
+    for (QByteArray& name : names) args.push_back(name.data());
+    args.push_back(nullptr);
+    return montageTestMediaMain(int(args.size()) - 1, args.data());
+}
 
 // (AI models run on the processor in tests, so results do not depend on the machine's GPU: media/Inference.h.)
 [[maybe_unused]] static const bool kCpuInference = (qputenv("MONTAGE_INFERENCE", "cpu"), true);

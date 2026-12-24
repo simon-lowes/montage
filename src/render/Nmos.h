@@ -45,6 +45,11 @@ namespace montage::nmos {
 QString taiText(int64_t ns);
 bool parseTai(const QString& text, int64_t& ns);
 
+// Whether a page a browser shows from `origin` ("http://host[:port]", as its Origin header has it) is one of the local
+// network's: from a private, link-local or loopback address, a name without dots or in .local, or a name in `domain`
+// (the facility's own). A routing controller's page is; one on the internet is not, whatever its name leads to.
+bool localNetworkOrigin(const QByteArray& origin, const QString& domain);
+
 struct NodeOptions {
     QString label = QStringLiteral("Montage");
     QString hostname;              // "" = this computer's name
@@ -249,6 +254,8 @@ private:
 
     NodeOptions o_;
     QTcpServer* server_ = nullptr;
+    QString pageDomain_;  // the facility's domain, whose pages may change connections (localNetworkOrigin)
+    QTcpServer* here_ = nullptr;  // the same APIs on 127.0.0.1, for a controller on this computer (null: server_ is there)
     std::function<int()> clientCount_;
     QNetworkAccessManager* net_ = nullptr;
     QTimer* heartbeat_ = nullptr;

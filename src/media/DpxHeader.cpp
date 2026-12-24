@@ -166,7 +166,9 @@ bool writeDpxHeader(const std::string& path, const DpxHeader& h, std::string* er
     const uint32_t offset = b.u32(kImageOffset);
     if (offset < uint32_t(kFilm) || offset > d.size()) return fail(path + " has a damaged header");
     const bool userData = b.u32(kUserSize) != 0 && b.u32(kUserSize) != 0xFFFFFFFFu;
-    if ((offset < uint32_t(kHeaders) && userData && offset > uint32_t(kFilm)) || (offset >= uint32_t(kHeaders) && b.u32(kIndustrySize) == 0)) {
+    // (an industry header size of none, or undefined (all ones), says the same: there are none)
+    const bool noIndustry = b.u32(kIndustrySize) == 0 || b.u32(kIndustrySize) == 0xFFFFFFFFu;
+    if ((offset < uint32_t(kHeaders) && userData && offset > uint32_t(kFilm)) || (offset >= uint32_t(kHeaders) && noIndustry)) {
         // No industry headers, with user data (or anything) between the file's headers and the picture: theirs put in
         // after the file's headers, undefined (all ones), and what followed (the user data, the picture) moved after
         // them unchanged, so the film and television fields are not written over it.

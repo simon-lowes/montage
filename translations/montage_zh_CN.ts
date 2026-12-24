@@ -63,6 +63,26 @@
             <numerusform>，已选中 %n 个片段</numerusform>
         </translation>
     </message>
+    <message>
+        <source>%1 “%2”</source>
+        <translation type="unfinished">%1 “%2”</translation>
+    </message>
+    <message>
+        <source>output off</source>
+        <translation type="unfinished">输出关闭</translation>
+    </message>
+    <message>
+        <source>muted</source>
+        <translation type="unfinished">哑音</translation>
+    </message>
+    <message>
+        <source>solo</source>
+        <translation type="unfinished">独奏</translation>
+    </message>
+    <message>
+        <source>locked</source>
+        <translation type="unfinished">锁定</translation>
+    </message>
 </context>
 <context>
     <name>AutoMix</name>
@@ -8156,6 +8176,10 @@ Download it now?</source>
         <source>The reference clip&apos;s index gives a track no time scale; choose a clip that plays</source>
         <translation type="unfinished">引用剪辑索引给出一个不显示时间比例的音轨; 选择播放剪辑</translation>
     </message>
+    <message>
+        <source>Montage could not reach %1 to download the %2: this computer seems to be offline. What was downloaded is kept, and the download carries on from there once you are connected and try again.</source>
+        <translation type="unfinished">蒙太奇无法到达 %1 下载 %2:这台计算机似乎离线。下载的内容被保存,一旦连接并尝试,下载就会继续。</translation>
+    </message>
 </context>
 <context>
     <name>TangentControl</name>
@@ -8822,6 +8846,10 @@ Download it now?</source>
     <message>
         <source>Revert Assistant Plan</source>
         <translation type="unfinished">反转助理计划</translation>
+    </message>
+    <message>
+        <source>A step of an earlier plan (%1) could not be taken out: %2</source>
+        <translation type="unfinished">无法采取先前计划(%1)的一步 : %2</translation>
     </message>
 </context>
 <context>
@@ -12274,6 +12302,14 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
         <source>The tape&apos;s In is not a timecode</source>
         <translation type="unfinished">磁带入点不是有效时间码</translation>
     </message>
+    <message>
+        <source>Deck activity</source>
+        <translation type="unfinished">舱面活动</translation>
+    </message>
+    <message>
+        <source>Frame rate</source>
+        <translation type="unfinished">框架率</translation>
+    </message>
 </context>
 <context>
     <name>montage::DialogJobs</name>
@@ -12603,6 +12639,18 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
         <translation type="unfinished">
             <numerusform>已重新生成自动闪避，并保留 %n 个手动移动的关键帧</numerusform>
         </translation>
+    </message>
+    <message>
+        <source>A newer version of Montage saved this project: Save As to edit a copy in this version&apos;s format</source>
+        <translation type="unfinished">更新版本的 Montage 保存了此工程 : 保存为以此版本格式编辑副本</translation>
+    </message>
+    <message>
+        <source>Opened read-only: a newer version of Montage saved this project. Save As keeps a copy in this version&apos;s format.</source>
+        <translation type="unfinished">已打开只读: 更新版本的 Montage 保存了此工程。 保存为保留此版本格式的复制件 。</translation>
+    </message>
+    <message>
+        <source>Opened read-only: a newer version of Montage saved this project, and saving it here would lose what this version does not know (%1). Save As keeps a copy without it.</source>
+        <translation type="unfinished">仅打开读取: 更新版本的 Montage 保存了此工程, 保存到这里会丢失这个版本不知道的东西 。%1保存为保存副本 。</translation>
     </message>
 </context>
 <context>
@@ -15264,6 +15312,35 @@ Projects it was inserted into play its pictures from there, so they would need r
     <message>
         <source>The Wayland compositor went away</source>
         <translation type="unfinished">Wayland 合成器已退出</translation>
+    </message>
+</context>
+<context>
+    <name>montage::HelpManual</name>
+    <message>
+        <source>Montage Manual</source>
+        <translation type="unfinished">蒙太奇手册</translation>
+    </message>
+    <message>
+        <source>Search the manual</source>
+        <translation type="unfinished">搜索手动</translation>
+    </message>
+    <message>
+        <source>Pages</source>
+        <translation type="unfinished">页 次</translation>
+    </message>
+    <message>
+        <source>Manual page</source>
+        <translation type="unfinished">手动页面</translation>
+    </message>
+    <message>
+        <source>Nothing found</source>
+        <translation type="unfinished">找不到</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n page(s)</source>
+        <translation type="unfinished">
+            <numerusform>%n页</numerusform>
+        </translation>
     </message>
 </context>
 <context>
@@ -23703,10 +23780,6 @@ Export the stereo bed anyway?</source>
         <translation type="unfinished">接受其他电脑的消息</translation>
     </message>
     <message>
-        <source>Otherwise only this computer can send. Anyone on the network could then play, edit with menu commands and, if allowed, run agent tools</source>
-        <translation type="unfinished">关闭时仅允许本机发送；开启后，网络中的其他用户可控制播放、执行编辑菜单命令，以及被允许的智能体工具</translation>
-    </message>
-    <message>
         <source>Allow agent tools (/montage/tool/...)</source>
         <translation type="unfinished">允许智能体工具（/montage/tool/...）</translation>
     </message>
@@ -26188,46 +26261,102 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>asked for as Montage started</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">蒙塔奇开始问</translation>
     </message>
     <message>
         <source>Shift was held as Montage started</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">蒙塔奇开始时被控制</translation>
     </message>
     <message>
         <source>Montage closed unexpectedly twice in a row</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">蒙太奇连续两次被封</translation>
     </message>
     <message>
         <source>Safe mode (%1): plug-ins, GPU rendering, the saved window layout and control surfaces are off until Montage starts again</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">安全模式 (E)%1:插件、 GPU 映射、 保存的窗口布局和控制表面都关闭, 直到 Montage 重开</translation>
     </message>
     <message>
         <source>safe mode; it is used again when Montage next starts</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">安全模式; 当下次 Montage 启动时再次使用它</translation>
     </message>
     <message>
         <source> (Safe Mode)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished"> (安全模式)</translation>
     </message>
     <message>
         <source>Crash Report</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">崩溃报告</translation>
     </message>
     <message>
         <source>Montage closed unexpectedly. A report of the crash was kept on this computer: Montage’s version, this computer’s system, how it ended, the last commands and the plug-ins loaded. It holds no project content, and nothing was sent anywhere.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">蒙太奇意外关闭。 崩溃报告保存在电脑上: 蒙太奇版本、 电脑系统、 如何结束、 最后的命令和插件。 它没有工程内容, 也没有发送到任何地方 。</translation>
     </message>
     <message>
         <source>Show Report</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">显示报表</translation>
     </message>
     <message>
         <source>Copy Report</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">复制报告</translation>
     </message>
     <message>
         <source>Crash report copied</source>
+        <translation type="unfinished">崩溃报告复制</translation>
+    </message>
+    <message>
+        <source>Cut to multicam angle %1</source>
+        <translation type="unfinished">切到多色度角 %1</translation>
+    </message>
+    <message>
+        <source>Cut to multicam angle %1 at the playhead</source>
+        <translation type="unfinished">切到多色角度 %1 玩家的游戏头</translation>
+    </message>
+    <message>
+        <source>Multicam bank %1</source>
+        <translation type="unfinished">多相卡银行 %1</translation>
+    </message>
+    <message>
+        <source>Printer lights, all three (Colour workspace)</source>
+        <translation type="unfinished">打印机灯,全部三个(彩色工作空间)</translation>
+    </message>
+    <message>
+        <source>Printer lights (Colour workspace), else a multicam angle</source>
+        <translation type="unfinished">打印机灯( 彩色工作空间) , 其它一个多色角</translation>
+    </message>
+    <message>
+        <source>&amp;Manual</source>
+        <translation type="unfinished">手动(&amp;M)</translation>
+    </message>
+    <message>
+        <source>Manual for This &amp;Panel</source>
+        <translation type="unfinished">本小组手册(&amp;P)</translation>
+    </message>
+    <message>
+        <source>&amp;Release Notes</source>
+        <translation type="unfinished">发布注释(&amp;R)</translation>
+    </message>
+    <message>
+        <source>Known &amp;Issues</source>
+        <translation type="unfinished">已知问题(&amp;I)</translation>
+    </message>
+    <message>
+        <source>DCP %1 made in 4K 3D, outside DCI (which defines 3D at 2K): many cinema servers refuse it</source>
+        <translation type="unfinished">DCP %1 以 4K 3D 制成, DCI 外 (它定义 3D 值为 2K) : 许多电影服务器都拒绝它</translation>
+    </message>
+    <message>
+        <source>Otherwise only this computer can send. Other computers send /montage/key with the key below first; then they can play, edit with menu commands and, if allowed, run agent tools</source>
+        <translation type="unfinished">否则只有此计算机才能发送。 其他计算机先发送/ montage/ keys , 并先发送密钥; 然后他们可以播放, 使用菜单命令编辑, 如果允许的话, 运行代理工具</translation>
+    </message>
+    <message>
+        <source>Senders on other computers send /montage/key with this first; nothing else they send is done until they have</source>
+        <translation type="unfinished">其它电脑上的发件人先发送/蒙太奇/钥匙;他们发送的任何东西都无法完成,直到他们完成</translation>
+    </message>
+    <message>
+        <source>Only for messages from other computers</source>
+        <translation type="unfinished">仅用于其他计算机的信息</translation>
+    </message>
+    <message>
+        <source>&lt;p&gt;Beta. Build %1.&lt;/p&gt;</source>
         <translation type="unfinished"></translation>
     </message>
 </context>
@@ -28121,6 +28250,381 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
 </context>
 <context>
+    <name>montage::ModelManager</name>
+    <message>
+        <source>Pictures</source>
+        <translation type="unfinished">图像</translation>
+    </message>
+    <message>
+        <source>Sound</source>
+        <translation type="unfinished">声音</translation>
+    </message>
+    <message>
+        <source>Speech and text</source>
+        <translation type="unfinished">发言和发言稿</translation>
+    </message>
+    <message>
+        <source>Translation</source>
+        <translation type="unfinished">翻译</translation>
+    </message>
+    <message>
+        <source>Object model (EdgeTAM)</source>
+        <translation type="unfinished">对象模型( EdgeTAM)</translation>
+    </message>
+    <message>
+        <source>Object Mask: picks out an object with a click and follows it through the shot.</source>
+        <translation type="unfinished">对象遮罩: 单击选择对象, 并跟随它通过拍摄 。</translation>
+    </message>
+    <message>
+        <source>Visual search model (CLIP)</source>
+        <translation type="unfinished">视觉搜索模型( CLIP)</translation>
+    </message>
+    <message>
+        <source>Find Shots: finds shots by what they show; Simple mode&apos;s themes.</source>
+        <translation type="unfinished">查找射击: 以它们显示的图片查找射击; 简单模式的主题 。</translation>
+    </message>
+    <message>
+        <source>Super Scale model (Real-ESRGAN)</source>
+        <translation type="unfinished">超级比例模型( Real-ESRGAN)</translation>
+    </message>
+    <message>
+        <source>Super Scale: enlarges pictures with detail made to fit.</source>
+        <translation type="unfinished">超比例: 放大图片, 并按细节调整 。</translation>
+    </message>
+    <message>
+        <source>Motion Deblur model (NAFNet)</source>
+        <translation type="unfinished">运动Deblur模型(NAFNet)</translation>
+    </message>
+    <message>
+        <source>Motion Deblur: takes the smear of movement out of a frame.</source>
+        <translation type="unfinished">运动Deblur:从框架中抹去对运动的抹黑。</translation>
+    </message>
+    <message>
+        <source>Face models (YuNet, SFace and a face mesh)</source>
+        <translation type="unfinished">脸型( YuNet, Sface 和 脸网)</translation>
+    </message>
+    <message>
+        <source>Find People, Face Refinement, Blemish Remover, Redact Faces, Nearest Face, Face Shape, Look at Lens and Lip Sync: finds faces, tells them apart and fits a mesh of 478 points to each.</source>
+        <translation type="unfinished">寻找人, 脸变精, 布莱米什清除器, 红形面, 最近的面孔, 脸形, 看着镜头和嘴唇同步: 发现面孔, 告诉他们他们分开, 并且符合478个点的网格。</translation>
+    </message>
+    <message>
+        <source>Depth model (Depth Anything V2 Small)</source>
+        <translation type="unfinished">深度模型( 细小的)</translation>
+    </message>
+    <message>
+        <source>Depth Blur, Depth Fog, Depth Map, Relight and depth masks: how near each part of the picture is.</source>
+        <translation type="unfinished">深度模糊、深度雾、深度地图、光度和深度遮罩:图片的每个部分的距离。</translation>
+    </message>
+    <message>
+        <source>Video depth model (Video Depth Anything Small)</source>
+        <translation type="unfinished">视频深度模型( Video 深度小任何东西)</translation>
+    </message>
+    <message>
+        <source>Steady depth: depth that holds still as the camera moves.</source>
+        <translation type="unfinished">稳住深度: 摄像头移动时的深度仍然保持。</translation>
+    </message>
+    <message>
+        <source>Frame interpolation model (RIFE 4.26)</source>
+        <translation type="unfinished">框架内插模型(RIFE 4.26)</translation>
+    </message>
+    <message>
+        <source>AI frames for slow motion and frame rate changes.</source>
+        <translation type="unfinished">慢动和框架率变化的 AI 框架 。</translation>
+    </message>
+    <message>
+        <source>Background removal model (MODNet)</source>
+        <translation type="unfinished">背景清除模型(MODNet)</translation>
+    </message>
+    <message>
+        <source>Remove Background, people masks and Behind People.</source>
+        <translation type="unfinished">移除背景,人们面具 和背后的人。</translation>
+    </message>
+    <message>
+        <source>Object removal model (LaMa)</source>
+        <translation type="unfinished">对象清除模型( LaMa)</translation>
+    </message>
+    <message>
+        <source>Object Removal: fills what you mask.</source>
+        <translation type="unfinished">对象删除: 填充您所隐藏的内容 。</translation>
+    </message>
+    <message>
+        <source>Text reading model (PP-OCR)</source>
+        <translation type="unfinished">文本读取模型(PP-OCR)</translation>
+    </message>
+    <message>
+        <source>Reads the text in pictures, for search and captions.</source>
+        <translation type="unfinished">以图片、搜索和标题的形式读取文本。</translation>
+    </message>
+    <message>
+        <source>Picture description model</source>
+        <translation type="unfinished">图片描述模型</translation>
+    </message>
+    <message>
+        <source>Simple mode: describes each shot in a sentence, for themes and titles.</source>
+        <translation type="unfinished">简单模式: 描述每个句子中的主题和标题的拍摄。</translation>
+    </message>
+    <message>
+        <source>Lens profiles (lensfun)</source>
+        <translation type="unfinished">镜头剖面图( lensfun)</translation>
+    </message>
+    <message>
+        <source>Lens Correction: the distortion, vignetting and colour fringes of known lenses.</source>
+        <translation type="unfinished">镜头校正: 已知镜头的扭曲、 扭曲和颜色边缘。</translation>
+    </message>
+    <message>
+        <source>Lip sync model (MuseTalk 1.5)</source>
+        <translation type="unfinished">口交模型(MuseTalk 1.5)</translation>
+    </message>
+    <message>
+        <source>Lip Sync: redraws a speaker&apos;s mouth to say another track&apos;s sound.</source>
+        <translation type="unfinished">嘴唇:重新画出扬声器的嘴来说另一声道。</translation>
+    </message>
+    <message>
+        <source>Speech enhancement model (DeepFilterNet3)</source>
+        <translation type="unfinished">语音增强模型( 深 Filter Net3)</translation>
+    </message>
+    <message>
+        <source>Enhance Speech: takes noise and room out of voices.</source>
+        <translation type="unfinished">增强声音: 噪音和空间。</translation>
+    </message>
+    <message>
+        <source>Sound search model (CLAP)</source>
+        <translation type="unfinished">声音搜索模型( CLAP)</translation>
+    </message>
+    <message>
+        <source>What&apos;s Heard: finds sounds by words.</source>
+        <translation type="unfinished">听到的 听上去是文字。</translation>
+    </message>
+    <message>
+        <source>%1-stem separation model (Spleeter)</source>
+        <translation type="unfinished">%1- 恒星分离模型( 普莱特 )</translation>
+    </message>
+    <message>
+        <source>Separate Stems: music split into %1 parts.</source>
+        <translation type="unfinished">分开 Stems: 音乐被分割成 %1 部件 部分 部分 部分 部分 部分 部分 部分。</translation>
+    </message>
+    <message>
+        <source>Two-speaker separation model (Conv-TasNet)</source>
+        <translation type="unfinished">双声分离模式(Conv-TasNet)</translation>
+    </message>
+    <message>
+        <source>Separate Stems: two voices speaking at once, each on its own.</source>
+        <translation type="unfinished">分开的Stems: 两种声音同时说话, 每一个单独。</translation>
+    </message>
+    <message>
+        <source>Dialogue, music and effects model (Bandit v2, %1)</source>
+        <translation type="unfinished">对话、音乐和效果模型(Bantit v2) %1)</translation>
+    </message>
+    <message>
+        <source>Separate Stems: a mix split into its dialogue, music and effects.</source>
+        <translation type="unfinished">分开的 Stems: 混合在一起 与它的对白、 音乐和效果。</translation>
+    </message>
+    <message>
+        <source>Speech bandwidth model (AP-BWE, %1 to %2 kHz)</source>
+        <translation type="unfinished">语音带宽模型(AP-BWE, %1 至 %2 平方公尺</translation>
+    </message>
+    <message>
+        <source>Bandwidth Extension: rebuilds the top of speech recorded through a phone or a call.</source>
+        <translation type="unfinished">带宽扩展: 重建通过电话或电话记录的讲话顶部。</translation>
+    </message>
+    <message>
+        <source>Head-related impulse responses (SADIE II KU100)</source>
+        <translation type="unfinished">与头有关的冲动反应(SADIE II KU100)</translation>
+    </message>
+    <message>
+        <source>Binaural sound from ambisonics, for headphones.</source>
+        <translation type="unfinished">双音音响来自双音音响,耳机。</translation>
+    </message>
+    <message>
+        <source>Speech recognition model (Whisper base)</source>
+        <translation type="unfinished">语音识别模式(低语)</translation>
+    </message>
+    <message>
+        <source>Transcripts and captions from speech in 99 languages; Simple mode&apos;s ideas.</source>
+        <translation type="unfinished">99种语言的演讲稿和说明; 简单模式的构想。</translation>
+    </message>
+    <message>
+        <source>Speaker model (pyannote and CAM++)</source>
+        <translation type="unfinished">音量模型( 相笔和 CAM )</translation>
+    </message>
+    <message>
+        <source>Speaker labels in transcripts: who says what.</source>
+        <translation type="unfinished">音响标签在记录稿中:谁说些什么。</translation>
+    </message>
+    <message>
+        <source>Speech search model (MiniLM)</source>
+        <translation type="unfinished">语音搜索模式( MiniLM)</translation>
+    </message>
+    <message>
+        <source>Find What&apos;s Said: finds passages by what they mean.</source>
+        <translation type="unfinished">找到什么是塞德: 找到通道 以他们的意思。</translation>
+    </message>
+    <message>
+        <source>Language model</source>
+        <translation type="unfinished">语言模式</translation>
+    </message>
+    <message>
+        <source>Simple mode: names ideas and suggests themes in words.</source>
+        <translation type="unfinished">简单模式: 以文字命名想法和主题 。</translation>
+    </message>
+    <message>
+        <source>Voice model (Kokoro)</source>
+        <translation type="unfinished">语音模型 (Kokoro)</translation>
+    </message>
+    <message>
+        <source>Generate Voiceover: speech from text.</source>
+        <translation type="unfinished">生成语音: 文本中的演讲 。</translation>
+    </message>
+    <message>
+        <source>Voice cloning model (Chatterbox Multilingual)</source>
+        <translation type="unfinished">语音克隆模型( CHEDBox 多语种)</translation>
+    </message>
+    <message>
+        <source>Cloned voices, with their owner&apos;s consent.</source>
+        <translation type="unfinished">被诅咒的声音, 得到他们的主人的同意。</translation>
+    </message>
+    <message>
+        <source>Translation model (%1 to %2)</source>
+        <translation type="unfinished">翻译模式 (%1 至 %2)</translation>
+    </message>
+    <message>
+        <source>Translate Captions and Transcript (Opus-MT).</source>
+        <translation type="unfinished">翻译标题和分页( Opus- MT ) 。</translation>
+    </message>
+    <message>
+        <source>not stated</source>
+        <translation type="unfinished">未说明</translation>
+    </message>
+    <message>
+        <source> and </source>
+        <translation type="unfinished"> 和 </translation>
+    </message>
+    <message>
+        <source> or </source>
+        <translation type="unfinished"> 或 </translation>
+    </message>
+    <message>
+        <source>%1 at %2</source>
+        <translation type="unfinished">%1，位置 %2</translation>
+    </message>
+    <message>
+        <source>%1, release %2</source>
+        <translation type="unfinished">%1, 释放 %2</translation>
+    </message>
+    <message>
+        <source>%1, record %2</source>
+        <translation type="unfinished">%1, 记录%2</translation>
+    </message>
+    <message>
+        <source>The models Montage&apos;s features can use. Each runs on this computer, and is downloaded once from the source shown, pinned to that revision and checked before it is used.</source>
+        <translation type="unfinished">模型 Montage 的特性可以使用。 每一个功能都运行在计算机上, 并且从显示的来源下载一次, 并被粘着到该版本, 并在使用前检查 。</translation>
+    </message>
+    <message>
+        <source>Models</source>
+        <translation type="unfinished">型号</translation>
+    </message>
+    <message>
+        <source>Model</source>
+        <translation type="unfinished">模型</translation>
+    </message>
+    <message>
+        <source>For</source>
+        <translation type="unfinished">用于</translation>
+    </message>
+    <message>
+        <source>Size</source>
+        <translation type="unfinished">大小</translation>
+    </message>
+    <message>
+        <source>Licence</source>
+        <translation type="unfinished">许可证</translation>
+    </message>
+    <message>
+        <source>Source</source>
+        <translation type="unfinished">源监视器</translation>
+    </message>
+    <message>
+        <source>On this computer</source>
+        <translation type="unfinished">电脑上</translation>
+    </message>
+    <message>
+        <source>Download progress</source>
+        <translation type="unfinished">下载进度</translation>
+    </message>
+    <message>
+        <source>Download</source>
+        <translation type="unfinished">下载</translation>
+    </message>
+    <message>
+        <source>Stop</source>
+        <translation type="unfinished">停下来</translation>
+    </message>
+    <message>
+        <source>Remove</source>
+        <translation type="unfinished">移除</translation>
+    </message>
+    <message>
+        <source>Downloading…</source>
+        <translation type="unfinished">正在下载…</translation>
+    </message>
+    <message>
+        <source>Partly downloaded: %1 of %2</source>
+        <translation type="unfinished">部分下载 : %1 联 合 国 %2</translation>
+    </message>
+    <message>
+        <source>Not downloaded (this build cannot run it)</source>
+        <translation type="unfinished">未下载( 此构建无法运行)</translation>
+    </message>
+    <message>
+        <source>Not downloaded</source>
+        <translation type="unfinished">未下载</translation>
+    </message>
+    <message>
+        <source>On this computer, in %1</source>
+        <translation type="unfinished">电脑上 %1</translation>
+    </message>
+    <message>
+        <source>The %1 cannot be downloaded here: this build of Montage cannot run it.</source>
+        <translation type="unfinished">缩略语 %1 无法在此下载: 无法运行此 Montage 的建筑 。</translation>
+    </message>
+    <message>
+        <source>Every model chosen is on this computer.</source>
+        <translation type="unfinished">每一个选的模型都在这个电脑上。</translation>
+    </message>
+    <message>
+        <source>Stopped. What was downloaded is kept, and the download carries on from there next time.</source>
+        <translation type="unfinished">停止。下载的东西被保存, 下载继续从那里下一次。</translation>
+    </message>
+    <message>
+        <source>Done: each file is checked and on this computer.</source>
+        <translation type="unfinished">完成: 检查每个文件, 并在此电脑上 。</translation>
+    </message>
+    <message>
+        <source>Downloading the %1…</source>
+        <translation type="unfinished">正在下载 # %1…</translation>
+    </message>
+    <message>
+        <source>%1: %2</source>
+        <translation type="unfinished">%1：%2</translation>
+    </message>
+    <message>
+        <source>The %1 is being downloaded: stop it first.</source>
+        <translation type="unfinished">缩略语 %1 正在下载: 先停止它 。</translation>
+    </message>
+    <message>
+        <source>The %1 is in a folder of your own (%2): remove it there.</source>
+        <translation type="unfinished">缩略语 %1 属于您自己的文件夹( W)%2把它拿开。</translation>
+    </message>
+    <message>
+        <source>Removed the %1.</source>
+        <translation type="unfinished">删除 %1.</translation>
+    </message>
+    <message>
+        <source>Some of the %1&apos;s files could not be removed.</source>
+        <translation type="unfinished">无法删除 %1 中的一些文件 。</translation>
+    </message>
+</context>
+<context>
     <name>montage::ModelOfferDialog</name>
     <message>
         <source>Get more ideas</source>
@@ -28208,6 +28712,14 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message>
         <source>Cannot save %1</source>
         <translation type="unfinished">无法保存 %1</translation>
+    </message>
+    <message>
+        <source>The connection to %1 was lost. What was downloaded is kept, and the download carries on from there when you try again.</source>
+        <translation type="unfinished">连接到 %1 下载的被保存,再试一次,下载就会继续。</translation>
+    </message>
+    <message>
+        <source>The download of %1 stopped early. What was downloaded is kept, and the download carries on from there when you try again.</source>
+        <translation type="unfinished">%1 的下载提前停止。 下载的内容被保存, 下载在您再尝试时继续 。</translation>
     </message>
 </context>
 <context>
@@ -29775,6 +30287,18 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
         <source>Audio object %1 has no surround panner</source>
         <translation type="unfinished">音频对象 %1 没有包围板</translation>
     </message>
+    <message>
+        <source>OSC from other computers needs a key</source>
+        <translation type="unfinished">其它电脑的OSC需要一把钥匙</translation>
+    </message>
+    <message>
+        <source>Send /montage/key with this computer&apos;s OSC key first</source>
+        <translation type="unfinished">使用此计算机的 OSC 密钥先发送/ montage/ key</translation>
+    </message>
+    <message>
+        <source>That is not this computer&apos;s OSC key</source>
+        <translation type="unfinished">这不是这台电脑的OSC钥匙</translation>
+    </message>
 </context>
 <context>
     <name>montage::PaintOverlay</name>
@@ -30912,6 +31436,22 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
         <source>How many graphics devices draw frames at once when rendering: each graphics card one, and further ones share the cards there are.</source>
         <translation type="unfinished">有多少图形设备在绘制时同时绘制框架:每个图形卡1,还有哪些图形共享牌。</translation>
     </message>
+    <message>
+        <source>Projects folder</source>
+        <translation type="unfinished">工程文件夹</translation>
+    </message>
+    <message>
+        <source>Where a new project is saved first; a Montage folder in your documents unless one is chosen.</source>
+        <translation type="unfinished">将新工程先保存;文档中有一个 Montage 文件夹,除非选中了它。</translation>
+    </message>
+    <message>
+        <source>Cache folder</source>
+        <translation type="unfinished">缓存文件夹</translation>
+    </message>
+    <message>
+        <source>Where Montage keeps what it can make again: rendered frames, analyses, proxies and beats; the system&apos;s cache folder unless one is chosen.</source>
+        <translation type="unfinished">蒙塔奇保存它能再次做的: 提供框架、分析、代理和节拍; 系统缓存文件夹, 除非选中 。</translation>
+    </message>
 </context>
 <context>
     <name>montage::PreferencesDialog</name>
@@ -31311,15 +31851,15 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Kept on this computer, in %1, until the project is saved.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">保存在电脑上,在 %1 中,直到项目被保存。</translation>
     </message>
     <message>
         <source>Kept on this computer, in %1, as the folder beside the project could not be used (%2).</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">保存在计算机上, 以 # %1 , 因为无法使用项目旁边的文件夹 (%2) 。</translation>
     </message>
     <message>
         <source>Kept beside the project, in %1, so it moves with it. Auto-saves stay on this computer.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">被保留在项目之外, %1自动保存机留在电脑上。</translation>
     </message>
 </context>
 <context>
@@ -32717,33 +33257,33 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>all of your own changes (they could not be merged: %1)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">无法合并 : %1)</translation>
     </message>
     <message numerus="yes">
         <source>; %n change(s) of your own kept</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
+            <numerusform>; %n 更改您自己保存的</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source> (%n the colourist also changed: yours shown)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
+            <numerusform> (%n 颜色也改变: 显示您的)</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>; %n of yours could not be kept (the colourist removed what they changed)</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
+            <numerusform>; %n 无法保存( 色彩学家删除他们更改的)</numerusform>
         </translation>
     </message>
     <message>
         <source>Only while following a colourist (join first)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">仅跟随色彩学家时( 加入第一位)</translation>
     </message>
     <message>
         <source>action is status, host, join, note, take_theirs or stop</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">行动是状态、主机、组合、记录、采取或停止</translation>
     </message>
 </context>
 <context>
@@ -32834,15 +33374,15 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Take the Colourist&apos;s</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">拿着彩色画家的</translation>
     </message>
     <message>
         <source>Let your own changes go and show the colourist&apos;s project as it is</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">让你自己更改 并显示颜色 的工程</translation>
     </message>
     <message>
         <source>Your changes:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">您的更改 :</translation>
     </message>
     <message>
         <source>Your project is replaced by the colourist&apos;s while you follow (your media files are kept); changes you make are kept with theirs as they go on. Alt+click the Program monitor to point at something.</source>
@@ -32851,7 +33391,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message numerus="yes">
         <source>%n kept with the colourist&apos;s</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
+            <numerusform>%n 与颜色主义者的</numerusform>
         </translation>
     </message>
     <message>
@@ -32860,11 +33400,11 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Also changed by the colourist (yours shown): %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">也由颜色主义者( 您所显示的) %1 更改</translation>
     </message>
     <message>
         <source>Could not be kept: %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">无法保存: %1</translation>
     </message>
 </context>
 <context>
@@ -33015,16 +33555,22 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
         <source>action is status, start, stop or bring_back</source>
         <translation type="unfinished">动作是状态、 开始、 停止或返回@ label</translation>
     </message>
+    <message numerus="yes">
+        <source>%n viewer(s) subscribed over Media over QUIC: %1, %2 Mb/s</source>
+        <translation type="unfinished">
+            <numerusform>%n 校对:Soup %1, %2 百万分之1</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Waiting for viewers at %1: %2</source>
+        <translation type="unfinished">等待观众 %1: %2</translation>
+    </message>
 </context>
 <context>
     <name>montage::RemoteReviewPanel</name>
     <message>
         <source>Remote Review</source>
         <translation type="unfinished">远程审片</translation>
-    </message>
-    <message>
-        <source>srt://0.0.0.0:9000 listens on every network address of this computer; srt://server:port?streamid=… calls a relay; udp://host:port sends unencrypted on a local network</source>
-        <translation type="unfinished">srt://0.0.0.0:9000 侦听本机全部地址；srt://server:port?streamid=… 连接中继；udp://host:port 在局域网明文发送</translation>
     </message>
     <message>
         <source>Address:</source>
@@ -33416,7 +33962,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>%1 × %2</source>
-        <translation type="unfinished">%1×2%2</translation>
+        <translation type="unfinished">%1 × %2</translation>
     </message>
     <message>
         <source>HDR</source>
@@ -33429,6 +33975,10 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message>
         <source>Show this reviewer the live picture again</source>
         <translation type="unfinished">重新显示此审查器的实况图片</translation>
+    </message>
+    <message>
+        <source>srt://0.0.0.0:9000 listens on every network address of this computer; srt://server:port?streamid=… calls a relay; udp://host:port sends unencrypted on a local network; moqt://0.0.0.0:4443/montage/review serves the stream over Media over QUIC to any number of viewers</source>
+        <translation type="unfinished">访问该电脑的每个网络地址; 访问: 访问: 访问: 访问: 访问: 访问: 访问: 访问: 访问: 访问: 访问: 访问: 访问: 访问: 访问: 访问: 访问: 访问: 访问: 访问: 访问: 访问: 访问: 访问: 访问: 访问: 访问: 访问: 访问: 访问: 访问: 访问: 访问: 访问: 访问: 访问: 访问: 访问: 访问: 访问: 访问: 访问: 访问: 访问: 访问: 访问: 访问: 访问: 访问: 访问: 访问: 访问: 访问: 访问: 访问: 访问: 访问: 访问: 访问</translation>
     </message>
 </context>
 <context>
@@ -33726,6 +34276,10 @@ montage-cli farm-server --database FILE, which prints its address with its key</
     <message>
         <source>Waiting: %1</source>
         <translation type="unfinished">等待: %1</translation>
+    </message>
+    <message>
+        <source>The farm server&apos;s key could not be kept for next time: %1</source>
+        <translation type="unfinished">农场服务器的密钥无法保存 : %1</translation>
     </message>
 </context>
 <context>
@@ -34211,7 +34765,7 @@ montage-cli farm-server --database FILE, which prints its address with its key</
     </message>
     <message>
         <source>1/16</source>
-        <translation type="unfinished">16页</translation>
+        <translation type="unfinished">1/16</translation>
     </message>
     <message>
         <source>1/8</source>
@@ -34580,6 +35134,10 @@ Install them now?</source>
 %2
 
 现在就装?</translation>
+    </message>
+    <message>
+        <source>the script console was closed</source>
+        <translation type="unfinished">脚本控制台被关闭</translation>
     </message>
 </context>
 <context>
@@ -36474,6 +37032,42 @@ Sounds Like: what it sounds like (&quot;a heavy wooden door creaking&quot;), by 
     <message>
         <source>Show this window when Montage starts</source>
         <translation type="unfinished">开始蒙太奇时显示此窗口</translation>
+    </message>
+    <message>
+        <source>Before you start</source>
+        <translation type="unfinished">开始之前</translation>
+    </message>
+    <message>
+        <source>New projects are saved in</source>
+        <translation type="unfinished">保存新项目</translation>
+    </message>
+    <message>
+        <source>What Montage can make again is kept in</source>
+        <translation type="unfinished">蒙塔奇能做的又能做的 都保存在</translation>
+    </message>
+    <message>
+        <source>Downloaded models are kept in</source>
+        <translation type="unfinished">下载模型被保存在</translation>
+    </message>
+    <message>
+        <source>Change…</source>
+        <translation type="unfinished">更改( G)…</translation>
+    </message>
+    <message>
+        <source>Choose a Folder</source>
+        <translation type="unfinished">选择文件夹</translation>
+    </message>
+    <message>
+        <source>Montage works without downloading anything. Some features use a model (for masks, speech, sound, translation…): each offers to download its own the first time, or download them all now, see their sizes and licences, and remove them from the model manager. Everything you change here is in Preferences too.</source>
+        <translation type="unfinished">蒙太奇在不下载任何信息的情况下起作用。 一些功能使用模型( 用于面具、 语音、 声音、 翻译... ) : 每一个选项都第一次下载它自己的, 或者现在全部下载, 查看它们大小和许可证, 然后从模型管理器中移除它们。 您在这里更改的一切都在普惠制中 。</translation>
+    </message>
+    <message>
+        <source>Manage Models…</source>
+        <translation type="unfinished">管理模型…</translation>
+    </message>
+    <message>
+        <source>A change is used from the next time Montage starts</source>
+        <translation type="unfinished">下次蒙太奇开始时,会使用更改</translation>
     </message>
 </context>
 <context>
@@ -39256,6 +39850,85 @@ so the jump in the picture morphs across instead of cutting</source>
     </message>
 </context>
 <context>
+    <name>montage::keymap</name>
+    <message>
+        <source>Window</source>
+        <translation type="unfinished">窗口</translation>
+    </message>
+    <message>
+        <source>Keyframes panel</source>
+        <translation type="unfinished">键盘面板</translation>
+    </message>
+    <message>
+        <source>Delete the selected keys</source>
+        <translation type="unfinished">删除选中的密钥</translation>
+    </message>
+    <message>
+        <source>Move the selected keys a frame earlier</source>
+        <translation type="unfinished">提前移动选中的密钥框架</translation>
+    </message>
+    <message>
+        <source>Move the selected keys a frame later</source>
+        <translation type="unfinished">稍后移动选中的键框架</translation>
+    </message>
+    <message>
+        <source>Move the selected keys ten frames earlier</source>
+        <translation type="unfinished">提前移动选中的键十框架</translation>
+    </message>
+    <message>
+        <source>Move the selected keys ten frames later</source>
+        <translation type="unfinished">稍后移动选中的按键 10 框架</translation>
+    </message>
+    <message>
+        <source>The key before</source>
+        <translation type="unfinished">之前的钥匙</translation>
+    </message>
+    <message>
+        <source>The key after</source>
+        <translation type="unfinished">键子之后</translation>
+    </message>
+    <message>
+        <source>The row above</source>
+        <translation type="unfinished">以上行</translation>
+    </message>
+    <message>
+        <source>The row below</source>
+        <translation type="unfinished">下列数</translation>
+    </message>
+    <message>
+        <source>Add a key at the playhead</source>
+        <translation type="unfinished">在播放头添加密钥</translation>
+    </message>
+    <message>
+        <source>Media panel</source>
+        <translation type="unfinished">媒体面板</translation>
+    </message>
+    <message>
+        <source>Move in the bin</source>
+        <translation type="unfinished">移动在文件夹中</translation>
+    </message>
+    <message>
+        <source>The first item</source>
+        <translation type="unfinished">第一个项目</translation>
+    </message>
+    <message>
+        <source>The last item</source>
+        <translation type="unfinished">最后一项</translation>
+    </message>
+    <message>
+        <source>A page up</source>
+        <translation type="unfinished">上页</translation>
+    </message>
+    <message>
+        <source>A page down</source>
+        <translation type="unfinished">下页</translation>
+    </message>
+    <message>
+        <source>Open in the Source monitor</source>
+        <translation type="unfinished">在源码监视器中打开</translation>
+    </message>
+</context>
+<context>
     <name>montage::keymap::Dialog</name>
     <message>
         <source>Keyboard Shortcuts</source>
@@ -39334,16 +40007,48 @@ so the jump in the picture morphs across instead of cutting</source>
         <translation type="unfinished">无法读取 %1</translation>
     </message>
     <message>
-        <source>Shortcut in Use</source>
-        <translation type="unfinished">快捷键已被使用</translation>
-    </message>
-    <message>
-        <source>%1 is used by “%2”. Give it to “%3” instead?</source>
-        <translation type="unfinished">%1 已用于“%2”。是否改为分配给“%3”？</translation>
-    </message>
-    <message>
         <source>“%1” no longer has a shortcut.</source>
         <translation type="unfinished">“%1”不再分配快捷键。</translation>
+    </message>
+    <message>
+        <source>Also Used</source>
+        <translation type="unfinished">也使用过</translation>
+    </message>
+    <message>
+        <source>Commands and their shortcuts</source>
+        <translation type="unfinished">命令及其快捷键</translation>
+    </message>
+    <message>
+        <source>Take It Over</source>
+        <translation type="unfinished">把它拿过来</translation>
+    </message>
+    <message>
+        <source>Give the key to this command, taking it from the command that has it</source>
+        <translation type="unfinished">给这个命令的钥匙, 从它拥有的指令中取出它</translation>
+    </message>
+    <message>
+        <source>%1 (fixed keys)</source>
+        <translation type="unfinished">%1 (固定键)</translation>
+    </message>
+    <message>
+        <source>Conflicts with %1</source>
+        <translation type="unfinished">与 %1 的冲突</translation>
+    </message>
+    <message>
+        <source>%1 is already the shortcut for “%2”: choose another key, or Take It Over.</source>
+        <translation type="unfinished">%1 已经是“ ” 的快捷键。%2”:选择另一个钥匙,或把它取过来。</translation>
+    </message>
+    <message>
+        <source>%1 is kept for %2: choose another key.</source>
+        <translation type="unfinished">%1 用于 %2:选择另一个密钥。</translation>
+    </message>
+    <message>
+        <source>%1 is used for %2 until a command is given it.</source>
+        <translation type="unfinished">%1 用于 %2 直至它被授予命令。</translation>
+    </message>
+    <message>
+        <source>In the %1, %2 does something of its own (%3): there it will not run this command.</source>
+        <translation type="unfinished">在&quot;%1&quot;中,&quot;%2&quot;是自己做(&quot;%3&quot;):它不会执行这个命令。</translation>
     </message>
 </context>
 <context>

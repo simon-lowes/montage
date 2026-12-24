@@ -1141,6 +1141,8 @@ bool readBwfInfo(const std::string& path, BwfInfo& info, std::string* error) {
             f.seek(f.pos() + qint64(size + (size % 2)));
             continue;
         }
+        // (Checked before reading: a damaged size is not a buffer to allocate.)
+        if (size > uint64_t(std::max<qint64>(0, f.size() - f.pos()))) return fail("A chunk runs past the end of the file");
         const QByteArray body = f.read(qint64(size));
         if (uint64_t(body.size()) != size) return fail("A chunk runs past the end of the file");
         if (size % 2) f.read(1);
@@ -1166,7 +1168,8 @@ bool readBwfInfo(const std::string& path, BwfInfo& info, std::string* error) {
             info.axml = body.toStdString();
         }
     }
-    if (info.channels > 0 && info.bits > 0) info.frames = int64_t(dataBytes / (uint64_t(info.channels) * uint64_t(info.bits / 8)));
+    // (each sample in whole bytes, as WAVE stores one of 1 to 7 bits, or 20, in the next whole number of them)
+    if (info.channels > 0 && info.bits > 0) info.frames = int64_t(dataBytes / (uint64_t(info.channels) * uint64_t((info.bits + 7) / 8)));
     if (info.channels <= 0) return fail("No format chunk");
     return true;
 }

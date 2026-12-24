@@ -1,5 +1,5 @@
 /* Montage: written by scripts/decklink-win-headers.py from the Linux header of the same name (the SDK's types
- * as Windows declares them: BOOL, BSTR, GUIDs, STDMETHODCALLTYPE). Do not edit; run the script again. */
+ * as Windows declares them: BOOL, BSTR, GUIDs, STDMETHODCALLTYPE, no destructors). Do not edit; run the script again. */
 /* -LICENSE-START-
 ** Copyright (c) 2021 Blackmagic Design
 **
@@ -234,9 +234,6 @@ public:
     virtual HRESULT STDMETHODCALLTYPE SetString (/* in */ BMDDeckLinkConfigurationID cfgID, /* in */ BSTR value) = 0;
     virtual HRESULT STDMETHODCALLTYPE GetString (/* in */ BMDDeckLinkConfigurationID cfgID, /* out */ BSTR* value) = 0;
     virtual HRESULT STDMETHODCALLTYPE WriteConfigurationToPreferences (void) = 0;
-
-protected:
-    virtual ~IDeckLinkConfiguration () {} // call Release method to drop reference count
 };
 
 /* Interface IDeckLinkEncoderConfiguration - DeckLink Encoder Configuration interface. Obtained from IDeckLinkEncoderInput */
@@ -253,9 +250,6 @@ public:
     virtual HRESULT STDMETHODCALLTYPE SetString (/* in */ BMDDeckLinkEncoderConfigurationID cfgID, /* in */ BSTR value) = 0;
     virtual HRESULT STDMETHODCALLTYPE GetString (/* in */ BMDDeckLinkEncoderConfigurationID cfgID, /* out */ BSTR* value) = 0;
     virtual HRESULT STDMETHODCALLTYPE GetBytes (/* in */ BMDDeckLinkEncoderConfigurationID cfgID, /* out */ void* buffer /* optional */, /* in, out */ uint32_t* bufferSize) = 0;
-
-protected:
-    virtual ~IDeckLinkEncoderConfiguration () {} // call Release method to drop reference count
 };
 
 /* Functions */

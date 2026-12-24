@@ -421,15 +421,32 @@ Verdict check(const Budget& budget, const std::vector<Budget>& measured, double 
     return v;
 }
 
-Verdict measureAndCheck(const Budget& budget, const Options& o, int repeats, double margin, const Progress& progress,
-                        const std::atomic<bool>* cancel, std::string* error) {
+Options workloadOf(const Budget& budget, const Options& o) {
     Options own = o;
     own.width = budget.width, own.height = budget.height;
+    // (the rate as a fraction again: whole, a thousand-and-first's (23.976, 29.97, 59.94), else to the thousandth, so
+    // that measured again it is the budget's to the last digit)
     own.fps = Rational{int(std::lround(budget.fps * 1000)), 1000};
-    if (std::fabs(budget.fps - std::round(budget.fps)) < 1e-9) own.fps = Rational{int(std::lround(budget.fps)), 1};
+    for (const int den : {1, 1001})
+        if (const double n = budget.fps * den; n >= 1 && std::fabs(n - std::round(n)) < 1e-6 * den) {
+            own.fps = Rational{int(std::lround(n)), den};
+            break;
+        }
     own.source = budget.source, own.output = budget.output;
     own.playback = budget.run("playback/cpu") || budget.run("playback/gpu");
     own.render = budget.run("render/cpu") || budget.run("render/gpu");
+    // (as many frames as the budget timed: a frame's share of the run's setup depends on them; a render's count, all
+    // of whose frames are timed, before a playback's, which stops early when cancelled)
+    int frames = 0;
+    for (const Run& r : budget.runs)
+        if (r.frames > 0 && (frames == 0 || r.kind == "render")) frames = r.frames;
+    if (frames > 0) own.frames = frames;
+    return own;
+}
+
+Verdict measureAndCheck(const Budget& budget, const Options& o, int repeats, double margin, const Progress& progress,
+                        const std::atomic<bool>* cancel, std::string* error) {
+    const Options own = workloadOf(budget, o);
     std::vector<Budget> measured;
     Verdict v;
     for (int i = 0; i < std::max(1, repeats); ++i) {

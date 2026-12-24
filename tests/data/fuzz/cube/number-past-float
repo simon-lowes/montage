@@ -1,0 +1,7 @@
+# Made by Montage
+TITLE "Seeds"
+LUT_3D_SIZE 3
+DOMAIN_MIN 0 0 X 1 1 1
+0 0 0
+-1e308 0.4 0.5
+1 1 1

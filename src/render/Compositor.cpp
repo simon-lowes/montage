@@ -9,6 +9,7 @@
 #include "OGraf.h"
 #include "Ofx.h"
 
+#include "core/Numbers.h"
 #include "core/StageTimes.h"
 #include "core/ColorGroups.h"
 #include "core/FilmCount.h"
@@ -1528,7 +1529,7 @@ bool clipSource(const Project& p, const Sequence& seq, const Clip& c, FrameTime 
             sourceSize(g, o.scale, int(mw), int(mh), w, h);
             const int viewW = w, viewH = h;
             const double vrFov = vr ? vr->p("fov", lt, 100) : 0;
-            const SphereView vrView = vr ? SphereView(std::clamp(int(vr->p("projection", lt, 0)), 0, 2)) : SphereView::Flat;
+            const SphereView vrView = vr ? SphereView(std::clamp(wholeInt(vr->p("projection", lt, 0)), 0, 2)) : SphereView::Flat;
             if (vr) {
                 // As much of the sphere as the view's pixels need: 360 / fov times its width (180 / fov for VR180), up
                 // to the footage's own.
@@ -1566,7 +1567,7 @@ bool clipSource(const Project& p, const Sequence& seq, const Clip& c, FrameTime 
             // transform: as the decoder made it, Y′CbCr, where the GPU converts that.
             bool leave = false;
             if (deferFrame) {
-                const int sampling = c.timing.empty() ? 0 : int(c.timing.p("sampling", lt, 0));
+                const int sampling = c.timing.empty() ? 0 : wholeInt(c.timing.p("sampling", lt, 0));
                 leave = !fetchesFrames && !(sampling > 0 && m->kind == MediaKind::Video) && !denoiseEffect(seq, c) &&
                         !enabledEffect(seq, c, "motion_deblur") && !enabledEffect(seq, c, "motion_blur") && !enabledEffect(seq, c, "deflicker") &&
                         !enabledEffect(seq, c, "perf_lock") && (gpuTransfer(pictureColorSpace(*m, path)) >= 0 || (!enabledEffect(seq, c, "fade_restore") && !enabledEffect(seq, c, "film_negative"))) &&
@@ -1669,7 +1670,7 @@ bool clipSource(const Project& p, const Sequence& seq, const Clip& c, FrameTime 
                 return repairFrame(damaged, n, img, fetch, path + '@' + std::to_string(w) + 'x' + std::to_string(h), fr->p("show", lt, 0) > 0.5);
             };
             // Slow motion between two source frames: blend them or follow the motion.
-            const int sampling = c.timing.empty() ? 0 : int(c.timing.p("sampling", lt, 0));
+            const int sampling = c.timing.empty() ? 0 : wholeInt(c.timing.p("sampling", lt, 0));
             if (sampling > 0 && m->kind == MediaKind::Video && m->fps.valid()) {
                 const double mf = m->fps.toDouble(), pos = sec * mf, base = std::floor(pos + 1e-6), frac = pos - base;
                 const double next = (base + 1.25) / mf;
@@ -2581,7 +2582,7 @@ ClipDepthSource clipDepthSource(const MediaItem& m, const Sequence& seq, const C
     if (const Effect* vr = enabledEffect(seq, c, "reframe_360")) {
         s.sphere = true;
         s.yaw = vr->p("yaw", lt, 0), s.pitch = vr->p("pitch", lt, 0), s.roll = vr->p("roll", lt, 0), s.fov = vr->p("fov", lt, 100);
-        s.view = SphereView(std::clamp(int(vr->p("projection", lt, 0)), 0, 2));
+        s.view = SphereView(std::clamp(wholeInt(vr->p("projection", lt, 0)), 0, 2));
         s.span = projectionSpan(m.projection);
         s.aspect = double(std::max(1, seq.height)) / std::max(1, seq.width);  // (a view at the sequence's shape)
     }
@@ -2624,26 +2625,57 @@ std::shared_ptr<const DepthMap> analysedClipDepth(const ClipDepthSource& s) {
 }
 
 // The analysed depth of what each visible clip of `seq` at `t` shows, composited bottom to top onto its frame (w x h)
-// as the clips are, each by how much of a pixel its frame covers and its opacity: an analysed clip's depth goes over
-// what is below it; one without an analysis hides what is below (the still model's shows there); a nested sequence
-// brings its own, made the same way. (By the clip's frame, not its picture's alpha: a keyed clip's hole shows the
-// still model's depth of what shows through it, not its analysis below.)
+// as the clips' pictures are: each clip's picture is drawn at this size (its effects, masks and keys, its transform and
+// opacity, a track matte) and its depth goes over what is below by the picture's own alpha, so a keyed or masked clip's
+// holes show the depth beneath. An analysed clip's depth goes over what is below; one without an analysis hides what is
+// below (the still model's shows there); a nested sequence brings its own, made the same way. A transition mixes its
+// two clips' depths as it mixes their pictures (a dissolve by its progress, a wipe or a push where each picture is), and
+// a clip with a blend mode other than Normal gives its depth where the blend shows it: by how far the blended picture
+// is from what was beneath against how far it is from the clip's own (a Lighten shows the clip where it is the
+// lighter, a Screen of a dark picture leaves what is beneath).
 bool compositeDepth(const Project& p, const Sequence& seq, FrameTime t, const RenderOptions& o, int w, int h, std::vector<float>& depth,
                     std::vector<float>& cover) {
-    depth.assign(size_t(w) * size_t(h), 0.0f);
-    cover.assign(size_t(w) * size_t(h), 0.0f);
-    if (o.depth > 8) return false;
+    const size_t n = size_t(w) * size_t(h);
+    depth.assign(n, 0.0f);
+    cover.assign(n, 0.0f);
+    if (o.depth > 8 || w <= 0 || h <= 0) return false;
     bool any = false;
     const double scale = double(w) / std::max(1, seq.width);
-    for (size_t ti = 0; ti < seq.videoTracks.size(); ++ti) {
-        const Track& track = seq.videoTracks[ti];
-        if (o.soloVideoTrack >= 0 ? int(ti) != o.soloVideoTrack : track.muted) continue;
-        const Clip* c = clipAt(track, t);
-        if (!c || !c->enabled) continue;
+    RenderOptions lo = o;  // (the pictures at the depth's size)
+    lo.scale = scale;
+    lo.soloVideoTrack = -1;
+    const int solo = o.soloVideoTrack;
+    const std::vector<bool> hiddenMatte = hiddenMatteTracks(seq, t);
+    Image canvas(w, h);  // the pictures so far, for the blend modes' shares
+    auto sampled = [](const std::vector<float>& v, int W, int H, double u, double vv) {
+        const double x = std::clamp(u * W - 0.5, 0.0, double(W - 1)), y = std::clamp(vv * H - 0.5, 0.0, double(H - 1));
+        const int x0 = int(x), y0 = int(y), x1 = std::min(W - 1, x0 + 1), y1 = std::min(H - 1, y0 + 1);
+        const float tx = float(x - x0), ty = float(y - y0);
+        auto at = [&](int X, int Y) { return v[size_t(Y) * size_t(W) + size_t(X)]; };
+        return (at(x0, y0) * (1 - tx) + at(x1, y0) * tx) * (1 - ty) + (at(x0, y1) * (1 - tx) + at(x1, y1) * tx) * ty;
+    };
+    // A clip's picture at the depth's size (resampled where rounding made it a pixel off) and, encoded as a picture, its
+    // depth: (depth x known x alpha, known x alpha, 0, alpha), known 1 where it has an analysis (a nested one's cover).
+    struct Layer {
+        Image picture, coded;
+        bool known = false;
+    };
+    auto layerOf = [&](const Clip& c, FrameTime at, size_t ti) {
+        Layer out;
         Geometry g;
-        if (!clipGeometry(p, seq, *c, t, g) || g.opacity <= 0) continue;
-        const FrameTime lt = t - c->start;
-        const MediaItem* m = c->isGenerator() ? nullptr : p.findMedia(c->mediaId);
+        if (!c.enabled || !clipGeometry(p, seq, c, at, g) || g.opacity <= 0) return out;
+        Image pic = clipLayer(p, seq, c, at, lo, nullptr);
+        if (pic.empty()) return out;
+        if (pic.width != w || pic.height != h) pic = resizeImage(pic, w, h);
+        if (const Effect* e = trackMatteOf(c))
+            if (const int m = matteTrack(seq, ti, c, *e, at); m >= 0) {
+                Image matte;
+                if (const Clip* mc = clipAt(seq.videoTracks[size_t(m)], at)) matte = clipLayer(p, seq, *mc, at, lo, nullptr);
+                if (!matte.empty() && (matte.width != w || matte.height != h)) matte = resizeImage(matte, w, h);
+                applyTrackMatte(pic, matte, e->p("composite", at - c.start, 0) > 0.5, e->p("reverse", at - c.start, 0) > 0.5);
+            }
+        const FrameTime lt = at - c.start;
+        const MediaItem* m = c.isGenerator() ? nullptr : p.findMedia(c.mediaId);
         // What the clip brings: a map over its frame and how much of it is known (1, or a nested one's own cover).
         std::shared_ptr<const DepthMap> analysed;
         std::vector<float> nd, nc;
@@ -2652,45 +2684,105 @@ bool compositeDepth(const Project& p, const Sequence& seq, FrameTime t, const Re
             if (const Sequence* nested = p.findSequence(m->sequenceId); nested && nested != &seq) {
                 RenderOptions no = o;
                 no.depth = o.depth + 1;
-                no.soloVideoTrack = nested->multicam ? std::clamp(c->angle, 0, std::max(0, int(nested->videoTracks.size()) - 1)) : -1;
+                no.soloVideoTrack = nested->multicam ? std::clamp(c.angle, 0, std::max(0, int(nested->videoTracks.size()) - 1)) : -1;
                 nw = std::clamp(int(std::lround(nested->width * std::min(1.0, 512.0 / std::max(1, std::max(nested->width, nested->height))))), 1, 512);
                 nh = std::clamp(int(std::lround(double(nw) * nested->height / std::max(1, nested->width))), 1, 512);
-                const FrameTime nf = FrameTime(std::floor(c->sourceFrameAt(t) * nested->fpsValue() / seq.fpsValue() + 1e-6));
+                const FrameTime nf = FrameTime(std::floor(c.sourceFrameAt(at) * nested->fpsValue() / seq.fpsValue() + 1e-6));
                 if (!compositeDepth(p, *nested, nf, no, nw, nh, nd, nc)) nd.clear(), nc.clear();
             }
         } else if (m && m->kind == MediaKind::Video && m->hasVideo) {
             const double fd = m->fps.valid() ? 1.0 / m->fps.toDouble() : 1.0 / 30;
-            const double sec = std::clamp(c->sourceFrameAt(t) / seq.fpsValue(), 0.0, std::max(0.0, m->duration - fd * 0.5));
+            const double sec = std::clamp(c.sourceFrameAt(at) / seq.fpsValue(), 0.0, std::max(0.0, m->duration - fd * 0.5));
             int eye = 0;
             if (!m->stereo.empty()) {
                 eye = o.eye;
-                if (const Effect* s3d = enabledEffect(seq, *c, "stereo_3d"); s3d && s3d->p("swap_eyes", lt, 0) > 0.5) eye = 1 - eye;
+                if (const Effect* s3d = enabledEffect(seq, c, "stereo_3d"); s3d && s3d->p("swap_eyes", lt, 0) > 0.5) eye = 1 - eye;
                 if (eye && !fileOnline(m->path)) eye = 0;
             }
-            analysed = analysedClipDepth(clipDepthSource(*m, seq, *c, lt, eye, sec));
+            analysed = analysedClipDepth(clipDepthSource(*m, seq, c, lt, eye, sec));
         }
-        const bool known = analysed || !nc.empty();
-        any = any || known;
-        const float opacity = float(std::clamp(g.opacity, 0.0, 1.0));
-        auto sampled = [](const std::vector<float>& v, int W, int H, double u, double vv) {
-            const double x = std::clamp(u * W - 0.5, 0.0, double(W - 1)), y = std::clamp(vv * H - 0.5, 0.0, double(H - 1));
-            const int x0 = int(x), y0 = int(y), x1 = std::min(W - 1, x0 + 1), y1 = std::min(H - 1, y0 + 1);
-            const float tx = float(x - x0), ty = float(y - y0);
-            auto at = [&](int X, int Y) { return v[size_t(Y) * size_t(W) + size_t(X)]; };
-            return (at(x0, y0) * (1 - tx) + at(x1, y0) * tx) * (1 - ty) + (at(x0, y1) * (1 - tx) + at(x1, y1) * tx) * ty;
-        };
+        out.known = analysed || !nc.empty();
+        out.coded = Image(w, h);
         for (int Y = 0; Y < h; ++Y)
             for (int X = 0; X < w; ++X) {
+                const float a = pic.at(X, Y)[3];
+                if (!(a > 0)) continue;
+                float* q = out.coded.at(X, Y);
+                q[3] = std::min(a, 1.0f);
+                if (!out.known) continue;
                 double u, v;
-                if (!canvasToFrame(seq, g, scale, X, Y, u, v)) continue;
-                if (u < g.cl || u > 1 - g.cr || v < g.ct || v > 1 - g.cb) continue;  // (cropped away)
-                const size_t i = size_t(Y) * size_t(w) + size_t(X);
-                float d = 0, a = 0;
-                if (analysed) d = analysed->at(u, v), a = 1;
-                else if (!nc.empty()) d = sampled(nd, nw, nh, u, v), a = sampled(nc, nw, nh, u, v);
-                depth[i] = depth[i] * (1 - opacity) + opacity * d;
-                cover[i] = cover[i] * (1 - opacity) + opacity * a;
+                canvasToFrame(seq, g, scale, X, Y, u, v);  // (beyond the frame, a glow or shadow, its edge's)
+                u = std::clamp(u, 0.0, 1.0), v = std::clamp(v, 0.0, 1.0);
+                float d = 0, k = 0;
+                if (analysed) d = analysed->at(u, v), k = 1;
+                else {
+                    k = sampled(nc, nw, nh, u, v);
+                    d = k > 1e-6f ? sampled(nd, nw, nh, u, v) / k : 0.0f;  // (the nested depth is premultiplied by its cover)
+                }
+                q[0] = d * k * q[3], q[1] = k * q[3];
             }
+        out.picture = std::move(pic);
+        return out;
+    };
+    for (size_t ti = 0; ti < seq.videoTracks.size(); ++ti) {
+        const Track& track = seq.videoTracks[ti];
+        if (solo >= 0 ? int(ti) != solo : track.muted) continue;
+        if (solo < 0 && hiddenMatte[ti]) continue;
+        Layer layer;
+        const Clip* top = nullptr;
+        FrameTime from = 0, to = 0;
+        if (const Transition* tr = activeTransition(track, t, from, to)) {
+            const Clip* A = findClip(track, tr->clipA);
+            const Clip* B = findClip(track, tr->clipB);
+            top = B ? B : A;
+            const double u = std::min(1.0, (double(t - from) + tr->phase) / double(std::max<FrameTime>(1, to - from)));
+            // (a Smooth Cut's morph, and an OpenFX transition's own mix, taken as a dissolve)
+            const std::string kind = tr->type == "smooth_cut" || tr->type == "ofx" ? "cross_dissolve" : tr->type;
+            Layer a = A ? layerOf(*A, t, ti) : Layer(), b = B ? layerOf(*B, t, ti) : Layer();
+            layer.known = a.known || b.known;
+            layer.picture = transitionMix(kind, tr->params, a.picture, b.picture, u, w, h, double(t - from), scale);
+            // The depths mixed as the pictures are, less what the mix brings of its own (a dip's colour: no depth).
+            layer.coded = transitionMix(kind, tr->params, a.coded, b.coded, u, w, h, double(t - from), scale);
+            const Image none = transitionMix(kind, tr->params, Image(), Image(), u, w, h, double(t - from), scale);
+            for (size_t i = 0; i < n && !none.empty(); ++i)
+                for (int k = 0; k < 2; ++k) layer.coded.px[i * 4 + size_t(k)] = std::max(0.0f, layer.coded.px[i * 4 + size_t(k)] - none.px[i * 4 + size_t(k)]);
+        } else if (const Clip* c = clipAt(track, t)) {
+            top = c;
+            layer = layerOf(*c, t, ti);
+        }
+        if (layer.picture.empty() || layer.coded.empty()) continue;
+        any = any || layer.known;
+        const std::string& mode = top ? top->blendMode : std::string("normal");
+        Image blended;
+        if (mode != "normal") {
+            blended = canvas;
+            blendOnto(blended, layer.picture, mode, 1.0f);
+        }
+        for (size_t i = 0; i < n; ++i) {
+            const float* q = &layer.coded.px[i * 4];
+            float a = std::clamp(q[3], 0.0f, 1.0f), d = q[0], k = q[1];
+            if (!(a > 0)) continue;
+            if (!blended.empty()) {
+                // How much of the blend is the clip's: how far the result is from what was beneath, against how far it
+                // is from the clip's own colour (straight colours, weighted as their luma).
+                const float* under = &canvas.px[i * 4];
+                const float* own = &layer.picture.px[i * 4];
+                const float* got = &blended.px[i * 4];
+                const float wt[3] = {0.2126f, 0.7152f, 0.0722f};
+                float fromUnder = 0, fromOwn = 0;
+                for (int c = 0; c < 3; ++c) {
+                    const float cu = under[3] > 1e-6f ? under[c] / under[3] : 0.0f, co = own[3] > 1e-6f ? own[c] / own[3] : 0.0f;
+                    const float cg = got[3] > 1e-6f ? got[c] / got[3] : 0.0f;
+                    fromUnder += wt[c] * std::fabs(cg - cu), fromOwn += wt[c] * std::fabs(cg - co);
+                }
+                const float share = under[3] <= 1e-6f ? 1.0f : fromUnder + fromOwn > 1e-6f ? fromUnder / (fromUnder + fromOwn) : 0.5f;
+                a *= share, d *= share, k *= share;
+            }
+            depth[i] = depth[i] * (1 - a) + d;
+            cover[i] = cover[i] * (1 - a) + k;
+        }
+        if (!blended.empty()) canvas = std::move(blended);
+        else blendOnto(canvas, layer.picture, "normal", 1.0f);
     }
     return any;
 }
@@ -5676,7 +5768,7 @@ void AudioMixer::processChain(const std::vector<Effect>& chain, Id owner, FrameT
         } else if (e.type == "stereo_width") {
             st->width.process(buf, frames, sr, e.p("width", lt, 100) / 100, e.p("bass_mono_hz", lt, 0));
         } else if (e.type == "channels") {
-            fx::channelTools(buf, frames, int(e.p("mode", lt, 0)), e.p("invert_l", lt) > 0.5, e.p("invert_r", lt) > 0.5);
+            fx::channelTools(buf, frames, wholeInt(e.p("mode", lt, 0)), e.p("invert_l", lt) > 0.5, e.p("invert_r", lt) > 0.5);
         } else if (e.type == "plugin" && delayOnly_.count(e.id)) {
             ensurePlugin(*st, e, sr);
             const int lat = st->plugin ? std::max(0, st->plugin->latencySamples()) : 0;

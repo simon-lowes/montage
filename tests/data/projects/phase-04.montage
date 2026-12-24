@@ -1,0 +1,1235 @@
+{
+    "activeSequence": 1,
+    "bins": [
+        "Sounds",
+        "Stills"
+    ],
+    "format": "montage-project",
+    "media": [
+        {
+            "audioCodec": "",
+            "channels": 0,
+            "duration": 0,
+            "fps": [
+                25,
+                1
+            ],
+            "hasAudio": true,
+            "hasVideo": true,
+            "height": 108,
+            "id": 19,
+            "kind": "sequence",
+            "name": "Nested",
+            "path": "",
+            "sampleRate": 0,
+            "sequence": 10,
+            "videoCodec": "",
+            "width": 192
+        },
+        {
+            "audioCodec": "pcm_s16le",
+            "channels": 1,
+            "duration": 11,
+            "fps": [
+                0,
+                1
+            ],
+            "hasAudio": true,
+            "hasVideo": false,
+            "height": 0,
+            "id": 20,
+            "kind": "audio",
+            "name": "jfk.wav",
+            "path": "/fixture-media/jfk.wav",
+            "relPath": "../jfk.wav",
+            "sampleRate": 16000,
+            "videoCodec": "",
+            "width": 0
+        },
+        {
+            "audioCodec": "",
+            "channels": 0,
+            "duration": 0,
+            "fps": [
+                0,
+                1
+            ],
+            "hasAudio": false,
+            "hasVideo": true,
+            "height": 400,
+            "id": 21,
+            "kind": "image",
+            "name": "jfk-color.jpg",
+            "path": "/fixture-media/faces/jfk-color.jpg",
+            "relPath": "../faces/jfk-color.jpg",
+            "sampleRate": 0,
+            "videoCodec": "mjpeg",
+            "width": 320
+        }
+    ],
+    "mediaStereo": 1,
+    "name": "Untitled",
+    "nextId": 88,
+    "sequences": [
+        {
+            "audio": [
+                {
+                    "clips": [
+                        {
+                            "audio": {
+                                "id": 72,
+                                "params": {
+                                    "gain_db": {
+                                        "keys": [
+                                            [
+                                                0,
+                                                -6,
+                                                "linear"
+                                            ],
+                                            [
+                                                90,
+                                                0,
+                                                "linear"
+                                            ]
+                                        ],
+                                        "value": 0
+                                    },
+                                    "pan": 0
+                                },
+                                "type": "volume"
+                            },
+                            "duration": 100,
+                            "effects": [
+                                {
+                                    "id": 74,
+                                    "params": {
+                                        "high_db": 0,
+                                        "high_hz": 5000,
+                                        "low_db": 0,
+                                        "low_hz": 200,
+                                        "mid_db": 0,
+                                        "mid_hz": 1000,
+                                        "mid_q": 0.9
+                                    },
+                                    "type": "eq3"
+                                }
+                            ],
+                            "id": 70,
+                            "media": 20,
+                            "motion": {
+                                "id": 71,
+                                "params": {
+                                    "anchor_x": 0,
+                                    "anchor_y": 0,
+                                    "crop_bottom": 0,
+                                    "crop_left": 0,
+                                    "crop_right": 0,
+                                    "crop_top": 0,
+                                    "fit": 0,
+                                    "flip_h": 0,
+                                    "flip_v": 0,
+                                    "motion_blur": 0,
+                                    "opacity": 100,
+                                    "pos_x": 0,
+                                    "pos_y": 0,
+                                    "rotation": 0,
+                                    "samples": 0,
+                                    "scale": 100,
+                                    "scale_x": 100,
+                                    "scale_y": 100,
+                                    "shutter": 180,
+                                    "shutter_phase": 0
+                                },
+                                "type": "transform"
+                            },
+                            "name": "jfk.wav",
+                            "sourceIn": 0,
+                            "speed": 1,
+                            "start": 0,
+                            "timing": {
+                                "id": 73,
+                                "params": {
+                                    "maintain_pitch": 0,
+                                    "sampling": 0,
+                                    "speed": 100
+                                },
+                                "type": "time"
+                            }
+                        }
+                    ],
+                    "id": 8,
+                    "name": "Speech",
+                    "surround": null
+                },
+                {
+                    "clips": [
+                        {
+                            "audio": {
+                                "id": 77,
+                                "params": {
+                                    "gain_db": 0,
+                                    "pan": 0
+                                },
+                                "type": "volume"
+                            },
+                            "duration": 50,
+                            "effects": [
+                                {
+                                    "id": 79,
+                                    "params": {
+                                        "attack_ms": 10,
+                                        "key_hpf_hz": 0,
+                                        "makeup_db": 0,
+                                        "ratio": 4,
+                                        "release_ms": 120,
+                                        "threshold_db": -18
+                                    },
+                                    "strings": {
+                                        "sidechain": ""
+                                    },
+                                    "type": "compressor"
+                                }
+                            ],
+                            "id": 75,
+                            "media": 20,
+                            "motion": {
+                                "id": 76,
+                                "params": {
+                                    "anchor_x": 0,
+                                    "anchor_y": 0,
+                                    "crop_bottom": 0,
+                                    "crop_left": 0,
+                                    "crop_right": 0,
+                                    "crop_top": 0,
+                                    "fit": 0,
+                                    "flip_h": 0,
+                                    "flip_v": 0,
+                                    "motion_blur": 0,
+                                    "opacity": 100,
+                                    "pos_x": 0,
+                                    "pos_y": 0,
+                                    "rotation": 0,
+                                    "samples": 0,
+                                    "scale": 100,
+                                    "scale_x": 100,
+                                    "scale_y": 100,
+                                    "shutter": 180,
+                                    "shutter_phase": 0
+                                },
+                                "type": "transform"
+                            },
+                            "name": "jfk.wav",
+                            "sourceIn": 50,
+                            "speed": 1,
+                            "start": 50,
+                            "timing": {
+                                "id": 78,
+                                "params": {
+                                    "maintain_pitch": 0,
+                                    "sampling": 0,
+                                    "speed": 100
+                                },
+                                "type": "time"
+                            }
+                        }
+                    ],
+                    "id": 9,
+                    "name": "A2",
+                    "output": 82,
+                    "pan": -0.25,
+                    "surround": null,
+                    "transitions": [
+                        {
+                            "a": 0,
+                            "b": 75,
+                            "duration": 10,
+                            "id": 80,
+                            "params": {
+                                "id": 81,
+                                "type": "crossfade"
+                            },
+                            "type": "crossfade"
+                        }
+                    ],
+                    "volumeDb": -3
+                }
+            ],
+            "buses": [
+                {
+                    "effects": [
+                        {
+                            "id": 83,
+                            "params": {
+                                "ceiling_db": -1,
+                                "release_ms": 60
+                            },
+                            "type": "limiter"
+                        }
+                    ],
+                    "id": 82,
+                    "muted": false,
+                    "name": "Dialogue Bus",
+                    "pan": 0,
+                    "surround": null,
+                    "volumeDb": 0
+                }
+            ],
+            "captions": [
+                {
+                    "captions": [
+                        [
+                            10,
+                            40,
+                            "Ask not"
+                        ],
+                        [
+                            45,
+                            80,
+                            "what your country\ncan do for you"
+                        ]
+                    ],
+                    "id": 85,
+                    "language": "en",
+                    "name": "Subtitles",
+                    "style": {
+                        "bold": false,
+                        "box": [
+                            0,
+                            0,
+                            0
+                        ],
+                        "boxOpacity": 0.75,
+                        "font": "Sans Serif",
+                        "outline": 0,
+                        "position": 0.92,
+                        "size": 0.05,
+                        "text": [
+                            1,
+                            1,
+                            1
+                        ]
+                    },
+                    "visible": true
+                }
+            ],
+            "colorGroups": [
+                {
+                    "id": 86,
+                    "name": "Warm",
+                    "post": [
+                    ],
+                    "postId": 87,
+                    "pre": [
+                    ]
+                }
+            ],
+            "fps": [
+                25,
+                1
+            ],
+            "height": 108,
+            "id": 1,
+            "in": 5,
+            "markers": [
+                {
+                    "color": 2,
+                    "comment": "A note",
+                    "duration": 0,
+                    "name": "Look here",
+                    "t": 12
+                },
+                {
+                    "chapter": true,
+                    "color": 0,
+                    "comment": "",
+                    "duration": 20,
+                    "name": "Part two",
+                    "t": 50
+                }
+            ],
+            "masterEffects": [
+                {
+                    "id": 84,
+                    "params": {
+                        "hz": 80
+                    },
+                    "type": "highpass"
+                }
+            ],
+            "name": "Every Kind",
+            "out": 94,
+            "playhead": 0,
+            "sampleRate": 48000,
+            "video": [
+                {
+                    "clips": [
+                        {
+                            "audio": {
+                                "id": 25,
+                                "params": {
+                                    "gain_db": 0,
+                                    "pan": 0
+                                },
+                                "type": "volume"
+                            },
+                            "duration": 50,
+                            "generator": {
+                                "id": 23,
+                                "params": {
+                                    "alpha": 100,
+                                    "color.b": 0.1,
+                                    "color.g": 0.15,
+                                    "color.r": 0.85
+                                },
+                                "type": "color"
+                            },
+                            "id": 22,
+                            "media": 0,
+                            "motion": {
+                                "id": 24,
+                                "params": {
+                                    "anchor_x": 0,
+                                    "anchor_y": 0,
+                                    "crop_bottom": 0,
+                                    "crop_left": 0,
+                                    "crop_right": 0,
+                                    "crop_top": 0,
+                                    "fit": 0,
+                                    "flip_h": 0,
+                                    "flip_v": 0,
+                                    "motion_blur": 0,
+                                    "opacity": 100,
+                                    "pos_x": 0,
+                                    "pos_y": 0,
+                                    "rotation": 0,
+                                    "samples": 0,
+                                    "scale": 100,
+                                    "scale_x": 100,
+                                    "scale_y": 100,
+                                    "shutter": 180,
+                                    "shutter_phase": 0
+                                },
+                                "type": "transform"
+                            },
+                            "name": "Red",
+                            "sourceIn": 0,
+                            "speed": 1,
+                            "start": 0,
+                            "timing": {
+                                "id": 26,
+                                "params": {
+                                    "maintain_pitch": 0,
+                                    "sampling": 0,
+                                    "speed": 100
+                                },
+                                "type": "time"
+                            }
+                        },
+                        {
+                            "audio": {
+                                "id": 30,
+                                "params": {
+                                    "gain_db": 0,
+                                    "pan": 0
+                                },
+                                "type": "volume"
+                            },
+                            "colorGroup": 86,
+                            "duration": 50,
+                            "effects": [
+                                {
+                                    "id": 32,
+                                    "params": {
+                                        "blacks": 0,
+                                        "contrast": 1,
+                                        "exposure": 0,
+                                        "gain": 1,
+                                        "gain_b": 1,
+                                        "gain_g": 1,
+                                        "gain_r": 1,
+                                        "gamma": 0,
+                                        "gamma_b": 0,
+                                        "gamma_g": 0,
+                                        "gamma_r": 0,
+                                        "highlights": 0,
+                                        "lift": 0,
+                                        "lift_b": 0,
+                                        "lift_g": 0,
+                                        "lift_r": 0,
+                                        "offset": 0,
+                                        "pivot": 0.435,
+                                        "printer_b": 0,
+                                        "printer_g": 0,
+                                        "printer_point": 0.025,
+                                        "printer_r": 0,
+                                        "saturation": 1.3,
+                                        "shadows": 0,
+                                        "temperature": 0,
+                                        "tint": 0,
+                                        "vibrance": 0,
+                                        "whites": 0
+                                    },
+                                    "type": "color_correct"
+                                },
+                                {
+                                    "id": 33,
+                                    "params": {
+                                        "amount": {
+                                            "keys": [
+                                                [
+                                                    0,
+                                                    0,
+                                                    "linear"
+                                                ],
+                                                [
+                                                    49,
+                                                    80,
+                                                    "smooth"
+                                                ]
+                                            ],
+                                            "value": 0.5
+                                        },
+                                        "size": 0.75,
+                                        "softness": 0.5
+                                    },
+                                    "type": "vignette"
+                                }
+                            ],
+                            "generator": {
+                                "id": 28,
+                                "params": {
+                                    "angle": 90,
+                                    "color_a.b": 0.3,
+                                    "color_a.g": 0.1,
+                                    "color_a.r": 0.05,
+                                    "color_b.b": 0.4,
+                                    "color_b.g": 0.2,
+                                    "color_b.r": 0.6,
+                                    "shape": 0
+                                },
+                                "type": "gradient"
+                            },
+                            "id": 27,
+                            "media": 0,
+                            "motion": {
+                                "id": 29,
+                                "params": {
+                                    "anchor_x": 0,
+                                    "anchor_y": 0,
+                                    "crop_bottom": 0,
+                                    "crop_left": 0,
+                                    "crop_right": 0,
+                                    "crop_top": 0,
+                                    "fit": 0,
+                                    "flip_h": 0,
+                                    "flip_v": 0,
+                                    "motion_blur": 0,
+                                    "opacity": 100,
+                                    "pos_x": 0,
+                                    "pos_y": 0,
+                                    "rotation": 0,
+                                    "samples": 0,
+                                    "scale": 100,
+                                    "scale_x": 100,
+                                    "scale_y": 100,
+                                    "shutter": 180,
+                                    "shutter_phase": 0
+                                },
+                                "type": "transform"
+                            },
+                            "name": "Gradient",
+                            "sourceIn": 0,
+                            "speed": 1,
+                            "start": 50,
+                            "timing": {
+                                "id": 31,
+                                "params": {
+                                    "maintain_pitch": 0,
+                                    "sampling": 0,
+                                    "speed": 100
+                                },
+                                "type": "time"
+                            }
+                        }
+                    ],
+                    "id": 2,
+                    "name": "V1",
+                    "surround": null,
+                    "transitions": [
+                        {
+                            "a": 22,
+                            "b": 27,
+                            "duration": 10,
+                            "id": 34,
+                            "params": {
+                                "id": 35,
+                                "type": "cross_dissolve"
+                            },
+                            "type": "cross_dissolve"
+                        },
+                        {
+                            "a": 27,
+                            "b": 0,
+                            "duration": 8,
+                            "id": 36,
+                            "params": {
+                                "id": 37,
+                                "type": "dip_to_black"
+                            },
+                            "type": "dip_to_black"
+                        }
+                    ]
+                },
+                {
+                    "clips": [
+                        {
+                            "audio": {
+                                "id": 41,
+                                "params": {
+                                    "gain_db": 0,
+                                    "pan": 0
+                                },
+                                "type": "volume"
+                            },
+                            "blend": "screen",
+                            "duration": 60,
+                            "effects": [
+                                {
+                                    "id": 43,
+                                    "params": {
+                                        "size": 16
+                                    },
+                                    "type": "mosaic"
+                                }
+                            ],
+                            "generator": {
+                                "id": 39,
+                                "type": "bars"
+                            },
+                            "id": 38,
+                            "media": 0,
+                            "motion": {
+                                "id": 40,
+                                "params": {
+                                    "anchor_x": 0,
+                                    "anchor_y": 0,
+                                    "crop_bottom": 0,
+                                    "crop_left": 0,
+                                    "crop_right": 0,
+                                    "crop_top": 0,
+                                    "fit": 0,
+                                    "flip_h": 0,
+                                    "flip_v": 0,
+                                    "motion_blur": 0,
+                                    "opacity": 70,
+                                    "pos_x": {
+                                        "keys": [
+                                            [
+                                                0,
+                                                -30,
+                                                "linear"
+                                            ],
+                                            [
+                                                59,
+                                                30,
+                                                "hold"
+                                            ]
+                                        ],
+                                        "value": 0
+                                    },
+                                    "pos_y": 0,
+                                    "rotation": 0,
+                                    "samples": 0,
+                                    "scale": {
+                                        "keys": [
+                                            [
+                                                0,
+                                                40,
+                                                "linear"
+                                            ],
+                                            [
+                                                59,
+                                                60,
+                                                "linear"
+                                            ]
+                                        ],
+                                        "value": 100
+                                    },
+                                    "scale_x": 100,
+                                    "scale_y": 100,
+                                    "shutter": 180,
+                                    "shutter_phase": 0
+                                },
+                                "type": "transform"
+                            },
+                            "name": "Bars",
+                            "sourceIn": 0,
+                            "speed": 1,
+                            "start": 10,
+                            "timing": {
+                                "id": 42,
+                                "params": {
+                                    "maintain_pitch": 0,
+                                    "sampling": 0,
+                                    "speed": 100
+                                },
+                                "type": "time"
+                            }
+                        },
+                        {
+                            "audio": {
+                                "id": 47,
+                                "params": {
+                                    "gain_db": 0,
+                                    "pan": 0
+                                },
+                                "type": "volume"
+                            },
+                            "duration": 20,
+                            "enabled": false,
+                            "generator": {
+                                "id": 45,
+                                "params": {
+                                    "alpha": 100,
+                                    "color.b": 0.1,
+                                    "color.g": 0.1,
+                                    "color.r": 0.1
+                                },
+                                "type": "color"
+                            },
+                            "id": 44,
+                            "media": 0,
+                            "motion": {
+                                "id": 46,
+                                "params": {
+                                    "anchor_x": 0,
+                                    "anchor_y": 0,
+                                    "crop_bottom": 0,
+                                    "crop_left": 0,
+                                    "crop_right": 0,
+                                    "crop_top": 0,
+                                    "fit": 0,
+                                    "flip_h": 0,
+                                    "flip_v": 0,
+                                    "motion_blur": 0,
+                                    "opacity": 100,
+                                    "pos_x": 0,
+                                    "pos_y": 0,
+                                    "rotation": 0,
+                                    "samples": 0,
+                                    "scale": 100,
+                                    "scale_x": 100,
+                                    "scale_y": 100,
+                                    "shutter": 180,
+                                    "shutter_phase": 0
+                                },
+                                "type": "transform"
+                            },
+                            "name": "Switched Off",
+                            "sourceIn": 0,
+                            "speed": 1,
+                            "start": 75,
+                            "timing": {
+                                "id": 48,
+                                "params": {
+                                    "maintain_pitch": 0,
+                                    "sampling": 0,
+                                    "speed": 100
+                                },
+                                "type": "time"
+                            }
+                        }
+                    ],
+                    "id": 3,
+                    "name": "V2",
+                    "surround": null
+                },
+                {
+                    "clips": [
+                        {
+                            "audio": {
+                                "id": 52,
+                                "params": {
+                                    "gain_db": 0,
+                                    "pan": 0
+                                },
+                                "type": "volume"
+                            },
+                            "duration": 70,
+                            "effects": [
+                                {
+                                    "id": 54,
+                                    "params": {
+                                        "direction": 0,
+                                        "radius": {
+                                            "keys": [
+                                                [
+                                                    0,
+                                                    8,
+                                                    "linear"
+                                                ],
+                                                [
+                                                    15,
+                                                    0,
+                                                    "linear"
+                                                ]
+                                            ],
+                                            "value": 10
+                                        }
+                                    },
+                                    "type": "gaussian_blur"
+                                }
+                            ],
+                            "generator": {
+                                "id": 50,
+                                "params": {
+                                    "align": 1,
+                                    "anchor": 0,
+                                    "anim_in": 0,
+                                    "anim_in_dur": 0.5,
+                                    "anim_out": 0,
+                                    "anim_out_dur": 0.5,
+                                    "bar": 0,
+                                    "bar_color.b": 0.1,
+                                    "bar_color.g": 0.75,
+                                    "bar_color.r": 1,
+                                    "bar_width": 8,
+                                    "bold": 1,
+                                    "box_color.b": 0,
+                                    "box_color.g": 0,
+                                    "box_color.r": 0,
+                                    "box_opacity": 0,
+                                    "box_padding": 24,
+                                    "color.b": 1,
+                                    "color.g": 1,
+                                    "color.r": 1,
+                                    "end_off": 1,
+                                    "italic": 0,
+                                    "letter_blur": 0,
+                                    "letter_samples": 16,
+                                    "letter_shutter": 180,
+                                    "line_spacing": 1.15,
+                                    "motion": 0,
+                                    "motion_ease": 0,
+                                    "opacity": 100,
+                                    "outline": 0,
+                                    "outline_color.b": 0,
+                                    "outline_color.g": 0,
+                                    "outline_color.r": 0,
+                                    "path_align": 0,
+                                    "path_feather": 0,
+                                    "path_mask": 1,
+                                    "path_offset": 0,
+                                    "path_radius": 300,
+                                    "path_reverse": 0,
+                                    "path_shape": 0,
+                                    "path_track": 0,
+                                    "path_upright": 0,
+                                    "path_wavelength": 600,
+                                    "pos_x": 0,
+                                    "pos_y": 0,
+                                    "shadow": 2,
+                                    "shadow_opacity": 50,
+                                    "size": 30,
+                                    "start_off": 1,
+                                    "sub_color.b": 0.85,
+                                    "sub_color.g": 0.85,
+                                    "sub_color.r": 0.85,
+                                    "sub_scale": 60,
+                                    "sub_style": 0,
+                                    "text_anim": 0,
+                                    "text_anim_by": 0,
+                                    "text_anim_dur": 1,
+                                    "text_anim_out": 0,
+                                    "tracking": 0
+                                },
+                                "strings": {
+                                    "font": "Oswald",
+                                    "path_clip": "",
+                                    "path_data": "",
+                                    "path_item": "",
+                                    "text": "Montage"
+                                },
+                                "type": "title"
+                            },
+                            "id": 49,
+                            "media": 0,
+                            "motion": {
+                                "id": 51,
+                                "params": {
+                                    "anchor_x": 0,
+                                    "anchor_y": 0,
+                                    "crop_bottom": 0,
+                                    "crop_left": 0,
+                                    "crop_right": 0,
+                                    "crop_top": 0,
+                                    "fit": 0,
+                                    "flip_h": 0,
+                                    "flip_v": 0,
+                                    "motion_blur": 0,
+                                    "opacity": 100,
+                                    "pos_x": 0,
+                                    "pos_y": 0,
+                                    "rotation": 0,
+                                    "samples": 0,
+                                    "scale": 100,
+                                    "scale_x": 100,
+                                    "scale_y": 100,
+                                    "shutter": 180,
+                                    "shutter_phase": 0
+                                },
+                                "type": "transform"
+                            },
+                            "name": "Title",
+                            "sourceIn": 0,
+                            "speed": 1,
+                            "start": 20,
+                            "timing": {
+                                "id": 53,
+                                "params": {
+                                    "maintain_pitch": 0,
+                                    "sampling": 0,
+                                    "speed": 100
+                                },
+                                "type": "time"
+                            }
+                        }
+                    ],
+                    "id": 4,
+                    "name": "Titles",
+                    "surround": null
+                },
+                {
+                    "clips": [
+                        {
+                            "audio": {
+                                "id": 57,
+                                "params": {
+                                    "gain_db": 0,
+                                    "pan": 0
+                                },
+                                "type": "volume"
+                            },
+                            "duration": 20,
+                            "effects": [
+                                {
+                                    "id": 59,
+                                    "params": {
+                                        "angle": 135,
+                                        "color.b": 0,
+                                        "color.g": 0,
+                                        "color.r": 0,
+                                        "distance": 10,
+                                        "opacity": 60,
+                                        "softness": 8
+                                    },
+                                    "type": "drop_shadow"
+                                }
+                            ],
+                            "id": 55,
+                            "media": 21,
+                            "motion": {
+                                "id": 56,
+                                "params": {
+                                    "anchor_x": 0,
+                                    "anchor_y": 0,
+                                    "crop_bottom": 0,
+                                    "crop_left": 0,
+                                    "crop_right": 0,
+                                    "crop_top": 0,
+                                    "fit": 0,
+                                    "flip_h": 0,
+                                    "flip_v": 0,
+                                    "motion_blur": 0,
+                                    "opacity": 100,
+                                    "pos_x": 60,
+                                    "pos_y": -20,
+                                    "rotation": 0,
+                                    "samples": 0,
+                                    "scale": 25,
+                                    "scale_x": 100,
+                                    "scale_y": 100,
+                                    "shutter": 180,
+                                    "shutter_phase": 0
+                                },
+                                "type": "transform"
+                            },
+                            "name": "jfk-color.jpg",
+                            "sourceIn": 0,
+                            "speed": 2,
+                            "start": 30,
+                            "timing": {
+                                "id": 58,
+                                "params": {
+                                    "maintain_pitch": 0,
+                                    "sampling": 0,
+                                    "speed": 100
+                                },
+                                "type": "time"
+                            }
+                        }
+                    ],
+                    "id": 5,
+                    "name": "V4",
+                    "surround": null
+                },
+                {
+                    "clips": [
+                        {
+                            "audio": {
+                                "id": 62,
+                                "params": {
+                                    "gain_db": 0,
+                                    "pan": 0
+                                },
+                                "type": "volume"
+                            },
+                            "duration": 40,
+                            "id": 60,
+                            "media": 19,
+                            "motion": {
+                                "id": 61,
+                                "params": {
+                                    "anchor_x": 0,
+                                    "anchor_y": 0,
+                                    "crop_bottom": 0,
+                                    "crop_left": 0,
+                                    "crop_right": 0,
+                                    "crop_top": 0,
+                                    "fit": 0,
+                                    "flip_h": 0,
+                                    "flip_v": 0,
+                                    "motion_blur": 0,
+                                    "opacity": {
+                                        "keys": [
+                                            [
+                                                0,
+                                                0,
+                                                "linear"
+                                            ],
+                                            [
+                                                10,
+                                                50,
+                                                "linear"
+                                            ]
+                                        ],
+                                        "value": 100
+                                    },
+                                    "pos_x": 0,
+                                    "pos_y": 0,
+                                    "rotation": 0,
+                                    "samples": 0,
+                                    "scale": 100,
+                                    "scale_x": 100,
+                                    "scale_y": 100,
+                                    "shutter": 180,
+                                    "shutter_phase": 0
+                                },
+                                "type": "transform"
+                            },
+                            "name": "Nested",
+                            "sourceIn": 0,
+                            "speed": 1,
+                            "start": 60,
+                            "timing": {
+                                "id": 63,
+                                "params": {
+                                    "maintain_pitch": 0,
+                                    "sampling": 0,
+                                    "speed": 100
+                                },
+                                "type": "time"
+                            }
+                        }
+                    ],
+                    "id": 6,
+                    "name": "V5",
+                    "surround": null
+                },
+                {
+                    "clips": [
+                        {
+                            "audio": {
+                                "id": 67,
+                                "params": {
+                                    "gain_db": 0,
+                                    "pan": 0
+                                },
+                                "type": "volume"
+                            },
+                            "duration": 100,
+                            "effects": [
+                                {
+                                    "id": 69,
+                                    "params": {
+                                        "hue": 20,
+                                        "lightness": 0,
+                                        "saturation": 1,
+                                        "vibrance": 0
+                                    },
+                                    "type": "hue_sat"
+                                }
+                            ],
+                            "generator": {
+                                "id": 65,
+                                "type": "adjustment"
+                            },
+                            "id": 64,
+                            "media": 0,
+                            "motion": {
+                                "id": 66,
+                                "params": {
+                                    "anchor_x": 0,
+                                    "anchor_y": 0,
+                                    "crop_bottom": 0,
+                                    "crop_left": 0,
+                                    "crop_right": 0,
+                                    "crop_top": 0,
+                                    "fit": 0,
+                                    "flip_h": 0,
+                                    "flip_v": 0,
+                                    "motion_blur": 0,
+                                    "opacity": 100,
+                                    "pos_x": 0,
+                                    "pos_y": 0,
+                                    "rotation": 0,
+                                    "samples": 0,
+                                    "scale": 100,
+                                    "scale_x": 100,
+                                    "scale_y": 100,
+                                    "shutter": 180,
+                                    "shutter_phase": 0
+                                },
+                                "type": "transform"
+                            },
+                            "name": "Adjustment",
+                            "sourceIn": 0,
+                            "speed": 1,
+                            "start": 0,
+                            "timing": {
+                                "id": 68,
+                                "params": {
+                                    "maintain_pitch": 0,
+                                    "sampling": 0,
+                                    "speed": 100
+                                },
+                                "type": "time"
+                            }
+                        }
+                    ],
+                    "id": 7,
+                    "locked": true,
+                    "name": "V6",
+                    "surround": null
+                }
+            ],
+            "width": 192
+        },
+        {
+            "audio": [
+                {
+                    "clips": [
+                    ],
+                    "id": 12,
+                    "name": "A1",
+                    "surround": null
+                }
+            ],
+            "fps": [
+                25,
+                1
+            ],
+            "height": 108,
+            "id": 10,
+            "in": -1,
+            "markers": [
+            ],
+            "name": "Nested",
+            "out": -1,
+            "playhead": 0,
+            "sampleRate": 48000,
+            "video": [
+                {
+                    "clips": [
+                        {
+                            "audio": {
+                                "id": 16,
+                                "params": {
+                                    "gain_db": 0,
+                                    "pan": 0
+                                },
+                                "type": "volume"
+                            },
+                            "duration": 40,
+                            "effects": [
+                                {
+                                    "id": 18,
+                                    "params": {
+                                        "amount": 100
+                                    },
+                                    "type": "invert"
+                                }
+                            ],
+                            "generator": {
+                                "id": 14,
+                                "params": {
+                                    "alpha": 100,
+                                    "color.b": 0.3,
+                                    "color.g": 0.6,
+                                    "color.r": 0.1
+                                },
+                                "type": "color"
+                            },
+                            "id": 13,
+                            "media": 0,
+                            "motion": {
+                                "id": 15,
+                                "params": {
+                                    "anchor_x": 0,
+                                    "anchor_y": 0,
+                                    "crop_bottom": 0,
+                                    "crop_left": 0,
+                                    "crop_right": 0,
+                                    "crop_top": 0,
+                                    "fit": 0,
+                                    "flip_h": 0,
+                                    "flip_v": 0,
+                                    "motion_blur": 0,
+                                    "opacity": 100,
+                                    "pos_x": 0,
+                                    "pos_y": 0,
+                                    "rotation": 0,
+                                    "samples": 0,
+                                    "scale": 100,
+                                    "scale_x": 100,
+                                    "scale_y": 100,
+                                    "shutter": 180,
+                                    "shutter_phase": 0
+                                },
+                                "type": "transform"
+                            },
+                            "name": "Color Matte",
+                            "sourceIn": 0,
+                            "speed": 1,
+                            "start": 0,
+                            "timing": {
+                                "id": 17,
+                                "params": {
+                                    "maintain_pitch": 0,
+                                    "sampling": 0,
+                                    "speed": 100
+                                },
+                                "type": "time"
+                            }
+                        }
+                    ],
+                    "id": 11,
+                    "name": "V1",
+                    "surround": null
+                }
+            ],
+            "width": 192
+        }
+    ],
+    "version": 1
+}

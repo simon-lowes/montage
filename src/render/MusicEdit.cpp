@@ -17,6 +17,7 @@
 #include <mutex>
 
 #include "core/MediaLog.h"
+#include "core/Folders.h"
 
 namespace montage {
 
@@ -120,7 +121,7 @@ edit::Result cutToBeat(Project& p, Sequence& s, const Clip& music, const BeatGri
 QString beatsCacheFolder() {
     const QString env = qEnvironmentVariable("MONTAGE_BEATS_CACHE");
     if (!env.isEmpty()) return env;
-    return QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + QStringLiteral("/beats");
+    return cacheFolder() + QStringLiteral("/beats");
 }
 
 QJsonObject beatGridToJson(const BeatGrid& g) {

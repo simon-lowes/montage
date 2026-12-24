@@ -18,7 +18,10 @@
 // errors as /montage/error. Montage's own feedback addresses are never answered (a feedback port pointed back at it
 // would otherwise answer itself for ever). It listens on this computer only unless told to listen on the network, and
 // runs agent tools only when they are allowed (any program that can send to the port could otherwise run them), and
-// then only on the open project.
+// then only on the open project. On the network it takes a key: a sender on another computer sends
+//   /montage/key <key>
+// first (the key Montage's settings show), and only then is anything else it sends done; until it has, each message is
+// answered with /montage/error. Senders on this computer need no key.
 #pragma once
 
 #include <QHostAddress>
@@ -49,8 +52,14 @@ public:
                QObject* parent = nullptr);
     ~OscControl() override;
 
-    // Listens on `port` (0: any free one), on this computer only or on the network too; false with the error.
+    // Listens on `port` (0: any free one), on this computer only or on the network too; false with the error. On the
+    // network it needs a key (setKey) and refuses to start without one.
     bool start(quint16 port, bool network, QString* error = nullptr);
+    // The key senders on other computers send first (/montage/key <key>). Changing it lets go every sender let in.
+    void setKey(const QString& key);
+    QString key() const { return key_; }
+    // A new key: 24 random bytes as base64url.
+    static QString makeKey();
     void stop();
     bool isRunning() const;
     quint16 port() const;
@@ -97,6 +106,8 @@ private:
     QHostAddress peer_;  // where messages last came from
     quint16 feedbackPort_ = 0;
     bool toolsAllowed_ = false;
+    QString key_;
+    QList<QHostAddress> admitted_;  // senders on other computers that sent the key (since started)
     std::map<QAbstractSlider*, qint64> heldUntil_;
     int playingSent_ = -1, loopSent_ = -1;
     QString timecodeSent_;

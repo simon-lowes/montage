@@ -18,6 +18,7 @@
 #include <sstream>
 #include <unordered_map>
 
+#include "core/Numbers.h"
 #include "core/Zip.h"
 
 namespace montage::usd {
@@ -1678,7 +1679,7 @@ private:
                     Value v;
                     if (!unpack(rep, v)) return false;
                     if (name == "specifier") {
-                        const int sp = int(v.number());
+                        const int sp = wholeInt(v.number());
                         p.specifier = sp == 0 ? Prim::Specifier::Def : sp == 1 ? Prim::Specifier::Over : Prim::Specifier::Class;
                     } else if (name == "typeName") {
                         p.typeName = v.text();
@@ -1831,7 +1832,8 @@ std::string defaultRead(const std::string& path) {
     if (!std::filesystem::is_regular_file(p, ec) || std::filesystem::file_size(p, ec) > uintmax_t(kMaxFile) || ec) return {};
     QFile f(QString::fromStdString(path));
     if (!f.open(QIODevice::ReadOnly)) return {};
-    const QByteArray b = f.read(kMaxFile + 1);
+    // As much as the file holds: QIODevice::read sizes its buffer to what it is asked for, not to what is there.
+    const QByteArray b = f.read(std::min(f.size(), kMaxFile) + 1);
     return b.size() > kMaxFile ? std::string() : b.toStdString();
 }
 

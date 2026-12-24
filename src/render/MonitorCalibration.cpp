@@ -724,7 +724,13 @@ bool calibrateWithProbe(const ProbeProgram& p, const std::function<bool(const do
             if (error) *error = "Cancelled";
             return false;
         }
-        if (p.settleSeconds > 0) std::this_thread::sleep_for(std::chrono::duration<double>(p.settleSeconds));
+        // (the screen's settling waited in short steps, so a cancelled measurement ends at once)
+        const auto settled = std::chrono::steady_clock::now() + std::chrono::duration<double>(std::max(0.0, p.settleSeconds));
+        while (!cancelledProbe(cancel) && std::chrono::steady_clock::now() < settled) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        if (cancelledProbe(cancel)) {
+            if (error) *error = "Cancelled";
+            return false;
+        }
         if (!readProbe(p, first, xyz, cancel, error)) return false;
         first = false;
         ++out.readings;

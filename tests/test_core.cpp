@@ -1,5 +1,7 @@
 // Engine tests: keyframes, timecode, edit operations, undo, project I/O.
 #include <QtTest>
+#include <QTcpServer>
+#include "core/ProjectCompat.h"
 #include <QElapsedTimer>
 #include <QThread>
 #include <QFileInfo>
@@ -63,6 +65,7 @@
 #include "core/EffectPresets.h"
 #include "core/Effects.h"
 #include "core/History.h"
+#include "core/ImportBuilder.h"
 #include "core/Interchange.h"
 #include "core/InterchangeCurves.h"
 #include "core/DawProject.h"
@@ -76,6 +79,7 @@
 #include "core/MaskPath.h"
 #include "core/MediaLog.h"
 #include "core/Multicam.h"
+#include "core/Numbers.h"
 #include "core/TimelineCompare.h"
 #include "core/ProjectMerge.h"
 #include "core/Reconform.h"
@@ -108,6 +112,7 @@
 #include "core/Surround.h"
 #include "core/Transcript.h"
 #include "core/Slate.h"
+#include "core/ResourceUse.h"
 #include "core/TranscriptEdit.h"
 #include "core/Zip.h"
 #include "core/G2p.h"
@@ -121,6 +126,19 @@
 #include "core/MidiMaps.h"
 #include "audio/Sampler.h"
 #include "render/Titles.h"
+// (the network listeners: everyListenerBoundAndGuarded)
+#include <QDirIterator>
+#include <QNetworkInterface>
+#include <QNetworkProxy>
+#include <QTcpSocket>
+#include "media/WhipEndpoint.h"
+#include "render/FarmServer.h"
+#include "render/LivePackage.h"
+#include "render/Nmos.h"
+#include "render/RemoteGrade.h"
+#include "render/RemoteReview.h"
+// (the readers fuzzed: fuzzRegressionsReadSafely)
+#include "FuzzReaders.h"
 
 using namespace montage;
 using namespace montage::edit;
@@ -2381,6 +2399,26 @@ private slots:
         for (uint64_t i = 1; i < id; ++i) e.noteOff(61, -1, i);
         for (int i = 0; i < 8; ++i, at += 512) block(at);
         QCOMPARE(e.activeVoices(), 0);
+
+        // Nightly 20 Dec: the list full, the key played live finds no room to wait and sounds at once; let go, it ends
+        // (its end used to drop a note waiting and leave the one sounding for ever).
+        e.reset();
+        id = 0;
+        at = 0;
+        for (int n : {3000, 1096}) {
+            for (int i = 0; i < n; ++i) e.noteOn(61, 127, 100, 0, ++id);
+            block(at), at += 512;
+        }
+        e.noteOn(61, 127, -1);
+        block(at), at += 512;
+        QCOMPARE(e.activeVoices(), 1);
+        e.noteOff(61, -1);
+        for (int i = 0; i < 8; ++i, at += 512) block(at);
+        QCOMPARE(e.activeVoices(), 0);
+        for (; at < 30000; at += 512) block(at);
+        for (uint64_t i = 1; i <= id; ++i) e.noteOff(61, -1, i);
+        for (int i = 0; i < 8; ++i, at += 512) block(at);
+        QCOMPARE(e.activeVoices(), 0);
     }
 
     void samplerStreamsLongSounds() {
@@ -4105,6 +4143,99 @@ private slots:
         }
     }
 
+    void newerProjectOpensReadOnly() {
+        // A project this build writes says its level, and is not taken for a newer one.
+        QTemporaryDir dir;
+        Project p = makeDefaultProject();
+        Clip c = makeGeneratorClip(p, "color", 30);
+        QVERIFY(edit::overwrite(p, *p.active(), {TrackKind::Video, 0}, c).ok);
+        const std::string ours = projectToJson(p);
+        QVERIFY(QString::fromStdString(ours).contains(QStringLiteral("\"level\": %1").arg(kProjectLevel)));
+        QVERIFY(!projectOrigin(ours).newer);
+        // Nor is one written before levels were (an old phase's fixture).
+        Project old;
+        QVERIFY(loadProject(std::string(MONTAGE_TEST_DATA_DIR) + "/projects/five-band-eq.montage", old));
+        QFile oldFile(QString(MONTAGE_TEST_DATA_DIR) + "/projects/five-band-eq.montage");
+        QVERIFY(oldFile.open(QIODevice::ReadOnly));
+        const ProjectOrigin was = projectOrigin(oldFile.readAll().toStdString());
+        QVERIFY(was.project && !was.newer && was.level == 0);
+
+        // The same project as a newer Montage would write it: a level past this one, a setting of the project, of a
+        // sequence and of a clip this build does not know, and a kind of thing it has never heard of.
+        QJsonObject root = QJsonDocument::fromJson(QByteArray::fromStdString(ours)).object();
+        root["level"] = kProjectLevel + 1;
+        root["futureLibrary"] = QJsonObject{{"items", 3}};
+        QJsonArray seqs = root["sequences"].toArray();
+        QJsonObject seq = seqs[0].toObject();
+        seq["depthGrid"] = 12;
+        QJsonArray video = seq["video"].toArray();
+        QJsonObject track = video[0].toObject();
+        QJsonArray clips = track["clips"].toArray();
+        QJsonObject clip = clips[0].toObject();
+        clip["lightField"] = QJsonObject{{"views", 9}};
+        clips[0] = clip;
+        track["clips"] = clips;
+        video[0] = track;
+        seq["video"] = video;
+        seqs[0] = seq;
+        root["sequences"] = seqs;
+        const QByteArray newer = QJsonDocument(root).toJson(QJsonDocument::Indented);
+        const QString path = dir.filePath("newer.montage");
+        {
+            QFile f(path);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(newer);
+        }
+        // It opens, holding what this build knows of it: the clip plays as before.
+        Project read;
+        std::string why;
+        QVERIFY2(loadProject(path.toStdString(), read, &why), why.c_str());
+        QCOMPARE(read.active()->videoTracks[0].clips.size(), size_t(1));
+        QCOMPARE(read.active()->videoTracks[0].clips[0].generator.type, std::string("color"));
+        // It is known to be newer, and what this build would lose of it is named, each where it is.
+        QVERIFY(projectFileIsNewer(path.toStdString()));
+        const ProjectOrigin o = projectOrigin(newer.toStdString(), path.toStdString());
+        QVERIFY(o.project && o.newer);
+        QCOMPARE(o.level, kProjectLevel + 1);
+        const std::vector<std::string> lost = {"clips › lightField", "futureLibrary", "sequences › depthGrid"};
+        QCOMPARE(o.unknown, lost);
+        // It is not written over (nothing in it is lost), and the file stays as it was.
+        QVERIFY(!saveProject(read, path.toStdString(), &why));
+        QVERIFY2(QString::fromStdString(why).contains(QStringLiteral("newer version")), why.c_str());
+        {
+            QFile f(path);
+            QVERIFY(f.open(QIODevice::ReadOnly));
+            QCOMPARE(f.readAll(), newer);
+        }
+        // Saved under another name it is this build's own: not newer, and editable.
+        const QString copy = dir.filePath("copy.montage");
+        QVERIFY(saveProject(read, copy.toStdString()));
+        QVERIFY(!projectFileIsNewer(copy.toStdString()));
+        QVERIFY(saveProject(read, copy.toStdString()));
+        // A later format version is newer too, written compactly as well as indented, and with no level at all.
+        QJsonObject v2 = QJsonDocument::fromJson(QByteArray::fromStdString(ours)).object();
+        v2["version"] = kProjectFormatVersion + 1;
+        v2.remove("level");
+        const QString compact = dir.filePath("v2.montage");
+        {
+            QFile f(compact);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(QJsonDocument(v2).toJson(QJsonDocument::Compact));
+        }
+        QVERIFY(projectFileIsNewer(compact.toStdString()));
+        QVERIFY(projectOrigin(QJsonDocument(v2).toJson().toStdString()).newer);
+        QVERIFY(!saveProject(read, compact.toStdString()));
+        // Something that is not a project at all is not a newer one (and is written over as before).
+        const QString other = dir.filePath("other.montage");
+        {
+            QFile f(other);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("not a project");
+        }
+        QVERIFY(!projectFileIsNewer(other.toStdString()) && !projectFileIsNewer(dir.filePath("none.montage").toStdString()));
+        QVERIFY(saveProject(read, other.toStdString()));
+    }
+
     void storedAnalysisForCopiesAndRelinks() {
         // A video analysed over 10 s, with sound, and a music file's beats.
         StoredAnalysis v;
@@ -5589,10 +5720,17 @@ private slots:
         // Code nested or chained past what a program needs is refused with a message, read on a thread with a small
         // stack (a worker's) without running out of it: brackets, blocks and signs 300 deep, and an expression joining
         // 5,000 terms, or 600 through a function it calls. As deep as real code goes, it reads and runs.
+        // (A worker's stack: 512 KB, as macOS gives a thread. AddressSanitizer pads every frame with its red zones,
+        // several times the frame, so a build with it, the sanitizer job's, measures the same depth in 4 times as much.)
+#if defined(__SANITIZE_ADDRESS__)
+        static constexpr unsigned kWorkerStack = 4 * 512 * 1024;
+#else
+        static constexpr unsigned kWorkerStack = 512 * 1024;
+#endif
         auto compiled = [](const std::string& body, const std::string& head = {}) {
             std::shared_ptr<const shader::Compiled> c;
             QThread* t = QThread::create([&] { c = shader::compile(head + "void main() {\n" + body + "\n}\n"); });
-            t->setStackSize(512 * 1024);
+            t->setStackSize(kWorkerStack);
             t->start();
             t->wait();
             delete t;
@@ -6492,6 +6630,31 @@ private slots:
         QCOMPARE(os.sharedNodes.size(), size_t(1));
         QVERIFY(os.sharedNodes[0].id != shared && os.sharedNodes[0].id < other.nextId);
         QCOMPARE(findGradeNode(os.videoTracks[0].clips[0].grade, 1)->shared, os.sharedNodes[0].id);
+        // And for its own effects, however far on the project it was copied from had counted: every number in the
+        // project is one it has given out, once, so saving and reading it again changes nothing.
+        {
+            Project far = p;
+            far.nextId = 5000;
+            const TrackRef v1{TrackKind::Video, 0};
+            Clip title = makeGeneratorClip(far, "title", 10);
+            title.start = 500;
+            const Id titleId = title.id;
+            QVERIFY(edit::overwrite(far, *far.active(), v1, title).ok);
+            const auto copied = edit::copyClips(*far.active(), {titleId});
+            SequenceRange range = edit::copySequenceClips(*far.active(), {titleId});
+            Project near = makeDefaultProject();
+            QVERIFY(edit::pasteClips(near, *near.active(), copied, 0, false).ok);
+            QVERIFY(edit::pasteRange(near, *near.active(), range, 100, 0, 0, false).ok);
+            QCOMPARE(near.active()->videoTracks[0].clips.size(), size_t(2));
+            std::set<Id> ids;
+            for (const Clip& c : near.active()->videoTracks[0].clips)
+                for (const Id i : {c.id, c.motion.id, c.audio.id, c.generator.id})
+                    QVERIFY2(i > 0 && i < near.nextId && ids.insert(i).second, qPrintable(QStringLiteral("%1 of %2").arg(i).arg(near.nextId)));
+            const std::string saved = projectToJson(near);
+            Project back;
+            QVERIFY(projectFromJson(saved, back));
+            QCOMPARE(projectToJson(back), saved);
+        }
         QVERIFY(edit::makeCompound(p, *p.active(), {id}, "Nest").ok);
         const Sequence* nest = nullptr;
         for (const Sequence& q : p.sequences)
@@ -14207,6 +14370,110 @@ private slots:
         QVERIFY(m && m->media == camB);
     }
 
+    // Nightly 23 Dec: the capture card's interfaces as Windows' driver has them: their methods alone, with no destructor
+    // (a virtual one takes two places among them, so every method after it would call another).
+    void decklinkInterfacesHaveNoDestructors() {
+        const QDir dir(QStringLiteral(MONTAGE_TEST_DATA_DIR "/../../third_party/decklink/win"));
+        const QStringList headers = dir.entryList({"*.h"}, QDir::Files);
+        QVERIFY(!headers.isEmpty());
+        int interfaces = 0;
+        for (const QString& name : headers) {
+            QFile f(dir.filePath(name));
+            QVERIFY(f.open(QIODevice::ReadOnly));
+            const QString text = QString::fromUtf8(f.readAll());
+            static const QRegularExpression destructor(QStringLiteral("virtual\\s+~"));
+            const auto found = destructor.match(text);
+            QVERIFY2(!found.hasMatch(), qPrintable(name + ": " + text.mid(found.capturedStart(), 60)));
+            interfaces += int(text.count(QStringLiteral("public IUnknown")));
+        }
+        QVERIFY2(interfaces > 20, qPrintable(QString::number(interfaces)));
+    }
+
+    // Nightly 23 Dec: the client's own edits merged with the colourist's next project. Something each made since got the
+    // same id, and became one mixed item; a list whose items had moved a place was merged place by place.
+    void remoteGradeMergeOwnItems() {
+        using namespace montage::remote;
+        Fixture f;
+        f.put(V1, 0, 100);
+        const Project base = f.p;
+        auto marked = [](FrameTime t, const char* name) {
+            Marker m;
+            m.t = t;
+            m.name = name;
+            return m;
+        };
+        auto titled = [&](const char* name, FrameTime at) {
+            Project p = base;
+            Sequence& s = *p.active();
+            Clip c = makeClip(p, *p.findMedia(f.media), TrackKind::Video, s);
+            c.name = name;
+            c.start = at;
+            c.duration = 50;
+            Effect e;
+            e.id = p.newId();
+            e.type = "colorCorrect";
+            c.effects.push_back(e);
+            trackAt(s, V1)->clips.push_back(c);
+            return std::make_pair(p, c.id);
+        };
+        auto [mine, mineClip] = titled("Mine", 200);
+        auto [theirs, theirClip] = titled("Theirs", 400);
+        QCOMPARE(mineClip, theirClip);  // (the two hand out the same ids)
+        mine.active()->playhead = 77;
+        Project merged;
+        MergedEdits m;
+        std::string error;
+        QVERIFY2(mergeClientProject(projectToJson(base), mine, projectToJson(theirs), merged, m, &error), error.c_str());
+        QVERIFY(m.overridden.empty() && m.dropped.empty() && m.kept > 0);
+        const std::vector<Clip>& clips = trackAt(*merged.active(), V1)->clips;
+        QCOMPARE(clips.size(), size_t(3));
+        std::map<std::string, const Clip*> named;
+        std::set<Id> ids;
+        for (const Clip& c : clips) {
+            named[c.name] = &c;
+            ids.insert(c.id);
+            for (const Effect& e : c.effects) ids.insert(e.id);
+        }
+        QCOMPARE(ids.size(), size_t(5));  // (each clip and effect its own)
+        QVERIFY(named.count("Mine") && named.count("Theirs"));
+        QCOMPARE(named["Mine"]->start, FrameTime(200));
+        QCOMPARE(named["Theirs"]->start, FrameTime(400));
+        QCOMPARE(named["Theirs"]->id, theirClip);  // (the colourist's keep theirs: its next edits name them)
+        QVERIFY(merged.nextId > *ids.rbegin());
+        QCOMPARE(merged.active()->playhead, theirs.active()->playhead);
+        // Nothing of the client's own: the colourist's project as it is.
+        QVERIFY(mergeClientProject(projectToJson(base), base, projectToJson(theirs), merged, m, &error));
+        QCOMPARE(m.kept, 0);
+        QCOMPARE(projectToJson(merged), projectToJson(theirs));
+
+        // Markers and keyframes (no ids): the client takes the first out and puts one in at the end, the colourist changes
+        // the second, which has moved a place in the client's list.
+        Project from = base, own = base, other = base;
+        auto fader = [&](Project& p) -> std::vector<Keyframe>& { return trackAt(*p.active(), A1)->volumeAuto.keys; };
+        from.active()->markers = {marked(10, "A"), marked(20, "B")};
+        own.active()->markers = {marked(20, "B"), marked(15, "C")};
+        other.active()->markers = {marked(10, "A"), marked(20, "B, changed")};
+        fader(from) = {{0, 0.1}, {20, 0.2}};
+        fader(own) = {{20, 0.2}, {40, 0.4}};
+        fader(other) = {{0, 0.1}, {20, 0.9}};
+        QVERIFY2(mergeClientProject(projectToJson(from), own, projectToJson(other), merged, m, &error), error.c_str());
+        const std::vector<Marker>& marks = merged.active()->markers;
+        QCOMPARE(marks.size(), size_t(2));
+        QCOMPARE(marks[0].name, std::string("C"));
+        QCOMPARE(marks[1].name, std::string("B, changed"));
+        QCOMPARE(marks[1].t, FrameTime(20));
+        const std::vector<Keyframe> k = fader(merged);
+        QCOMPARE(k.size(), size_t(2));
+        QVERIFY(k[0].t == 20 && k[0].v == 0.9 && k[1].t == 40 && k[1].v == 0.4);
+        // One item each side changed in its place is still merged as that item.
+        own = other = from;
+        own.active()->markers[1].comment = "the client's";
+        other.active()->markers[1].color = 3;
+        QVERIFY(mergeClientProject(projectToJson(from), own, projectToJson(other), merged, m, &error));
+        QCOMPARE(merged.active()->markers.size(), size_t(2));
+        QVERIFY(merged.active()->markers[1].comment == "the client's" && merged.active()->markers[1].color == 3);
+    }
+
     // Nightly 10 Nov: a track group and a take pass made on each side since the base got the same ids, so the two
     // groups became one; their side's are given new ids, the tracks and lanes following.
     void projectMergeTrackGroupsAndPasses() {
@@ -17209,6 +17476,95 @@ private slots:
         }
     }
 
+    // Nightly 20 Dec #6: many clips inside one. Splitting the outer clip around each sorted and scanned every clip again
+    // after every split (thousands of clips inside one hung), and both parts kept the outer clip's whole gain and pan
+    // lanes (100,000 points and 10,000 inner clips made gigabytes). Now each track is gone through once, and each part
+    // keeps only the points it plays (and one either side). A two-minute music clip with a gain point every two frames
+    // and 300 hits inside it: 601 music parts and the hits, none overlapping, each part's gain at its frames the lane's
+    // own values, each part holding about its own share of the points. Then 30,000 hits inside one clip take seconds.
+    void dawSessionManyClipsInsideOne() {
+        Project p = makeDefaultProject();
+        Sequence& s = *p.active();
+        s.fps = {25, 1};
+        s.sampleRate = 48000;
+        auto addMedia = [&](const char* name) {
+            MediaItem m;
+            m.id = p.newId();
+            m.kind = MediaKind::Audio;
+            m.name = name;
+            m.path = std::string("/nonexistent/") + name;
+            m.duration = 100000;
+            m.hasAudio = true;
+            m.channels = 2;
+            m.sampleRate = 48000;
+            p.media.push_back(m);
+            return p.media.back();
+        };
+        const MediaItem music = addMedia("music.wav"), fx = addMedia("fx.wav");
+        while (s.audioTracks.size() < 1) edit::addTrack(p, s, TrackKind::Audio);
+        s.audioTracks.resize(1);
+        const Id sid = s.id;
+        const Project start = p;
+        // The session: the music, 0 to `seconds`, its gain a point every two frames (-3 to 3 dB, in sevens); hits of 0.08 s
+        // with 0.02 s fades every `every` seconds from half a second on.
+        auto session = [&](Project& pr, double seconds, int hits, double every, bool lane) {
+            DawSession d = dawSessionOf(pr, *pr.findSequence(sid));
+            DawClip m;
+            m.track = 0, m.path = music.path, m.name = "music.wav", m.time = 0, m.duration = seconds;
+            if (lane)
+                for (int j = 0; j * 2 <= int(seconds * 25); ++j) m.gain.push_back({j * 2 / 25.0, double(j % 7 - 3), false});
+            d.clips.push_back(m);
+            for (int i = 0; i < hits; ++i) {
+                DawClip h;
+                h.track = 0, h.path = fx.path, h.name = "fx.wav", h.time = 0.5 + i * every, h.duration = 0.08, h.fadeIn = h.fadeOut = 0.02;
+                d.clips.push_back(h);
+            }
+            for (DawClip& c : d.clips) c.clip = 0;
+            return d;
+        };
+        {
+            const DawSession d = session(p, 121, 300, 0.4, true);
+            const DawUpdateResult r = updateFromDawSession(p, *p.findSequence(sid), d);
+            QVERIFY2(r.ok, r.error.c_str());
+            const Track& t = p.findSequence(sid)->audioTracks[0];
+            int parts = 0, hitsFound = 0;
+            size_t keys = 0;
+            for (size_t i = 0; i < t.clips.size(); ++i) {
+                const Clip& c = t.clips[i];
+                if (i + 1 < t.clips.size()) QVERIFY(c.start + c.duration <= t.clips[i + 1].start);
+                if (p.findMedia(c.mediaId)->path == fx.path) {
+                    ++hitsFound;
+                    continue;
+                }
+                ++parts;
+                const Param& g = c.audio.params.at("gain_db");
+                keys += g.keys.size();
+                QVERIFY2(g.keys.size() <= size_t(c.duration) / 2 + 6, qPrintable(QString("%1 keys in %2 frames").arg(g.keys.size()).arg(c.duration)));
+                // (at each of its frames on a point: that point's value)
+                for (FrameTime f = 0; f < c.duration; ++f) {
+                    const FrameTime at = c.start + f;
+                    if (at % 2) continue;
+                    QVERIFY2(std::fabs(c.audio.pAt("gain_db", double(f)) - double((at / 2) % 7 - 3)) < 1e-6,
+                             qPrintable(QString("part at %1, frame %2: %3").arg(c.start).arg(f).arg(c.audio.pAt("gain_db", double(f)))));
+                }
+            }
+            QCOMPARE(hitsFound, 300);
+            QCOMPARE(parts, 301);
+            QVERIFY2(keys < size_t(121 * 25 / 2) + 6 * 301, qPrintable(QString::number(keys)));
+        }
+        // 30,000 hits inside one clip (no lane): split in seconds, each hit between two parts.
+        p = start;
+        {
+            const DawSession d = session(p, 6100, 30000, 0.2, false);
+            QElapsedTimer clock;
+            clock.start();
+            const DawUpdateResult r = updateFromDawSession(p, *p.findSequence(sid), d);
+            QVERIFY2(r.ok, r.error.c_str());
+            QVERIFY2(clock.elapsed() < 60000, qPrintable(QString::number(clock.elapsed())));
+            QCOMPARE(p.findSequence(sid)->audioTracks[0].clips.size(), size_t(60001));
+        }
+    }
+
     // Nightly 18 Dec #1 and #6: a crafted DAW session. Its embedded files are unpacked only inside the session's media
     // folder: a name that climbs out with "..", or is a whole path of its own, is refused with a warning and nothing is
     // written outside (the file the climbing name points at is not there afterwards). A well-formed embedded file still
@@ -17357,6 +17713,77 @@ private slots:
         QVERIFY2(r.ok, r.error.c_str());
         for (const Track& t : p.findSequence(r.sequence)->audioTracks)
             for (const Clip& c : t.clips) QVERIFY(c.start >= 0 && c.start + c.duration <= 10 * 25);
+    }
+
+    // Nightly 20 Dec (of 18 Dec #1): the session's media folder, or a folder in it, a link to elsewhere (left there,
+    // or made by someone else): an embedded file not yet unpacked is not written through it, said in a warning, its clip
+    // offline beside the session; one already there is read as before.
+    void dawSessionLinkedMediaFolder() {
+#ifndef Q_OS_UNIX
+        QSKIP("Links made here with symlink(2)");
+#else
+        QTemporaryDir dir;
+        QVERIFY(QDir().mkpath(dir.filePath("session")) && QDir().mkpath(dir.filePath("elsewhere")) && QDir().mkpath(dir.filePath("other")));
+        const QString xml = R"(<?xml version="1.0" encoding="UTF-8"?>
+<Project version="1.0">
+  <Transport><Tempo value="120" unit="bpm"/></Transport>
+  <Structure><Track id="t1" name="One" contentType="audio"><Channel id="c1" audioChannels="2"/></Track></Structure>
+  <Arrangement>
+    <Lanes timeUnit="seconds">
+      <Lanes track="t1">
+        <Clips>
+          <Clip time="0" duration="1" name="new"><Audio duration="1"><File path="audio/new.wav"/></Audio></Clip>
+          <Clip time="2" duration="1" name="there"><Audio duration="1"><File path="audio/there.wav"/></Audio></Clip>
+        </Clips>
+      </Lanes>
+    </Lanes>
+  </Arrangement>
+</Project>)";
+        const std::string path = dir.filePath("session/linked.dawproject").toStdString();
+        {
+            ZipWriter z;
+            z.add("project.xml", xml.toStdString());
+            z.add("audio/new.wav", std::string(64, 'a'));
+            z.add("audio/there.wav", std::string(64, 'b'));
+            QFile f(QString::fromStdString(path));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            const std::string bytes = z.finish();
+            QCOMPARE(f.write(bytes.data(), qint64(bytes.size())), qint64(bytes.size()));
+        }
+        // The media folder itself a link; then a real media folder whose "audio" is one.
+        for (const bool whole : {true, false}) {
+            const QString target = whole ? dir.filePath("elsewhere") : dir.filePath("other");
+            QVERIFY(QDir().mkpath(target + (whole ? "/audio" : "")));
+            {
+                QFile there(target + (whole ? "/audio/there.wav" : "/there.wav"));
+                QVERIFY(there.open(QIODevice::WriteOnly));
+                there.write("kept");
+            }
+            const QString media = dir.filePath("session/linked Media");
+            if (QFileInfo(media).isSymLink()) QVERIFY(QFile::remove(media));  // (the link, not what it points at)
+            if (whole) {
+                QVERIFY(QFile::link(target, media));
+            } else {
+                QVERIFY(QDir().mkpath(media));
+                QVERIFY(QFile::link(target, media + "/audio"));
+            }
+            DawSession session;
+            std::string err;
+            QVERIFY2(readDawProject(path, session, &err), err.c_str());
+            std::string report;
+            for (const std::string& w : session.warnings) report += w + "\n";
+            QVERIFY2(!QFileInfo::exists(target + (whole ? "/audio/new.wav" : "/new.wav")), report.c_str());
+            QVERIFY2(std::any_of(session.warnings.begin(), session.warnings.end(),
+                                 [](const std::string& w) { return w.find("new.wav") != std::string::npos && w.find("through a link") != std::string::npos; }),
+                     report.c_str());
+            QCOMPARE(session.clips.size(), size_t(2));
+            QCOMPARE(QFileInfo(QString::fromStdString(session.clips[0].path)).absolutePath(), dir.filePath("session"));
+            // (the file already there read through the link, unchanged)
+            QFile there(QString::fromStdString(session.clips[1].path));
+            QVERIFY2(there.open(QIODevice::ReadOnly), session.clips[1].path.c_str());
+            QCOMPARE(there.readAll(), QByteArray("kept"));
+        }
+#endif
     }
 
     void fcpxml115CarriedThrough() {
@@ -19068,6 +19495,52 @@ private slots:
             QVERIFY(QString::fromStdString(err).contains("corrupt"));
         }
 
+        // 2b. Past the largest an entry may be made: only one that grew as real sound and pictures do not is refused. A stored
+        // one, and one that packed a little, are read whatever their size.
+        {
+            QByteArray noise(65536, Qt::Uninitialized);
+            uint32_t state = 1;
+            for (char& ch : noise) {
+                state = state * 1664525u + 1013904223u;
+                ch = char((state >> 24) & 0x3f);  // (6 bits of 8: packs to about three quarters)
+            }
+            const QByteArray flat(65536, 'A');
+            QByteArray zip, cd;
+            int entries = 0;
+            auto add = [&](const std::string& name, const QByteArray& data, int method) {
+                const QByteArray body = method == 8 ? deflate(data, 9) : data;
+                const uint32_t offset = uint32_t(zip.size());
+                for (QByteArray* b : {&zip, &cd}) {
+                    const bool c = b == &cd;
+                    u32(*b, c ? 0x02014b50 : 0x04034b50);
+                    if (c) u16(*b, 20);
+                    u16(*b, 20), u16(*b, 0), u16(*b, method), u16(*b, 0), u16(*b, 0);
+                    u32(*b, crc32(data.constData(), size_t(data.size()))), u32(*b, uint32_t(body.size())), u32(*b, uint32_t(data.size()));
+                    u16(*b, int(name.size())), u16(*b, 0);
+                    if (c) u16(*b, 0), u16(*b, 0), u16(*b, 0), u32(*b, 0), u32(*b, offset);
+                    b->append(name.c_str());
+                }
+                zip += body;
+                ++entries;
+            };
+            add("stored.wav", flat, 0);
+            add("packed.wav", noise, 8);
+            add("bomb.wav", flat, 8);
+            const uint32_t cdOffset = uint32_t(zip.size());
+            zip += cd;
+            u32(zip, 0x06054b50), u16(zip, 0), u16(zip, 0), u16(zip, entries), u16(zip, entries);
+            u32(zip, uint32_t(cd.size())), u32(zip, cdOffset), u16(zip, 0);
+            ZipReader r;
+            QVERIFY(r.open(zip.toStdString()));
+            std::string got, err;
+            QVERIFY(r.read("bomb.wav", got, &err));  // (small enough)
+            r.setLargestInflated(1000);
+            QVERIFY2(r.read("stored.wav", got, &err) && got == flat.toStdString(), err.c_str());
+            QVERIFY2(r.read("packed.wav", got, &err) && got == noise.toStdString(), err.c_str());
+            QVERIFY(!r.read("bomb.wav", got, &err) && got.empty());
+            QVERIFY(QString::fromStdString(err).contains("too large"));
+        }
+
         // 3. Valid empty deflated entry (e.size == 0 and valid RFC 1951 empty deflate stream) and empty stored entry still succeed.
         // Note: Qt's qCompress(QByteArray()) returns only a 4-byte 0-length header with no zlib stream, so construct
         // the minimal RFC 1951 final fixed-Huffman end-of-block stream directly (0x03 0x00).
@@ -19119,8 +19592,11 @@ private slots:
             QVERIFY2(r.ok, r.error.c_str());
             const Sequence* s = p.findSequence(r.sequence);
             QVERIFY(s);
-            QVERIFY(s->videoTracks.size() <= 256);
-            QVERIFY(s->audioTracks.size() <= 256);
+            // (An imported timeline has up to kMaxTracks tracks of a kind; a clip past them is kept, on the last one.)
+            QCOMPARE(int(s->videoTracks.size()), TimelineBuilder::kMaxTracks);
+            QCOMPARE(int(s->audioTracks.size()), TimelineBuilder::kMaxTracks);
+            QCOMPARE(s->videoTracks.back().clips.size(), size_t(1));
+            QCOMPARE(s->audioTracks.back().clips.size(), size_t(1));
             QVERIFY(!r.warnings.empty());
         }
 
@@ -19149,6 +19625,256 @@ private slots:
                 if (w.find("maximum depth") != std::string::npos) sawDepthWarning = true;
             QVERIFY(sawDepthWarning);
         }
+    }
+
+    // Every network listener in Montage's sources is one this list knows: what it binds to (this computer only unless
+    // the user chose otherwise, or the address the user gave for a service the user started) and, when it takes edits
+    // or controls, what a client must give. A listen or bind added anywhere fails here until it is added to the list.
+    void threadsHandBackWhatTheyFreed() {
+        // (AddressSanitizer puts an allocator of its own in glibc's place, which keeps what is freed for a while to catch
+        // its use: there is no arena to hand back in a build with it, the sanitizer job's)
+#if defined(__GLIBC__) && !defined(__SANITIZE_ADDRESS__)
+        // Threads that each took and freed 20 MB in blocks of 100 KB, all alive at once so that each has an arena of its
+        // own, after a large block was freed (from then on glibc keeps up to twice its size at each arena's end): what
+        // they freed is resident no more once each has handed it back itself.
+        const auto round = [](bool handBack) {
+            constexpr int threads = 6;
+            std::atomic<int> took{0};
+            std::vector<std::thread> all;
+            for (int t = 0; t < threads; ++t)
+                all.emplace_back([&] {
+                    std::vector<std::unique_ptr<std::vector<char>>> blocks;
+                    for (int i = 0; i < 200; ++i) blocks.push_back(std::make_unique<std::vector<char>>(100000, char(i)));
+                    ++took;
+                    while (took < threads) std::this_thread::yield();
+                    blocks.clear();
+                    if (handBack) handBackFreeMemory();
+                });
+            for (std::thread& t : all) t.join();
+            return resourceUse().residentBytes;
+        };
+        std::make_unique<std::vector<char>>(size_t(31) << 20, char(1)).reset();
+        const int64_t before = round(true), kept = round(false), back = round(true);
+        qInfo("resident %.1f MB, %.1f MB with what the threads freed kept, %.1f MB with it handed back", double(before) / 1e6, double(kept) / 1e6,
+              double(back) / 1e6);
+        QVERIFY2(back - before < 16 * 1024 * 1024, qPrintable(QStringLiteral("%1 MB, then %2 MB").arg(double(before) / 1e6).arg(double(back) / 1e6)));
+#else
+        handBackFreeMemory();  // (the system's own call, or none)
+        QVERIFY(resourceUse().residentBytes != 0);
+#endif
+    }
+
+    void everyListenerBoundAndGuarded() {
+        struct Listener {
+            const char* file;   // under src/
+            int sites;          // its listen and bind calls
+            const char* bound;  // what it binds to, as the file has it
+            const char* guard;  // what a client must give, as the file has it ("" when it takes no edits)
+        };
+        // (why each binds where it does, and what it takes)
+        const Listener known[] = {
+            // The agent link: this computer only, and its token.
+            {"app/LiveLink.cpp", 1, "listen(QHostAddress::LocalHost", "token_"},
+            // OSC: this computer only unless other computers are let send, and then the key first.
+            {"app/OscControl.cpp", 1, "QHostAddress(QHostAddress::LocalHost)", "/montage/key"},
+            // An OMT output the user turns on, for receivers on the network: they subscribe and send tally, no edits.
+            {"media/OmtNet.cpp", 3, "in6addr_any", ""},
+            // A WHIP ingest: 127.0.0.1 unless the user gives another address, and off the loopback a bearer token.
+            {"media/WhipEndpoint.cpp", 1, "server.listen(host", "401"},
+            // The render farm server the user runs for nodes on the network: keyed, and keyless only on an address
+            // the user names.
+            {"render/FarmServer.cpp", 1, "server_->listen(address", "key_"},
+            // A live package's origin: 127.0.0.1 unless the user gives another address; it only serves files.
+            {"render/LivePackage.cpp", 1, "server.listen(host", ""},
+            // The NMOS node of the ST 2110 output or capture the user turns on: on the address it is announced at and
+            // on 127.0.0.1, changed by no page from the internet
+            // (routing the output, not editing; IS-10 authorization is not there yet). Multicast DNS on 5353 only
+            // answers.
+            {"render/Nmos.cpp", 3, "server_->listen(at", "localNetworkOrigin(reqOrigin"},
+            // A local socket (AF_UNIX) for an OFX host's GPU child: not on the network.
+            {"render/OfxGl.cpp", 1, "sockaddr_un", ""},
+            // Media over QUIC: the review's publisher on the address the user gave the review, each subscription
+            // giving the passphrase; and a viewer's own socket towards a publisher.
+            {"render/Moq.cpp", 2, "d.param.local_addr[0] = at", "Not this stream's passphrase"},
+            // Remote grading over SRT: listening only where the user's srt:// address says, AES-256 with the
+            // passphrase (10 characters or more), which the grade and notes it takes back need.
+            {"render/RemoteGrade.cpp", 1, "withPort(", "passphrase.size() < 10"},
+            // Remote review: an SRT stream in listener mode on the address the user gave it, encrypted with the
+            // passphrase; its marker channel on that address (on every one when the stream goes out to an address
+            // elsewhere, for reviewers to send markers back), and the passphrase.
+            {"render/RemoteReview.cpp", 2, "server.listen(host", "passphrase"},
+            // ST 2110: a sender's socket on the interface asked for, and receivers on the flows the user routes in.
+            {"render/St2110.cpp", 4, "local", ""},
+            // AF_XDP on the queue of the interface the user picked for receiving: not a listener on an address.
+            {"render/St2110Bypass.cpp", 2, "sxdp", ""},
+            // TURN: a client's own sockets towards the relay (any port), and a loopback alias for the relay's peers.
+            {"render/TurnRelay.cpp", 2, "QHostAddress::LocalHost", ""},
+            // The browser review: its page and ICE port on the address the user gave the review, and the passphrase.
+            {"render/WebRtcReview.cpp", 3, "server.listen(host", "passphrase"},
+        };
+        const QString src = QDir::cleanPath(QStringLiteral(MONTAGE_TEST_DATA_DIR "/../../src"));
+        QVERIFY(QFileInfo(src + "/core/Model.h").exists());
+        static const QRegularExpression call(QStringLiteral(
+            R"((?:\.|->)listen\(\s*(?!\[)|(?<![\w:])::(?:listen|bind)\(|(?:\.|->)bind\(\s*(?:QHostAddress|network\b)|juice_mux_listen\(|picoquic_start_network_thread\(|"listener")"));
+        QVERIFY2(call.isValid(), qPrintable(call.errorString()));
+        std::map<QString, int> found;
+        QDirIterator it(src, {"*.cpp", "*.h", "*.mm", "*.c"}, QDir::Files, QDirIterator::Subdirectories);
+        while (it.hasNext()) {
+            QFile f(it.next());
+            QVERIFY(f.open(QIODevice::ReadOnly));
+            for (const QByteArray& line : f.readAll().split('\n')) {
+                const QString l = QString::fromUtf8(line).trimmed();
+                if (!l.startsWith(QLatin1String("//")) && call.match(l).hasMatch()) ++found[QDir(src).relativeFilePath(it.filePath())];
+            }
+        }
+        for (const Listener& k : known) {
+            const QString name = QString::fromLatin1(k.file);
+            QFile f(src + "/" + name);
+            QVERIFY2(f.open(QIODevice::ReadOnly), k.file);
+            const QByteArray text = f.readAll();
+            QVERIFY2(found.count(name) && found[name] == k.sites,
+                     qPrintable(QStringLiteral("%1: %2 listen or bind calls, %3 known").arg(name).arg(found.count(name) ? found[name] : 0).arg(k.sites)));
+            QVERIFY2(text.contains(k.bound), k.file);
+            QVERIFY2(text.contains(k.guard), k.file);
+            found.erase(name);
+        }
+        for (const auto& [file, n] : found)
+            QVERIFY2(false, qPrintable(QStringLiteral("%1: %2 listen or bind calls not in this test's list (what does it bind to, "
+                                                     "and what must a client give?)").arg(file).arg(n)));
+
+        // Where a port of this computer's can be reached at one of its addresses on the network ("" nowhere). (An address
+        // where a port only the loopback address has can be reached too says nothing of who listens where: something
+        // else on the computer, such as a filter all its connections go through, answers there for every port.)
+        auto reaches = [](const QHostAddress& a, quint16 port) {
+            QTcpSocket s;
+            s.setProxy(QNetworkProxy::NoProxy);
+            s.connectToHost(a, port);
+            return s.waitForConnected(1500);
+        };
+        auto fromNetwork = [&](int port) {
+            for (const QHostAddress& a : QNetworkInterface::allAddresses()) {
+                if (a.isLoopback() || a.protocol() != QAbstractSocket::IPv4Protocol || !reaches(a, quint16(port))) continue;
+                QTcpServer here;
+                if (here.listen(QHostAddress::LocalHost) && reaches(a, here.serverPort())) {
+                    qInfo("%s answers for a port only 127.0.0.1 has: not asked", qPrintable(a.toString()));
+                    continue;
+                }
+                return QStringLiteral("port %1 reached at %2").arg(port).arg(a.toString());
+            }
+            return QString();
+        };
+        auto fromHere = [](quint16 port) {
+            QTcpSocket s;
+            s.setProxy(QNetworkProxy::NoProxy);
+            s.connectToHost(QHostAddress::LocalHost, port);
+            return s.waitForConnected(5000);
+        };
+        // The NMOS APIs: on the address the node is announced at, not every one.
+        {
+            nmos::Node node;
+            nmos::NodeOptions o;
+            o.address = QStringLiteral("127.0.0.1");
+            o.discover = false;
+            o.announce = false;
+            QString why;
+            QVERIFY2(node.start(o, &why), qPrintable(why));
+            QVERIFY(node.port() > 0 && fromHere(quint16(node.port())));
+            QVERIFY2(fromNetwork(node.port()).isEmpty(), qPrintable(fromNetwork(node.port())));
+            node.stop();
+            o.address = QStringLiteral("192.0.2.1");  // (no address of this computer's)
+            QVERIFY(!node.start(o, &why));
+        }
+        // A live package's origin: this computer only unless told otherwise.
+        {
+            QTemporaryDir dir;
+            LiveOrigin origin;
+            std::string why;
+            QVERIFY2(origin.start(dir.path().toStdString(), 0, {}, &why), why.c_str());
+            QVERIFY(origin.port() > 0 && fromHere(quint16(origin.port())));
+            QVERIFY2(fromNetwork(origin.port()).isEmpty(), qPrintable(fromNetwork(origin.port())));
+        }
+        // A WHIP ingest: this computer only unless told otherwise, and off it never without a token.
+        QCOMPARE(QString::fromStdString(whip::Settings{}.host), QStringLiteral("127.0.0.1"));
+        // The render farm server: no key only on an address the user names.
+        {
+            QTemporaryDir dir;
+            FarmServerOptions o;
+            o.database = (dir.path() + "/farm.db").toStdString();
+            o.port = 0;
+            o.open = true;
+            o.watch = false;
+            std::string why;
+            {
+                FarmServer server(o);
+                QVERIFY(!server.start(&why) && QString::fromStdString(why).contains("address"));
+            }
+            o.address = "127.0.0.1";
+            FarmServer server(o);
+            QVERIFY2(server.start(&why), why.c_str());
+            QVERIFY2(fromNetwork(server.port()).isEmpty(), qPrintable(fromNetwork(server.port())));
+        }
+        // Review and grading: never without a passphrase for what reviewers send back.
+        output::StreamSettings review;
+        review.passphrase.clear();
+        QVERIFY(!output::checkStreamSettings(review).empty());
+        review.address = "https://0.0.0.0:8443";
+        QVERIFY(!output::checkStreamSettings(review).empty());
+        QVERIFY(!remote::checkGradeSettings(remote::GradeSettings{}).empty());
+    }
+
+    // Fuzzing (tests/fuzz): the fuzz targets are those tests/fuzz/targets.cmake lists, each once and in its order, and
+    // every input fuzzing found a reader of the core's failing on (tests/data/fuzz/<target>/: a crash, a hang or a
+    // read out of bounds, each fixed) is read again, at once. (test_media reads those of the media readers.)
+    void fuzzTargetsListedOnce() {
+        QFile list(QStringLiteral(MONTAGE_FUZZ_TARGETS_LIST));
+        QVERIFY(list.open(QIODevice::ReadOnly));
+        const QString text = QString::fromUtf8(list.readAll());
+        const qsizetype from = text.indexOf(QLatin1String("set(MONTAGE_FUZZ_TARGETS")), to = text.indexOf(QLatin1Char(')'), from);
+        QVERIFY(from >= 0 && to > from);
+        QStringList listed = text.mid(from, to - from).split(QRegularExpression(QStringLiteral("\\s+")), Qt::SkipEmptyParts);
+        listed.removeFirst();  // ("set(MONTAGE_FUZZ_TARGETS")
+        QStringList targets;
+        for (const fuzz::Target& t : fuzz::targets()) {
+            targets << QString::fromLatin1(t.name);
+            QVERIFY2(QByteArray(t.suite) == "core" || QByteArray(t.suite) == "media", t.name);
+            QVERIFY2(t.read && *t.what, t.name);
+            QCOMPARE(fuzz::target(t.name), &t);
+        }
+        QCOMPARE(listed, targets);
+        QCOMPARE(int(QSet<QString>(targets.begin(), targets.end()).size()), int(targets.size()));
+        QVERIFY(!fuzz::target("nothing"));
+    }
+
+    void numbersFromFilesAsWholeOnes() {
+        // What a cast gives, for every number one can hold.
+        QCOMPARE(wholeNumber(0), int64_t(0));
+        QCOMPARE(wholeNumber(1234.9), int64_t(1234));
+        QCOMPARE(wholeNumber(-1234.9), int64_t(-1234));
+        QCOMPARE(wholeNumber(9007199254740991.0), int64_t(9007199254740991));
+        QCOMPARE(roundedNumber(2.5), int64_t(std::llround(2.5)));
+        QCOMPARE(roundedNumber(-2.5), int64_t(std::llround(-2.5)));
+        QCOMPARE(roundedNumber(0.49999999999999994), int64_t(0));
+        QCOMPARE(wholeInt(-7.5), -7);
+        // Kept within bounds past them, and 0 for what is no number.
+        const double inf = std::numeric_limits<double>::infinity(), none = std::numeric_limits<double>::quiet_NaN();
+        const int64_t most = int64_t(1) << 53;
+        for (double v : {4.4e122, 9.3e18, inf}) {
+            QCOMPARE(wholeNumber(v), most);
+            QCOMPARE(wholeNumber(-v), -most);
+            QCOMPARE(roundedNumber(v), most);
+            QCOMPARE(wholeInt(v), std::numeric_limits<int>::max());
+            QCOMPARE(wholeInt(-v), std::numeric_limits<int>::min());
+        }
+        QCOMPARE(wholeNumber(none), int64_t(0));
+        QCOMPARE(roundedNumber(none), int64_t(0));
+        QCOMPARE(wholeInt(none), 0);
+    }
+
+    void fuzzRegressionsReadSafely() {
+        const fuzz::Replayed r = fuzz::replayFound("core", MONTAGE_TEST_DATA_DIR);
+        QVERIFY2(r.error.empty(), r.error.c_str());
+        QVERIFY(r.inputs > 0);
+        QVERIFY2(r.slowestMs < 10000, qPrintable(QStringLiteral("%1 took %2 ms").arg(QString::fromStdString(r.slowest)).arg(r.slowestMs)));
     }
 };
 

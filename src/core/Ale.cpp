@@ -11,6 +11,7 @@
 #include "Cdl.h"
 #include "History.h"
 #include "Interpretation.h"
+#include "Numbers.h"
 
 namespace montage {
 
@@ -269,8 +270,8 @@ AleTable aleFromMedia(const Project& p, const std::vector<Id>& ids, Rational fps
         // Timecodes at the media's own rate, drop-frame only when its own timecode is.
         const Rational own = m->fps.valid() ? m->fps : fps;
         const double ownRate = own.toDouble();
-        const FrameTime start = m->timecode > 0 ? FrameTime(std::llround(m->timecode * ownRate)) : 0;
-        const FrameTime length = std::max<FrameTime>(1, FrameTime(std::llround(m->duration * ownRate)));
+        const FrameTime start = m->timecode > 0 ? FrameTime(roundedNumber(m->timecode * ownRate)) : 0;
+        const FrameTime length = std::max<FrameTime>(1, FrameTime(roundedNumber(m->duration * ownRate)));
         const auto df = m->metadata.find("timecode_drop");
         const bool drop = isDropFrameRate(own) && df != m->metadata.end() && df->second == "1";
         std::vector<std::string> row{m->name,

@@ -10,6 +10,7 @@
 #include <cmath>
 #include <mutex>
 
+#include "core/Numbers.h"
 #include "render/Compositor.h"
 #include "render/RenderCache.h"
 
@@ -561,7 +562,7 @@ bool readHdr10PlusJson(const std::string& path, std::vector<Hdr10PlusScene>& sce
     for (const auto& v : info) {
         const QJsonObject e = v.toObject();
         const int id = e.value("SceneId").toInt();
-        const FrameTime frame = FrameTime(e.value("SequenceFrameIndex").toDouble());
+        const FrameTime frame = wholeNumber(e.value("SequenceFrameIndex").toDouble());
         if (id == lastId && !scenes.empty()) {
             scenes.back().end = frame + 1;
             continue;

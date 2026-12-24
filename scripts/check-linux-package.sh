@@ -32,9 +32,13 @@ run() {
   case "$KIND" in
     folder | appimage)
       local fuse=()
-      # (an AppImage mounts itself with FUSE; where the machine has none it unpacks itself instead)
+      # (an AppImage mounts itself with the system's fusermount3, or fusermount; where the machine has not
+      # got one it unpacks itself instead, as MONTAGE_CHECK_EXTRACT=1 asks)
       if [ "$KIND" = appimage ]; then
-        if [ ! -e /dev/fuse ] || ! command -v fusermount3 > /dev/null; then fuse=(APPIMAGE_EXTRACT_AND_RUN=1); fi
+        if [ -n "${MONTAGE_CHECK_EXTRACT:-}" ] || [ ! -e /dev/fuse ] ||
+          { ! command -v fusermount3 > /dev/null && ! command -v fusermount > /dev/null; }; then
+          fuse=(APPIMAGE_EXTRACT_AND_RUN=1)
+        fi
       fi
       local entry=$WHAT
       [ "$KIND" = folder ] && entry="$WHAT/AppRun"
@@ -73,7 +77,13 @@ ffmpeg -nostdin -v error -y -f lavfi -i testsrc2=size=320x180:rate=25 -t 2 -c:v 
 ffmpeg -nostdin -v error -y -i "$WORK/clip.mov" -vf 'select=eq(n\,25)' -frames:v 1 "$WORK/reference.png"
 
 PLATFORM=offscreen
-run montage-cli --version
+# (both programs say the version they are: the one the source names)
+VERSION=$(sed -n 's/^project(Montage VERSION \([0-9.]*\).*/\1/p' "$(dirname "$SELF")/../CMakeLists.txt")
+for prog in montage-cli montage; do
+  said=$(run "$prog" --version)
+  echo "$prog --version: $said"
+  [ "$said" = "Montage $VERSION" ] || { echo "$prog --version said \"$said\", not \"Montage $VERSION\"" >&2; exit 1; }
+done
 run montage-cli presets > "$WORK/presets.txt"
 [ -s "$WORK/presets.txt" ] || { echo "montage-cli listed no presets" >&2; exit 1; }
 rm -f "$WORK/check.montage" "$WORK/frame.png"

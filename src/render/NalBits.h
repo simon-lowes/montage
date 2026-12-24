@@ -76,6 +76,15 @@ struct Reader {
         if (!ok) return 0;
         return ((uint64_t(1) << zeros) - 1) + u(zeros);
     }
+    // ue(v) for a syntax element the standard bounds by `most`: a value beyond it marks the data damaged (and reads 0).
+    int ue(int most) {
+        const uint64_t v = ue();
+        if (v > uint64_t(most)) {
+            ok = false;
+            return 0;
+        }
+        return int(v);
+    }
     int64_t se() {
         const uint64_t k = ue();
         return k & 1 ? int64_t((k + 1) / 2) : -int64_t(k / 2);

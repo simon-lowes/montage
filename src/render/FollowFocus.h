@@ -25,7 +25,9 @@ struct FollowFocusSettings {
 // What the clip's Lens Blur (Depth) `e` (its Focus Depth, 0..100) should be keyed to: a key a frame across the clip,
 // fewer where the distance changes evenly. The clip's media is analysed for depth first where its analysis does not
 // cover the clip. The object is `e`'s (its Object mask); a point is tracked forwards and backwards from `at`; a face is
-// the one there nearest the point, followed through the clip. Where the target is lost the focus holds. `progress`
+// the one there nearest the point, followed through the clip. On a view reframed from 360° footage the point is picked
+// in the view and tracked on the sphere (in the footage itself, followed across its left and right edges and near its
+// poles, whichever way the view looks), its depth the sphere's analysis. Where the target is lost the focus holds. `progress`
 // (0..1) may return false to stop. False on failure (nothing to follow, no depth, cancelled).
 bool followFocus(const Project& p, const Sequence& seq, const Clip& c, const Effect& e, const FollowFocusSettings& s, Param& focus,
                  const std::function<bool(double)>& progress = {}, std::string* error = nullptr);

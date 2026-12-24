@@ -544,7 +544,24 @@ bool Input::open(const std::vector<SdpStream>& streams, const InputOptions& o, s
     return true;
 }
 
+bool Input::open(std::unique_ptr<FrameSource> source) {
+    close();
+    if (!source) return false;
+    video_ = source->video();
+    audio_ = source->audio();
+    hasAudio_ = audio_.channels > 0;
+    sounds_.clear();
+    if (hasAudio_) {
+        Sound snd;
+        snd.format = audio_;
+        sounds_.push_back(snd);
+    }
+    source_ = std::move(source);
+    return true;
+}
+
 void Input::close() {
+    source_.reset();
     stop_ = true;
     cv_.notify_all();
     for (const auto& s : streams_) {
@@ -570,9 +587,10 @@ std::vector<AudioFormat> Input::audioStreams() const {
     return out;
 }
 
-bool Input::isOpen() const { return !streams_.empty(); }
+bool Input::isOpen() const { return !streams_.empty() || source_ != nullptr; }
 
 InputStats Input::stats() const {
+    if (source_) return source_->stats();
     InputStats s;
     {
         std::lock_guard lock(m_);
@@ -672,8 +690,10 @@ void Input::decodeCoded(Stream* st) {
         int64_t lost = c.lost;
         if (interlaced) {
             frame = Raster(pic.width, s.firstField.height + pic.height, s.firstField.sampling, s.firstField.depth);
-            weaveField(frame, s.firstField, 1);
-            weaveField(frame, rasterOf(pic), 2);
+            // (the first field's rows as fieldRows says: a 525-line frame's odd rows)
+            const int firstRows = fieldRows(frame.height, 1);
+            weaveField(frame, s.firstField, firstRows);
+            weaveField(frame, rasterOf(pic), 3 - firstRows);
             lost += s.firstLost;
             s.haveFirst = false;
         } else {
@@ -891,6 +911,7 @@ void Input::build(Pending& p, InputFrame& out) {
 }
 
 bool Input::next(InputFrame& out, int ms) {
+    if (source_) return source_->next(out, ms);
     std::unique_lock lock(m_);
     const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(ms);
     for (;;) {

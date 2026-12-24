@@ -1,7 +1,9 @@
 #include "ProjectIO.h"
+#include "ProjectCompat.h"
 #include "TrackGroups.h"
 #include "Automation.h"
 #include "ColorGroups.h"
+#include "WorkCount.h"
 #include "AdaptiveHdrMetadata.h"
 #include "Surround.h"
 #include "StoredAnalysis.h"
@@ -9,6 +11,7 @@
 #include "Interpretation.h"
 #include "CompositeGraph.h"
 #include "GradeGraph.h"
+#include "Numbers.h"
 
 #include <QDir>
 #include <QFile>
@@ -29,7 +32,7 @@ namespace {
 QString qs(const std::string& s) { return QString::fromStdString(s); }
 std::string ss(const QJsonValue& v) { return v.toString().toStdString(); }
 // 64-bit ids/frames are stored as doubles (exact up to 2^53).
-qint64 i64(const QJsonValue& v, qint64 def = 0) { return v.isDouble() ? qint64(v.toDouble()) : def; }
+qint64 i64(const QJsonValue& v, qint64 def = 0) { return v.isDouble() ? wholeNumber(v.toDouble()) : def; }
 
 // Adaptive HDR scenes as [start, end, the message's payload in hex, key] (the message carries every value).
 QJsonArray adaptiveHdrToJson(const std::vector<AdaptiveHdrScene>& scenes) {
@@ -49,8 +52,8 @@ std::vector<AdaptiveHdrScene> adaptiveHdrFromJson(const QJsonArray& in) {
         const QJsonArray a = v.toArray();
         if (a.size() < 3) continue;
         AdaptiveHdrScene sc;
-        sc.start = FrameTime(a.at(0).toDouble());
-        sc.end = FrameTime(a.at(1).toDouble());
+        sc.start = wholeNumber(a.at(0).toDouble());
+        sc.end = wholeNumber(a.at(1).toDouble());
         const QByteArray payload = QByteArray::fromHex(a.at(2).toString().toLatin1());
         if (sc.end <= sc.start || (!out.empty() && sc.start < out.back().end) ||
             !parseAdaptiveHdrPayload(reinterpret_cast<const uint8_t*>(payload.constData()), size_t(payload.size()), sc.md))
@@ -135,14 +138,14 @@ Param paramFromJson(const QJsonValue& v) {
     QJsonObject o = v.toObject();
     p.value = o.value("value").toDouble();
     p.expr = o.value("expr").toString().toStdString();
-    p.exprFrom = FrameTime(o.value("exprFrom").toDouble());
-    p.exprSeed = uint32_t(o.value("seed").toDouble());
+    p.exprFrom = wholeNumber(o.value("exprFrom").toDouble());
+    p.exprSeed = uint32_t(std::clamp<int64_t>(wholeNumber(o.value("seed").toDouble()), 0, std::numeric_limits<uint32_t>::max()));
     const QString repeat = o.value("repeat").toString();
     p.repeat = repeat == "loop" ? Repeat::Loop : repeat == "pingpong" ? Repeat::PingPong : repeat == "offset" ? Repeat::Offset : Repeat::Hold;
     for (const auto& kv : o.value("keys").toArray()) {
         QJsonArray a = kv.toArray();
         if (a.size() < 2) continue;
-        Keyframe k{FrameTime(a.at(0).toDouble()), a.at(1).toDouble(), a.size() > 2 ? interpFrom(a.at(2).toString()) : Interp::Linear};
+        Keyframe k{wholeNumber(a.at(0).toDouble()), a.at(1).toDouble(), a.size() > 2 ? interpFrom(a.at(2).toString()) : Interp::Linear};
         if (a.size() >= 7) k.inDt = a.at(3).toDouble(), k.inDv = a.at(4).toDouble(), k.outDt = a.at(5).toDouble(), k.outDv = a.at(6).toDouble();
         if (a.size() >= 8) k.sub = std::clamp(a.at(7).toDouble(), 0.0, 0.999999);
         p.keys.push_back(k);
@@ -1201,8 +1204,8 @@ Sequence sequenceFromJson(const QJsonObject& o) {
         const QJsonArray a = v.toArray();
         if (a.size() != 14) continue;
         Hdr10PlusScene sc;
-        sc.start = FrameTime(a.at(0).toDouble());
-        sc.end = FrameTime(a.at(1).toDouble());
+        sc.start = wholeNumber(a.at(0).toDouble());
+        sc.end = wholeNumber(a.at(1).toDouble());
         if (sc.end <= sc.start || (!s.hdr10Plus.empty() && sc.start < s.hdr10Plus.back().end)) continue;
         auto nits = [&](int i) { return std::clamp(a.at(i).toDouble(), 0.0, 10000.0); };
         for (int c = 0; c < 3; ++c) sc.maxScl[c] = nits(2 + c);
@@ -1485,6 +1488,7 @@ std::string projectToJson(const Project& p, const std::string& projectPath) {
     QDir base = projectPath.empty() ? QDir() : QFileInfo(qs(projectPath)).absoluteDir();
     QJsonObject root{{"format", "montage-project"},
                      {"version", kProjectFormatVersion},
+                     {"level", kProjectLevel},  // (core/ProjectCompat.h: what it may hold)
                      {"name", qs(p.name)},
                      {"activeSequence", double(p.activeSequence)},
                      {"nextId", double(p.nextId)},
@@ -1697,10 +1701,8 @@ bool projectFromJson(const std::string& json, Project& out, std::string* error, 
         if (error) *error = "Not a Montage project";
         return false;
     }
-    if (root.value("version").toInt() > kProjectFormatVersion) {
-        if (error) *error = "Project was saved by a newer version of Montage";
-        return false;
-    }
+    // (A newer Montage's project is read too, as far as this build knows it: core/ProjectCompat.h. saveProject will not
+    // write over it.)
     QDir base = projectPath.empty() ? QDir() : QFileInfo(qs(projectPath)).absoluteDir();
     Project p;
     p.name = ss(root.value("name"));
@@ -1986,6 +1988,11 @@ bool projectFromJson(const std::string& json, Project& out, std::string* error, 
 }
 
 bool saveProject(const Project& p, const std::string& path, std::string* error) {
+    // A newer Montage's project is not replaced: what this build does not know of it would be lost.
+    if (projectFileIsNewer(path)) {
+        if (error) *error = "This project was saved by a newer version of Montage: save it under another name";
+        return false;
+    }
     QSaveFile f(qs(path));
     if (!f.open(QIODevice::WriteOnly)) {
         if (error) *error = f.errorString().toStdString();
@@ -1993,6 +2000,7 @@ bool saveProject(const Project& p, const std::string& path, std::string* error) 
     }
     std::string json = projectToJson(p, path);
     f.write(json.data(), qint64(json.size()));
+    work::add(work::Kind::BytesWritten, int64_t(json.size()));
     if (!f.commit()) {
         if (error) *error = f.errorString().toStdString();
         return false;

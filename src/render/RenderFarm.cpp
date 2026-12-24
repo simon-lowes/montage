@@ -8,6 +8,7 @@
 #include <QNetworkRequest>
 #include <QUrl>
 #include <algorithm>
+#include <atomic>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -16,11 +17,13 @@
 #include <QRandomGenerator>
 #include <QSaveFile>
 #include <QSysInfo>
+#include <QTimer>
 #include <chrono>
 #include <filesystem>
 #include <set>
 #include <thread>
 
+#include "core/Numbers.h"
 #include "core/ProjectIO.h"
 #include "render/BroadcastMxf.h"
 #include "render/Dcp.h"
@@ -89,7 +92,7 @@ struct FromJson {
         if (has(k, &QJsonValue::isDouble)) v = o.value(k).toInt();
     }
     void operator()(const char* k, int64_t& v) {
-        if (has(k, &QJsonValue::isDouble)) v = int64_t(o.value(k).toDouble());
+        if (has(k, &QJsonValue::isDouble)) v = wholeNumber(o.value(k).toDouble());
     }
     void operator()(const char* k, double& v) {
         if (has(k, &QJsonValue::isDouble)) v = o.value(k).toDouble();
@@ -367,7 +370,7 @@ bool imfFromJson(const QJsonObject& o, ImfSettings& s, std::string* error) {
         s.texts.push_back(std::move(text));
     }
     s.targetFrames.clear();
-    for (const QJsonValue& v : o.value("targetFrames").toArray()) s.targetFrames.push_back(FrameTime(v.toDouble()));
+    for (const QJsonValue& v : o.value("targetFrames").toArray()) s.targetFrames.push_back(wholeNumber(v.toDouble()));
     s.segments.clear();
     for (const QJsonValue& v : o.value("segments").toArray()) {
         const QJsonObject x = v.toObject();
@@ -459,6 +462,47 @@ bool folderWithin(const std::string& inner, const std::string& outer) {
         }
     }
     return false;
+}
+
+// Whether `path` really lies within folder `outer`: where the file system puts it, through every link on the way (a
+// link inside `outer` to a folder elsewhere leads elsewhere), or `outer` itself reached by another path (a share's two
+// mounts). A path naming a parent folder ("..") is never within: after a link it climbs out of wherever the link led.
+// (folderWithin errs the other way, for what must be kept out of a folder.)
+bool reallyWithin(const std::string& path, const std::string& outer) {
+    if (path.empty() || outer.empty()) return false;
+    for (const QString& part : QDir::fromNativeSeparators(qs(path)).split('/'))
+        if (part == QLatin1String("..")) return false;
+    // (the nearest folder that is there, through its links, then the rest, which is not there yet and so has none)
+    auto real = [](const std::string& p, QString* existing) {
+        QString at = QDir::cleanPath(QFileInfo(qs(p)).absoluteFilePath()), rest;
+        while (!QFileInfo::exists(at)) {
+            const QString up = QFileInfo(at).path();
+            if (up == at) break;
+            rest = QFileInfo(at).fileName() + (rest.isEmpty() ? QString() : QStringLiteral("/") + rest);
+            at = up;
+        }
+        const QString canonical = QFileInfo(at).canonicalFilePath();
+        if (existing) *existing = canonical;
+        return QDir::cleanPath((canonical.isEmpty() ? at : canonical) + (rest.isEmpty() ? QString() : QStringLiteral("/") + rest));
+    };
+#if defined(_WIN32) || defined(__APPLE__)
+    const Qt::CaseSensitivity cs = Qt::CaseInsensitive;
+#else
+    const Qt::CaseSensitivity cs = Qt::CaseSensitive;
+#endif
+    QString existing;
+    const QString in = real(path, &existing), out = real(outer, nullptr);
+    if (in.compare(out, cs) == 0 || in.startsWith(out + '/', cs)) return true;
+    const QFileInfo outerInfo(qs(outer));
+    if (!outerInfo.isDir() || existing.isEmpty()) return false;
+    const std::filesystem::path target = outerInfo.filesystemCanonicalFilePath();
+    for (std::filesystem::path at = QFileInfo(existing).filesystemAbsoluteFilePath();;) {
+        std::error_code ec;
+        if (std::filesystem::equivalent(at, target, ec) && !ec) return true;
+        const std::filesystem::path up = at.parent_path();
+        if (up == at || up.empty()) return false;
+        at = up;
+    }
 }
 
 // Whether the signing chain in folder `certificates` has its private key within `outer`: the folder is there, or its
@@ -575,7 +619,7 @@ FarmJob readJob(const JobFiles& f, const std::string& id) {
     job.encoder = ss(st.value("encoder").toString());
     job.started = ss(st.value("started").toString());
     job.finished = ss(st.value("finished").toString());
-    job.beat = int64_t(st.value("beat").toDouble());
+    job.beat = wholeNumber(st.value("beat").toDouble());
     if (job.state == FarmState::Cancelled && job.error.empty()) job.error = "Cancelled";
     return job;
 }
@@ -606,8 +650,17 @@ int jobCount(FarmStore& fs, const QString& d, const char* name) {
 }
 void setJobCount(FarmStore& fs, const QString& d, const char* name, int n) { fs.write(in(d, name), QByteArray::number(n)); }
 
+// (Jobs are taken in the order of their ids. Two sent within one tick of the clock, some 15 ms on Windows, would come
+// in the order of their random ends: each id made here is a millisecond on from the one before it at least. A clock set
+// back by a minute or more is followed.)
 std::string newJobId() {
-    return ss(QDateTime::currentDateTimeUtc().toString(QStringLiteral("yyyyMMdd-HHmmsszzz-")) +
+    static std::atomic<qint64> last{0};
+    qint64 before = last.load(), at = 0;
+    do {
+        const qint64 now = QDateTime::currentMSecsSinceEpoch();
+        at = now <= before && before - now < 60000 ? before + 1 : now;
+    } while (!last.compare_exchange_weak(before, at));
+    return ss(QDateTime::fromMSecsSinceEpoch(at).toUTC().toString(QStringLiteral("yyyyMMdd-HHmmsszzz-")) +
               QString::number(QRandomGenerator::global()->bounded(0x1000000u), 16).rightJustified(6, '0'));
 }
 
@@ -1024,7 +1077,7 @@ std::vector<FarmJob> farmJobs(const std::string& farm) {
     if (fs->server()) {
         // (A server's: the whole queue in one look, each job's small files with it, its project left out.)
         std::map<QString, std::map<QString, QByteArray>> files;
-        for (FarmEntry& e : fs->tree(QStringLiteral("jobs"), 1 << 20)) {
+        for (FarmEntry& e : fs->tree(QStringLiteral("jobs"), 1 << 20, {QStringLiteral("project.json")})) {
             const qsizetype slash = e.path.indexOf('/');
             if (slash < 0 || e.folder) continue;
             const QString name = e.path.mid(slash + 1);
@@ -1059,7 +1112,7 @@ std::vector<FarmNodeInfo> farmNodes(const std::string& farm) {
         n.state = ss(o.value("state").toString());
         n.job = ss(o.value("job").toString());
         n.updated = ss(o.value("updated").toString());
-        n.beat = int64_t(o.value("beat").toDouble());
+        n.beat = wholeNumber(o.value("beat").toDouble());
         const QJsonObject enc = o.value("encoders").toObject();
         for (auto it = enc.begin(); it != enc.end(); ++it) n.encoders[ss(it.key())] = ss(it.value().toString());
         n.signer = ss(o.value("signer").toString());
@@ -1179,24 +1232,48 @@ bool webAddress(const std::string& url) {
     return u.isValid() && (u.scheme() == QLatin1String("http") || u.scheme() == QLatin1String("https")) && !u.host().isEmpty();
 }
 
-// One POST of `body` to `url`: its HTTP status, or -1 when it could not be sent. (Within ten seconds.)
+std::atomic<int> gNotifyMs{10000};
+
+// One POST of `body` to `url`: its HTTP status, or -1 when it could not be sent. Within the notification time in all
+// (an answer that trickles in is cut off then), and a redirect is followed only to the same scheme, host and port,
+// never to another computer the farm's server or nodes can reach.
 int postJson(const std::string& url, const QByteArray& body) {
     QEventLoop loop;  // (first: a node's own thread gets its event dispatcher with it)
     QNetworkAccessManager nam;
-    QNetworkRequest rq{QUrl(qs(url))};
+    const QUrl target(qs(url));
+    QNetworkRequest rq{target};
     rq.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
     rq.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("Montage render farm"));
-    rq.setTransferTimeout(10000);
+    const int ms = std::max(1, gNotifyMs.load());
+    rq.setTransferTimeout(ms);
+    rq.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::UserVerifiedRedirectPolicy);
+    rq.setMaximumRedirectsAllowed(5);
     QNetworkReply* reply = nam.post(rq, body);
+    auto portOf = [](const QUrl& u) { return u.port(u.scheme() == QLatin1String("https") ? 443 : 80); };
+    QObject::connect(reply, &QNetworkReply::redirected, reply, [reply, target, portOf](const QUrl& to) {
+        const QUrl next = target.resolved(to);
+        if (next.scheme() == target.scheme() && next.host().compare(target.host(), Qt::CaseInsensitive) == 0 && portOf(next) == portOf(target))
+            emit reply->redirectAllowed();
+        else
+            reply->abort();
+    });
+    QTimer whole;
+    whole.setSingleShot(true);
+    QObject::connect(&whole, &QTimer::timeout, reply, &QNetworkReply::abort);
+    whole.start(ms);
     QObject::connect(reply, &QNetworkReply::finished, &loop, &QEventLoop::quit);
     if (!reply->isFinished()) loop.exec();
-    int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+    whole.stop();
+    int status = reply->error() == QNetworkReply::OperationCanceledError ? 0 : reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
     if (status == 0) status = -1;
     delete reply;
     return status;
 }
 
 }  // namespace
+
+void setFarmNotifyTimeout(int ms) { gNotifyMs = std::max(1, ms); }
+int farmNotifyTimeout() { return gNotifyMs; }
 
 bool farmNodeMayTake(const FarmLimits& limits, const FarmNeeds& needs, std::string* why) {
     if (!limits.codecs.empty() && !needs.codec.empty() &&
@@ -1323,19 +1400,40 @@ FarmWatcher::FarmWatcher(const FarmWatchOptions& options) : o_(options), beats_(
 
 void FarmWatcher::look(const std::function<int64_t(int64_t)>& ageOf) {
     const Store fs = storeOf(o_.farm);
-    const int64_t serverNow = !ageOf && fs->server() ? fs->now() : 0;
+    int64_t started = 0;
+    const int64_t serverNow = fs->server() ? fs->now(&started) : 0;
+    // The farm out of reach: nothing judged now, and from the last whole look until it is back, nothing counts (no node
+    // could write its heartbeat, nor anyone read it).
+    auto unreachable = [&] {
+        if (!lostAt_) lostAt_ = lastLook_ ? lastLook_ : nowMs();
+    };
+    if (fs->server() ? serverNow <= 0 : fs->lost()) return unreachable();
     auto age = [&](const QString& key) -> int64_t {
         const int64_t written = fs->modified(key);
         if (written <= 0) return 0;
-        if (ageOf) return ageOf(written);
-        return serverNow > 0 ? std::max<int64_t>(0, serverNow - written) : 0;
+        int64_t a = ageOf ? ageOf(written) : serverNow > 0 ? std::max<int64_t>(0, serverNow - written) : 0;
+        // (never older than the server's last start: a heartbeat could not be written while it was down)
+        if (serverNow > 0 && started > 0) a = std::min(a, std::max<int64_t>(0, serverNow - started));
+        return a;
     };
     auto log = [&](const std::string& s) {
         if (o_.log) o_.log(s);
     };
     const int64_t stallMs = int64_t(farmNotifySettings(o_.farm).stallSeconds) * 1000;
+    const std::vector<FarmJob> jobs = farmJobs(o_.farm);
+    if (fs->lost()) return unreachable();
+    if (lostAt_) {
+        const int64_t gone = nowMs() - lostAt_;
+        beats_.pause(gone);
+        for (auto& [key, st] : still_)
+            if (st.since > 0) st.since += gone;
+        log("The farm " + FarmStore::shown(o_.farm) + " answers again: the " + std::to_string(gone / 1000) +
+            " s it could not be reached do not count against any node");
+        lostAt_ = 0;
+    }
+    lastLook_ = nowMs();
     std::set<std::string> seen;
-    for (const FarmJob& j : farmJobs(o_.farm)) {
+    for (const FarmJob& j : jobs) {
         if (j.state != FarmState::Rendering) continue;
         // (Watched per claim: a job taken by another node is watched afresh.)
         // (A job first seen is as old as its status, or its claim when it has none yet.)
@@ -1459,6 +1557,18 @@ struct Node {
         if (o.log) o.log(s);
     }
     bool stopped() const { return o.stopped && o.stopped(); }
+    // Whether the job may write `path` here: within one of this node's output folders (as the file system sees them,
+    // through links), or anywhere when it names none. `why` says what was refused, and where it may write.
+    bool mayWrite(const std::string& path, std::string* why) const {
+        if (o.outputs.empty() || path.empty()) return true;
+        std::string folders;
+        for (const std::string& f : o.outputs) {
+            if (reallyWithin(path, f)) return true;
+            folders += (folders.empty() ? "" : ", ") + f;
+        }
+        return fail(why, "The job writes " + path + ", outside the folders node " + name + " writes in (" + folders +
+                             "): send it with its output there, or give the node that folder (--output-folder)");
+    }
     QString nodeFile() const {
         QString safe = qs(name);
         for (QChar& c : safe)
@@ -1686,20 +1796,40 @@ struct Node {
         return fs.read(in(jobDir(group), "encoder"), &held) && held == QByteArray::fromStdString(kind);
     }
     // Whether this node still holds the job's claim (another may have taken it back while this one was silent). Its
-    // claim counts while another node has it aside for a moment, checking whether it was the stale one.
-    bool holds(const QString& d) const {
+    // claim counts while another node has it aside for a moment, checking whether it was the stale one. While the farm
+    // cannot be reached the claim is not known to be lost, so it counts (the render goes on, and is asked about again
+    // once the farm answers); `sure` (before a render is put in place) waits for the farm to answer instead, and counts
+    // the claim only once it has been read.
+    bool holds(const QString& d, bool sure = false) const {
+        if (sure) {
+            for (int64_t since = nowMs();;) {
+                const bool held = holds(d);
+                if (!fs.lost()) return held;
+                if (stopped() || nowMs() - since > 10 * 60 * 1000) return false;
+                std::this_thread::sleep_for(std::chrono::milliseconds(500));
+            }
+        }
         const QString claim = in(d, "claim");
         auto mine = [&](const QString& key) {
             QByteArray held;
             return fs.read(key, &held) && held == QByteArray::fromStdString(token);
         };
         if (mine(claim)) return true;
-        if (fs.exists(claim)) return false;  // another node's
+        if (fs.lost()) return true;  // (not read: the farm out of reach)
+        if (fs.exists(claim)) {
+            // Another node's, unless the read before failed as the farm came back: read again.
+            QByteArray held;
+            if (fs.read(claim, &held)) return held == QByteArray::fromStdString(token);
+            return fs.lost();
+        }
+        if (fs.lost()) return true;
         // No claim: one aside holding this node's token counts while there is still none (a claim made meanwhile is
         // another's, and wins); the claim is read again after, as it may have been put back while looking.
-        for (const QString& f : fs.list(d, FarmStore::Kind::Files))
+        const QStringList files = fs.list(d, FarmStore::Kind::Files);
+        if (fs.lost()) return true;
+        for (const QString& f : files)
             if (f.startsWith(QLatin1String(".claim-")) && mine(in(d, f))) return !fs.exists(claim) || mine(claim);
-        return mine(claim);
+        return mine(claim) || fs.lost();
     }
 
     // Jobs whose node stopped answering wait again (and are told as stalled, once).
@@ -1902,9 +2032,9 @@ struct Node {
                 x.path = mapFarmPath(x.path, o.maps);
                 segSettings.push_back(x);
                 const QJsonObject c = readJson(fs, in(sd, "segment.json"));
-                recorded.push_back({int64_t(c.value("frames").toDouble()), int64_t(c.value("bytes").toDouble()), ss(c.value("sha256").toString())});
+                recorded.push_back({wholeNumber(c.value("frames").toDouble()), wholeNumber(c.value("bytes").toDouble()), ss(c.value("sha256").toString())});
                 const QJsonArray r = ranges.at(qsizetype(k)).toArray();
-                parts.push_back({FrameTime(r.at(0).toDouble()), FrameTime(r.at(1).toDouble())});
+                parts.push_back({wholeNumber(r.at(0).toDouble()), wholeNumber(r.at(1).toDouble())});
             }
         }
         // A second pass: its share of the bits, by what every segment's first pass measured.
@@ -1921,11 +2051,21 @@ struct Node {
                 if (!jobExists(fs, first)) return failJob(which + " was removed");
                 const FarmJob fj = readJob(fs, first);
                 if (fj.state != FarmState::Done) return failJob(which + (fj.state == FarmState::Cancelled ? " was cancelled" : " failed: " + fj.error));
-                measured.push_back(int64_t(readJson(fs, in(jobDir(first), "pass.json")).value("bytes").toDouble()));
+                measured.push_back(wholeNumber(readJson(fs, in(jobDir(first), "pass.json")).value("bytes").toDouble()));
                 const QJsonArray r = ranges.at(k).toArray();
-                all.push_back({FrameTime(r.at(0).toDouble()), FrameTime(r.at(1).toDouble())});
+                all.push_back({wholeNumber(r.at(0).toDouble()), wholeNumber(r.at(1).toDouble())});
             }
             st.videoBitrate = twoPassBitrates(st.videoBitrate, all, measured)[size_t(segment - 1)];
+        }
+        // Everything the job would write (or remove) kept within this node's output folders.
+        {
+            std::vector<std::string> writes{st.path};
+            if (pass == 1) writes.push_back(st.passStats);
+            if (!package.empty()) writes.push_back(codestreams);
+            if (package == "dcp" && dcp.encrypt && !dcp.dkdms.empty()) writes.push_back(dcp.dkdms);
+            for (const ExportSettings& x : segSettings) writes.push_back(x.path);
+            for (const std::string& w : writes)
+                if (std::string why; !mayWrite(w, &why)) return failJob(why);
         }
         // Rendered into a folder of this claim's own beside the output, and moved into place only while the job is
         // still this node's: a node that lost it (silent too long) never touches what another renders there.
@@ -2099,7 +2239,7 @@ struct Node {
         worker.join();
         // The finished files (the output, its stems and sidecars, an image sequence's frames) put in place; an export
         // that could not be signed too (it is kept, unsigned, and the job fails saying where).
-        if (ok && !package.empty() && !join && holds(d)) {
+        if (ok && !package.empty() && !join && holds(d, true)) {
             // (A package segment's codestreams, beside the other segments'.)
             if (!QDir().mkpath(qs(codestreams))) {
                 ok = false;
@@ -2113,7 +2253,7 @@ struct Node {
                     err = "Cannot move the segment's pictures into " + codestreams;
                 }
             }
-        } else if ((ok || kept) && holds(d) && pass != 1) {
+        } else if ((ok || kept) && holds(d, true) && pass != 1) {
             // (A package's folder, which never replaces one there.)
             for (const QFileInfo& f : QDir(scratch).entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot)) {
                 const QString to = outDir.filePath(f.fileName());
@@ -2139,7 +2279,7 @@ struct Node {
             if (kept)
                 if (const size_t at = err.rfind(st.path); at != std::string::npos) err.replace(at, st.path.size(), finalPath);
         }
-        if (ok && pass == 1 && holds(d)) {
+        if (ok && pass == 1 && holds(d, true)) {
             // (Its encoder's files: the statistics and those beside them, such as x264's .mbtree and x265's .cutree.)
             const QString stem = QFileInfo(qs(sharedStats)).fileName();
             const QDir statsDir = QFileInfo(qs(sharedStats)).absoluteDir();
@@ -2222,6 +2362,8 @@ bool runFarmNode(const FarmNodeOptions& options, int* rendered, std::string* err
                                ", where every render node can read their key: keep them on the computers that join encrypted DCPs only (--certificates)");
     Node n(options);
     n.log("Node " + n.name + " on " + FarmStore::shown(options.farm) + " (" + farmLimitsText(n.limits) + ")");
+    if (options.outputs.empty())
+        n.log("It writes wherever its jobs say, as far as this account may: name the folders it writes in (--output-folder) to keep them there");
     n.heartbeat("idle");
     n.giveBackLeftovers();
     while (!n.stopped()) {

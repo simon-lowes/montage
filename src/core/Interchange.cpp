@@ -17,6 +17,7 @@
 #include "Interpretation.h"
 #include "Multicam.h"
 #include "History.h"
+#include "Numbers.h"
 #include "ProjectIO.h"
 #include "core/Expression.h"
 #include "TrackGroups.h"
@@ -48,7 +49,7 @@ struct EdlWriter {
     FrameTime src(const Clip& c, FrameTime t) const {
         double origin = 0;
         if (const MediaItem* m = c.mediaId ? p.findMedia(c.mediaId) : nullptr; m && m->timecode > 0) origin = m->timecode * s.fpsValue();
-        return FrameTime(std::llround(c.sourceFrameAt(t) + origin));
+        return FrameTime(roundedNumber(c.sourceFrameAt(t) + origin));
     }
 
     void comment(const Clip& c) {
