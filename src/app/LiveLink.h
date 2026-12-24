@@ -145,7 +145,9 @@ private:
     QString token_;
     std::unique_ptr<McpServer> protocol_;  // answers protocol messages on the UI thread
     std::shared_ptr<McpServer> worker_;    // runs tools, one at a time, off it (kept alive by a running tool)
-    std::map<QString, ToolInfo> tools_;
+    // What the server says of a tool (null for one it has not): its list is read the first time one is called.
+    const ToolInfo* toolInfo(const QString& tool);
+    std::map<QString, ToolInfo> tools_;  // (what toolInfo() keeps)
     std::deque<Job> queue_;
     bool busy_ = false;
     std::shared_ptr<std::atomic<bool>> cancel_;  // the running tool's: its result is not to be applied

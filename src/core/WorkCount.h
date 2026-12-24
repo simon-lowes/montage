@@ -21,6 +21,9 @@ enum class Kind {
     ClipListsBuilt,   // a list of every clip of the sequence (the Sequence Index) made again whole
     ClipListRowsChanged,  // its rows changed in place, put in or taken out instead
     BytesWritten,     // bytes of project files written
+    DictionariesLoaded,  // a spelling dictionary read
+    DeviceListsRead,  // the computer's sound devices or drivers asked for their list
+    ToolListsMade,    // the Assistant's list of every tool, with its schema
     Count
 };
 

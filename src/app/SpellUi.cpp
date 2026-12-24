@@ -9,6 +9,7 @@
 #include <QTextBlock>
 #include <QTextCursor>
 #include <QTextDocument>
+#include <algorithm>
 
 #include "EditorState.h"
 #include "Settings.h"
@@ -49,6 +50,8 @@ SpellHighlighter::SpellHighlighter(QTextDocument* doc, EditorState* state, std::
 }
 
 void SpellHighlighter::highlightBlock(const QString& text) {
+    // (nothing to check: the dictionary, a good part of a second's reading, is left until there is)
+    if (std::none_of(text.begin(), text.end(), [](QChar c) { return c.isLetter(); })) return;
     const SpellChecker* sc = activeChecker(language_());
     if (!sc) return;
     const QTextCharFormat f = misspeltFormat();

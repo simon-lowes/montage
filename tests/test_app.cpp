@@ -4,6 +4,7 @@
 #include <QPointingDevice>
 #include <complex>
 #include <limits>
+#include <set>
 #include <cstdio>
 #include <QDialog>
 #include <QDialogButtonBox>
@@ -267,6 +268,7 @@
 #include "control/TangentMaps.h"
 #include "audio/DynLib.h"
 #include "core/CrashReport.h"
+#include "core/StartupTimes.h"
 #include "core/ThreadStacks.h"
 #include "core/Cdl.h"
 #include "render/Amf.h"
@@ -947,6 +949,7 @@ private slots:
             for (auto format : {QSettings::NativeFormat, QSettings::IniFormat})
                 QSettings::setPath(format, QSettings::UserScope, qEnvironmentVariable("MONTAGE_TEST_CRASH_SETTINGS"));
             crash::beginSession(false);
+            startup::begin(0, nullptr);
         } else {
             qputenv("MONTAGE_RECOVERY_DIR", dir_.filePath(QStringLiteral("recovery")).toUtf8());
         }
@@ -8407,6 +8410,51 @@ private slots:
                 return true;
             });
             QFAIL("not crashed");
+        } else if (mode == "start") {
+            // Montage just started, its window up (aStartLeavesWhatIsNotNeeded): counted since the process began.
+            QVERIFY(!safe.on);
+            QTest::qWait(200);  // (and what it does straight after)
+            QCOMPARE(work::count(work::Kind::DictionariesLoaded), int64_t(0));
+            QCOMPARE(work::count(work::Kind::DeviceListsRead), int64_t(0));
+            QCOMPARE(work::count(work::Kind::ToolListsMade), int64_t(0));
+            // The Monitoring panel lists the drivers and devices as it is first shown, and only then.
+            auto* monitoring = win_->findChild<QDockWidget*>("monitoring");
+            QVERIFY(monitoring);
+            auto* driver = monitoring->findChild<QComboBox*>("monitorDriver");
+            QVERIFY(driver && driver->currentData().toString() == "qt");
+            for (int i = 0; i < 2; ++i) {
+                monitoring->show();
+                monitoring->raise();
+                QTRY_VERIFY(driver->isVisible());
+                QCOMPARE(work::count(work::Kind::DeviceListsRead), int64_t(1));
+                QCOMPARE(driver->count(), int(audiodev::availableHosts().size()));
+                QCOMPARE(driver->currentData().toString(), QString("qt"));
+                monitoring->hide();
+            }
+            // The Assistant asks for the tools with the first request (or question about them).
+            auto* assistant = win_->findChild<AssistantSession*>();
+            QVERIFY(assistant);
+            for (int i = 0; i < 2; ++i) QVERIFY(assistant->toolCount() > 90);
+            QCOMPARE(work::count(work::Kind::ToolListsMade), int64_t(1));
+            // The dictionary is read with the first words there are to check: not for an empty text or a number.
+            QPlainTextEdit text;
+            SpellHighlighter spelling(text.document(), state(), [] { return QStringLiteral("en-US"); });
+            text.setPlainText(QStringLiteral("12:30"));
+            QTest::qWait(50);
+            QCOMPARE(work::count(work::Kind::DictionariesLoaded), int64_t(0));
+            text.setPlainText(QStringLiteral("A mistaek"));
+            QTRY_COMPARE(work::count(work::Kind::DictionariesLoaded), int64_t(1));
+            const auto marks = text.document()->firstBlock().layout()->formats();
+            QVERIFY(marks.size() == 1 && marks.front().start == 2 && marks.front().length == 7);
+            // The parts of the start, as --startup-times prints them.
+            QVERIFY(startup::printing());
+            std::set<std::string> parts;
+            for (const startup::Row& r : startup::rows()) {
+                parts.insert(r.name);
+                QVERIFY2(r.ms >= 0 && r.depth >= 0, r.name.c_str());
+            }
+            for (const char* part : {"Panels", "Menus", "MonitoringPanel", "TranscriptPanel"}) QVERIFY2(parts.count(part), part);
+            startup::answered();
         } else if (mode == "offer") {
             QVERIFY(!safe.on);
             const QFileInfoList reports = QDir(crash::reportsFolder()).entryInfoList({QStringLiteral("crash-*.txt")}, QDir::Files);
@@ -8448,6 +8496,22 @@ private slots:
             QVERIFY(!QFileInfo::exists(crash::reportsFolder() + "/in-a-row"));
             QCOMPARE(appSettings().value(QStringLiteral("window/workspace")).toString(), QStringLiteral("Colour"));
         }
+    }
+
+    void aStartLeavesWhatIsNotNeeded() {
+        // Phase 27 #8: Montage's start reads no spelling dictionary, asks the sound system for no list of devices and
+        // makes no list of the Assistant's tools; each is done as it is first needed. Counted, not timed, in a helper
+        // process (Montage started afresh); before, each was done at every start, most of a second in all on a slow
+        // computer. Its times by part are printed when asked for.
+        const QString recovery = dir_.filePath(QStringLiteral("start-recovery")), settings = dir_.filePath(QStringLiteral("start-settings"));
+        qputenv("MONTAGE_STARTUP_TIMES", "1");
+        const auto back = qScopeGuard([] { qunsetenv("MONTAGE_STARTUP_TIMES"); });
+        QString out;
+        QVERIFY2(!crashHelperRun("start", recovery, settings, &out), qPrintable(out));
+        QVERIFY2(out.contains("PASS   : TestApp::crashHelper()") && !out.contains("FAIL!"), qPrintable(out));
+        QVERIFY2(out.contains("Montage's start, by part:") && out.contains("in all, until the window answered"), qPrintable(out));
+        static const QRegularExpression panels(QStringLiteral("\\n +[0-9.]+ ms  +Panels"));
+        QVERIFY2(out.contains(panels), qPrintable(out));
     }
 
     void crashReportWrittenAndOffered() {

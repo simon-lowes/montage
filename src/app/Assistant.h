@@ -92,7 +92,7 @@ public:
     void stop();
     void clear();  // a new conversation
     bool busy() const { return busy_; }
-    int toolCount() const { return int(tools_.size()); }
+    int toolCount() const { return int(offeredTools().size()); }
 
     // Plan first: requests are answered with a plan to approve rather than with changes.
     void setPlanMode(bool on) { planMode_ = on; }
@@ -142,7 +142,10 @@ private:
     AssistantConfig config_;
     QNetworkAccessManager* net_ = nullptr;
     QPointer<QNetworkReply> reply_;
-    QJsonArray tools_;     // as the agent link lists them
+    // The tools as the agent link offers them (every MCP tool, on the open project), asked for when first needed: with
+    // the first request, not as the program starts.
+    const QJsonArray& offeredTools() const;
+    mutable QJsonArray tools_;  // (what offeredTools() keeps)
     QJsonArray messages_;  // the conversation, in the provider's own form
     bool busy_ = false;
     int steps_ = 0;

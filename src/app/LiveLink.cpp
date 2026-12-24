@@ -27,6 +27,7 @@
 #include "core/History.h"
 #include "core/Numbers.h"
 #include "core/ProjectIO.h"
+#include "core/WorkCount.h"
 #include "media/Decoder.h"
 #include "media/ImageSequence.h"
 
@@ -146,13 +147,6 @@ bool asksAsync(const QJsonObject& args) {
 
 LiveLink::LiveLink(EditorState* state, QObject* parent)
     : QObject(parent), state_(state), protocol_(std::make_unique<McpServer>()), worker_(std::make_shared<McpServer>()) {
-    const QJsonObject list = QJsonDocument::fromJson(lastLine(protocol_->handle(
-                                                         compact(QJsonObject{{"jsonrpc", "2.0"}, {"id", 1}, {"method", "tools/list"}}).toStdString())))
-                                 .object();
-    for (const QJsonValue& v : list.value("result").toObject().value("tools").toArray()) {
-        const QJsonObject t = v.toObject();
-        tools_[t.value("name").toString()] = {t.value("title").toString(), readsProject(t)};
-    }
     // Background calls' progress, as the worker's tools report it.
     worker_->setNotificationSink([board = progress_](const std::string& line) {
         const QJsonObject n = QJsonDocument::fromJson(QByteArray::fromStdString(line)).object();
@@ -172,6 +166,21 @@ LiveLink::LiveLink(EditorState* state, QObject* parent)
         c.project = state_->filePath();
         writeLiveConnection(c);
     });
+}
+
+const LiveLink::ToolInfo* LiveLink::toolInfo(const QString& tool) {
+    if (tools_.empty()) {
+        work::add(work::Kind::ToolListsMade);
+        const QJsonObject list = QJsonDocument::fromJson(lastLine(protocol_->handle(
+                                                             compact(QJsonObject{{"jsonrpc", "2.0"}, {"id", 1}, {"method", "tools/list"}}).toStdString())))
+                                     .object();
+        for (const QJsonValue& v : list.value("result").toObject().value("tools").toArray()) {
+            const QJsonObject t = v.toObject();
+            tools_[t.value("name").toString()] = {t.value("title").toString(), readsProject(t)};
+        }
+    }
+    const auto it = tools_.find(tool);
+    return it == tools_.end() ? nullptr : &it->second;
 }
 
 LiveLink::~LiveLink() {
@@ -704,8 +713,8 @@ void LiveLink::pump() {
     if (const QString named = args.value("project").toString(); state_->saving() && !named.isEmpty() && !targetsOpenProject(args) &&
                                                                canonical(named) == canonical(state_->savingTo()))
         state_->finishSaving();
-    const auto info = tools_.find(tool);
-    const bool live = info != tools_.end() && info->second.takesProject && targetsOpenProject(args);
+    const ToolInfo* info = toolInfo(tool);
+    const bool live = info && info->takesProject && targetsOpenProject(args);
     if (live && job.generation != state_->projectGeneration()) {
         // Asked for on a project that has since been closed: not run on the one open now.
         busy_ = false;
@@ -948,9 +957,9 @@ void LiveLink::finish(const Job& job, const QString& tool, const Project& before
                 for (const std::string& f : files) reread << QString::fromStdString(f);
                 std::set<Id> had;
                 for (const MediaItem& m : state_->project().media) had.insert(m.id);
-                const auto info = tools_.find(tool);
+                const ToolInfo* info = toolInfo(tool);
                 const QString label = !job.label.isEmpty() ? job.label
-                                                           : QStringLiteral("Assistant: %1").arg(info != tools_.end() && !info->second.title.isEmpty() ? info->second.title : tool);
+                                                           : QStringLiteral("Assistant: %1").arg(info && !info->title.isEmpty() ? info->title : tool);
                 state_->edit(label, [&loaded](Project& p, Sequence&) {
                     p = std::move(loaded);
                     return true;

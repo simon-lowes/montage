@@ -61,7 +61,13 @@ public:
     void toggleMono();
     void toggleMute();
 
+protected:
+    void showEvent(QShowEvent* e) override;
+
 private:
+    // The computer's drivers and devices put in the lists, once, as the panel is first shown: asking the sound system
+    // for them takes a while (and wakes devices), which the program's start does not wait for.
+    void listDevices();
     void refresh();
     void edited();  // the controls changed: their settings applied
     void refreshDevice();  // the device's controls from the engine's settings
@@ -71,6 +77,8 @@ private:
     EditorState* state_;
     PlaybackController* program_;
     bool refreshing_ = false;
+    bool listed_ = false;    // see listDevices()
+    bool starting_ = false;  // being made: no driver asked for its devices yet
     QCheckBox* on_;
     QComboBox* output_;
     QComboBox* speakers_;

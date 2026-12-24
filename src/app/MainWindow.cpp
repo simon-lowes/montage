@@ -125,6 +125,7 @@ extern "C" {
 #include "core/GradeGraph.h"
 #include "core/AudioChannels.h"
 #include "core/CrashReport.h"
+#include "core/StartupTimes.h"
 #include "render/ClipPlacement.h"
 #include "core/Chapters.h"
 #include "core/Ale.h"
@@ -328,6 +329,15 @@ QString oscKey() {
 }
 }  // namespace
 
+namespace {
+// `make`, timed as a part of the start (core/StartupTimes.h).
+template <typename Make>
+auto timed(const char* name, Make make) {
+    startup::Part part(name);
+    return make();
+}
+}  // namespace
+
 MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     access::install();
     state_ = new EditorState(this);
@@ -338,12 +348,12 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     source_->setObjectName(QStringLiteral("sourcePlayback"));
     setDockNestingEnabled(true);
     setDockOptions(QMainWindow::AnimatedDocks | QMainWindow::AllowTabbedDocks | QMainWindow::AllowNestedDocks);
-    buildPanels();
-    buildActions();
-    buildMenus();
-    simple_ = new SimpleMode(this, state_, program_, [this] { syncProgram(); });
+    timed("Panels", [this] { buildPanels(); });
+    timed("Commands", [this] { buildActions(); });
+    timed("Menus", [this] { buildMenus(); });
+    timed("Simple mode", [this] { simple_ = new SimpleMode(this, state_, program_, [this] { syncProgram(); }); });
     applyHdrViewer();
-    keymap::load(this);
+    timed("Keyboard shortcuts", [this] { keymap::load(this); });
 
     // How plug-ins run in host processes of their own (Tools › Audio Plugins › Hosting…).
     PluginManagerDialog::applySavedHosting();
@@ -351,7 +361,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     // Crash safety: find sessions that did not exit cleanly before starting ours.
     recovery_ = new RecoveryManager(state_, QString(), this);
     const auto crashed = recovery_->crashedSessions();
-    recovery_->beginSession();
+    timed("Recovery session", [this] { recovery_->beginSession(); });
     // Safe mode (core/CrashReport.h: --safe-mode, Shift held, two crashes in a row): no plug-ins this session.
     const crash::SafeStart safe = crash::safeStart();
     if (safe.on) plugins::Registry::instance().setEnabled(false);
@@ -501,9 +511,11 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     cacheTimer->start(1000);
 
     sizeToScreen();
-    if (!crash::safeStart().on) restoreLayout();  // (safe mode: the default layout, the saved one kept for next time)
-    syncProgram();
-    rebuildSourceProject();
+    if (!crash::safeStart().on) timed("Saved layout", [this] { restoreLayout(); });  // (safe mode: the default layout, the saved one kept for next time)
+    timed("Monitors", [this] {
+        syncProgram();
+        rebuildSourceProject();
+    });
     updateTitle();
     updateActions();
     timeline_->zoomToFit();
@@ -517,7 +529,7 @@ MainWindow::~MainWindow() = default;
 // Layout
 
 void MainWindow::buildPanels() {
-    timeline_ = new TimelineWidget(state_, this);
+    timeline_ = timed("TimelineWidget", [this] { return new TimelineWidget(state_, this); });
     {
         auto* centre = new QWidget(this);
         auto* v = new QVBoxLayout(centre);
@@ -571,8 +583,14 @@ void MainWindow::buildPanels() {
         }
     });
 
+    // Each panel is made inside the dock (and for one that scrolls, the scroll area) that will hold it: moved there once
+    // made, every one of its controls would have its style worked out again, a good part of the program's start.
+    auto dockFor = [this] { return new QDockWidget(this); };
+    auto rowsFor = [dockFor] { return (new FittedScroll(nullptr, dockFor()))->viewport(); };
     auto makeDock = [this](const QString& title, const QString& name, QWidget* w) {
-        auto* d = new QDockWidget(title, this);
+        auto* d = qobject_cast<QDockWidget*>(w->parentWidget());
+        if (!d) d = new QDockWidget(this);
+        d->setWindowTitle(title);
         d->setObjectName(name);
         d->setWidget(w);
         d->setFeatures(QDockWidget::DockWidgetMovable | QDockWidget::DockWidgetFloatable | QDockWidget::DockWidgetClosable);
@@ -581,23 +599,25 @@ void MainWindow::buildPanels() {
     };
     // A panel of many rows: docked short it scrolls, rather than hold the window (and the panels tabbed with it) tall.
     auto makeTallDock = [this, makeDock](const QString& title, const QString& name, QWidget* w) {
-        auto* scroll = new FittedScroll(w, this);
+        auto* scroll = w->parentWidget() ? dynamic_cast<FittedScroll*>(w->parentWidget()->parentWidget()) : nullptr;
+        if (!scroll) scroll = new FittedScroll(nullptr, this);
+        scroll->setWidget(w);
         scroll->setFocusPolicy(Qt::NoFocus);  // (its controls take the keyboard, and it follows them)
         return makeDock(title, name, scroll);
     };
-    sourcePanel_ = new MonitorPanel(MonitorPanel::Mode::Source, state_, source_, this);
+    sourcePanel_ = timed("MonitorPanel", [this, dockFor] { return new MonitorPanel(MonitorPanel::Mode::Source, state_, source_, dockFor()); });
     // A feed watched live, or no longer, or its recording so far shown: the recording's length as it is now, and the
     // multiviewer's tallies.
     connect(sourcePanel_, &MonitorPanel::liveChanged, this, [this] {
         rebuildSourceProject();
         if (multiviewer_) multiviewer_->sourceShowing(sourcePanel_->liveShowing() ? sourcePanel_->liveFeed() : nullptr);
     });
-    programPanel_ = new MonitorPanel(MonitorPanel::Mode::Program, state_, program_, this);
+    programPanel_ = timed("MonitorPanel", [this, dockFor] { return new MonitorPanel(MonitorPanel::Mode::Program, state_, program_, dockFor()); });
     // The transform box first: mask and Corner Pin handles, installed after it, get the pointer before it.
     new TransformOverlay(state_, programPanel_->viewer());
     new MaskOverlay(state_, programPanel_->viewer());
     new OfxOverlay(state_, programPanel_->viewer());  // plugins' own controls (they take a press only on a handle)
-    reviewOverlay_ = new ReviewOverlay(state_, programPanel_->viewer());
+    reviewOverlay_ = timed("ReviewOverlay", [this] { return new ReviewOverlay(state_, programPanel_->viewer()); });
     reviewOverlay_->setShown(appSettings().value("playback/reviewDrawings", true).toBool());
     new PaintOverlay(state_, programPanel_->viewer());  // last, so an armed brush gets the pointer first
     connect(programPanel_, &MonitorPanel::exportFrameRequested, this, &MainWindow::exportFrame);
@@ -610,7 +630,7 @@ void MainWindow::buildPanels() {
             });
     connect(timeline_, &TimelineWidget::trimViewEnded, programPanel_, &MonitorPanel::endTrimView);
     connect(timeline_, &TimelineWidget::trackGroupsRequested, this, &MainWindow::trackGroupsDialog);
-    bin_ = new MediaBinWidget(state_, this);
+    bin_ = timed("MediaBinWidget", [this, dockFor] { return new MediaBinWidget(state_, dockFor()); });
     connect(bin_, &MediaBinWidget::openInSource, this, &MainWindow::openInSource);
     connect(bin_, &MediaBinWidget::newTitleRequested, this, &MainWindow::addTitle);
     connect(bin_, &MediaBinWidget::newSequenceRequested, this, &MainWindow::newSequence);
@@ -632,7 +652,7 @@ void MainWindow::buildPanels() {
             multicamDock_->raise();
         }
     });
-    effects_ = new EffectsBrowser(this);
+    effects_ = timed("EffectsBrowser", [dockFor] { return new EffectsBrowser(dockFor()); });
     connect(effects_, &EffectsBrowser::applyRequested, this, &MainWindow::applyFromBrowser);
     // A video effect or preset pointed at in the Effects panel is shown on the Program monitor as it would look on
     // the selected clips: drawn from a copy of the project, which itself is not touched (no undo step, nothing to
@@ -675,8 +695,8 @@ void MainWindow::buildPanels() {
         program_->setPicturePreview(std::move(copy), under ? FrameTime(-1) : first->start + first->duration / 2);
     });
     connect(effects_, &EffectsBrowser::previewEnded, this, [this] { program_->setPicturePreview(nullptr); });
-    inspector_ = new InspectorWidget(state_, this);
-    scopes_ = new ScopesWidget(this);
+    inspector_ = timed("InspectorWidget", [this, dockFor] { return new InspectorWidget(state_, dockFor()); });
+    scopes_ = timed("ScopesWidget", [dockFor] { return new ScopesWidget(dockFor()); });
     new ScopeGrading(state_, scopes_, this);  // (dragging on the traces grades)
     // The selected clip's Crosstalk shown moving the primaries on the chromaticity scope.
     auto showCrosstalk = [this] {
@@ -698,7 +718,7 @@ void MainWindow::buildPanels() {
     connect(state_, &EditorState::selectionChanged, scopes_, showCrosstalk);
     connect(state_, &EditorState::projectChanged, scopes_, showCrosstalk);
     connect(state_, &EditorState::playheadChanged, scopes_, showCrosstalk);  // (keyed handles)
-    mixer_ = new MixerPanel(state_, this);
+    mixer_ = timed("MixerPanel", [this, dockFor] { return new MixerPanel(state_, dockFor()); });
     connect(mixer_, &MixerPanel::liveMix, program_, &PlaybackController::setLiveMix);  // an automation pass heard
     // The EQ display's held Solo band heard, and what plays analysed for its spectrum.
     connect(state_, &EditorState::auditionChanged, program_, &PlaybackController::setAudition);
@@ -709,15 +729,15 @@ void MainWindow::buildPanels() {
     });
     // The monitoring section (speakers, Listen As, Dim, calibration, the cue mix), kept in the app's settings.
     MonitoringPanel::restore(program_);
-    monitoring_ = new MonitoringPanel(state_, program_, this);
+    monitoring_ = timed("MonitoringPanel", [this, dockFor] { return new MonitoringPanel(state_, program_, dockFor()); });
     mixer_->setMonitor(program_);
     // A hardware control surface (Mackie Control) works the mixer and transport.
-    surface_ = new ControlSurface(state_, mixer_, program_, this);
+    surface_ = timed("ControlSurface", [this] { return new ControlSurface(state_, mixer_, program_, this); });
     connect(program_, &PlaybackController::audioLevels, surface_, &ControlSurface::setLevels);
     // OSC (Bitfocus Companion's Stream Deck and Loupedeck buttons, TouchOSC, lighting desks) works them too.
-    osc_ = new OscControl(state_, mixer_, program_, liveLink_, this, this);
+    osc_ = timed("OscControl", [this] { return new OscControl(state_, mixer_, program_, liveLink_, this, this); });
     // Any MIDI controller, its knobs, faders and buttons mapped by MIDI Learn.
-    midiLearn_ = new MidiLearn(state_, mixer_, this, this);
+    midiLearn_ = timed("MidiLearn", [this] { return new MidiLearn(state_, mixer_, this, this); });
     if (!crash::safeStart().on) QTimer::singleShot(0, midiLearn_, [this] { midiLearn_->restore(); });  // (safe mode: no control surfaces)
     const std::pair<const char*, std::function<void()>> transportCommands[] = {
         {"marker", [this] { addMarker(); }},
@@ -774,15 +794,15 @@ void MainWindow::buildPanels() {
         const std::string out = appSettings().value(QStringLiteral("controlSurface/output")).toString().toStdString();
         if (!in.empty() || !out.empty()) surface_->connectPorts(in, out);
     }
-    captions_ = new CaptionsPanel(state_, this);
+    captions_ = timed("CaptionsPanel", [this, dockFor] { return new CaptionsPanel(state_, dockFor()); });
     connect(captions_, &CaptionsPanel::detectShotChangesWanted, this, [this] { detectScenes(true); });
-    transcript_ = new TranscriptPanel(state_, this);
+    transcript_ = timed("TranscriptPanel", [this, dockFor] { return new TranscriptPanel(state_, dockFor()); });
     connect(transcript_, &TranscriptPanel::sourceSeekRequested, this, [this](FrameTime f) {
         source_->seek(f);
         sourceDock_->raise();
     });
     connect(source_, &PlaybackController::positionChanged, transcript_, &TranscriptPanel::setSourcePosition);
-    shots_ = new ShotSearchPanel(state_, this);
+    shots_ = timed("ShotSearchPanel", [this, dockFor] { return new ShotSearchPanel(state_, dockFor()); });
     connect(shots_, &ShotSearchPanel::openRequested, this, [this](Id media, FrameTime in, FrameTime out, FrameTime at) {
         // The moment, marked in the Source monitor and ready to edit in.
         openInSource(media);
@@ -790,7 +810,7 @@ void MainWindow::buildPanels() {
         state_->setSourceOut(out);
         source_->seek(at);
     });
-    people_ = new PeoplePanel(state_, this);
+    people_ = timed("PeoplePanel", [this, dockFor] { return new PeoplePanel(state_, dockFor()); });
     connect(people_, &PeoplePanel::openRequested, this, [this](Id media, FrameTime in, FrameTime out, FrameTime at) {
         openInSource(media);
         if (in >= 0 && out >= in) {
@@ -803,8 +823,8 @@ void MainWindow::buildPanels() {
         bin_->showSmartBin(id);
         binDock_->raise();
     });
-    meter_ = new AudioMeterWidget(this);
-    multicam_ = new MulticamPanel(state_, program_, this);
+    meter_ = timed("AudioMeterWidget", [this] { return new AudioMeterWidget(this); });
+    multicam_ = timed("MulticamPanel", [this, dockFor] { return new MulticamPanel(state_, program_, dockFor()); });
 
     sourceDock_ = makeDock(tr("Source"), "source", sourcePanel_);
     programDock_ = makeDock(tr("Program"), "program", programPanel_);
@@ -816,12 +836,12 @@ void MainWindow::buildPanels() {
     captionsDock_ = makeDock(tr("Captions"), "captions", captions_);
     transcriptDock_ = makeDock(tr("Transcript"), "transcript", transcript_);
     shotsDock_ = makeDock(tr("Find Shots"), "shots", shots_);
-    soundLibrary_ = new SoundLibraryPanel(state_, nullptr, this);
+    soundLibrary_ = timed("SoundLibraryPanel", [this, dockFor] { return new SoundLibraryPanel(state_, nullptr, dockFor()); });
     soundLibraryDock_ = makeDock(tr("Sound Library"), "soundLibrary", soundLibrary_);
     peopleDock_ = makeDock(tr("People"), "people", people_);
-    assistant_ = new AssistantPanel(liveLink_, this);
+    assistant_ = timed("AssistantPanel", [this, dockFor] { return new AssistantPanel(liveLink_, dockFor()); });
     assistantDock_ = makeDock(tr("Assistant"), "assistant", assistant_);
-    scripts_ = new ScriptConsole(state_, liveLink_, this);
+    scripts_ = timed("ScriptConsole", [this, dockFor] { return new ScriptConsole(state_, liveLink_, dockFor()); });
     scriptsDock_ = makeDock(tr("Script Console"), "scripts", scripts_);
     scripts_->setPanelHost(PanelHost{
         [this](const QString& key, const QString& name, const QString& code, const PanelSpec& spec) { openScriptPanel(key, name, code, spec); },
@@ -844,8 +864,8 @@ void MainWindow::buildPanels() {
             if (it == scriptPanels_.end()) return std::nullopt;
             return it->second.widget->spec();
         }});
-    indexDock_ = makeDock(tr("Sequence Index"), "index", new SequenceIndexPanel(state_, this));
-    stacked_ = new StackedTimelineWidget(state_, this);
+    indexDock_ = makeDock(tr("Sequence Index"), "index", timed("SequenceIndexPanel", [this, dockFor] { return new SequenceIndexPanel(state_, dockFor()); }));
+    stacked_ = timed("StackedTimelineWidget", [this, dockFor] { return new StackedTimelineWidget(state_, dockFor()); });
     // (Left to right in every language, as the timeline, its rulers and the monitors are.)
     for (QWidget* w : std::initializer_list<QWidget*>{sourcePanel_, programPanel_, stacked_}) w->setLayoutDirection(Qt::LeftToRight);
     stackedDock_ = makeDock(tr("Stacked Timeline"), "stacked", stacked_);
@@ -855,26 +875,26 @@ void MainWindow::buildPanels() {
         stackedDock_->raise();
     });
     multicamDock_ = makeDock(tr("Multicam"), "multicam", multicam_);
-    adr_ = new AdrPanel(state_, program_, programPanel_->viewer(), this);
+    adr_ = timed("AdrPanel", [this, rowsFor] { return new AdrPanel(state_, program_, programPanel_->viewer(), rowsFor()); });
     adrDock_ = makeTallDock(tr("ADR"), "adr", adr_);
-    sampler_ = new SamplerPanel(state_, program_, this);
+    sampler_ = timed("SamplerPanel", [this, rowsFor] { return new SamplerPanel(state_, program_, rowsFor()); });
     samplerDock_ = makeTallDock(tr("Sampler"), "sampler", sampler_);
     monitoringDock_ = makeDock(tr("Monitoring"), "monitoring", monitoring_);
-    cueSheet_ = new CueSheetPanel(state_, this);
+    cueSheet_ = timed("CueSheetPanel", [this, dockFor] { return new CueSheetPanel(state_, dockFor()); });
     cueSheetDock_ = makeDock(tr("Cue Sheet"), "cueSheet", cueSheet_);
     connect(cueSheet_, &CueSheetPanel::exportRequested, this, [this] { exportPaperworkDialog(QStringLiteral("cue_sheet")); });
-    keyframesDock_ = makeDock(tr("Keyframes"), "keyframes", new KeyframePanel(state_, this));
+    keyframesDock_ = makeDock(tr("Keyframes"), "keyframes", timed("KeyframePanel", [this, dockFor] { return new KeyframePanel(state_, dockFor()); }));
     keyframesDock_->widget()->setLayoutDirection(Qt::LeftToRight);  // (its own timeline)
     multicam_->setLayoutDirection(Qt::LeftToRight);                  // (monitors)
-    gradeNodes_ = new GradeNodePanel(state_, this);
+    gradeNodes_ = timed("GradeNodePanel", [this, dockFor] { return new GradeNodePanel(state_, dockFor()); });
     nodesDock_ = makeDock(tr("Nodes"), "nodes", gradeNodes_);
     // The picked clip's compositing node graph.
-    compositeNodes_ = new CompositeNodePanel(state_, this);
+    compositeNodes_ = timed("CompositeNodePanel", [this, dockFor] { return new CompositeNodePanel(state_, dockFor()); });
     compositeDock_ = makeDock(tr("Composite"), "composite", compositeNodes_);
     // The 3D scene at the playhead from a free camera: what the camera solve found, cards, models and lights moved there.
-    makeDock(tr("3D Scene"), "sceneView", new SceneViewPanel(state_, this));
+    makeDock(tr("3D Scene"), "sceneView", timed("SceneViewPanel", [this, dockFor] { return new SceneViewPanel(state_, dockFor()); }));
     // The lined script (the screenplay with each take's line down what it reads).
-    linedScript_ = new LinedScriptPanel(state_, this);
+    linedScript_ = timed("LinedScriptPanel", [this, dockFor] { return new LinedScriptPanel(state_, dockFor()); });
     linedScriptDock_ = makeDock(tr("Script"), "linedScript", linedScript_);
     connect(linedScript_, &LinedScriptPanel::openRequested, this, [this](Id media, FrameTime in, FrameTime out, FrameTime at) {
         // The take at the line, marked in the Source monitor and ready to edit in.
@@ -884,9 +904,9 @@ void MainWindow::buildPanels() {
         source_->seek(at);
     });
     // The colour page's stills and clips.
-    gallery_ = new GalleryPanel(state_, this);
+    gallery_ = timed("GalleryPanel", [this, dockFor] { return new GalleryPanel(state_, dockFor()); });
     galleryDock_ = makeDock(tr("Gallery"), "gallery", gallery_);
-    clipStrip_ = new ClipStripPanel(state_, this);
+    clipStrip_ = timed("ClipStripPanel", [this, dockFor] { return new ClipStripPanel(state_, dockFor()); });
     clipsDock_ = makeDock(tr("Clips"), "clips", clipStrip_);
     connect(clipStrip_, &ClipStripPanel::groupShotsRequested, this, [this](double sensitivity) { groupShots(sensitivity); });
     connect(gallery_, &GalleryPanel::compareRequested, this, [this](const QImage& still, const QString& label) {
@@ -908,7 +928,7 @@ void MainWindow::buildPanels() {
         if (programPanel_) programPanel_->viewer()->setSplit(at);
     });
     // Trim passes: the target the Program monitor and reference output show.
-    trims_ = new TrimPanel(state_, this);
+    trims_ = timed("TrimPanel", [this, rowsFor] { return new TrimPanel(state_, rowsFor()); });
     trimsDock_ = makeTallDock(tr("Trims"), "trims", trims_);
     connect(trims_, &TrimPanel::shownChanged, this, [this](const QString& target) {
         program_->setTrimTarget(target.toStdString());
@@ -945,10 +965,10 @@ void MainWindow::buildPanels() {
         const QString folder = QFileDialog::getExistingDirectory(this, tr("Render the Trim Passes Into"), QFileInfo(state_->filePath()).absolutePath());
         if (!folder.isEmpty()) queueTrimPasses(folder);
     });
-    queue_ = new RenderQueue(this, jobs::storeFolder());  // (kept on disk: after a restart or a crash its jobs go on)
+    queue_ = timed("RenderQueue", [this] { return new RenderQueue(this, jobs::storeFolder()); });  // (kept on disk: after a restart or a crash its jobs go on)
     // The dialogs' jobs are kept there too: a consolidation cut short by a crash is taken up again now, in the
     // background, and says so when it is done.
-    dialogJobs_ = new DialogJobs(this, jobs::storeFolder());
+    dialogJobs_ = timed("DialogJobs", [this] { return new DialogJobs(this, jobs::storeFolder()); });
     dialogJobs_->setState(state_);  // (where a task nobody watches has its result applied)
     connect(dialogJobs_, &DialogJobs::resumed, this, [this](const QString& title) {
         statusBar()->showMessage(tr("Taking up again what Montage was doing when it stopped: %1").arg(title), 8000);
@@ -961,11 +981,11 @@ void MainWindow::buildPanels() {
     });
     dialogJobs_->resume();
     EncodeFolderJobs::of(this, state_);  // (the encode folders looked at from now on)
-    auto* queuePanel = new RenderQueuePanel(queue_, this);
+    auto* queuePanel = new RenderQueuePanel(queue_, rowsFor());
     queuePanel->setDialogJobs(dialogJobs_);
     connect(queuePanel, &RenderQueuePanel::taskSaid, this, [this](const QString& text) { statusBar()->showMessage(text, 8000); });
     queueDock_ = makeTallDock(tr("Render Queue"), "renderqueue", queuePanel);
-    production_ = new ProductionPanel(state_, this);
+    production_ = timed("ProductionPanel", [this, dockFor] { return new ProductionPanel(state_, dockFor()); });
     productionDock_ = makeDock(tr("Production"), "production", production_);
     connect(production_, &ProductionPanel::openRequested, this, [this](const QString& path, bool readOnly) {
         const bool here = !state_->filePath().isEmpty() && QFileInfo(path).absoluteFilePath() == QFileInfo(state_->filePath()).absoluteFilePath();
@@ -1097,12 +1117,12 @@ void MainWindow::buildPanels() {
         captions_->editCaption(track, index);
     });
     // The peak meters with the loudness readout beneath them.
-    loudness_ = new LoudnessReadout(this);
+    loudness_ = timed("LoudnessReadout", [this] { return new LoudnessReadout(this); });
     loudness_->setObjectName(QStringLiteral("loudness"));
     // Phase correlation, goniometer and spectrum beneath.
     auto* analysis = new AudioAnalysisWidget;
     analysis->setObjectName(QStringLiteral("audioAnalysis"));
-    auto* meters = new MetersPanel(meter_, loudness_, analysis, this);
+    auto* meters = new MetersPanel(meter_, loudness_, analysis, dockFor());
     for (PlaybackController* pc : {program_, source_}) {
         connect(pc, &PlaybackController::loudness, loudness_, &LoudnessReadout::setReading);
         connect(pc, &PlaybackController::dialogueLoudness, loudness_, &LoudnessReadout::setDialogue);
