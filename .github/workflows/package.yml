@@ -222,7 +222,9 @@ jobs:
         id: ffdeps
         run: echo "versions=$(pacman -Q $(printf 'mingw-w64-ucrt-x86_64-%s ' x264 x265 libvpx svt-av1 dav1d opus lame openjpeg2 srt librist gnutls amf-headers ffnvcodec-headers libvpl) | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
       - name: Cache FFmpeg
-        uses: actions/cache@v4
+        # (saved as soon as it is built: a test failing later would otherwise have the next run build it again)
+        id: ffmpeg-cache
+        uses: actions/cache/restore@v4
         with:
           path: ${{ runner.temp }}/ffmpeg-stage
           key: ffmpeg-${{ runner.os }}-ucrt64-${{ hashFiles('scripts/build-ffmpeg.sh') }}-${{ steps.ffdeps.outputs.versions }}
@@ -242,6 +244,12 @@ jobs:
           pacman -Rdd --noconfirm mingw-w64-ucrt-x86_64-ffmpeg
           cp -R "$stage/ucrt64/." /ucrt64/
           echo "MONTAGE_TEST_OAPV=$(cygpath -m "$stage/oapv-apps")" >> "$GITHUB_ENV"  # OpenAPV's apps, for the APV test
+      - name: Save FFmpeg in the cache
+        if: steps.ffmpeg-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/ffmpeg-stage
+          key: ${{ steps.ffmpeg-cache.outputs.cache-primary-key }}
       - name: Rust version (part of the C2PA library's cache key)
         id: rust
         run: echo "version=$(rustc --version | tr -c 'A-Za-z0-9.\n' '-')" >> "$GITHUB_OUTPUT"
