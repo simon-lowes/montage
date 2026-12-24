@@ -36,7 +36,7 @@
     </message>
     <message>
         <source>Keyframes</source>
-        <translation type="unfinished">الأطر الرئيسية</translation>
+        <translation type="unfinished">إطارات مفتاحية</translation>
     </message>
     <message numerus="yes">
         <source>%n keyframe(s) on %1 parameters</source>
@@ -174,7 +174,7 @@
     </message>
     <message>
         <source>3-Band EQ</source>
-        <translation type="unfinished">3 - مربعات EQ</translation>
+        <translation type="unfinished">معادل ثلاثي النطاقات</translation>
     </message>
     <message>
         <source>35mm</source>
@@ -186,15 +186,15 @@
     </message>
     <message>
         <source>3D</source>
-        <translation type="unfinished">3D</translation>
+        <translation type="unfinished">ثلاثي الأبعاد</translation>
     </message>
     <message>
         <source>3D Camera Track</source>
-        <translation type="unfinished">مسار الكاميرا ثلاثية الأبعاد</translation>
+        <translation type="unfinished">تتبّع الكاميرا الثلاثي الأبعاد</translation>
     </message>
     <message>
         <source>3D Camera Tracker</source>
-        <translation type="unfinished">متعقب الكاميرا ثلاثي الأبعاد</translation>
+        <translation type="unfinished">متعقّب الكاميرا ثلاثي الأبعاد</translation>
     </message>
     <message>
         <source>3D Cube</source>
@@ -202,7 +202,7 @@
     </message>
     <message>
         <source>3D Flip</source>
-        <translation type="unfinished">3D انقلب</translation>
+        <translation type="unfinished">قلب ثلاثي الأبعاد</translation>
     </message>
     <message>
         <source>3D Model</source>
@@ -238,7 +238,7 @@
     </message>
     <message>
         <source>ACES Gamut Compress</source>
-        <translation type="unfinished">ACES Gamut Compress</translation>
+        <translation type="unfinished">ضغط النطاق اللوني ACES</translation>
     </message>
     <message>
         <source>ACES2065-1 (linear AP0)</source>
@@ -254,7 +254,7 @@
     </message>
     <message>
         <source>AI Frames (RIFE)</source>
-        <translation type="unfinished">إطارات منظمة العفو الدولية</translation>
+        <translation type="unfinished">إطارات بالذكاء الاصطناعي (RIFE)</translation>
     </message>
     <message>
         <source>ARA Plug-in</source>
@@ -290,7 +290,7 @@
     </message>
     <message>
         <source>Add</source>
-        <translation type="unfinished">أضف</translation>
+        <translation type="unfinished">جمع</translation>
     </message>
     <message>
         <source>Add (glow where they overlap)</source>
@@ -298,7 +298,7 @@
     </message>
     <message>
         <source>Add Grain</source>
-        <translation type="unfinished">إضافة الحبوب</translation>
+        <translation type="unfinished">إضافة حبيبات</translation>
     </message>
     <message>
         <source>Add to it</source>
@@ -306,7 +306,7 @@
     </message>
     <message>
         <source>Adjustment Layer</source>
-        <translation type="unfinished">طبقة التكيف</translation>
+        <translation type="unfinished">طبقة ضبط</translation>
     </message>
     <message>
         <source>Air Resistance (per s)</source>
@@ -314,7 +314,7 @@
     </message>
     <message>
         <source>Alignment</source>
-        <translation type="unfinished">المواءمة</translation>
+        <translation type="unfinished">المحاذاة</translation>
     </message>
     <message>
         <source>Alpha</source>
@@ -330,15 +330,15 @@
     </message>
     <message>
         <source>Ambient Light</source>
-        <translation type="unfinished">ضوء مُحيط</translation>
+        <translation type="unfinished">ضوء محيطي</translation>
     </message>
     <message>
         <source>Ambisonics</source>
-        <translation type="unfinished">الأمبيسونيك</translation>
+        <translation type="unfinished">أمبيسونيك</translation>
     </message>
     <message>
         <source>Amount</source>
-        <translation type="unfinished">المبلغ</translation>
+        <translation type="unfinished">المقدار</translation>
     </message>
     <message>
         <source>Amount (%)</source>
@@ -350,7 +350,7 @@
     </message>
     <message>
         <source>Amount (px)</source>
-        <translation type="unfinished">المبلغ (ع س)</translation>
+        <translation type="unfinished">المقدار (بكسل)</translation>
     </message>
     <message>
         <source>Amount of Noise</source>
@@ -358,7 +358,7 @@
     </message>
     <message>
         <source>Amplitude (px)</source>
-        <translation type="unfinished">الارتفاع (px)</translation>
+        <translation type="unfinished">السعة (بكسل)</translation>
     </message>
     <message>
         <source>Analysed Camera Motion</source>
@@ -370,19 +370,19 @@
     </message>
     <message>
         <source>Anamorphic Squeeze</source>
-        <translation type="unfinished">ضغط غير متبلور</translation>
+        <translation type="unfinished">الضغط الأنامورفي</translation>
     </message>
     <message>
         <source>Anchor X</source>
-        <translation type="unfinished">المرساة X</translation>
+        <translation type="unfinished">نقطة الارتكاز X</translation>
     </message>
     <message>
         <source>Anchor Y</source>
-        <translation type="unfinished">المرساة ص</translation>
+        <translation type="unfinished">نقطة الارتكاز Y</translation>
     </message>
     <message>
         <source>Angle</source>
-        <translation type="unfinished">زاوية</translation>
+        <translation type="unfinished">الزاوية</translation>
     </message>
     <message>
         <source>Animate By</source>
@@ -390,11 +390,11 @@
     </message>
     <message>
         <source>Animate In</source>
-        <translation type="unfinished">حركوا النزل</translation>
+        <translation type="unfinished">حركة الدخول</translation>
     </message>
     <message>
         <source>Animate Out</source>
-        <translation type="unfinished">حركوا</translation>
+        <translation type="unfinished">حركة الخروج</translation>
     </message>
     <message>
         <source>Animate Out Too</source>
@@ -430,7 +430,7 @@
     </message>
     <message>
         <source>Aperture Glare</source>
-        <translation type="unfinished">غلاف الفتحة</translation>
+        <translation type="unfinished">وهج فتحة العدسة</translation>
     </message>
     <message>
         <source>Apple Log (iPhone) / Rec.2020</source>
@@ -446,11 +446,11 @@
     </message>
     <message>
         <source>Approved</source>
-        <translation type="unfinished">المعتمدة</translation>
+        <translation type="unfinished">معتمد</translation>
     </message>
     <message>
         <source>Arrow</source>
-        <translation type="unfinished">السهم</translation>
+        <translation type="unfinished">سهم</translation>
     </message>
     <message>
         <source>As Set Below</source>
@@ -458,7 +458,7 @@
     </message>
     <message>
         <source>As Shot</source>
-        <translation type="unfinished">كطلقة</translation>
+        <translation type="unfinished">كما صُوّر</translation>
     </message>
     <message>
         <source>Aspect</source>
@@ -466,7 +466,7 @@
     </message>
     <message>
         <source>Attack (ms)</source>
-        <translation type="unfinished">هجوم (بالملايين)</translation>
+        <translation type="unfinished">الهجوم (ms)</translation>
     </message>
     <message>
         <source>Attractor Reach (px)</source>
@@ -506,11 +506,11 @@
     </message>
     <message>
         <source>Audio Visualiser</source>
-        <translation type="unfinished">المرئي الصوتي</translation>
+        <translation type="unfinished">عرض مرئي للصوت</translation>
     </message>
     <message>
         <source>Auto-Pan</source>
-        <translation type="unfinished">تلقائي</translation>
+        <translation type="unfinished">توزيع تلقائي</translation>
     </message>
     <message>
         <source>Avid-friendly 8-bit 4:2:2 intermediate</source>
@@ -538,7 +538,7 @@
     </message>
     <message>
         <source>Bandwidth Extension</source>
-        <translation type="unfinished">امتداد شريط الضم</translation>
+        <translation type="unfinished">توسيع النطاق الترددي</translation>
     </message>
     <message>
         <source>Bar Color</source>
@@ -554,7 +554,7 @@
     </message>
     <message>
         <source>Bars</source>
-        <translation type="unfinished">الحانات</translation>
+        <translation type="unfinished">أعمدة</translation>
     </message>
     <message>
         <source>Beats per Bar</source>
@@ -562,7 +562,7 @@
     </message>
     <message>
         <source>Behind People</source>
-        <translation type="unfinished">وراء الناس</translation>
+        <translation type="unfinished">خلف الأشخاص</translation>
     </message>
     <message>
         <source>Below</source>
@@ -574,7 +574,7 @@
     </message>
     <message>
         <source>Bevelled</source>
-        <translation type="unfinished">منقوش</translation>
+        <translation type="unfinished">مشطوف</translation>
     </message>
     <message>
         <source>Binaural (headphones)</source>
@@ -590,7 +590,7 @@
     </message>
     <message>
         <source>Black &amp; White</source>
-        <translation type="unfinished">أسود أبيض</translation>
+        <translation type="unfinished">أبيض وأسود</translation>
     </message>
     <message>
         <source>Black B</source>
@@ -630,7 +630,7 @@
     </message>
     <message>
         <source>Blacks</source>
-        <translation type="unfinished">السود</translation>
+        <translation type="unfinished">السوادات</translation>
     </message>
     <message>
         <source>Blade Rotation</source>
@@ -642,7 +642,7 @@
     </message>
     <message>
         <source>Bleep</source>
-        <translation type="unfinished">انفخ</translation>
+        <translation type="unfinished">صفير حجب</translation>
     </message>
     <message>
         <source>Bleeped (source seconds)</source>
@@ -650,11 +650,11 @@
     </message>
     <message>
         <source>Blemish Remover</source>
-        <translation type="unfinished">مزيل بلميش</translation>
+        <translation type="unfinished">إزالة الشوائب</translation>
     </message>
     <message>
         <source>Blend</source>
-        <translation type="unfinished">اغمس</translation>
+        <translation type="unfinished">المزج</translation>
     </message>
     <message>
         <source>Blend Original</source>
@@ -662,7 +662,7 @@
     </message>
     <message>
         <source>Blend With Original</source>
-        <translation type="unfinished">اغمس مع الأصل</translation>
+        <translation type="unfinished">المزج مع الأصل</translation>
     </message>
     <message>
         <source>Block Size (px)</source>
@@ -722,15 +722,15 @@
     </message>
     <message>
         <source>Blur</source>
-        <translation type="unfinished">&amp; مسح</translation>
+        <translation type="unfinished">تمويه</translation>
     </message>
     <message>
         <source>Blur &amp; Sharpen</source>
-        <translation type="unfinished">&amp; حدّة</translation>
+        <translation type="unfinished">تمويه وحدّة</translation>
     </message>
     <message>
         <source>Blur (px)</source>
-        <translation type="unfinished">المسح (px)</translation>
+        <translation type="unfinished">تمويه (بكسل)</translation>
     </message>
     <message>
         <source>Blur Dimensions</source>
@@ -790,7 +790,7 @@
     </message>
     <message>
         <source>Bounce</source>
-        <translation type="unfinished">انحن</translation>
+        <translation type="unfinished">ارتداد</translation>
     </message>
     <message>
         <source>Bounce Off the Frame&apos;s Sides and Top</source>
@@ -814,7 +814,7 @@
     </message>
     <message>
         <source>Brightness</source>
-        <translation type="unfinished">الإضاءة</translation>
+        <translation type="unfinished">السطوع</translation>
     </message>
     <message>
         <source>Brights First</source>
@@ -822,7 +822,7 @@
     </message>
     <message>
         <source>Broadcast Safe</source>
-        <translation type="unfinished">بث آمن</translation>
+        <translation type="unfinished">آمن للبث</translation>
     </message>
     <message>
         <source>Brush</source>
@@ -830,7 +830,7 @@
     </message>
     <message>
         <source>Brush Size (px)</source>
-        <translation type="unfinished">حجم الفرشاة (px)</translation>
+        <translation type="unfinished">حجم الفرشاة (بكسل)</translation>
     </message>
     <message>
         <source>Brush Softness</source>
@@ -850,7 +850,7 @@
     </message>
     <message>
         <source>Camera</source>
-        <translation type="unfinished">آلة تصوير</translation>
+        <translation type="unfinished">الكاميرا</translation>
     </message>
     <message>
         <source>Camera Crop Factor</source>
@@ -862,7 +862,7 @@
     </message>
     <message>
         <source>Camera Shake</source>
-        <translation type="unfinished">آلة تصوير هز</translation>
+        <translation type="unfinished">اهتزاز الكاميرا</translation>
     </message>
     <message>
         <source>Camera Tilt (°, 3D)</source>
@@ -894,7 +894,7 @@
     </message>
     <message>
         <source>Center</source>
-        <translation type="unfinished">وسط</translation>
+        <translation type="unfinished">الوسط</translation>
     </message>
     <message>
         <source>Center X</source>
@@ -906,7 +906,7 @@
     </message>
     <message>
         <source>Center Y</source>
-        <translation type="unfinished">وسط ص</translation>
+        <translation type="unfinished">المركز Y</translation>
     </message>
     <message>
         <source>Center Y (px)</source>
@@ -942,11 +942,11 @@
     </message>
     <message>
         <source>Channel Blur</source>
-        <translation type="unfinished">القناة</translation>
+        <translation type="unfinished">ضبابية القنوات</translation>
     </message>
     <message>
         <source>Channel Tools</source>
-        <translation type="unfinished">أدوات القناة</translation>
+        <translation type="unfinished">أدوات القنوات</translation>
     </message>
     <message>
         <source>Channels</source>
@@ -958,7 +958,7 @@
     </message>
     <message>
         <source>Chart Match</source>
-        <translation type="unfinished">تطابق المخطط</translation>
+        <translation type="unfinished">مطابقة لوحة الألوان</translation>
     </message>
     <message>
         <source>Chin Length</source>
@@ -970,15 +970,15 @@
     </message>
     <message>
         <source>Chorus</source>
-        <translation type="unfinished">الجوقة</translation>
+        <translation type="unfinished">كورس</translation>
     </message>
     <message>
         <source>Chroma Key</source>
-        <translation type="unfinished">مفتاح الكروما</translation>
+        <translation type="unfinished">كروما</translation>
     </message>
     <message>
         <source>Chromatic Aberration</source>
-        <translation type="unfinished">الانحرافات العطرية</translation>
+        <translation type="unfinished">زيغ لوني</translation>
     </message>
     <message>
         <source>CineForm</source>
@@ -1014,11 +1014,11 @@
     </message>
     <message>
         <source>Clock Wipe</source>
-        <translation type="unfinished">مسح الساعة</translation>
+        <translation type="unfinished">مسح ساعة</translation>
     </message>
     <message>
         <source>Clone</source>
-        <translation type="unfinished">المستنسخ</translation>
+        <translation type="unfinished">استنساخ</translation>
     </message>
     <message>
         <source>Color</source>
@@ -1026,15 +1026,15 @@
     </message>
     <message>
         <source>Color Bars</source>
-        <translation type="unfinished">أعمدة الألوان</translation>
+        <translation type="unfinished">أشرطة الألوان</translation>
     </message>
     <message>
         <source>Color Correct (Primaries)</source>
-        <translation type="unfinished">اللون صحيح (الأوليات)</translation>
+        <translation type="unfinished">تصحيح الألوان (الأساسي)</translation>
     </message>
     <message>
         <source>Color Matte</source>
-        <translation type="unfinished">اللون مات</translation>
+        <translation type="unfinished">لوحة لون</translation>
     </message>
     <message>
         <source>Color Noise</source>
@@ -1042,15 +1042,15 @@
     </message>
     <message>
         <source>Color burn</source>
-        <translation type="unfinished">اللون حرق</translation>
+        <translation type="unfinished">حرق اللون</translation>
     </message>
     <message>
         <source>Color dodge</source>
-        <translation type="unfinished">مراوغة الألوان</translation>
+        <translation type="unfinished">تفتيح اللون</translation>
     </message>
     <message>
         <source>Colour</source>
-        <translation type="unfinished">اللون</translation>
+        <translation type="unfinished">الألوان</translation>
     </message>
     <message>
         <source>Colour (CMY)</source>
@@ -1062,7 +1062,7 @@
     </message>
     <message>
         <source>Colour Correct by Depth</source>
-        <translation type="unfinished">اللون صحيح أداء عمق</translation>
+        <translation type="unfinished">تصحيح الألوان حسب العمق</translation>
     </message>
     <message>
         <source>Colour Grain</source>
@@ -1078,7 +1078,7 @@
     </message>
     <message>
         <source>Colour Warper</source>
-        <translation type="unfinished">مُحمّل الألوان</translation>
+        <translation type="unfinished">تطويع الألوان</translation>
     </message>
     <message>
         <source>Colour at Birth</source>
@@ -1098,7 +1098,7 @@
     </message>
     <message>
         <source>Composite</source>
-        <translation type="unfinished">مركب</translation>
+        <translation type="unfinished">تركيب</translation>
     </message>
     <message>
         <source>Composite Using</source>
@@ -1110,7 +1110,7 @@
     </message>
     <message>
         <source>Compressor</source>
-        <translation type="unfinished">المضغوط</translation>
+        <translation type="unfinished">ضاغط</translation>
     </message>
     <message>
         <source>Confetti</source>
@@ -1134,7 +1134,7 @@
     </message>
     <message>
         <source>Contrast Pivot</source>
-        <translation type="unfinished">تباين محور</translation>
+        <translation type="unfinished">نقطة ارتكاز التباين</translation>
     </message>
     <message>
         <source>Contrast Pivot (stops)</source>
@@ -1142,7 +1142,7 @@
     </message>
     <message>
         <source>Convolution Reverb</source>
-        <translation type="unfinished">&quot;الثورة&quot;</translation>
+        <translation type="unfinished">ريفيرب التفافي</translation>
     </message>
     <message>
         <source>Copy</source>
@@ -1154,7 +1154,7 @@
     </message>
     <message>
         <source>Corner Pin</source>
-        <translation type="unfinished">زاوية الدبوس</translation>
+        <translation type="unfinished">تثبيت الزوايا</translation>
     </message>
     <message>
         <source>Corner Roundness (px)</source>
@@ -1170,15 +1170,15 @@
     </message>
     <message>
         <source>Crawl Left</source>
-        <translation type="unfinished">ازحف يسارا</translation>
+        <translation type="unfinished">شريط لليسار</translation>
     </message>
     <message>
         <source>Crawl Right</source>
-        <translation type="unfinished">ازحف يمينا</translation>
+        <translation type="unfinished">شريط لليمين</translation>
     </message>
     <message>
         <source>Crop Bottom</source>
-        <translation type="unfinished">المحصول السفلي</translation>
+        <translation type="unfinished">اقتصاص الأسفل</translation>
     </message>
     <message>
         <source>Crop Box Back (Z)</source>
@@ -1206,15 +1206,15 @@
     </message>
     <message>
         <source>Crop Left</source>
-        <translation type="unfinished">امسح يسار</translation>
+        <translation type="unfinished">اقتصاص اليسار</translation>
     </message>
     <message>
         <source>Crop Right</source>
-        <translation type="unfinished">ازرع اليمين</translation>
+        <translation type="unfinished">اقتصاص اليمين</translation>
     </message>
     <message>
         <source>Crop Top</source>
-        <translation type="unfinished">المحصول الأعلى</translation>
+        <translation type="unfinished">اقتصاص الأعلى</translation>
     </message>
     <message>
         <source>Crop the Splats to a Box</source>
@@ -1222,31 +1222,31 @@
     </message>
     <message>
         <source>Cross</source>
-        <translation type="unfinished">الصليب</translation>
+        <translation type="unfinished">صليب</translation>
     </message>
     <message>
         <source>Cross Dissolve</source>
-        <translation type="unfinished">اقطع</translation>
+        <translation type="unfinished">تلاشٍ متداخل</translation>
     </message>
     <message>
         <source>Cross Zoom</source>
-        <translation type="unfinished">اتقاطع التكبير</translation>
+        <translation type="unfinished">زوم متداخل</translation>
     </message>
     <message>
         <source>Crossfade</source>
-        <translation type="unfinished">المفترق</translation>
+        <translation type="unfinished">تلاشٍ متقاطع</translation>
     </message>
     <message>
         <source>Crossfade (Constant Gain)</source>
-        <translation type="unfinished">المفترق (المكاسب المستمرة)</translation>
+        <translation type="unfinished">تلاشٍ متقاطع (كسب ثابت)</translation>
     </message>
     <message>
         <source>Crossfade (Equal Power)</source>
-        <translation type="unfinished">نقطة العبور (القوة المتساوية)</translation>
+        <translation type="unfinished">تلاشٍ متقاطع (قدرة متساوية)</translation>
     </message>
     <message>
         <source>Curves</source>
-        <translation type="unfinished">منحنى</translation>
+        <translation type="unfinished">منحنيات</translation>
     </message>
     <message>
         <source>Custom (SVG Path Data)</source>
@@ -1258,7 +1258,7 @@
     </message>
     <message>
         <source>Cutoff (Hz)</source>
-        <translation type="unfinished">قطع (هرتز)</translation>
+        <translation type="unfinished">تردد القطع (Hz)</translation>
     </message>
     <message>
         <source>Cyan</source>
@@ -1326,7 +1326,7 @@
     </message>
     <message>
         <source>Dark</source>
-        <translation type="unfinished">مظلم</translation>
+        <translation type="unfinished">داكن</translation>
     </message>
     <message>
         <source>Dark B</source>
@@ -1362,7 +1362,7 @@
     </message>
     <message>
         <source>Darken</source>
-        <translation type="unfinished">مظلم</translation>
+        <translation type="unfinished">تعتيم</translation>
     </message>
     <message>
         <source>Dash (px, 0 solid)</source>
@@ -1374,31 +1374,31 @@
     </message>
     <message>
         <source>De-Click</source>
-        <translation type="unfinished">احذف</translation>
+        <translation type="unfinished">إزالة الطقطقة</translation>
     </message>
     <message>
         <source>De-Clip</source>
-        <translation type="unfinished">احذف</translation>
+        <translation type="unfinished">إصلاح التشبّع</translation>
     </message>
     <message>
         <source>De-Esser</source>
-        <translation type="unfinished">(دي - إيسير)</translation>
+        <translation type="unfinished">مزيل الصفير</translation>
     </message>
     <message>
         <source>De-Hum</source>
-        <translation type="unfinished">&quot;دي-هوم&quot;</translation>
+        <translation type="unfinished">إزالة الطنين</translation>
     </message>
     <message>
         <source>De-Plosive</source>
-        <translation type="unfinished">غير مُغلق</translation>
+        <translation type="unfinished">إزالة انفجار الحروف</translation>
     </message>
     <message>
         <source>De-Reverb</source>
-        <translation type="unfinished">إعادة النظر(ب)</translation>
+        <translation type="unfinished">إزالة الصدى</translation>
     </message>
     <message>
         <source>De-Wind</source>
-        <translation type="unfinished">ا_رسم</translation>
+        <translation type="unfinished">إزالة صوت الريح</translation>
     </message>
     <message>
         <source>Decay</source>
@@ -1438,19 +1438,19 @@
     </message>
     <message>
         <source>Deep</source>
-        <translation type="unfinished">عميق</translation>
+        <translation type="unfinished">صور العمق</translation>
     </message>
     <message>
         <source>Deflicker</source>
-        <translation type="unfinished">مُحَدِّد</translation>
+        <translation type="unfinished">إزالة الوميض</translation>
     </message>
     <message>
         <source>Delay (ms)</source>
-        <translation type="unfinished">التأخير (بالملايين)</translation>
+        <translation type="unfinished">التأخير (ms)</translation>
     </message>
     <message>
         <source>Delay / Echo</source>
-        <translation type="unfinished">التأخير / الصدى</translation>
+        <translation type="unfinished">تأخير / صدى</translation>
     </message>
     <message>
         <source>Density</source>
@@ -1466,11 +1466,11 @@
     </message>
     <message>
         <source>Depth (ms)</source>
-        <translation type="unfinished">العمق (بالمترات)</translation>
+        <translation type="unfinished">العمق (ms)</translation>
     </message>
     <message>
         <source>Depth Fog</source>
-        <translation type="unfinished">الضباب العميق</translation>
+        <translation type="unfinished">ضباب العمق</translation>
     </message>
     <message>
         <source>Depth Map</source>
@@ -1486,7 +1486,7 @@
     </message>
     <message>
         <source>Depth Slice</source>
-        <translation type="unfinished">عمق القشرة</translation>
+        <translation type="unfinished">شريحة عمق</translation>
     </message>
     <message>
         <source>Description</source>
@@ -1502,7 +1502,7 @@
     </message>
     <message>
         <source>Dialogue Alignment</source>
-        <translation type="unfinished">مواءمة الحوار</translation>
+        <translation type="unfinished">محاذاة الحوار</translation>
     </message>
     <message>
         <source>Dialogue in Centre</source>
@@ -1510,7 +1510,7 @@
     </message>
     <message>
         <source>Diamond</source>
-        <translation type="unfinished">الماس</translation>
+        <translation type="unfinished">معيّن</translation>
     </message>
     <message>
         <source>Difference</source>
@@ -1518,11 +1518,11 @@
     </message>
     <message>
         <source>Dip to Black</source>
-        <translation type="unfinished">اغمس إلى الأسود</translation>
+        <translation type="unfinished">تلاشٍ عبر الأسود</translation>
     </message>
     <message>
         <source>Dip to White</source>
-        <translation type="unfinished">اغمس إلى الأبيض</translation>
+        <translation type="unfinished">تلاشٍ عبر الأبيض</translation>
     </message>
     <message>
         <source>Direct Level (dB)</source>
@@ -1538,11 +1538,11 @@
     </message>
     <message>
         <source>Directional Blur</source>
-        <translation type="unfinished">مسحة اتجاهية</translation>
+        <translation type="unfinished">ضبابية اتجاهية</translation>
     </message>
     <message>
         <source>Dirt Removal</source>
-        <translation type="unfinished">إزالة الوسخ</translation>
+        <translation type="unfinished">إزالة الأوساخ</translation>
     </message>
     <message>
         <source>Display</source>
@@ -1562,7 +1562,7 @@
     </message>
     <message>
         <source>Dissolve</source>
-        <translation type="unfinished">انحل</translation>
+        <translation type="unfinished">تلاشٍ متداخل</translation>
     </message>
     <message>
         <source>Distance (px)</source>
@@ -1570,11 +1570,11 @@
     </message>
     <message>
         <source>Distort</source>
-        <translation type="unfinished">مشوّه</translation>
+        <translation type="unfinished">تشويه</translation>
     </message>
     <message>
         <source>Distortion</source>
-        <translation type="unfinished">التشويه</translation>
+        <translation type="unfinished">تشويه الصوت</translation>
     </message>
     <message>
         <source>Dot Size (px)</source>
@@ -1586,7 +1586,7 @@
     </message>
     <message>
         <source>Down</source>
-        <translation type="unfinished">أسفل</translation>
+        <translation type="unfinished">لأسفل</translation>
     </message>
     <message>
         <source>Drive (dB)</source>
@@ -1594,7 +1594,7 @@
     </message>
     <message>
         <source>Drop</source>
-        <translation type="unfinished">اسقط</translation>
+        <translation type="unfinished">سقوط</translation>
     </message>
     <message>
         <source>Drop In</source>
@@ -1602,19 +1602,19 @@
     </message>
     <message>
         <source>Drop Shadow</source>
-        <translation type="unfinished">اسقط الظل</translation>
+        <translation type="unfinished">ظل ساقط</translation>
     </message>
     <message>
         <source>Duotone</source>
-        <translation type="unfinished">دَوْتُون</translation>
+        <translation type="unfinished">لونان</translation>
     </message>
     <message>
         <source>Dust Spot Removal</source>
-        <translation type="unfinished">إزالة الغبار</translation>
+        <translation type="unfinished">إزالة بقع الغبار</translation>
     </message>
     <message>
         <source>Dynamics</source>
-        <translation type="unfinished">ديناميكيات</translation>
+        <translation type="unfinished">الديناميكية</translation>
     </message>
     <message>
         <source>EBU R103 (-5 to 105 %)</source>
@@ -1622,7 +1622,7 @@
     </message>
     <message>
         <source>EQ</source>
-        <translation type="unfinished">EQ</translation>
+        <translation type="unfinished">معادل الصوت</translation>
     </message>
     <message>
         <source>Each Area (16 x 9)</source>
@@ -1638,7 +1638,7 @@
     </message>
     <message>
         <source>Edge Shift (px)</source>
-        <translation type="unfinished">تحويل الحواف (px)</translation>
+        <translation type="unfinished">إزاحة الحافة (بكسل)</translation>
     </message>
     <message>
         <source>Edge Softness</source>
@@ -1650,11 +1650,11 @@
     </message>
     <message>
         <source>Ellipse</source>
-        <translation type="unfinished">أحرف ناقصة</translation>
+        <translation type="unfinished">قطع ناقص</translation>
     </message>
     <message>
         <source>Emboss</source>
-        <translation type="unfinished">&quot;مبوس&quot;</translation>
+        <translation type="unfinished">نقش بارز</translation>
     </message>
     <message>
         <source>Emitter</source>
@@ -1706,7 +1706,7 @@
     </message>
     <message>
         <source>Enhance Speech</source>
-        <translation type="unfinished">عزّز الكلام</translation>
+        <translation type="unfinished">تحسين الكلام</translation>
     </message>
     <message>
         <source>Estimated from the Picture</source>
@@ -1722,7 +1722,7 @@
     </message>
     <message>
         <source>Everything but Speech</source>
-        <translation type="unfinished">كل شيء ما عدا الكلام</translation>
+        <translation type="unfinished">كل شيء عدا الكلام</translation>
     </message>
     <message>
         <source>Evolution (°)</source>
@@ -1738,7 +1738,7 @@
     </message>
     <message>
         <source>Exposure (stops)</source>
-        <translation type="unfinished">التعرض (توقف)</translation>
+        <translation type="unfinished">التعريض (وقفات)</translation>
     </message>
     <message>
         <source>Extra Zoom</source>
@@ -1762,7 +1762,7 @@
     </message>
     <message>
         <source>F-Stop</source>
-        <translation type="unfinished">توقف</translation>
+        <translation type="unfinished">رقم فتحة العدسة</translation>
     </message>
     <message>
         <source>FFV1 (lossless archive)</source>
@@ -1770,11 +1770,11 @@
     </message>
     <message>
         <source>Face</source>
-        <translation type="unfinished">الوجه</translation>
+        <translation type="unfinished">وجه</translation>
     </message>
     <message>
         <source>Face Refinement</source>
-        <translation type="unfinished">تدقيق الوجه</translation>
+        <translation type="unfinished">تحسين الوجه</translation>
     </message>
     <message>
         <source>Face Shape</source>
@@ -1786,7 +1786,7 @@
     </message>
     <message>
         <source>Fade</source>
-        <translation type="unfinished">&quot;مزيف&quot;</translation>
+        <translation type="unfinished">تلاشٍ</translation>
     </message>
     <message>
         <source>Fade (Lifted Blacks)</source>
@@ -1802,7 +1802,7 @@
     </message>
     <message>
         <source>Faded Colour Restore</source>
-        <translation type="unfinished">اللون المزيف الاستعادة</translation>
+        <translation type="unfinished">استعادة الألوان الباهتة</translation>
     </message>
     <message>
         <source>Falloff</source>
@@ -1822,15 +1822,15 @@
     </message>
     <message>
         <source>Feather</source>
-        <translation type="unfinished">الريش</translation>
+        <translation type="unfinished">تنعيم الحواف</translation>
     </message>
     <message>
         <source>Feather (px)</source>
-        <translation type="unfinished">الريش (px)</translation>
+        <translation type="unfinished">تنعيم الحواف (px)</translation>
     </message>
     <message>
         <source>Feedback</source>
-        <translation type="unfinished">التغذية المرتدة</translation>
+        <translation type="unfinished">التغذية الراجعة</translation>
     </message>
     <message>
         <source>Field of View (°)</source>
@@ -1838,7 +1838,7 @@
     </message>
     <message>
         <source>Fill</source>
-        <translation type="unfinished">املأ</translation>
+        <translation type="unfinished">تعبئة</translation>
     </message>
     <message>
         <source>Fill Color</source>
@@ -1878,19 +1878,19 @@
     </message>
     <message>
         <source>Film Grain</source>
-        <translation type="unfinished">حبوب السينما</translation>
+        <translation type="unfinished">حبيبات الفيلم</translation>
     </message>
     <message>
         <source>Film Look</source>
-        <translation type="unfinished">فيلم نظرة</translation>
+        <translation type="unfinished">مظهر الفيلم</translation>
     </message>
     <message>
         <source>Film Negative</source>
-        <translation type="unfinished">الفيلم سلبي</translation>
+        <translation type="unfinished">فيلم سالب</translation>
     </message>
     <message>
         <source>Find Edges</source>
-        <translation type="unfinished">اعثر على الحواف</translation>
+        <translation type="unfinished">إبراز الحواف</translation>
     </message>
     <message>
         <source>Fine (cents)</source>
@@ -1910,7 +1910,7 @@
     </message>
     <message>
         <source>Fit</source>
-        <translation type="unfinished">مناسب</translation>
+        <translation type="unfinished">ملاءمة</translation>
     </message>
     <message>
         <source>Fixed</source>
@@ -1918,11 +1918,11 @@
     </message>
     <message>
         <source>Flanger</source>
-        <translation type="unfinished">بلانجر</translation>
+        <translation type="unfinished">فلانجر</translation>
     </message>
     <message>
         <source>Flat</source>
-        <translation type="unfinished">مسطح</translation>
+        <translation type="unfinished">مسطّح</translation>
     </message>
     <message>
         <source>Flat (2D)</source>
@@ -1930,7 +1930,7 @@
     </message>
     <message>
         <source>Flatten Deep</source>
-        <translation type="unfinished">مسطح عميق</translation>
+        <translation type="unfinished">تسطيح صورة العمق</translation>
     </message>
     <message>
         <source>Flicker</source>
@@ -1938,7 +1938,7 @@
     </message>
     <message>
         <source>Flip Horizontal</source>
-        <translation type="unfinished">انقلب أفقياً</translation>
+        <translation type="unfinished">قلب أفقي</translation>
     </message>
     <message>
         <source>Flip Path</source>
@@ -1946,11 +1946,11 @@
     </message>
     <message>
         <source>Flip Up</source>
-        <translation type="unfinished">أقفز للأعلى</translation>
+        <translation type="unfinished">انقلاب لأعلى</translation>
     </message>
     <message>
         <source>Flip Vertical</source>
-        <translation type="unfinished">اقلب رأسيا</translation>
+        <translation type="unfinished">قلب رأسي</translation>
     </message>
     <message>
         <source>Floating Dust</source>
@@ -2002,7 +2002,7 @@
     </message>
     <message>
         <source>Focus Repair</source>
-        <translation type="unfinished">إصلاح التركيز</translation>
+        <translation type="unfinished">إصلاح التركيز البؤري</translation>
     </message>
     <message>
         <source>Focus Width</source>
@@ -2034,7 +2034,7 @@
     </message>
     <message>
         <source>Font Size (px)</source>
-        <translation type="unfinished">حجم الخط (px)</translation>
+        <translation type="unfinished">حجم الخط (بكسل)</translation>
     </message>
     <message>
         <source>Forehead Height</source>
@@ -2050,11 +2050,11 @@
     </message>
     <message>
         <source>Frame Blending</source>
-        <translation type="unfinished">إطار التغليف</translation>
+        <translation type="unfinished">مزج الإطارات</translation>
     </message>
     <message>
         <source>Frame Repair</source>
-        <translation type="unfinished">إصلاح الإطار</translation>
+        <translation type="unfinished">إصلاح الإطارات</translation>
     </message>
     <message>
         <source>Frame Sampling</source>
@@ -2062,11 +2062,11 @@
     </message>
     <message>
         <source>Frames Either Side</source>
-        <translation type="unfinished">الإطارات في كلا الجانبين</translation>
+        <translation type="unfinished">الإطارات قبل وبعد</translation>
     </message>
     <message>
         <source>Framing</source>
-        <translation type="unfinished">إطار</translation>
+        <translation type="unfinished">التأطير</translation>
     </message>
     <message>
         <source>Free</source>
@@ -2086,7 +2086,7 @@
     </message>
     <message>
         <source>From Depth</source>
-        <translation type="unfinished">من العمق</translation>
+        <translation type="unfinished">من عمق</translation>
     </message>
     <message>
         <source>Fujifilm F-Log2 / F-Gamut</source>
@@ -2094,7 +2094,7 @@
     </message>
     <message>
         <source>Gain</source>
-        <translation type="unfinished">المكاسب</translation>
+        <translation type="unfinished">الكسب</translation>
     </message>
     <message>
         <source>Gain (Master)</source>
@@ -2118,7 +2118,7 @@
     </message>
     <message>
         <source>Gamma</source>
-        <translation type="unfinished">جاما</translation>
+        <translation type="unfinished">غاما</translation>
     </message>
     <message>
         <source>Gamma (Master)</source>
@@ -2146,11 +2146,11 @@
     </message>
     <message>
         <source>Gaussian Blur</source>
-        <translation type="unfinished">بقعه غاوسيه</translation>
+        <translation type="unfinished">ضبابية غاوسية</translation>
     </message>
     <message>
         <source>Generators</source>
-        <translation type="unfinished">المولدات الكهربائية</translation>
+        <translation type="unfinished">المولّدات</translation>
     </message>
     <message>
         <source>Ghosts</source>
@@ -2158,7 +2158,7 @@
     </message>
     <message>
         <source>Glitch</source>
-        <translation type="unfinished">غريتش</translation>
+        <translation type="unfinished">خلل رقمي</translation>
     </message>
     <message>
         <source>Global B</source>
@@ -2182,7 +2182,7 @@
     </message>
     <message>
         <source>Glow</source>
-        <translation type="unfinished">إهتز</translation>
+        <translation type="unfinished">توهّج</translation>
     </message>
     <message>
         <source>GoPro GP-Log / Rec.709</source>
@@ -2194,7 +2194,7 @@
     </message>
     <message>
         <source>Gradient</source>
-        <translation type="unfinished">متدرج</translation>
+        <translation type="unfinished">تدرّج لوني</translation>
     </message>
     <message>
         <source>Gradient Angle</source>
@@ -2214,11 +2214,11 @@
     </message>
     <message>
         <source>Grain</source>
-        <translation type="unfinished">الحبوب</translation>
+        <translation type="unfinished">الحبيبات</translation>
     </message>
     <message>
         <source>Grain Match</source>
-        <translation type="unfinished">مطابقة الحبوب</translation>
+        <translation type="unfinished">مطابقة الحبيبات</translation>
     </message>
     <message>
         <source>Grain Size (px)</source>
@@ -2282,11 +2282,11 @@
     </message>
     <message>
         <source>Grid Warp</source>
-        <translation type="unfinished">شبكة الـ</translation>
+        <translation type="unfinished">تشويه بالشبكة المستطيلة</translation>
     </message>
     <message>
         <source>Ground Shadow Strength</source>
-        <translation type="unfinished">قوة الظل الأرضي</translation>
+        <translation type="unfinished">شدة ظل الأرض</translation>
     </message>
     <message>
         <source>Grow Mask (px)</source>
@@ -2334,7 +2334,7 @@
     </message>
     <message>
         <source>HDR Palette</source>
-        <translation type="unfinished">لوحة تقرير التنمية البشرية</translation>
+        <translation type="unfinished">لوحة HDR</translation>
     </message>
     <message>
         <source>HTJ2K (256 lines)</source>
@@ -2354,15 +2354,15 @@
     </message>
     <message>
         <source>Halftone</source>
-        <translation type="unfinished">نصف واحد</translation>
+        <translation type="unfinished">نقاط الطباعة</translation>
     </message>
     <message>
         <source>Hard Clip</source>
-        <translation type="unfinished">مشبك صلب</translation>
+        <translation type="unfinished">قصّ حادّ</translation>
     </message>
     <message>
         <source>Hard light</source>
-        <translation type="unfinished">ضوء صلب</translation>
+        <translation type="unfinished">ضوء قاسٍ</translation>
     </message>
     <message>
         <source>Hardware HEVC (VideoToolbox, NVENC, Quick Sync, AMF); x265 if there is none</source>
@@ -2374,7 +2374,7 @@
     </message>
     <message>
         <source>Heal</source>
-        <translation type="unfinished">الشفاء</translation>
+        <translation type="unfinished">معالجة</translation>
     </message>
     <message>
         <source>Heard As</source>
@@ -2382,7 +2382,7 @@
     </message>
     <message>
         <source>Heart</source>
-        <translation type="unfinished">القلب</translation>
+        <translation type="unfinished">قلب</translation>
     </message>
     <message>
         <source>Height</source>
@@ -2442,7 +2442,7 @@
     </message>
     <message>
         <source>High-Pass Filter</source>
-        <translation type="unfinished">تصفية عالية السّر</translation>
+        <translation type="unfinished">مرشّح تمرير عالٍ</translation>
     </message>
     <message>
         <source>Highlight</source>
@@ -2486,7 +2486,7 @@
     </message>
     <message>
         <source>Highlights</source>
-        <translation type="unfinished">النقاط البارزة</translation>
+        <translation type="unfinished">الإضاءات</translation>
     </message>
     <message>
         <source>Hold (ms)</source>
@@ -2502,7 +2502,7 @@
     </message>
     <message>
         <source>Hold Out by Depth</source>
-        <translation type="unfinished">تمّت السيطرة على عمق</translation>
+        <translation type="unfinished">حجب حسب العمق</translation>
     </message>
     <message>
         <source>Holdout Track (V number, 0: the one above)</source>
@@ -2530,11 +2530,11 @@
     </message>
     <message>
         <source>Hue / Saturation / Lightness</source>
-        <translation type="unfinished">التدرج/التشبع/الضوء</translation>
+        <translation type="unfinished">درجة اللون / التشبّع / الإضاءة</translation>
     </message>
     <message>
         <source>Hue Curves</source>
-        <translation type="unfinished">منحنى الترقوة</translation>
+        <translation type="unfinished">منحنيات درجة اللون</translation>
     </message>
     <message>
         <source>Hue Shift</source>
@@ -2578,7 +2578,7 @@
     </message>
     <message>
         <source>In Duration (s)</source>
-        <translation type="unfinished">المدة (الفترات)</translation>
+        <translation type="unfinished">مدة الدخول (ث)</translation>
     </message>
     <message>
         <source>In Focus Range</source>
@@ -2602,7 +2602,7 @@
     </message>
     <message>
         <source>Intensity</source>
-        <translation type="unfinished">الكثافة</translation>
+        <translation type="unfinished">الشدة</translation>
     </message>
     <message>
         <source>Intermediate / mastering, 10-bit 4:2:2</source>
@@ -2614,7 +2614,7 @@
     </message>
     <message>
         <source>Invert</source>
-        <translation type="unfinished">عكس</translation>
+        <translation type="unfinished">عكس الألوان</translation>
     </message>
     <message>
         <source>Invert Key Input</source>
@@ -2634,19 +2634,19 @@
     </message>
     <message>
         <source>Inverted Alpha</source>
-        <translation type="unfinished">منعكس ألفا</translation>
+        <translation type="unfinished">ألفا معكوسة</translation>
     </message>
     <message>
         <source>Inverted Luma</source>
-        <translation type="unfinished">لوما المقلوب</translation>
+        <translation type="unfinished">إضاءة معكوسة</translation>
     </message>
     <message>
         <source>Iris</source>
-        <translation type="unfinished">إيريس</translation>
+        <translation type="unfinished">حدقة</translation>
     </message>
     <message>
         <source>Iris Round</source>
-        <translation type="unfinished">إيريس الجولة</translation>
+        <translation type="unfinished">حدقة دائرية</translation>
     </message>
     <message>
         <source>Italic</source>
@@ -2678,7 +2678,7 @@
     </message>
     <message>
         <source>Key High-Pass (Hz)</source>
-        <translation type="unfinished">مفتاح عالي الراس (Hz)</translation>
+        <translation type="unfinished">ترشيح عالٍ لإشارة التحكم (Hz)</translation>
     </message>
     <message>
         <source>Key Input</source>
@@ -2698,15 +2698,15 @@
     </message>
     <message>
         <source>Keyer (Green / Blue Screen)</source>
-        <translation type="unfinished">مفتاح (خضراء/ أزرق شاشة)</translation>
+        <translation type="unfinished">عزل (خلفية خضراء / زرقاء)</translation>
     </message>
     <message>
         <source>Keying</source>
-        <translation type="unfinished">المفاتيح</translation>
+        <translation type="unfinished">عزل الخلفية</translation>
     </message>
     <message>
         <source>LUT (.cube, .clf)</source>
-        <translation type="unfinished">LUT (.cub,.clf)</translation>
+        <translation type="unfinished">LUT ‏(.cube، ‏.clf)</translation>
     </message>
     <message>
         <source>LUT File</source>
@@ -2726,7 +2726,7 @@
     </message>
     <message>
         <source>Learned Effect</source>
-        <translation type="unfinished">التأثير المتعلم</translation>
+        <translation type="unfinished">مؤثر مُتعلَّم</translation>
     </message>
     <message>
         <source>Left</source>
@@ -2738,7 +2738,7 @@
     </message>
     <message>
         <source>Left to Both</source>
-        <translation type="unfinished">يسار إلى كلا</translation>
+        <translation type="unfinished">اليسار إلى القناتين</translation>
     </message>
     <message>
         <source>Leica L-Log / Rec.2020</source>
@@ -2758,7 +2758,7 @@
     </message>
     <message>
         <source>Lens (field of view °)</source>
-        <translation type="unfinished">العدسة (مجال العرض o)</translation>
+        <translation type="unfinished">العدسة (زاوية الرؤية °)</translation>
     </message>
     <message>
         <source>Lens (field of view °, 3D)</source>
@@ -2766,31 +2766,31 @@
     </message>
     <message>
         <source>Lens Blur (Depth)</source>
-        <translation type="unfinished">رقعة العدسة (البعد)</translation>
+        <translation type="unfinished">تمويه العدسة (العمق)</translation>
     </message>
     <message>
         <source>Lens Correction</source>
-        <translation type="unfinished">تصحيح العدسات</translation>
+        <translation type="unfinished">تصحيح العدسة</translation>
     </message>
     <message>
         <source>Lens Distortion</source>
-        <translation type="unfinished">تشوه العدسات</translation>
+        <translation type="unfinished">تشويه العدسة</translation>
     </message>
     <message>
         <source>Lens Flare</source>
-        <translation type="unfinished">الإضاءة</translation>
+        <translation type="unfinished">توهّج العدسة</translation>
     </message>
     <message>
         <source>Letter</source>
-        <translation type="unfinished">رسالة</translation>
+        <translation type="unfinished">حرف</translation>
     </message>
     <message>
         <source>Letterbox</source>
-        <translation type="unfinished">صندوق الرسائل</translation>
+        <translation type="unfinished">أشرطة سوداء</translation>
     </message>
     <message>
         <source>Levels</source>
-        <translation type="unfinished">الرتب</translation>
+        <translation type="unfinished">المستويات</translation>
     </message>
     <message>
         <source>Life (s)</source>
@@ -2818,7 +2818,7 @@
     </message>
     <message>
         <source>Light</source>
-        <translation type="unfinished">خفيف</translation>
+        <translation type="unfinished">ضوء</translation>
     </message>
     <message>
         <source>Light B</source>
@@ -2826,7 +2826,7 @@
     </message>
     <message>
         <source>Light Color</source>
-        <translation type="unfinished">لون فاتح</translation>
+        <translation type="unfinished">لون الضوء</translation>
     </message>
     <message>
         <source>Light Colour</source>
@@ -2838,7 +2838,7 @@
     </message>
     <message>
         <source>Light Direction (°)</source>
-        <translation type="unfinished">اتجاه خفيف (o)</translation>
+        <translation type="unfinished">اتجاه الضوء (°)</translation>
     </message>
     <message>
         <source>Light Distance (model sizes)</source>
@@ -2866,11 +2866,11 @@
     </message>
     <message>
         <source>Light Height (°)</source>
-        <translation type="unfinished">الارتفاع الخفيف (°)</translation>
+        <translation type="unfinished">ارتفاع الضوء (°)</translation>
     </message>
     <message>
         <source>Light Leak</source>
-        <translation type="unfinished">تسرب خفيف</translation>
+        <translation type="unfinished">تسرّب ضوء</translation>
     </message>
     <message>
         <source>Light R</source>
@@ -2878,7 +2878,7 @@
     </message>
     <message>
         <source>Light Rays</source>
-        <translation type="unfinished">شعاع خفيف</translation>
+        <translation type="unfinished">أشعة ضوء</translation>
     </message>
     <message>
         <source>Light Saturation</source>
@@ -2886,7 +2886,7 @@
     </message>
     <message>
         <source>Light Strength</source>
-        <translation type="unfinished">قوة الضوء</translation>
+        <translation type="unfinished">شدة الضوء</translation>
     </message>
     <message>
         <source>Light Wrap</source>
@@ -2906,7 +2906,7 @@
     </message>
     <message>
         <source>Lighten</source>
-        <translation type="unfinished">خفّف</translation>
+        <translation type="unfinished">تفتيح</translation>
     </message>
     <message>
         <source>Lighten Face</source>
@@ -2918,11 +2918,11 @@
     </message>
     <message>
         <source>Lightness</source>
-        <translation type="unfinished">النور</translation>
+        <translation type="unfinished">الإضاءة</translation>
     </message>
     <message>
         <source>Limiter</source>
-        <translation type="unfinished">الحد</translation>
+        <translation type="unfinished">محدّد</translation>
     </message>
     <message>
         <source>Limits</source>
@@ -2934,11 +2934,11 @@
     </message>
     <message>
         <source>Line Spacing</source>
-        <translation type="unfinished">التباعد الخط</translation>
+        <translation type="unfinished">تباعد الأسطر</translation>
     </message>
     <message>
         <source>Linear</source>
-        <translation type="unfinished">خطّي</translation>
+        <translation type="unfinished">خطي</translation>
     </message>
     <message>
         <source>Linear Rec.709 (scene)</source>
@@ -2950,7 +2950,7 @@
     </message>
     <message>
         <source>Lip Sync</source>
-        <translation type="unfinished">شفة المزامنة</translation>
+        <translation type="unfinished">مزامنة الشفاه</translation>
     </message>
     <message>
         <source>Little Planet</source>
@@ -2958,7 +2958,7 @@
     </message>
     <message>
         <source>Local Contrast</source>
-        <translation type="unfinished">التباين المحلي</translation>
+        <translation type="unfinished">تباين موضعي</translation>
     </message>
     <message>
         <source>Longest Click (ms)</source>
@@ -2966,7 +2966,7 @@
     </message>
     <message>
         <source>Look</source>
-        <translation type="unfinished">انظر</translation>
+        <translation type="unfinished">المظهر</translation>
     </message>
     <message>
         <source>Look Through a Camera in (USD, glTF)</source>
@@ -2974,7 +2974,7 @@
     </message>
     <message>
         <source>Look at Lens</source>
-        <translation type="unfinished">انظر إلى (لينز)</translation>
+        <translation type="unfinished">النظر إلى العدسة</translation>
     </message>
     <message>
         <source>Loop the Animation</source>
@@ -3014,11 +3014,11 @@
     </message>
     <message>
         <source>Low-Pass Filter</source>
-        <translation type="unfinished">تصفية منخفضة السّر</translation>
+        <translation type="unfinished">مرشّح تمرير منخفض</translation>
     </message>
     <message>
         <source>Lower Centre</source>
-        <translation type="unfinished">الوسط السفلي</translation>
+        <translation type="unfinished">أسفل الوسط</translation>
     </message>
     <message>
         <source>Lower Left</source>
@@ -3046,11 +3046,11 @@
     </message>
     <message>
         <source>Luma Key</source>
-        <translation type="unfinished">مفتاح لوما</translation>
+        <translation type="unfinished">عزل بالإضاءة</translation>
     </message>
     <message>
         <source>Luma Wipe</source>
-        <translation type="unfinished">مسحة لوما</translation>
+        <translation type="unfinished">مسح بالإضاءة</translation>
     </message>
     <message>
         <source>Luma vs Saturation</source>
@@ -3078,7 +3078,7 @@
     </message>
     <message>
         <source>Magnify</source>
-        <translation type="unfinished">تكبير</translation>
+        <translation type="unfinished">تكبير بالعدسة</translation>
     </message>
     <message>
         <source>Mains</source>
@@ -3090,7 +3090,7 @@
     </message>
     <message>
         <source>Make Deep from Depth Map</source>
-        <translation type="unfinished">اعمق من خريطة العمق</translation>
+        <translation type="unfinished">إنشاء صورة عمق من خريطة العمق</translation>
     </message>
     <message>
         <source>Makeup (dB)</source>
@@ -3098,7 +3098,7 @@
     </message>
     <message>
         <source>Mask</source>
-        <translation type="unfinished">القناع</translation>
+        <translation type="unfinished">قناع</translation>
     </message>
     <message>
         <source>Mask Input</source>
@@ -3122,7 +3122,7 @@
     </message>
     <message>
         <source>Matte</source>
-        <translation type="unfinished">مات</translation>
+        <translation type="unfinished">قناع خارجي</translation>
     </message>
     <message>
         <source>Matte Alpha</source>
@@ -3138,7 +3138,7 @@
     </message>
     <message>
         <source>Max Reduction (dB)</source>
-        <translation type="unfinished">الحد الأقصى (د ب)</translation>
+        <translation type="unfinished">أقصى خفض (dB)</translation>
     </message>
     <message>
         <source>Measured</source>
@@ -3150,7 +3150,7 @@
     </message>
     <message>
         <source>Merge</source>
-        <translation type="unfinished">ادمج</translation>
+        <translation type="unfinished">دمج</translation>
     </message>
     <message>
         <source>Mesh Covers</source>
@@ -3162,11 +3162,11 @@
     </message>
     <message>
         <source>Mesh Vertices</source>
-        <translation type="unfinished">mish Veritices</translation>
+        <translation type="unfinished">رؤوس الشبكة</translation>
     </message>
     <message>
         <source>Mesh Warp</source>
-        <translation type="unfinished">ميش وارب</translation>
+        <translation type="unfinished">تشويه شبكي</translation>
     </message>
     <message>
         <source>Method</source>
@@ -3202,7 +3202,7 @@
     </message>
     <message>
         <source>Mid-tone Contrast</source>
-        <translation type="unfinished">التباين في منتصف التونة</translation>
+        <translation type="unfinished">تباين الدرجات المتوسطة</translation>
     </message>
     <message>
         <source>Mirror</source>
@@ -3214,11 +3214,11 @@
     </message>
     <message>
         <source>Mirrored Bars</source>
-        <translation type="unfinished">الحانات المُعَجَّلة</translation>
+        <translation type="unfinished">أعمدة متناظرة</translation>
     </message>
     <message>
         <source>Mix</source>
-        <translation type="unfinished">اخلط</translation>
+        <translation type="unfinished">المزج</translation>
     </message>
     <message>
         <source>Mode</source>
@@ -3226,11 +3226,11 @@
     </message>
     <message>
         <source>Modulation</source>
-        <translation type="unfinished">التعديل</translation>
+        <translation type="unfinished">التضمين</translation>
     </message>
     <message>
         <source>Mono (Sum)</source>
-        <translation type="unfinished">مونو (بالسم)</translation>
+        <translation type="unfinished">مونو (مجموع)</translation>
     </message>
     <message>
         <source>Mono Bass Below (Hz)</source>
@@ -3238,7 +3238,7 @@
     </message>
     <message>
         <source>Mosaic</source>
-        <translation type="unfinished">موسودي</translation>
+        <translation type="unfinished">فسيفساء</translation>
     </message>
     <message>
         <source>Most Particles</source>
@@ -3246,11 +3246,11 @@
     </message>
     <message>
         <source>Motion</source>
-        <translation type="unfinished">حركة</translation>
+        <translation type="unfinished">الحركة</translation>
     </message>
     <message>
         <source>Motion Blur</source>
-        <translation type="unfinished">مسحة الحركة</translation>
+        <translation type="unfinished">ضبابية الحركة</translation>
     </message>
     <message>
         <source>Motion Compensation</source>
@@ -3258,11 +3258,11 @@
     </message>
     <message>
         <source>Motion Deblur</source>
-        <translation type="unfinished">حركة ديبلور</translation>
+        <translation type="unfinished">إزالة تمويه الحركة</translation>
     </message>
     <message>
         <source>Motion Tile</source>
-        <translation type="unfinished">بلاطة الحركة</translation>
+        <translation type="unfinished">تكرار متحرك</translation>
     </message>
     <message>
         <source>Mouth Width</source>
@@ -3270,7 +3270,7 @@
     </message>
     <message>
         <source>Multiband Compressor</source>
-        <translation type="unfinished">مضغوط متعدد النطاقات</translation>
+        <translation type="unfinished">ضاغط متعدد النطاقات</translation>
     </message>
     <message>
         <source>Multiply</source>
@@ -3318,11 +3318,11 @@
     </message>
     <message>
         <source>Node</source>
-        <translation type="unfinished">العقدة</translation>
+        <translation type="unfinished">عقدة</translation>
     </message>
     <message>
         <source>Noise</source>
-        <translation type="unfinished">ضجيج</translation>
+        <translation type="unfinished">تشويش</translation>
     </message>
     <message>
         <source>Noise Floor</source>
@@ -3330,7 +3330,7 @@
     </message>
     <message>
         <source>Noise Gate</source>
-        <translation type="unfinished">بوابة الضوضاء</translation>
+        <translation type="unfinished">بوابة الضجيج</translation>
     </message>
     <message>
         <source>Noise Level % (0 = auto)</source>
@@ -3338,7 +3338,7 @@
     </message>
     <message>
         <source>Noise Reduction</source>
-        <translation type="unfinished">خفض الضوضاء</translation>
+        <translation type="unfinished">تقليل الضجيج</translation>
     </message>
     <message>
         <source>Noise Threshold (%)</source>
@@ -3346,11 +3346,11 @@
     </message>
     <message>
         <source>None</source>
-        <translation type="unfinished">لا يوجد</translation>
+        <translation type="unfinished">بلا</translation>
     </message>
     <message>
         <source>None (1:1)</source>
-        <translation type="unfinished">لا يوجد (1: 1)</translation>
+        <translation type="unfinished">بلا (1:1)</translation>
     </message>
     <message>
         <source>Normal</source>
@@ -3370,15 +3370,15 @@
     </message>
     <message>
         <source>OGraf Graphic</source>
-        <translation type="unfinished">رسم أوغراف</translation>
+        <translation type="unfinished">رسم OGraf</translation>
     </message>
     <message>
         <source>Object Removal</source>
-        <translation type="unfinished">إزالة الكائن</translation>
+        <translation type="unfinished">إزالة كائن</translation>
     </message>
     <message>
         <source>Off</source>
-        <translation type="unfinished">مُغلق</translation>
+        <translation type="unfinished">إيقاف</translation>
     </message>
     <message>
         <source>Offset</source>
@@ -3406,11 +3406,11 @@
     </message>
     <message>
         <source>Omitted</source>
-        <translation type="unfinished">مُغَوَّل</translation>
+        <translation type="unfinished">محذوف</translation>
     </message>
     <message>
         <source>On</source>
-        <translation type="unfinished">عُدْ</translation>
+        <translation type="unfinished">تشغيل</translation>
     </message>
     <message>
         <source>One numbered 10-bit DPX a frame, for film and broadcast finishing</source>
@@ -3434,7 +3434,7 @@
     </message>
     <message>
         <source>Opacity</source>
-        <translation type="unfinished">عتمة</translation>
+        <translation type="unfinished">العتامة</translation>
     </message>
     <message>
         <source>Open web format, Opus audio</source>
@@ -3450,7 +3450,7 @@
     </message>
     <message>
         <source>OpenFX</source>
-        <translation type="unfinished">افتح FX</translation>
+        <translation type="unfinished">OpenFX</translation>
     </message>
     <message>
         <source>OpenFX Plugin</source>
@@ -3458,15 +3458,15 @@
     </message>
     <message>
         <source>Optical Flow</source>
-        <translation type="unfinished">تدفق بصري</translation>
+        <translation type="unfinished">التدفق البصري</translation>
     </message>
     <message>
         <source>Out Duration (s)</source>
-        <translation type="unfinished">المدة (بالفترات)</translation>
+        <translation type="unfinished">مدة الخروج (ث)</translation>
     </message>
     <message>
         <source>Outline Color</source>
-        <translation type="unfinished">لون المخطط</translation>
+        <translation type="unfinished">لون الحد</translation>
     </message>
     <message>
         <source>Outline Width (px)</source>
@@ -3474,7 +3474,7 @@
     </message>
     <message>
         <source>Output (dB)</source>
-        <translation type="unfinished">الناتج (دباء)</translation>
+        <translation type="unfinished">الخرج (dB)</translation>
     </message>
     <message>
         <source>Output Black</source>
@@ -3490,7 +3490,7 @@
     </message>
     <message>
         <source>Overlay</source>
-        <translation type="unfinished">أُنفق</translation>
+        <translation type="unfinished">تراكب</translation>
     </message>
     <message>
         <source>P3-D65 PQ (HDR mastering)</source>
@@ -3510,11 +3510,11 @@
     </message>
     <message>
         <source>Paint (Clone and Heal)</source>
-        <translation type="unfinished">طلاء (الشريحة والشفاء)</translation>
+        <translation type="unfinished">رسم (استنساخ ومعالجة)</translation>
     </message>
     <message>
         <source>Pan</source>
-        <translation type="unfinished">مقلي</translation>
+        <translation type="unfinished">بان</translation>
     </message>
     <message>
         <source>Pan (°)</source>
@@ -3526,7 +3526,7 @@
     </message>
     <message>
         <source>Parametric EQ</source>
-        <translation type="unfinished">مقياس التركيز</translation>
+        <translation type="unfinished">معادل بارامتري</translation>
     </message>
     <message>
         <source>Particles</source>
@@ -3550,7 +3550,7 @@
     </message>
     <message>
         <source>People</source>
-        <translation type="unfinished">الناس</translation>
+        <translation type="unfinished">الأشخاص</translation>
     </message>
     <message>
         <source>Perforations</source>
@@ -3562,7 +3562,7 @@
     </message>
     <message>
         <source>Phaser</source>
-        <translation type="unfinished">متدرج</translation>
+        <translation type="unfinished">فيزر</translation>
     </message>
     <message>
         <source>Picture (Alpha)</source>
@@ -3574,15 +3574,15 @@
     </message>
     <message>
         <source>Pitch</source>
-        <translation type="unfinished">نقطة</translation>
+        <translation type="unfinished">طبقة الصوت</translation>
     </message>
     <message>
         <source>Pitch Shift</source>
-        <translation type="unfinished">نقلة</translation>
+        <translation type="unfinished">إزاحة طبقة الصوت</translation>
     </message>
     <message>
         <source>Pixelate</source>
-        <translation type="unfinished">بكسلات</translation>
+        <translation type="unfinished">بكسلة</translation>
     </message>
     <message>
         <source>Place At X</source>
@@ -3606,7 +3606,7 @@
     </message>
     <message>
         <source>Plugins</source>
-        <translation type="unfinished">ملحقات</translation>
+        <translation type="unfinished">الإضافات</translation>
     </message>
     <message>
         <source>Point</source>
@@ -3618,7 +3618,7 @@
     </message>
     <message>
         <source>Pop</source>
-        <translation type="unfinished">بوب</translation>
+        <translation type="unfinished">انبثاق</translation>
     </message>
     <message>
         <source>Pop Words</source>
@@ -3626,23 +3626,23 @@
     </message>
     <message>
         <source>Position</source>
-        <translation type="unfinished">المنصب</translation>
+        <translation type="unfinished">الموضع</translation>
     </message>
     <message>
         <source>Position &amp; Scale</source>
-        <translation type="unfinished">الموضع المقياس</translation>
+        <translation type="unfinished">الموضع والحجم</translation>
     </message>
     <message>
         <source>Position X</source>
-        <translation type="unfinished">الموقع X</translation>
+        <translation type="unfinished">الموضع X</translation>
     </message>
     <message>
         <source>Position Y</source>
-        <translation type="unfinished">الموضع ص</translation>
+        <translation type="unfinished">الموضع Y</translation>
     </message>
     <message>
         <source>Position Y (up)</source>
-        <translation type="unfinished">الموقع ص (حتى)</translation>
+        <translation type="unfinished">الموضع Y (للأعلى)</translation>
     </message>
     <message>
         <source>Position Z (towards the camera)</source>
@@ -3650,19 +3650,19 @@
     </message>
     <message>
         <source>Position and Scale</source>
-        <translation type="unfinished">الموضع والمقاس</translation>
+        <translation type="unfinished">الموضع والحجم</translation>
     </message>
     <message>
         <source>Position, Scale &amp; Rotation</source>
-        <translation type="unfinished">الموضع، مقياس الدوران</translation>
+        <translation type="unfinished">الموضع والحجم والدوران</translation>
     </message>
     <message>
         <source>Position, Scale and Rotation</source>
-        <translation type="unfinished">الموقع والميزان والدوران</translation>
+        <translation type="unfinished">الموضع والحجم والدوران</translation>
     </message>
     <message>
         <source>Posterize</source>
-        <translation type="unfinished">الصق</translation>
+        <translation type="unfinished">تقليل التدرجات</translation>
     </message>
     <message>
         <source>Power B</source>
@@ -3746,7 +3746,7 @@
     </message>
     <message>
         <source>Push</source>
-        <translation type="unfinished">ادفع</translation>
+        <translation type="unfinished">دفع</translation>
     </message>
     <message>
         <source>Quick review copy</source>
@@ -3774,7 +3774,7 @@
     </message>
     <message>
         <source>Radius (px)</source>
-        <translation type="unfinished">نصف القطر (px)</translation>
+        <translation type="unfinished">نصف القطر (بكسل)</translation>
     </message>
     <message>
         <source>Rain</source>
@@ -3782,7 +3782,7 @@
     </message>
     <message>
         <source>Random Seed</source>
-        <translation type="unfinished">البذور العشوائية</translation>
+        <translation type="unfinished">بذرة العشوائية</translation>
     </message>
     <message>
         <source>Range (dB)</source>
@@ -3790,7 +3790,7 @@
     </message>
     <message>
         <source>Rate (Hz)</source>
-        <translation type="unfinished">المعدل (بالهرتز)</translation>
+        <translation type="unfinished">المعدل (Hz)</translation>
     </message>
     <message>
         <source>Ratio</source>
@@ -3826,7 +3826,7 @@
     </message>
     <message>
         <source>Recorded</source>
-        <translation type="unfinished">مسجلة</translation>
+        <translation type="unfinished">سُجّل</translation>
     </message>
     <message>
         <source>Recording Crop</source>
@@ -3886,11 +3886,11 @@
     </message>
     <message>
         <source>Redact Faces</source>
-        <translation type="unfinished">وجوه الضبط</translation>
+        <translation type="unfinished">طمس الوجوه</translation>
     </message>
     <message>
         <source>Reduction (dB)</source>
-        <translation type="unfinished">التخفيض (د-باء)</translation>
+        <translation type="unfinished">الخفض (dB)</translation>
     </message>
     <message>
         <source>Reference Frame</source>
@@ -3898,7 +3898,7 @@
     </message>
     <message>
         <source>Refine</source>
-        <translation type="unfinished">نقّح</translation>
+        <translation type="unfinished">تحسين الحواف</translation>
     </message>
     <message>
         <source>Refine Edges</source>
@@ -3906,11 +3906,11 @@
     </message>
     <message>
         <source>Reframe 360°</source>
-        <translation type="unfinished">إعادة صياغة الإطار 360°</translation>
+        <translation type="unfinished">إعادة تأطير 360°</translation>
     </message>
     <message>
         <source>Release (ms)</source>
-        <translation type="unfinished">الإصدار (بالملايين)</translation>
+        <translation type="unfinished">التحرير (ms)</translation>
     </message>
     <message>
         <source>Relief</source>
@@ -3922,11 +3922,11 @@
     </message>
     <message>
         <source>Relight</source>
-        <translation type="unfinished">إعادة الضوء</translation>
+        <translation type="unfinished">إعادة الإضاءة</translation>
     </message>
     <message>
         <source>Remove Background</source>
-        <translation type="unfinished">احذف الخلفية</translation>
+        <translation type="unfinished">إزالة الخلفية</translation>
     </message>
     <message>
         <source>Rendering</source>
@@ -3934,11 +3934,11 @@
     </message>
     <message>
         <source>Repair</source>
-        <translation type="unfinished">الإصلاح</translation>
+        <translation type="unfinished">إصلاح</translation>
     </message>
     <message>
         <source>Replace Grain</source>
-        <translation type="unfinished">استبدل الحبوب</translation>
+        <translation type="unfinished">استبدال الحبيبات</translation>
     </message>
     <message>
         <source>Replace it</source>
@@ -3950,7 +3950,7 @@
     </message>
     <message>
         <source>Restoration</source>
-        <translation type="unfinished">إعادة التأهيل</translation>
+        <translation type="unfinished">ترميم</translation>
     </message>
     <message>
         <source>Restore Brightness</source>
@@ -3958,7 +3958,7 @@
     </message>
     <message>
         <source>Reverb</source>
-        <translation type="unfinished">عكس</translation>
+        <translation type="unfinished">ريفيرب</translation>
     </message>
     <message>
         <source>Reverse</source>
@@ -3966,7 +3966,7 @@
     </message>
     <message>
         <source>Right</source>
-        <translation type="unfinished">صحيح</translation>
+        <translation type="unfinished">يمين</translation>
     </message>
     <message>
         <source>Right onto Left</source>
@@ -3974,19 +3974,19 @@
     </message>
     <message>
         <source>Right to Both</source>
-        <translation type="unfinished">الحق في كليهما</translation>
+        <translation type="unfinished">اليمين إلى القناتين</translation>
     </message>
     <message>
         <source>Ripple</source>
-        <translation type="unfinished">التمزق</translation>
+        <translation type="unfinished">تموّج</translation>
     </message>
     <message>
         <source>Rise</source>
-        <translation type="unfinished">قم</translation>
+        <translation type="unfinished">صعود</translation>
     </message>
     <message>
         <source>Roll (Z°)</source>
-        <translation type="unfinished">تدحرج (زه)</translation>
+        <translation type="unfinished">لفّ (Z°)</translation>
     </message>
     <message>
         <source>Roll (degrees clockwise)</source>
@@ -4002,7 +4002,7 @@
     </message>
     <message>
         <source>Roll Up</source>
-        <translation type="unfinished">ارفع</translation>
+        <translation type="unfinished">صعود متواصل</translation>
     </message>
     <message>
         <source>Rolling Credits</source>
@@ -4014,7 +4014,7 @@
     </message>
     <message>
         <source>Rolling Shutter Repair</source>
-        <translation type="unfinished">إصلاح المكوك المدور</translation>
+        <translation type="unfinished">إصلاح الغالق المتدحرج</translation>
     </message>
     <message>
         <source>Room Level (dB)</source>
@@ -4030,7 +4030,7 @@
     </message>
     <message>
         <source>Rotation</source>
-        <translation type="unfinished">التناوب</translation>
+        <translation type="unfinished">الدوران</translation>
     </message>
     <message>
         <source>Rotation (°)</source>
@@ -4042,7 +4042,7 @@
     </message>
     <message>
         <source>Round</source>
-        <translation type="unfinished">جولة</translation>
+        <translation type="unfinished">مستدير</translation>
     </message>
     <message>
         <source>Rows</source>
@@ -4050,7 +4050,7 @@
     </message>
     <message>
         <source>Saturation</source>
-        <translation type="unfinished">الإشباع</translation>
+        <translation type="unfinished">التشبّع</translation>
     </message>
     <message>
         <source>Saturation vs Saturation</source>
@@ -4058,7 +4058,7 @@
     </message>
     <message>
         <source>Scale</source>
-        <translation type="unfinished">مقياس</translation>
+        <translation type="unfinished">الحجم</translation>
     </message>
     <message>
         <source>Scale (solved camera, of its own units)</source>
@@ -4066,11 +4066,11 @@
     </message>
     <message>
         <source>Scale Height</source>
-        <translation type="unfinished">مقياس الارتفاع</translation>
+        <translation type="unfinished">حجم الارتفاع</translation>
     </message>
     <message>
         <source>Scale Width</source>
-        <translation type="unfinished">مقياس المقياس</translation>
+        <translation type="unfinished">حجم العرض</translation>
     </message>
     <message>
         <source>Scan Encoding</source>
@@ -4082,11 +4082,11 @@
     </message>
     <message>
         <source>Scramble</source>
-        <translation type="unfinished">الخربشة</translation>
+        <translation type="unfinished">خلط الحروف</translation>
     </message>
     <message>
         <source>Scratch Removal</source>
-        <translation type="unfinished">احذف</translation>
+        <translation type="unfinished">إزالة الخدوش</translation>
     </message>
     <message>
         <source>Scratches</source>
@@ -4094,15 +4094,15 @@
     </message>
     <message>
         <source>Screen</source>
-        <translation type="unfinished">الشاشة</translation>
+        <translation type="unfinished">شاشة</translation>
     </message>
     <message>
         <source>Screen Balance</source>
-        <translation type="unfinished">ميزان الشاشة</translation>
+        <translation type="unfinished">توازن الشاشة الخلفية</translation>
     </message>
     <message>
         <source>Screen Colour</source>
-        <translation type="unfinished">لون الشاشة</translation>
+        <translation type="unfinished">لون الشاشة الخلفية</translation>
     </message>
     <message>
         <source>Screen Gain</source>
@@ -4114,7 +4114,7 @@
     </message>
     <message>
         <source>Seed</source>
-        <translation type="unfinished">البذور</translation>
+        <translation type="unfinished">بذرة العشوائية</translation>
     </message>
     <message>
         <source>Semitones</source>
@@ -4154,7 +4154,7 @@
     </message>
     <message>
         <source>Shadow Opacity</source>
-        <translation type="unfinished">عتمة الظل</translation>
+        <translation type="unfinished">عتامة الظل</translation>
     </message>
     <message>
         <source>Shadow R</source>
@@ -4186,7 +4186,7 @@
     </message>
     <message>
         <source>Shape Wipe</source>
-        <translation type="unfinished">مسح الشكل</translation>
+        <translation type="unfinished">مسح بشكل</translation>
     </message>
     <message>
         <source>Shapes Across</source>
@@ -4198,7 +4198,7 @@
     </message>
     <message>
         <source>Sharpen</source>
-        <translation type="unfinished">حاد</translation>
+        <translation type="unfinished">زيادة الحدّة</translation>
     </message>
     <message>
         <source>Sharpen Eyes</source>
@@ -4210,7 +4210,7 @@
     </message>
     <message>
         <source>Show Detected</source>
-        <translation type="unfinished">أظهر المكتشف</translation>
+        <translation type="unfinished">إظهار ما اكتُشف</translation>
     </message>
     <message>
         <source>Show Edges</source>
@@ -4262,7 +4262,7 @@
     </message>
     <message>
         <source>Show Whole Picture</source>
-        <translation type="unfinished">اعرض الصورة الكاملة</translation>
+        <translation type="unfinished">إظهار الصورة كاملة</translation>
     </message>
     <message>
         <source>Shrink / Grow (px)</source>
@@ -4270,11 +4270,11 @@
     </message>
     <message>
         <source>Shutter Angle</source>
-        <translation type="unfinished">زاوية المغلق</translation>
+        <translation type="unfinished">زاوية الغالق</translation>
     </message>
     <message>
         <source>Shutter Angle (°)</source>
-        <translation type="unfinished">زاوية المغلق (o)</translation>
+        <translation type="unfinished">زاوية الغالق (°)</translation>
     </message>
     <message>
         <source>Sidechain</source>
@@ -4290,7 +4290,7 @@
     </message>
     <message>
         <source>Silence</source>
-        <translation type="unfinished">الصمت</translation>
+        <translation type="unfinished">صمت</translation>
     </message>
     <message>
         <source>Sine</source>
@@ -4306,7 +4306,7 @@
     </message>
     <message>
         <source>Size (px)</source>
-        <translation type="unfinished">الحجم (px)</translation>
+        <translation type="unfinished">الحجم (بكسل)</translation>
     </message>
     <message>
         <source>Size (px, own camera)</source>
@@ -4374,19 +4374,19 @@
     </message>
     <message>
         <source>Slide Down</source>
-        <translation type="unfinished">انزلاق للأسفل</translation>
+        <translation type="unfinished">انزلاق لأسفل</translation>
     </message>
     <message>
         <source>Slide Left</source>
-        <translation type="unfinished">انزلاق يسار</translation>
+        <translation type="unfinished">انزلاق لليسار</translation>
     </message>
     <message>
         <source>Slide Right</source>
-        <translation type="unfinished">انزلاق يمينا</translation>
+        <translation type="unfinished">انزلاق لليمين</translation>
     </message>
     <message>
         <source>Slide Up</source>
-        <translation type="unfinished">انزلاق للأعلى</translation>
+        <translation type="unfinished">انزلاق لأعلى</translation>
     </message>
     <message>
         <source>Slope B</source>
@@ -4410,7 +4410,7 @@
     </message>
     <message>
         <source>Smooth Cut</source>
-        <translation type="unfinished">قص سلس</translation>
+        <translation type="unfinished">قطع ناعم</translation>
     </message>
     <message>
         <source>Smooth Skin</source>
@@ -4434,7 +4434,7 @@
     </message>
     <message>
         <source>Soft Discs</source>
-        <translation type="unfinished">قرص ناعم</translation>
+        <translation type="unfinished">أقراص ناعمة</translation>
     </message>
     <message>
         <source>Soft Knee</source>
@@ -4446,7 +4446,7 @@
     </message>
     <message>
         <source>Soften (px)</source>
-        <translation type="unfinished">ناعم (px)</translation>
+        <translation type="unfinished">تنعيم (بكسل)</translation>
     </message>
     <message>
         <source>Softness</source>
@@ -4458,7 +4458,7 @@
     </message>
     <message>
         <source>Solid</source>
-        <translation type="unfinished">صلب</translation>
+        <translation type="unfinished">لون واحد</translation>
     </message>
     <message>
         <source>Solid Colour</source>
@@ -4510,7 +4510,7 @@
     </message>
     <message>
         <source>Spectral Repair</source>
-        <translation type="unfinished">إصلاح الأطياف</translation>
+        <translation type="unfinished">إصلاح طيفي</translation>
     </message>
     <message>
         <source>Specular</source>
@@ -4546,7 +4546,7 @@
     </message>
     <message>
         <source>Speech</source>
-        <translation type="unfinished">الكلمات</translation>
+        <translation type="unfinished">كلام</translation>
     </message>
     <message>
         <source>Speed</source>
@@ -4558,7 +4558,7 @@
     </message>
     <message>
         <source>Speed (° per frame)</source>
-        <translation type="unfinished">السرعة (درجة مئوية لكل إطار)</translation>
+        <translation type="unfinished">السرعة (° لكل إطار)</translation>
     </message>
     <message>
         <source>Speed Variation</source>
@@ -4566,11 +4566,11 @@
     </message>
     <message>
         <source>Sphere</source>
-        <translation type="unfinished">المجال</translation>
+        <translation type="unfinished">كرة</translation>
     </message>
     <message>
         <source>Spherize</source>
-        <translation type="unfinished">احفظ</translation>
+        <translation type="unfinished">تكوير</translation>
     </message>
     <message>
         <source>Spill Suppression</source>
@@ -4594,11 +4594,11 @@
     </message>
     <message>
         <source>Spot</source>
-        <translation type="unfinished">بقعة</translation>
+        <translation type="unfinished">بقعة ضوء</translation>
     </message>
     <message>
         <source>Spot Angle (°)</source>
-        <translation type="unfinished">زاوية البقعة (o)</translation>
+        <translation type="unfinished">زاوية البقعة الضوئية (°)</translation>
     </message>
     <message>
         <source>Spread (°)</source>
@@ -4622,7 +4622,7 @@
     </message>
     <message>
         <source>Stabilize</source>
-        <translation type="unfinished">تثبيت</translation>
+        <translation type="unfinished">تثبيت الاهتزاز</translation>
     </message>
     <message>
         <source>Stages</source>
@@ -4642,7 +4642,7 @@
     </message>
     <message>
         <source>Star</source>
-        <translation type="unfinished">نجم</translation>
+        <translation type="unfinished">نجمة</translation>
     </message>
     <message>
         <source>Star Inner Radius</source>
@@ -4670,7 +4670,7 @@
     </message>
     <message>
         <source>Steady on Perforations</source>
-        <translation type="unfinished">ثابت على التثبط</translation>
+        <translation type="unfinished">تثبيت حسب ثقوب الفيلم</translation>
     </message>
     <message>
         <source>Steps per Frame</source>
@@ -4694,15 +4694,15 @@
     </message>
     <message>
         <source>Stereo Width</source>
-        <translation type="unfinished">ستيريو ويدث</translation>
+        <translation type="unfinished">عرض الستيريو</translation>
     </message>
     <message>
         <source>Still</source>
-        <translation type="unfinished">ما زال</translation>
+        <translation type="unfinished">ثابت</translation>
     </message>
     <message>
         <source>Stop Motion</source>
-        <translation type="unfinished">أوقف الحركة</translation>
+        <translation type="unfinished">إيقاف الحركة</translation>
     </message>
     <message>
         <source>Straight</source>
@@ -4714,7 +4714,7 @@
     </message>
     <message>
         <source>Streaks</source>
-        <translation type="unfinished">المناصف</translation>
+        <translation type="unfinished">خطوط ضوئية</translation>
     </message>
     <message>
         <source>Strength</source>
@@ -4722,7 +4722,7 @@
     </message>
     <message>
         <source>Stretch</source>
-        <translation type="unfinished">مدّ</translation>
+        <translation type="unfinished">تمديد</translation>
     </message>
     <message>
         <source>Strict (0 to 100 %)</source>
@@ -4750,7 +4750,7 @@
     </message>
     <message>
         <source>Style</source>
-        <translation type="unfinished">الأسلوب</translation>
+        <translation type="unfinished">النمط</translation>
     </message>
     <message>
         <source>Style Lines After the First</source>
@@ -4758,11 +4758,11 @@
     </message>
     <message>
         <source>Stylize</source>
-        <translation type="unfinished">الضمادات</translation>
+        <translation type="unfinished">أساليب فنية</translation>
     </message>
     <message>
         <source>Subtract</source>
-        <translation type="unfinished">اطرح</translation>
+        <translation type="unfinished">طرح</translation>
     </message>
     <message>
         <source>Subtract from it</source>
@@ -4774,7 +4774,7 @@
     </message>
     <message>
         <source>Sun</source>
-        <translation type="unfinished">الشمس</translation>
+        <translation type="unfinished">شمس</translation>
     </message>
     <message>
         <source>Super 8</source>
@@ -4782,7 +4782,7 @@
     </message>
     <message>
         <source>Super Scale</source>
-        <translation type="unfinished">المقياس السوبر</translation>
+        <translation type="unfinished">تكبير فائق</translation>
     </message>
     <message>
         <source>Surface Smoothing (px)</source>
@@ -4790,7 +4790,7 @@
     </message>
     <message>
         <source>Surround</source>
-        <translation type="unfinished">محيط</translation>
+        <translation type="unfinished">صوت محيطي</translation>
     </message>
     <message>
         <source>Surround Delay (ms)</source>
@@ -4802,7 +4802,7 @@
     </message>
     <message>
         <source>Swap Left and Right</source>
-        <translation type="unfinished">استبدل اليسار واليمين</translation>
+        <translation type="unfinished">تبديل اليسار واليمين</translation>
     </message>
     <message>
         <source>Swapped</source>
@@ -4810,7 +4810,7 @@
     </message>
     <message>
         <source>Swing In</source>
-        <translation type="unfinished">أرجح في</translation>
+        <translation type="unfinished">دخول متأرجح</translation>
     </message>
     <message>
         <source>TIFF Sequence (16-bit)</source>
@@ -4826,7 +4826,7 @@
     </message>
     <message>
         <source>Temperature</source>
-        <translation type="unfinished">درجة الحرارة</translation>
+        <translation type="unfinished">درجة حرارة اللون</translation>
     </message>
     <message>
         <source>Tempo (BPM)</source>
@@ -4842,7 +4842,7 @@
     </message>
     <message>
         <source>Text</source>
-        <translation type="unfinished">نص</translation>
+        <translation type="unfinished">النص</translation>
     </message>
     <message>
         <source>Text Animation</source>
@@ -4858,7 +4858,7 @@
     </message>
     <message>
         <source>The File&apos;s Camera</source>
-        <translation type="unfinished">آلة تصوير الملف</translation>
+        <translation type="unfinished">كاميرا الملف</translation>
     </message>
     <message>
         <source>The File&apos;s Camera Number</source>
@@ -4918,7 +4918,7 @@
     </message>
     <message>
         <source>Threshold (dB)</source>
-        <translation type="unfinished">العتبة (د ب)</translation>
+        <translation type="unfinished">العتبة (dB)</translation>
     </message>
     <message>
         <source>Tile Height</source>
@@ -4930,7 +4930,7 @@
     </message>
     <message>
         <source>Tilt (X°)</source>
-        <translation type="unfinished">الميل (xo)</translation>
+        <translation type="unfinished">إمالة (X°)</translation>
     </message>
     <message>
         <source>Tilt (degrees up)</source>
@@ -4942,11 +4942,11 @@
     </message>
     <message>
         <source>Tilt-Shift Blur</source>
-        <translation type="unfinished">مسحة التميل</translation>
+        <translation type="unfinished">ضبابية إمالة وإزاحة</translation>
     </message>
     <message>
         <source>Time</source>
-        <translation type="unfinished">الوقت</translation>
+        <translation type="unfinished">الزمن</translation>
     </message>
     <message>
         <source>Time (ms)</source>
@@ -4954,11 +4954,11 @@
     </message>
     <message>
         <source>Time Remapping</source>
-        <translation type="unfinished">إعادة رسم الخرائط</translation>
+        <translation type="unfinished">إعادة توقيت</translation>
     </message>
     <message>
         <source>Tint</source>
-        <translation type="unfinished">تلميح</translation>
+        <translation type="unfinished">الصبغة</translation>
     </message>
     <message>
         <source>Title</source>
@@ -4974,7 +4974,7 @@
     </message>
     <message>
         <source>Title Text</source>
-        <translation type="unfinished">العنوان النص</translation>
+        <translation type="unfinished">نص العنوان</translation>
     </message>
     <message>
         <source>Title Text Bold</source>
@@ -4998,11 +4998,11 @@
     </message>
     <message>
         <source>To Depth</source>
-        <translation type="unfinished">إلى العمق</translation>
+        <translation type="unfinished">إلى عمق</translation>
     </message>
     <message>
         <source>To Record</source>
-        <translation type="unfinished">إلى التسجيل</translation>
+        <translation type="unfinished">للتسجيل</translation>
     </message>
     <message>
         <source>Tolerance</source>
@@ -5042,11 +5042,11 @@
     </message>
     <message>
         <source>Track</source>
-        <translation type="unfinished">المقطوعة</translation>
+        <translation type="unfinished">المسار</translation>
     </message>
     <message>
         <source>Track Matte Key</source>
-        <translation type="unfinished">تتبع مفتاح مات</translation>
+        <translation type="unfinished">قناع من مسار</translation>
     </message>
     <message>
         <source>Tracking</source>
@@ -5070,7 +5070,7 @@
     </message>
     <message>
         <source>Tremolo / Auto-Pan</source>
-        <translation type="unfinished">ترمولو/ الفان</translation>
+        <translation type="unfinished">تريمولو / توزيع تلقائي</translation>
     </message>
     <message>
         <source>Triangle</source>
@@ -5090,7 +5090,7 @@
     </message>
     <message>
         <source>Tube</source>
-        <translation type="unfinished">أنبوب</translation>
+        <translation type="unfinished">صمام</translation>
     </message>
     <message>
         <source>Tunnel</source>
@@ -5110,11 +5110,11 @@
     </message>
     <message>
         <source>Turbulent Displace</source>
-        <translation type="unfinished">مُنَتَفِش</translation>
+        <translation type="unfinished">إزاحة مضطربة</translation>
     </message>
     <message>
         <source>Turn (Y°)</source>
-        <translation type="unfinished">انعطف (Yo)</translation>
+        <translation type="unfinished">دوران (Y°)</translation>
     </message>
     <message>
         <source>Turn (degrees right)</source>
@@ -5122,11 +5122,11 @@
     </message>
     <message>
         <source>Turn (degrees)</source>
-        <translation type="unfinished">انعطف (بالدرجات)</translation>
+        <translation type="unfinished">دوران (درجات)</translation>
     </message>
     <message>
         <source>Twirl</source>
-        <translation type="unfinished">التدوير</translation>
+        <translation type="unfinished">دوّامة</translation>
     </message>
     <message>
         <source>Type</source>
@@ -5150,11 +5150,11 @@
     </message>
     <message>
         <source>Up</source>
-        <translation type="unfinished">فوق</translation>
+        <translation type="unfinished">لأعلى</translation>
     </message>
     <message>
         <source>Upmix</source>
-        <translation type="unfinished">اوبميكس</translation>
+        <translation type="unfinished">توسيع إلى قنوات أكثر</translation>
     </message>
     <message>
         <source>Upper Left</source>
@@ -5182,23 +5182,23 @@
     </message>
     <message>
         <source>Vertical</source>
-        <translation type="unfinished">رأسي</translation>
+        <translation type="unfinished">عمودي</translation>
     </message>
     <message>
         <source>Vibrance</source>
-        <translation type="unfinished">الأهتزاز</translation>
+        <translation type="unfinished">الحيوية</translation>
     </message>
     <message>
         <source>Video Noise Reduction</source>
-        <translation type="unfinished">فيديو خفض الضوضاء</translation>
+        <translation type="unfinished">تقليل تشويش الصورة</translation>
     </message>
     <message>
         <source>View</source>
-        <translation type="unfinished">اعرض</translation>
+        <translation type="unfinished">العرض</translation>
     </message>
     <message>
         <source>Vignette</source>
-        <translation type="unfinished">فينييت</translation>
+        <translation type="unfinished">تعتيم الأطراف</translation>
     </message>
     <message>
         <source>Vignetting</source>
@@ -5206,11 +5206,11 @@
     </message>
     <message>
         <source>Voice Isolation</source>
-        <translation type="unfinished">عزلة الصوت</translation>
+        <translation type="unfinished">عزل الصوت البشري</translation>
     </message>
     <message>
         <source>Volume</source>
-        <translation type="unfinished">الحجم</translation>
+        <translation type="unfinished">مستوى الصوت</translation>
     </message>
     <message>
         <source>Wave</source>
@@ -5226,7 +5226,7 @@
     </message>
     <message>
         <source>Wave Warp</source>
-        <translation type="unfinished">موجة التشويش</translation>
+        <translation type="unfinished">تشويه موجي</translation>
     </message>
     <message>
         <source>Wave Width (px)</source>
@@ -5234,11 +5234,11 @@
     </message>
     <message>
         <source>Waveform</source>
-        <translation type="unfinished">الموجة</translation>
+        <translation type="unfinished">شكل الموجة</translation>
     </message>
     <message>
         <source>Wavelength (px)</source>
-        <translation type="unfinished">الطول الموجي (px)</translation>
+        <translation type="unfinished">طول الموجة (بكسل)</translation>
     </message>
     <message>
         <source>Wavelet intermediate, 10-bit 4:2:2 (12-bit RGB with alpha)</source>
@@ -5250,7 +5250,7 @@
     </message>
     <message>
         <source>Whip Pan</source>
-        <translation type="unfinished">&quot;ويب بان&quot;</translation>
+        <translation type="unfinished">حركة خاطفة</translation>
     </message>
     <message>
         <source>White Is Far</source>
@@ -5262,15 +5262,15 @@
     </message>
     <message>
         <source>Whites</source>
-        <translation type="unfinished">البيض</translation>
+        <translation type="unfinished">البياضات</translation>
     </message>
     <message>
         <source>Whole Clip</source>
-        <translation type="unfinished">الكلّ</translation>
+        <translation type="unfinished">المقطع كاملًا</translation>
     </message>
     <message>
         <source>Whole Frame</source>
-        <translation type="unfinished">كامل الإطار</translation>
+        <translation type="unfinished">الإطار كاملًا</translation>
     </message>
     <message>
         <source>Widest Scratch (px)</source>
@@ -5278,7 +5278,7 @@
     </message>
     <message>
         <source>Width</source>
-        <translation type="unfinished">الودث</translation>
+        <translation type="unfinished">العرض</translation>
     </message>
     <message>
         <source>Width (px)</source>
@@ -5346,7 +5346,7 @@
     </message>
     <message>
         <source>Zoom Blur</source>
-        <translation type="unfinished">تكبير التضخيم</translation>
+        <translation type="unfinished">ضبابية الزوم</translation>
     </message>
     <message>
         <source>Zoom From Far</source>
@@ -5354,7 +5354,7 @@
     </message>
     <message>
         <source>Zoom to Fill</source>
-        <translation type="unfinished">تكبير إلى ملء</translation>
+        <translation type="unfinished">تكبير للملء</translation>
     </message>
     <message>
         <source>Zoom to Hide Edges</source>
@@ -5390,11 +5390,11 @@
     </message>
     <message>
         <source>Elastic Audio</source>
-        <translation type="unfinished">صوت عالي</translation>
+        <translation type="unfinished">الصوت المرن</translation>
     </message>
     <message>
         <source>General</source>
-        <translation type="unfinished">ألف - لمحة عامة</translation>
+        <translation type="unfinished">عام</translation>
     </message>
     <message>
         <source>Open intra-frame intermediate, 10-bit 4:2:2</source>
@@ -5402,11 +5402,11 @@
     </message>
     <message>
         <source>Pitch Edits</source>
-        <translation type="unfinished">تحريرات</translation>
+        <translation type="unfinished">تعديلات النغمة</translation>
     </message>
     <message>
         <source>Varispeed</source>
-        <translation type="unfinished">الـمُتَعَلِّق</translation>
+        <translation type="unfinished">سرعة وطبقة</translation>
     </message>
     <message>
         <source>A Picture on the Surface</source>
@@ -5438,7 +5438,7 @@
     </message>
     <message>
         <source>Show</source>
-        <translation type="unfinished">أظهر</translation>
+        <translation type="unfinished">إظهار</translation>
     </message>
     <message>
         <source>Strokes Follow the Surface Track</source>
@@ -5446,7 +5446,7 @@
     </message>
     <message>
         <source>Surface Tracker</source>
-        <translation type="unfinished">متتبع سطحي</translation>
+        <translation type="unfinished">متتبّع الأسطح</translation>
     </message>
     <message>
         <source>The Mesh</source>
@@ -5486,7 +5486,7 @@
     </message>
     <message>
         <source>Cylinder</source>
-        <translation type="unfinished">اسطوانة</translation>
+        <translation type="unfinished">أسطوانة</translation>
     </message>
     <message>
         <source>Hide the Picture&apos;s Track</source>
@@ -5522,7 +5522,7 @@
     </message>
     <message>
         <source>Plane</source>
-        <translation type="unfinished">طائرة</translation>
+        <translation type="unfinished">مستوٍ</translation>
     </message>
     <message>
         <source>Position Z (back from where the frame fills the view)</source>
@@ -5634,7 +5634,7 @@
     </message>
     <message>
         <source>Group</source>
-        <translation type="unfinished">المجموعة</translation>
+        <translation type="unfinished">مجموعة</translation>
     </message>
     <message>
         <source>Inner Radius (px)</source>
@@ -5714,7 +5714,7 @@
     </message>
     <message>
         <source>Start</source>
-        <translation type="unfinished">ابدأ</translation>
+        <translation type="unfinished">البداية</translation>
     </message>
     <message>
         <source>Stroke</source>
@@ -5726,7 +5726,7 @@
     </message>
     <message>
         <source>Trim</source>
-        <translation type="unfinished">الترميم</translation>
+        <translation type="unfinished">ضبط دقيق</translation>
     </message>
     <message>
         <source>Twist</source>
@@ -5750,7 +5750,7 @@
     </message>
     <message>
         <source>Azimuth</source>
-        <translation type="unfinished">أزيموث</translation>
+        <translation type="unfinished">زاوية رأس الشريط</translation>
     </message>
     <message>
         <source>Fix Polarity</source>
@@ -5774,7 +5774,7 @@
     </message>
     <message>
         <source>Wow and Flutter</source>
-        <translation type="unfinished">واو وفلتر</translation>
+        <translation type="unfinished">تذبذب سرعة الشريط</translation>
     </message>
     <message>
         <source>Blue Hue (° towards Red)</source>
@@ -5790,7 +5790,7 @@
     </message>
     <message>
         <source>Colour Correlation</source>
-        <translation type="unfinished">التّرشيد اللوني</translation>
+        <translation type="unfinished">ترابط الألوان</translation>
     </message>
     <message>
         <source>Compression Starts</source>
@@ -5798,7 +5798,7 @@
     </message>
     <message>
         <source>Crosstalk</source>
-        <translation type="unfinished">الكلام المتقاطع</translation>
+        <translation type="unfinished">تداخل القنوات</translation>
     </message>
     <message>
         <source>Custom</source>
@@ -5902,11 +5902,11 @@
     </message>
     <message>
         <source>Rec.2020</source>
-        <translation type="unfinished">التوصية 2020</translation>
+        <translation type="unfinished">Rec.2020</translation>
     </message>
     <message>
         <source>Rec.709</source>
-        <translation type="unfinished">التوصية 709</translation>
+        <translation type="unfinished">Rec.709</translation>
     </message>
     <message>
         <source>Red Hue (° towards Green)</source>
@@ -5918,7 +5918,7 @@
     </message>
     <message>
         <source>Clean Plate</source>
-        <translation type="unfinished">نظّف الصفيحة</translation>
+        <translation type="unfinished">لقطة خلفية نظيفة</translation>
     </message>
     <message>
         <source>Corrected Screen</source>
@@ -5926,7 +5926,7 @@
     </message>
     <message>
         <source>Edge Extend</source>
-        <translation type="unfinished">امتداد الحافة</translation>
+        <translation type="unfinished">تمديد الحواف</translation>
     </message>
     <message>
         <source>Frame Spacing</source>
@@ -6126,7 +6126,7 @@
     </message>
     <message>
         <source>Clamp</source>
-        <translation type="unfinished">مشبك</translation>
+        <translation type="unfinished">تثبيت عند الحافة</translation>
     </message>
     <message>
         <source>Colour Levels (0: off)</source>
@@ -6138,7 +6138,7 @@
     </message>
     <message>
         <source>Displace by Layer</source>
-        <translation type="unfinished">افرغ بالطبقة</translation>
+        <translation type="unfinished">إزاحة حسب طبقة</translation>
     </message>
     <message>
         <source>Edges</source>
@@ -6170,11 +6170,11 @@
     </message>
     <message>
         <source>Oil Paint</source>
-        <translation type="unfinished">طلاء الزيت</translation>
+        <translation type="unfinished">طلاء زيتي</translation>
     </message>
     <message>
         <source>Painterly</source>
-        <translation type="unfinished">الطلاء</translation>
+        <translation type="unfinished">بأسلوب الرسم</translation>
     </message>
     <message>
         <source>Roundness</source>
@@ -6214,7 +6214,7 @@
     </message>
     <message>
         <source>Wrap</source>
-        <translation type="unfinished">لفّ</translation>
+        <translation type="unfinished">التفاف</translation>
     </message>
     <message>
         <source>12 dB/oct</source>
@@ -6246,7 +6246,7 @@
     </message>
     <message>
         <source>High Shelf</source>
-        <translation type="unfinished">الجرف القاري</translation>
+        <translation type="unfinished">رف الترددات العالية</translation>
     </message>
     <message>
         <source>Low Cut</source>
@@ -6254,7 +6254,7 @@
     </message>
     <message>
         <source>Low Shelf</source>
-        <translation type="unfinished">الجرف المنخفض</translation>
+        <translation type="unfinished">رف الترددات المنخفضة</translation>
     </message>
     <message>
         <source>Notch</source>
@@ -6394,7 +6394,7 @@
     </message>
     <message>
         <source>Motion Blur Samples</source>
-        <translation type="unfinished">عينات من مسحة الحركة</translation>
+        <translation type="unfinished">عينات تمويه الحركة</translation>
     </message>
     <message>
         <source>On the Feather</source>
@@ -6402,7 +6402,7 @@
     </message>
     <message>
         <source>Radial Blur</source>
-        <translation type="unfinished">مسحة شعاعية</translation>
+        <translation type="unfinished">ضبابية شعاعية</translation>
     </message>
     <message>
         <source>Shape Path</source>
@@ -6478,7 +6478,7 @@
     </message>
     <message>
         <source>A Track&apos;s Picture</source>
-        <translation type="unfinished">صورة المسار</translation>
+        <translation type="unfinished">صورة مسار</translation>
     </message>
     <message>
         <source>An Eighth of the Splats</source>
@@ -6534,7 +6534,7 @@
     </message>
     <message>
         <source>Edge Bevel</source>
-        <translation type="unfinished">حافة بيفيل</translation>
+        <translation type="unfinished">شطف الحواف</translation>
     </message>
     <message>
         <source>Every Splat</source>
@@ -6570,7 +6570,7 @@
     </message>
     <message>
         <source>Inner Bevel</source>
-        <translation type="unfinished">&quot;البيت الداخلي&quot;</translation>
+        <translation type="unfinished">شطف داخلي</translation>
     </message>
     <message>
         <source>Keep Only the Splats in It</source>
@@ -6586,7 +6586,7 @@
     </message>
     <message>
         <source>Layer Bevel</source>
-        <translation type="unfinished">طبقة بيفيل</translation>
+        <translation type="unfinished">شطف الطبقة</translation>
     </message>
     <message>
         <source>Light Altitude (°)</source>
@@ -6594,7 +6594,7 @@
     </message>
     <message>
         <source>Light Angle</source>
-        <translation type="unfinished">زاوية خفيفة</translation>
+        <translation type="unfinished">زاوية الضوء</translation>
     </message>
     <message>
         <source>Model (glTF, GLB, OBJ, USD) or Splats (PLY, SPZ, glTF)</source>
@@ -6606,7 +6606,7 @@
     </message>
     <message>
         <source>Outer Bevel</source>
-        <translation type="unfinished">خارج بيفيل</translation>
+        <translation type="unfinished">شطف خارجي</translation>
     </message>
     <message>
         <source>Pillow Emboss</source>
@@ -6694,7 +6694,7 @@
     </message>
     <message>
         <source>Shutter Phase (°)</source>
-        <translation type="unfinished">مرحلة المكوك (o)</translation>
+        <translation type="unfinished">طور الغالق (°)</translation>
     </message>
     <message>
         <source>Stand in the 3D Layers&apos; Scene</source>
@@ -6702,7 +6702,7 @@
     </message>
     <message>
         <source>Samples (0: Auto)</source>
-        <translation type="unfinished">العينات (0: تلقائي)</translation>
+        <translation type="unfinished">العيّنات (0: تلقائي)</translation>
     </message>
     <message>
         <source>Lit as Drawn Alone (in the 3D layers&apos; scene)</source>
@@ -7062,7 +7062,7 @@
     </message>
     <message>
         <source>Shader</source>
-        <translation type="unfinished">ظلال</translation>
+        <translation type="unfinished">شيدر</translation>
     </message>
     <message>
         <source>Smoothing (frames either side)</source>
@@ -7106,7 +7106,7 @@
     </message>
     <message>
         <source>Surface Track</source>
-        <translation type="unfinished">مسار سطحي</translation>
+        <translation type="unfinished">تتبّع السطح</translation>
     </message>
     <message>
         <source>Surface opacity</source>
@@ -7190,7 +7190,7 @@
     </message>
     <message>
         <source>Removed</source>
-        <translation type="unfinished">أزيل</translation>
+        <translation type="unfinished">مُزال</translation>
     </message>
     <message>
         <source>Fujifilm F-Log / F-Gamut</source>
@@ -7497,7 +7497,7 @@
     </message>
     <message>
         <source>Audio</source>
-        <translation type="unfinished">صوت</translation>
+        <translation type="unfinished">الصوت</translation>
     </message>
     <message>
         <source>Still Image</source>
@@ -7505,7 +7505,7 @@
     </message>
     <message>
         <source>Sequence</source>
-        <translation type="unfinished">التعاقب</translation>
+        <translation type="unfinished">التسلسل</translation>
     </message>
     <message>
         <source>Rejected</source>
@@ -7517,7 +7517,7 @@
     </message>
     <message>
         <source>None</source>
-        <translation type="unfinished">لا يوجد</translation>
+        <translation type="unfinished">بلا</translation>
     </message>
     <message>
         <source>%1 It is a one-time %2 download.
@@ -7579,7 +7579,7 @@ Download it now?</source>
     </message>
     <message>
         <source>Lens Correction</source>
-        <translation type="unfinished">تصحيح العدسات</translation>
+        <translation type="unfinished">تصحيح العدسة</translation>
     </message>
     <message>
         <source>Lens Correction uses lensfun&apos;s database of lens profiles (CC BY-SA 3.0).</source>
@@ -7587,7 +7587,7 @@ Download it now?</source>
     </message>
     <message>
         <source>Super Scale</source>
-        <translation type="unfinished">المقياس السوبر</translation>
+        <translation type="unfinished">تكبير فائق</translation>
     </message>
     <message>
         <source>This build of Montage cannot use Super Scale: it was built without ONNX Runtime.</source>
@@ -7631,7 +7631,7 @@ Download it now?</source>
     </message>
     <message>
         <source>Object Removal</source>
-        <translation type="unfinished">إزالة الكائن</translation>
+        <translation type="unfinished">إزالة كائن</translation>
     </message>
     <message>
         <source>This build of Montage cannot remove objects: it was built without ONNX Runtime.</source>
@@ -7643,7 +7643,7 @@ Download it now?</source>
     </message>
     <message>
         <source>Redact Faces</source>
-        <translation type="unfinished">وجوه الضبط</translation>
+        <translation type="unfinished">طمس الوجوه</translation>
     </message>
     <message>
         <source>Nearest Face</source>
@@ -7651,7 +7651,7 @@ Download it now?</source>
     </message>
     <message>
         <source>Face Refinement</source>
-        <translation type="unfinished">تدقيق الوجه</translation>
+        <translation type="unfinished">تحسين الوجه</translation>
     </message>
     <message>
         <source>This build of Montage cannot find faces: it was built without ONNX Runtime.</source>
@@ -7683,7 +7683,7 @@ Download it now?</source>
     </message>
     <message>
         <source>Remove Background</source>
-        <translation type="unfinished">احذف الخلفية</translation>
+        <translation type="unfinished">إزالة الخلفية</translation>
     </message>
     <message>
         <source>This build of Montage cannot find people: it was built without ONNX Runtime.</source>
@@ -7723,7 +7723,7 @@ Download it now?</source>
     </message>
     <message>
         <source>Enhance Speech</source>
-        <translation type="unfinished">عزّز الكلام</translation>
+        <translation type="unfinished">تحسين الكلام</translation>
     </message>
     <message>
         <source>This build of Montage cannot enhance speech: it was built without ONNX Runtime.</source>
@@ -7812,7 +7812,7 @@ Download it now?</source>
     </message>
     <message>
         <source>Find People</source>
-        <translation type="unfinished">اعثر على الناس</translation>
+        <translation type="unfinished">البحث عن أشخاص</translation>
     </message>
     <message>
         <source>Finding people uses YuNet (MIT licence) to find faces and SFace (Apache 2.0) to tell them apart. Both run on this computer; no picture leaves it.</source>
@@ -7832,7 +7832,7 @@ Download it now?</source>
     </message>
     <message>
         <source>Find Shots</source>
-        <translation type="unfinished">ابحث عن الطلقات</translation>
+        <translation type="unfinished">البحث عن لقطات</translation>
     </message>
     <message>
         <source>Searching and tagging footage by what it shows uses CLIP (OpenAI, MIT licence), which runs on this computer.</source>
@@ -8036,7 +8036,7 @@ Download it now?</source>
     </message>
     <message>
         <source>Cancelled</source>
-        <translation type="unfinished">ألغيت</translation>
+        <translation type="unfinished">أُلغي</translation>
     </message>
     <message>
         <source>The clip to convert is gone</source>
@@ -8300,7 +8300,7 @@ Download it now?</source>
     <name>montage::AdrPanel</name>
     <message>
         <source>Add Cue</source>
-        <translation type="unfinished">أضف كاو</translation>
+        <translation type="unfinished">إضافة مقطع دبلجة</translation>
     </message>
     <message>
         <source>A cue from In to Out, or two seconds from the playhead</source>
@@ -8308,7 +8308,7 @@ Download it now?</source>
     </message>
     <message>
         <source>From Captions</source>
-        <translation type="unfinished">من الأقاويل</translation>
+        <translation type="unfinished">من التسميات</translation>
     </message>
     <message>
         <source>A cue for each caption (between In and Out when marked); a speaker label is the character</source>
@@ -8324,7 +8324,7 @@ Download it now?</source>
     </message>
     <message>
         <source>Import…</source>
-        <translation type="unfinished">استورد…</translation>
+        <translation type="unfinished">استيراد…</translation>
     </message>
     <message>
         <source>Cues from a cue sheet (CSV or tab separated)</source>
@@ -8340,7 +8340,7 @@ Download it now?</source>
     </message>
     <message>
         <source>Export…</source>
-        <translation type="unfinished">صدّر…</translation>
+        <translation type="unfinished">تصدير…</translation>
     </message>
     <message>
         <source>The cue sheet, for the stage and the actor</source>
@@ -8348,7 +8348,7 @@ Download it now?</source>
     </message>
     <message>
         <source>Sequence</source>
-        <translation type="unfinished">التعاقب</translation>
+        <translation type="unfinished">التسلسل</translation>
     </message>
     <message>
         <source> ADR.csv</source>
@@ -8364,7 +8364,7 @@ Download it now?</source>
     </message>
     <message>
         <source>Remove</source>
-        <translation type="unfinished">احذف</translation>
+        <translation type="unfinished">إزالة</translation>
     </message>
     <message>
         <source>Remove the selected cue (its takes stay on the timeline)</source>
@@ -8380,7 +8380,7 @@ Download it now?</source>
     </message>
     <message>
         <source>Start</source>
-        <translation type="unfinished">ابدأ</translation>
+        <translation type="unfinished">البداية</translation>
     </message>
     <message>
         <source>End</source>
@@ -8404,11 +8404,11 @@ Download it now?</source>
     </message>
     <message>
         <source>Rehearse</source>
-        <translation type="unfinished">التدرّب</translation>
+        <translation type="unfinished">تدريب</translation>
     </message>
     <message>
         <source>Record</source>
-        <translation type="unfinished">السجل</translation>
+        <translation type="unfinished">تسجيل</translation>
     </message>
     <message>
         <source>Remove Cue</source>
@@ -8424,11 +8424,11 @@ Download it now?</source>
     </message>
     <message>
         <source>Take:</source>
-        <translation type="unfinished">خذ:</translation>
+        <translation type="unfinished">اللقطة:</translation>
     </message>
     <message>
         <source>Best Take</source>
-        <translation type="unfinished">أفضل ما يمكن</translation>
+        <translation type="unfinished">أفضل لقطة</translation>
     </message>
     <message>
         <source>Choose the take that says the line most nearly word for word (from the takes&apos; transcripts), and does not clip or fall too quiet</source>
@@ -8436,7 +8436,7 @@ Download it now?</source>
     </message>
     <message>
         <source>Convert Voice…</source>
-        <translation type="unfinished">حوّل صوت…</translation>
+        <translation type="unfinished">تحويل الصوت البشري…</translation>
     </message>
     <message>
         <source>Say the chosen take again in the guide&apos;s voice (with the speaker&apos;s consent), as a new take</source>
@@ -8444,7 +8444,7 @@ Download it now?</source>
     </message>
     <message>
         <source>Align to Guide</source>
-        <translation type="unfinished">محاذاة الدليل</translation>
+        <translation type="unfinished">محاذاة مع الدليل</translation>
     </message>
     <message>
         <source>Fit the chosen take to the guide&apos;s timing over the line, its pitch kept (Dialogue Alignment on the take)</source>
@@ -8476,7 +8476,7 @@ Download it now?</source>
     </message>
     <message>
         <source>Mute while recording</source>
-        <translation type="unfinished">اقطع بينما يتم التسجيل</translation>
+        <translation type="unfinished">كتم أثناء التسجيل</translation>
     </message>
     <message>
         <source>Where a cue&apos;s first take goes; later takes join it</source>
@@ -8484,35 +8484,35 @@ Download it now?</source>
     </message>
     <message>
         <source>Loop: record take after take</source>
-        <translation type="unfinished">تسجيلات بعد أخذ</translation>
+        <translation type="unfinished">تكرار: تسجيل لقطة تلو الأخرى</translation>
     </message>
     <message>
         <source>Pre-roll:</source>
-        <translation type="unfinished">ما قبل الدورة:</translation>
+        <translation type="unfinished">وقت تمهيدي:</translation>
     </message>
     <message>
         <source>Beeps:</source>
-        <translation type="unfinished">بيبس:</translation>
+        <translation type="unfinished">الصفارات:</translation>
     </message>
     <message>
         <source>Post-roll:</source>
-        <translation type="unfinished">ما بعد الدورة:</translation>
+        <translation type="unfinished">وقت لاحق:</translation>
     </message>
     <message>
         <source>Streamer:</source>
-        <translation type="unfinished">العجلات:</translation>
+        <translation type="unfinished">خط الإشارة:</translation>
     </message>
     <message>
         <source>Input:</source>
-        <translation type="unfinished">المدخلات:</translation>
+        <translation type="unfinished">الدخل:</translation>
     </message>
     <message>
         <source>Guide:</source>
-        <translation type="unfinished">الدليل:</translation>
+        <translation type="unfinished">الصوت الدليل:</translation>
     </message>
     <message>
         <source>Takes to:</source>
-        <translation type="unfinished">يُتخذ ما يلي:</translation>
+        <translation type="unfinished">حفظ اللقطات في:</translation>
     </message>
     <message>
         <source>Play the cycle with its beeps and streamer, without recording</source>
@@ -8524,7 +8524,7 @@ Download it now?</source>
     </message>
     <message>
         <source>Stop</source>
-        <translation type="unfinished">توقف</translation>
+        <translation type="unfinished">إيقاف</translation>
     </message>
     <message>
         <source>Stop (a take being recorded is kept)</source>
@@ -8536,11 +8536,11 @@ Download it now?</source>
     </message>
     <message>
         <source>None</source>
-        <translation type="unfinished">لا يوجد</translation>
+        <translation type="unfinished">بلا</translation>
     </message>
     <message>
         <source>ADR track</source>
-        <translation type="unfinished">مسار تقييم النتائج الإنمائية</translation>
+        <translation type="unfinished">مسار ADR</translation>
     </message>
     <message>
         <source>Take 1</source>
@@ -8704,11 +8704,11 @@ Download it now?</source>
     <name>montage::AssistantPanel</name>
     <message>
         <source>Settings…</source>
-        <translation type="unfinished">إعدادات…</translation>
+        <translation type="unfinished">الإعدادات…</translation>
     </message>
     <message>
         <source>New Chat</source>
-        <translation type="unfinished">جديد محادثة</translation>
+        <translation type="unfinished">محادثة جديدة</translation>
     </message>
     <message>
         <source>Ask for an edit in your own words: &quot;remove the ums from the interview&quot;, &quot;put a lower third for Jane Doe, Director, at 10 seconds&quot;, &quot;make a 30-second cut for social&quot;. Every change is one undo step.</source>
@@ -8720,15 +8720,15 @@ Download it now?</source>
     </message>
     <message>
         <source>Send</source>
-        <translation type="unfinished">أرسل</translation>
+        <translation type="unfinished">إرسال</translation>
     </message>
     <message>
         <source>Stop</source>
-        <translation type="unfinished">توقف</translation>
+        <translation type="unfinished">إيقاف</translation>
     </message>
     <message>
         <source>Assistant</source>
-        <translation type="unfinished">مساعد</translation>
+        <translation type="unfinished">المساعد</translation>
     </message>
     <message>
         <source>You</source>
@@ -8788,7 +8788,7 @@ Download it now?</source>
     </message>
     <message>
         <source>Plan First</source>
-        <translation type="unfinished">الخطة الأولى</translation>
+        <translation type="unfinished">التخطيط أولًا</translation>
     </message>
     <message>
         <source>Show the Assistant&apos;s plan before anything changes: approve each step, then carry them out. Each step is one undo step, and Revert Plan takes them all back.</source>
@@ -8960,7 +8960,7 @@ Download it now?</source>
     </message>
     <message>
         <source>MONO</source>
-        <translation type="unfinished">مونو</translation>
+        <translation type="unfinished">MONO</translation>
     </message>
     <message>
         <source>How much quieter a mono fold-down would be than the stereo (dB): 0 for mono, about 3 for wide stereo, more when left and right cancel</source>
@@ -8972,7 +8972,7 @@ Download it now?</source>
     </message>
     <message>
         <source>Third octaves</source>
-        <translation type="unfinished">الثّالث</translation>
+        <translation type="unfinished">أثلاث الأوكتاف</translation>
     </message>
     <message>
         <source>FFT</source>
@@ -8984,7 +8984,7 @@ Download it now?</source>
     </message>
     <message>
         <source>K-weighted</source>
-        <translation type="unfinished">K مثقّل</translation>
+        <translation type="unfinished">موزون K</translation>
     </message>
     <message>
         <source>Weight the spectrum as loudness is measured (ITU-R BS.1770): low frequencies count less</source>
@@ -8992,7 +8992,7 @@ Download it now?</source>
     </message>
     <message>
         <source>Peaks</source>
-        <translation type="unfinished">الحد الأقصى</translation>
+        <translation type="unfinished">الذروات</translation>
     </message>
     <message>
         <source>Hold each band&apos;s peak, falling 20 dB a second</source>
@@ -9055,7 +9055,7 @@ Download it now?</source>
     </message>
     <message>
         <source>Start</source>
-        <translation type="unfinished">ابدأ</translation>
+        <translation type="unfinished">البداية</translation>
     </message>
     <message>
         <source>End</source>
@@ -9071,7 +9071,7 @@ Download it now?</source>
     </message>
     <message>
         <source>Fit</source>
-        <translation type="unfinished">مناسب</translation>
+        <translation type="unfinished">الملاءمة</translation>
     </message>
     <message>
         <source>Voice Descriptions</source>
@@ -9252,7 +9252,7 @@ Download it now?</source>
     <name>montage::AudioMeterWidget</name>
     <message>
         <source>Peak level (click to reset clip indicators)</source>
-        <translation type="unfinished">مستوى الذروة (انقر لإعادة ضبط مؤشرات المقاطع)</translation>
+        <translation type="unfinished">مستوى الذروة (انقر لإعادة ضبط مؤشرات التشبّع)</translation>
     </message>
     <message>
         <source>Peak level</source>
@@ -9392,7 +9392,7 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Clip</source>
-        <translation type="unfinished">امسح</translation>
+        <translation type="unfinished">مقطع</translation>
     </message>
     <message>
         <source>Is</source>
@@ -9404,7 +9404,7 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Volume</source>
-        <translation type="unfinished">الحجم</translation>
+        <translation type="unfinished">مستوى الصوت</translation>
     </message>
     <message>
         <source>Even out dialogue within each clip (up to 6 dB either way)</source>
@@ -9486,7 +9486,7 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Show</source>
-        <translation type="unfinished">أظهر</translation>
+        <translation type="unfinished">إظهار</translation>
     </message>
     <message>
         <source>Show this track in the viewer and use it for burn-in and embedded captions</source>
@@ -9502,7 +9502,7 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>More</source>
-        <translation type="unfinished">أكثر</translation>
+        <translation type="unfinished">المزيد</translation>
     </message>
     <message>
         <source>Import, export, style and track options</source>
@@ -9566,7 +9566,7 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Rename Track</source>
-        <translation type="unfinished">إعادة تسمية المقطوعة</translation>
+        <translation type="unfinished">إعادة تسمية المسار</translation>
     </message>
     <message>
         <source>Name:</source>
@@ -9590,7 +9590,7 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Delete Track</source>
-        <translation type="unfinished">احذف المقطوعة</translation>
+        <translation type="unfinished">حذف المسار</translation>
     </message>
     <message>
         <source>Delete Caption Track</source>
@@ -9598,15 +9598,15 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>In</source>
-        <translation type="unfinished">في</translation>
+        <translation type="unfinished">البداية</translation>
     </message>
     <message>
         <source>Out</source>
-        <translation type="unfinished">خارج</translation>
+        <translation type="unfinished">النهاية</translation>
     </message>
     <message>
         <source>Text</source>
-        <translation type="unfinished">نص</translation>
+        <translation type="unfinished">النص</translation>
     </message>
     <message>
         <source>Captions that break the reading limits (More › Reading Limits)</source>
@@ -9618,7 +9618,7 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Add</source>
-        <translation type="unfinished">أضف</translation>
+        <translation type="unfinished">إضافة</translation>
     </message>
     <message>
         <source>Add a caption at the playhead</source>
@@ -9626,7 +9626,7 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Split</source>
-        <translation type="unfinished">انقسم</translation>
+        <translation type="unfinished">تقسيم</translation>
     </message>
     <message>
         <source>Split the caption under the playhead</source>
@@ -9634,7 +9634,7 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Merge</source>
-        <translation type="unfinished">ادمج</translation>
+        <translation type="unfinished">دمج</translation>
     </message>
     <message>
         <source>Join the selected caption with the next one</source>
@@ -9642,7 +9642,7 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Delete</source>
-        <translation type="unfinished">احذف</translation>
+        <translation type="unfinished">حذف</translation>
     </message>
     <message>
         <source>Delete the selected captions</source>
@@ -9650,7 +9650,7 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Place</source>
-        <translation type="unfinished">المكان</translation>
+        <translation type="unfinished">موضع</translation>
     </message>
     <message>
         <source>Move the selected captions to the top or middle, or line them up left or right</source>
@@ -9674,11 +9674,11 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Centre</source>
-        <translation type="unfinished">المركز</translation>
+        <translation type="unfinished">وسط</translation>
     </message>
     <message>
         <source>Right</source>
-        <translation type="unfinished">صحيح</translation>
+        <translation type="unfinished">يمين</translation>
     </message>
     <message>
         <source>Move Above Titles</source>
@@ -9702,7 +9702,7 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Show Captions</source>
-        <translation type="unfinished">اعرض</translation>
+        <translation type="unfinished">إظهار التسميات التوضيحية</translation>
     </message>
     <message>
         <source>Hide Captions</source>
@@ -9900,7 +9900,7 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Transcribe...</source>
-        <translation type="unfinished">ترجم...</translation>
+        <translation type="unfinished">تفريغ نصي...</translation>
     </message>
     <message>
         <source>Use Existing Transcripts</source>
@@ -9944,7 +9944,7 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Captions:</source>
-        <translation type="unfinished">العناوين:</translation>
+        <translation type="unfinished">التسميات التوضيحية:</translation>
     </message>
     <message>
         <source>SDH style:</source>
@@ -10207,7 +10207,7 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>None</source>
-        <translation type="unfinished">لا يوجد</translation>
+        <translation type="unfinished">بلا</translation>
     </message>
     <message>
         <source>Word by Word</source>
@@ -10415,7 +10415,7 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Preset:</source>
-        <translation type="unfinished">المجموعة المسبقة:</translation>
+        <translation type="unfinished">الإعداد المسبق:</translation>
     </message>
     <message>
         <source>Characters a second:</source>
@@ -10451,7 +10451,7 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Off</source>
-        <translation type="unfinished">مُغلق</translation>
+        <translation type="unfinished">إيقاف</translation>
     </message>
     <message>
         <source>No caption starts or ends this close to a shot change, except starting on it or ending the gap before it (Netflix: half a second)</source>
@@ -10497,7 +10497,7 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     <name>montage::CaptureDialog</name>
     <message>
         <source>Capture</source>
-        <translation type="unfinished">اضبط</translation>
+        <translation type="unfinished">التقاط</translation>
     </message>
     <message>
         <source>Records a live feed (a network stream or a camera, capture card or sound card on this computer) with its timecode. A QuickTime recording is in the Captures bin a second after it starts and grows there as it records, so it can be cut in straight away.</source>
@@ -10573,7 +10573,7 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Choose…</source>
-        <translation type="unfinished">اختر…</translation>
+        <translation type="unfinished">اختيار…</translation>
     </message>
     <message>
         <source>Record Into</source>
@@ -10621,7 +10621,7 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Record</source>
-        <translation type="unfinished">السجل</translation>
+        <translation type="unfinished">تسجيل</translation>
     </message>
     <message>
         <source>Timecode is hh:mm:ss:ff</source>
@@ -10637,7 +10637,7 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Stop</source>
-        <translation type="unfinished">توقف</translation>
+        <translation type="unfinished">إيقاف</translation>
     </message>
     <message>
         <source>Captures</source>
@@ -10835,7 +10835,7 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>None</source>
-        <translation type="unfinished">لا يوجد</translation>
+        <translation type="unfinished">بلا</translation>
     </message>
     <message>
         <source>Sound:</source>
@@ -10887,7 +10887,7 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Captions:</source>
-        <translation type="unfinished">العناوين:</translation>
+        <translation type="unfinished">التسميات التوضيحية:</translation>
     </message>
     <message>
         <source>Ad Break</source>
@@ -11126,7 +11126,7 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     <name>montage::ClipStripPanel</name>
     <message>
         <source>Lightbox</source>
-        <translation type="unfinished">صندوق ضوئي</translation>
+        <translation type="unfinished">صندوق اللقطات</translation>
     </message>
     <message>
         <source>Show the clips as a grid of larger thumbnails</source>
@@ -11142,7 +11142,7 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Clips</source>
-        <translation type="unfinished">مشبك</translation>
+        <translation type="unfinished">المقاطع</translation>
     </message>
     <message>
         <source>Group Shots</source>
@@ -11162,7 +11162,7 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Split</source>
-        <translation type="unfinished">انقسم</translation>
+        <translation type="unfinished">فصل</translation>
     </message>
     <message>
         <source>The selected clips into a group of their own</source>
@@ -11178,7 +11178,7 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Lock</source>
-        <translation type="unfinished">أغلق</translation>
+        <translation type="unfinished">قفل</translation>
     </message>
     <message>
         <source>Lock the selected groups (Group Shots leaves them as they are)</source>
@@ -11253,15 +11253,15 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Graded</source>
-        <translation type="unfinished">الدرجة</translation>
+        <translation type="unfinished">ملوّنة</translation>
     </message>
     <message>
         <source>Not graded</source>
-        <translation type="unfinished">غير مصنف</translation>
+        <translation type="unfinished">غير ملوّنة</translation>
     </message>
     <message>
         <source>Flagged</source>
-        <translation type="unfinished">أُعلِم</translation>
+        <translation type="unfinished">معلَّمة</translation>
     </message>
     <message>
         <source>Label: %1</source>
@@ -11318,7 +11318,7 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Transition</source>
-        <translation type="unfinished">المرحلة الانتقالية</translation>
+        <translation type="unfinished">انتقال</translation>
     </message>
     <message>
         <source>Audio effect</source>
@@ -11326,11 +11326,11 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Effect</source>
-        <translation type="unfinished">الأثر</translation>
+        <translation type="unfinished">تأثير</translation>
     </message>
     <message>
         <source>Preset</source>
-        <translation type="unfinished">المجموعة المسبقة</translation>
+        <translation type="unfinished">إعداد مسبق</translation>
     </message>
 </context>
 <context>
@@ -11341,15 +11341,15 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Clip</source>
-        <translation type="unfinished">امسح</translation>
+        <translation type="unfinished">مقطع</translation>
     </message>
     <message>
         <source>Track</source>
-        <translation type="unfinished">المقطوعة</translation>
+        <translation type="unfinished">المسار</translation>
     </message>
     <message>
         <source>Timecode</source>
-        <translation type="unfinished">رمز الوقت</translation>
+        <translation type="unfinished">تايم كود</translation>
     </message>
     <message>
         <source>Length</source>
@@ -11361,7 +11361,7 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Clips</source>
-        <translation type="unfinished">مشبك</translation>
+        <translation type="unfinished">المقاطع</translation>
     </message>
     <message>
         <source>#</source>
@@ -11553,15 +11553,15 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Select a picture clip to see its compositing nodes.</source>
-        <translation type="unfinished">انتقِ a صورة إلى رؤية.</translation>
+        <translation type="unfinished">اختر مقطع صورة لعرض عُقد التركيب الخاصة به.</translation>
     </message>
     <message>
         <source>This clip&apos;s picture comes as it is. Add a node to composite other pictures into it.</source>
-        <translation type="unfinished">صورة هذا المقطع تأتي كما هي. أضف عقدة إلى صورة أخرى.</translation>
+        <translation type="unfinished">تظهر صورة هذا المقطع كما هي. أضف عقدة لتركيب صور أخرى فيها.</translation>
     </message>
     <message>
         <source>Output</source>
-        <translation type="unfinished">الناتج</translation>
+        <translation type="unfinished">الخرج</translation>
     </message>
     <message>
         <source>the clip&apos;s picture</source>
@@ -11581,11 +11581,11 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Disconnect</source>
-        <translation type="unfinished">اقطع الاتصال</translation>
+        <translation type="unfinished">فصل</translation>
     </message>
     <message>
         <source>Blend Mode</source>
-        <translation type="unfinished">نمط الإنزلاق</translation>
+        <translation type="unfinished">وضع المزج</translation>
     </message>
     <message>
         <source>By Depth</source>
@@ -11601,7 +11601,7 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Input</source>
-        <translation type="unfinished">إدخال</translation>
+        <translation type="unfinished">دخل</translation>
     </message>
     <message>
         <source>Merge another picture over the picked node: a bin item, another track, a title, a 3D model or a colour</source>
@@ -11609,7 +11609,7 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Merge</source>
-        <translation type="unfinished">ادمج</translation>
+        <translation type="unfinished">دمج</translation>
     </message>
     <message>
         <source>Add a merge after the picked node: it becomes the background</source>
@@ -11625,7 +11625,7 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Mask</source>
-        <translation type="unfinished">القناع</translation>
+        <translation type="unfinished">قناع</translation>
     </message>
     <message>
         <source>Add a mask after the picked node (its second input can be a mask picture)</source>
@@ -11633,7 +11633,7 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Key</source>
-        <translation type="unfinished">المفتاح</translation>
+        <translation type="unfinished">عزل</translation>
     </message>
     <message>
         <source>Add a key after the picked node</source>
@@ -11641,7 +11641,7 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Track</source>
-        <translation type="unfinished">المقطوعة</translation>
+        <translation type="unfinished">تعقّب</translation>
     </message>
     <message>
         <source>Add a tracker after the picked node: it moves with another clip&apos;s tracked transform or Corner Pin</source>
@@ -11649,7 +11649,7 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Effect</source>
-        <translation type="unfinished">الأثر</translation>
+        <translation type="unfinished">تأثير</translation>
     </message>
     <message>
         <source>Add an effect node after the picked node</source>
@@ -11657,7 +11657,7 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Grade</source>
-        <translation type="unfinished">الدرجة</translation>
+        <translation type="unfinished">التلوين</translation>
     </message>
     <message>
         <source>Add a grade after the picked node</source>
@@ -11665,15 +11665,15 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Remove</source>
-        <translation type="unfinished">احذف</translation>
+        <translation type="unfinished">إزالة</translation>
     </message>
     <message>
         <source>Remove the picked node (Delete)</source>
-        <translation type="unfinished">احذف العقدة المنتقاة</translation>
+        <translation type="unfinished">إزالة العقدة المختارة (Delete)</translation>
     </message>
     <message>
         <source>Presets</source>
-        <translation type="unfinished">المجموعات المسبقة</translation>
+        <translation type="unfinished">إعدادات مسبقة</translation>
     </message>
     <message>
         <source>Save the graph as a preset, or apply one</source>
@@ -11685,11 +11685,11 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Media</source>
-        <translation type="unfinished">وسائط الإعلام</translation>
+        <translation type="unfinished">الوسائط</translation>
     </message>
     <message>
         <source>No pictures in the project</source>
-        <translation type="unfinished">لا صور في المشروع</translation>
+        <translation type="unfinished">لا توجد صور في المشروع</translation>
     </message>
     <message>
         <source>V%1</source>
@@ -11705,7 +11705,7 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Save as Preset…</source>
-        <translation type="unfinished">احفظ كـ prestet…</translation>
+        <translation type="unfinished">حفظ كإعداد مسبق…</translation>
     </message>
     <message>
         <source>Save Compositing Preset</source>
@@ -11713,7 +11713,7 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Preset name:</source>
-        <translation type="unfinished">الاسم السابق:</translation>
+        <translation type="unfinished">اسم الإعداد المسبق:</translation>
     </message>
     <message>
         <source>Remove the Graph</source>
@@ -11721,11 +11721,11 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Enable / Disable Node</source>
-        <translation type="unfinished">مكّن/ عطّل العقدة</translation>
+        <translation type="unfinished">تفعيل العقدة أو تعطيلها</translation>
     </message>
     <message>
         <source>Remove Node</source>
-        <translation type="unfinished">احذف العقدة</translation>
+        <translation type="unfinished">إزالة العقدة</translation>
     </message>
     <message>
         <source>Add %1 Node</source>
@@ -11733,23 +11733,23 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Add Input</source>
-        <translation type="unfinished">أضف مدخل</translation>
+        <translation type="unfinished">إضافة مدخل</translation>
     </message>
     <message>
         <source>Link Nodes</source>
-        <translation type="unfinished">ربط العقد</translation>
+        <translation type="unfinished">ربط العُقد</translation>
     </message>
     <message>
         <source>Unlink Nodes</source>
-        <translation type="unfinished">فك ربط العقد</translation>
+        <translation type="unfinished">فك ربط العُقد</translation>
     </message>
     <message>
         <source>Enable Node</source>
-        <translation type="unfinished">مكّن العقدة</translation>
+        <translation type="unfinished">تفعيل العقدة</translation>
     </message>
     <message>
         <source>Disable Node</source>
-        <translation type="unfinished">عطّل العقدة</translation>
+        <translation type="unfinished">تعطيل العقدة</translation>
     </message>
     <message>
         <source>Remove Compositing Graph</source>
@@ -11792,7 +11792,7 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Shader</source>
-        <translation type="unfinished">ظلال</translation>
+        <translation type="unfinished">شيدر</translation>
     </message>
     <message>
         <source>Add a shader node after the picked node: a fragment program of your own, with up to 8 inputs</source>
@@ -11839,7 +11839,7 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Timecode</source>
-        <translation type="unfinished">رمز الوقت</translation>
+        <translation type="unfinished">تايم كود</translation>
     </message>
     <message>
         <source>Verdict</source>
@@ -11934,11 +11934,11 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Take:</source>
-        <translation type="unfinished">خذ:</translation>
+        <translation type="unfinished">اللقطة:</translation>
     </message>
     <message>
         <source>Off</source>
-        <translation type="unfinished">مُغلق</translation>
+        <translation type="unfinished">إيقاف</translation>
     </message>
     <message>
         <source>Wipe</source>
@@ -11973,7 +11973,7 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     <name>montage::CueSheetPanel</name>
     <message>
         <source>Suggest Vocal</source>
-        <translation type="unfinished">اقترح صوت</translation>
+        <translation type="unfinished">اقتراح الغنائي</translation>
     </message>
     <message>
         <source>Mark each cue not yet marked as vocal or instrumental, from how much of it the vocal stem holds</source>
@@ -11981,7 +11981,7 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Export…</source>
-        <translation type="unfinished">صدّر…</translation>
+        <translation type="unfinished">تصدير…</translation>
     </message>
     <message>
         <source>Cue</source>
@@ -12033,11 +12033,11 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>In</source>
-        <translation type="unfinished">في</translation>
+        <translation type="unfinished">البداية</translation>
     </message>
     <message>
         <source>Out</source>
-        <translation type="unfinished">خارج</translation>
+        <translation type="unfinished">النهاية</translation>
     </message>
     <message>
         <source>Duration</source>
@@ -12060,7 +12060,7 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Cue Sheet</source>
-        <translation type="unfinished">ورقة</translation>
+        <translation type="unfinished">كشف الموسيقى</translation>
     </message>
     <message>
         <source>Suggest Vocal needs the music stem model (Separate Stems downloads it)</source>
@@ -12117,11 +12117,11 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Record</source>
-        <translation type="unfinished">السجل</translation>
+        <translation type="unfinished">تسجيل</translation>
     </message>
     <message>
         <source>Play</source>
-        <translation type="unfinished">شغل</translation>
+        <translation type="unfinished">تشغيل</translation>
     </message>
     <message>
         <source>Fast forward</source>
@@ -12149,7 +12149,7 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Stop</source>
-        <translation type="unfinished">توقف</translation>
+        <translation type="unfinished">إيقاف</translation>
     </message>
     <message>
         <source> (local)</source>
@@ -12378,11 +12378,11 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Stop</source>
-        <translation type="unfinished">توقف</translation>
+        <translation type="unfinished">إيقاف</translation>
     </message>
     <message>
         <source>Play</source>
-        <translation type="unfinished">شغل</translation>
+        <translation type="unfinished">تشغيل</translation>
     </message>
     <message>
         <source>On a frame</source>
@@ -12414,7 +12414,7 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Choose…</source>
-        <translation type="unfinished">اختر…</translation>
+        <translation type="unfinished">اختيار…</translation>
     </message>
     <message>
         <source>Capture Log</source>
@@ -12454,7 +12454,7 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Pre-roll:</source>
-        <translation type="unfinished">ما قبل الدورة:</translation>
+        <translation type="unfinished">وقت تمهيدي:</translation>
     </message>
     <message>
         <source>LTC</source>
@@ -12482,7 +12482,7 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Capture</source>
-        <translation type="unfinished">اضبط</translation>
+        <translation type="unfinished">التقاط</translation>
     </message>
     <message>
         <source>Batch Capture</source>
@@ -12562,7 +12562,7 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Disconnect</source>
-        <translation type="unfinished">اقطع الاتصال</translation>
+        <translation type="unfinished">فصل</translation>
     </message>
     <message>
         <source>Mark the Program&apos;s In and Out first</source>
@@ -12717,19 +12717,19 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Undo %1</source>
-        <translation type="unfinished">تراجع %1</translation>
+        <translation type="unfinished">تراجع عن %1</translation>
     </message>
     <message>
         <source>Redo %1</source>
-        <translation type="unfinished">إعادة التّعيد %1</translation>
+        <translation type="unfinished">إعادة %1</translation>
     </message>
     <message>
         <source>Snapping on</source>
-        <translation type="unfinished">&quot;القفز&quot;</translation>
+        <translation type="unfinished">الانجذاب مفعّل</translation>
     </message>
     <message>
         <source>Snapping off</source>
-        <translation type="unfinished">أقطع</translation>
+        <translation type="unfinished">الانجذاب متوقف</translation>
     </message>
     <message>
         <source>Reloaded %1, changed on disk</source>
@@ -12835,19 +12835,19 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Overwrite</source>
-        <translation type="unfinished">اكتب فوقه</translation>
+        <translation type="unfinished">كتابة فوقية</translation>
     </message>
     <message>
         <source>Append at End</source>
-        <translation type="unfinished">ملحق في النهاية</translation>
+        <translation type="unfinished">إلحاق في النهاية</translation>
     </message>
     <message>
         <source>Place on Top</source>
-        <translation type="unfinished">مكان على الأعلى</translation>
+        <translation type="unfinished">وضع في الأعلى</translation>
     </message>
     <message>
         <source>Ripple Overwrite</source>
-        <translation type="unfinished">التمزق الكتابة فوقه</translation>
+        <translation type="unfinished">كتابة فوقية مع إزاحة</translation>
     </message>
     <message>
         <source>Smart Insert</source>
@@ -12855,7 +12855,7 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Insert</source>
-        <translation type="unfinished">أدرج</translation>
+        <translation type="unfinished">إدراج</translation>
     </message>
     <message>
         <source>%1 runs at another frame rate, so it went in nested</source>
@@ -12961,23 +12961,23 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Drag into the timeline, or double-click to apply</source>
-        <translation type="unfinished">اسحب في الخط الزمني، أو نقر مزدوج للتطبيق</translation>
+        <translation type="unfinished">اسحب إلى الخط الزمني أو انقر نقرًا مزدوجًا للتطبيق</translation>
     </message>
     <message>
         <source>Search effects</source>
-        <translation type="unfinished">آثار البحث</translation>
+        <translation type="unfinished">البحث في التأثيرات</translation>
     </message>
     <message>
         <source>Delete Preset</source>
-        <translation type="unfinished">احذف المجموعة المسبقة</translation>
+        <translation type="unfinished">حذف الإعداد المسبق</translation>
     </message>
     <message>
         <source>Import Preset...</source>
-        <translation type="unfinished">استورد المجموعة المسبقة...</translation>
+        <translation type="unfinished">استيراد إعداد مسبق...</translation>
     </message>
     <message>
         <source>Import Preset</source>
-        <translation type="unfinished">استورد المجموعة المسبقة</translation>
+        <translation type="unfinished">استيراد إعداد مسبق</translation>
     </message>
     <message>
         <source>Montage presets (*.montagepreset)</source>
@@ -12985,35 +12985,35 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Show Presets Folder</source>
-        <translation type="unfinished">أظهر مجلد المجموعات المسبقة</translation>
+        <translation type="unfinished">إظهار مجلد الإعدادات المسبقة</translation>
     </message>
     <message>
         <source>Video Effects</source>
-        <translation type="unfinished">آثار الفيديو</translation>
+        <translation type="unfinished">تأثيرات الفيديو</translation>
     </message>
     <message>
         <source>Audio Effects</source>
-        <translation type="unfinished">التأثيرات الصوتية</translation>
+        <translation type="unfinished">تأثيرات الصوت</translation>
     </message>
     <message>
         <source>Video Transitions</source>
-        <translation type="unfinished">تحولات الفيديو</translation>
+        <translation type="unfinished">انتقالات الفيديو</translation>
     </message>
     <message>
         <source>Audio Transitions</source>
-        <translation type="unfinished">تحولات الصوت</translation>
+        <translation type="unfinished">انتقالات الصوت</translation>
     </message>
     <message>
         <source>Generators &amp; Titles</source>
-        <translation type="unfinished">المولدات و العناوين</translation>
+        <translation type="unfinished">مولّدات وعناوين</translation>
     </message>
     <message>
         <source>Other</source>
-        <translation type="unfinished">غير ذلك</translation>
+        <translation type="unfinished">أخرى</translation>
     </message>
     <message>
         <source>Audio Plugins</source>
-        <translation type="unfinished">ملحقات الصوت</translation>
+        <translation type="unfinished">إضافات الصوت</translation>
     </message>
     <message>
         <source>version %1</source>
@@ -13025,7 +13025,7 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Video Plugins</source>
-        <translation type="unfinished">ملحقات الفيديو</translation>
+        <translation type="unfinished">إضافات الفيديو</translation>
     </message>
     <message>
         <source>version %1.%2</source>
@@ -13033,31 +13033,31 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>uses neighbouring frames</source>
-        <translation type="unfinished">استخدامات إطارات متجاورة</translation>
+        <translation type="unfinished">يستخدم الإطارات المجاورة</translation>
     </message>
     <message>
         <source>Presets</source>
-        <translation type="unfinished">المجموعات المسبقة</translation>
+        <translation type="unfinished">إعدادات مسبقة</translation>
     </message>
     <message>
         <source>preset</source>
-        <translation type="unfinished">ضبط مسبق</translation>
+        <translation type="unfinished">إعداد مسبق</translation>
     </message>
     <message>
         <source>transition</source>
-        <translation type="unfinished">الفترة الانتقالية</translation>
+        <translation type="unfinished">انتقال</translation>
     </message>
     <message>
         <source>generator</source>
-        <translation type="unfinished">مولد كهربائي</translation>
+        <translation type="unfinished">مولّد</translation>
     </message>
     <message>
         <source>on-screen controls</source>
-        <translation type="unfinished">أجهزة التحكم في الشاشة</translation>
+        <translation type="unfinished">عناصر تحكم على الشاشة</translation>
     </message>
     <message>
         <source>renders on the GPU</source>
-        <translation type="unfinished">يُقدّمُ على وحدةِ GPU</translation>
+        <translation type="unfinished">يُعالَج على GPU</translation>
     </message>
 </context>
 <context>
@@ -13076,11 +13076,11 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Folder</source>
-        <translation type="unfinished">المجلد</translation>
+        <translation type="unfinished">مجلد</translation>
     </message>
     <message>
         <source>Preset</source>
-        <translation type="unfinished">المجموعة المسبقة</translation>
+        <translation type="unfinished">إعداد مسبق</translation>
     </message>
     <message>
         <source>Output folder</source>
@@ -13088,11 +13088,11 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Add Folder…</source>
-        <translation type="unfinished">أضف مجلد…</translation>
+        <translation type="unfinished">إضافة مجلد…</translation>
     </message>
     <message>
         <source>Remove</source>
-        <translation type="unfinished">احذف</translation>
+        <translation type="unfinished">إزالة</translation>
     </message>
     <message>
         <source>Folder to Encode From</source>
@@ -13345,7 +13345,7 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Gain</source>
-        <translation type="unfinished">المكاسب</translation>
+        <translation type="unfinished">الكسب</translation>
     </message>
     <message>
         <source>Q</source>
@@ -13361,7 +13361,7 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>On</source>
-        <translation type="unfinished">عُدْ</translation>
+        <translation type="unfinished">تشغيل</translation>
     </message>
     <message>
         <source>Solo</source>
@@ -13377,7 +13377,7 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Delete</source>
-        <translation type="unfinished">احذف</translation>
+        <translation type="unfinished">حذف</translation>
     </message>
     <message>
         <source>Delete this band</source>
@@ -13461,7 +13461,7 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Parametric EQ</source>
-        <translation type="unfinished">مقياس التركيز</translation>
+        <translation type="unfinished">معادل بارامتري</translation>
     </message>
     <message>
         <source>Static: the gain stays where it is set. Above or below threshold: the band&apos;s gain moves by up to the range while the sound in its band is louder (or quieter) than the threshold</source>
@@ -13548,19 +13548,19 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     <name>montage::ExportDialog</name>
     <message>
         <source>Export</source>
-        <translation type="unfinished">صدِّر</translation>
+        <translation type="unfinished">تصدير</translation>
     </message>
     <message>
         <source>Browse...</source>
-        <translation type="unfinished">تصفح...</translation>
+        <translation type="unfinished">استعراض...</translation>
     </message>
     <message>
         <source>Entire Sequence</source>
-        <translation type="unfinished">تسلسل كامل</translation>
+        <translation type="unfinished">التسلسل كاملًا</translation>
     </message>
     <message>
         <source>In to Out</source>
-        <translation type="unfinished">إلى الخارج</translation>
+        <translation type="unfinished">من البداية إلى النهاية</translation>
     </message>
     <message>
         <source>Set In and Out points in the timeline to export part of the sequence</source>
@@ -13576,15 +13576,15 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Preset:</source>
-        <translation type="unfinished">المجموعة المسبقة:</translation>
+        <translation type="unfinished">الإعداد المسبق:</translation>
     </message>
     <message>
         <source>Output file:</source>
-        <translation type="unfinished">ملف المخرجات:</translation>
+        <translation type="unfinished">ملف الخرج:</translation>
     </message>
     <message>
         <source>Range:</source>
-        <translation type="unfinished">المدى:</translation>
+        <translation type="unfinished">النطاق:</translation>
     </message>
     <message>
         <source>Size:</source>
@@ -13596,7 +13596,7 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>None</source>
-        <translation type="unfinished">لا يوجد</translation>
+        <translation type="unfinished">بلا</translation>
     </message>
     <message>
         <source>Burn into the picture</source>
@@ -13620,7 +13620,7 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Captions:</source>
-        <translation type="unfinished">العناوين:</translation>
+        <translation type="unfinished">التسميات التوضيحية:</translation>
     </message>
     <message>
         <source>Every caption track (a stream each)</source>
@@ -13652,7 +13652,7 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>The mix, then dialogue and M&amp;E</source>
-        <translation type="unfinished">&amp;المزيج، ثم الحوار و أنا</translation>
+        <translation type="unfinished">المزيج، ثم الحوار وM&amp;E</translation>
     </message>
     <message>
         <source>A master with more audio streams after the mix (Dialogue, Music, Effects, or each track and dub), each named and tagged with its language</source>
@@ -13700,7 +13700,7 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Frame rate:</source>
-        <translation type="unfinished">معدل الإطار:</translation>
+        <translation type="unfinished">معدل الإطارات:</translation>
     </message>
     <message>
         <source>As the sequence (%1)</source>
@@ -13793,15 +13793,15 @@ HDR output is 10-bit and tagged; PQ carries HDR10 metadata.</source>
     </message>
     <message>
         <source>Montage (highlights rolled off)</source>
-        <translation type="unfinished">مونتاج (ضوء عالي مُطَلَب)</translation>
+        <translation type="unfinished">Montage (إضاءات مخفّفة)</translation>
     </message>
     <message>
         <source>BT.2446 Method A</source>
-        <translation type="unfinished">الطريقة ألف</translation>
+        <translation type="unfinished">BT.2446 الطريقة A</translation>
     </message>
     <message>
         <source>BT.2446 Method C</source>
-        <translation type="unfinished">الطريقة جيم</translation>
+        <translation type="unfinished">BT.2446 الطريقة C</translation>
     </message>
     <message>
         <source>How an HDR sequence is made into SDR (a sequence graded scene-referred goes through its output transform)</source>
@@ -13809,7 +13809,7 @@ HDR output is 10-bit and tagged; PQ carries HDR10 metadata.</source>
     </message>
     <message>
         <source>Tone mapping:</source>
-        <translation type="unfinished">رسم الخرائط للنيران:</translation>
+        <translation type="unfinished">تحويل النطاق اللوني:</translation>
     </message>
     <message>
         <source>Dynamic HDR metadata (ST 2094-40, scene by scene)</source>
@@ -13972,7 +13972,7 @@ HDR output is 10-bit and tagged; PQ carries HDR10 metadata.</source>
     </message>
     <message>
         <source>Audio channels:</source>
-        <translation type="unfinished">القنوات الصوتية:</translation>
+        <translation type="unfinished">قنوات الصوت:</translation>
     </message>
     <message>
         <source>Also one WAV per audio track</source>
@@ -14021,7 +14021,7 @@ written beside the export as &quot;&lt;name&gt; - &lt;track&gt;.wav&quot;. Toget
     </message>
     <message>
         <source>Timecode</source>
-        <translation type="unfinished">رمز الوقت</translation>
+        <translation type="unfinished">تايم كود</translation>
     </message>
     <message>
         <source>Clip name</source>
@@ -14061,7 +14061,7 @@ written beside the export as &quot;&lt;name&gt; - &lt;track&gt;.wav&quot;. Toget
     </message>
     <message>
         <source>Choose…</source>
-        <translation type="unfinished">اختر…</translation>
+        <translation type="unfinished">اختيار…</translation>
     </message>
     <message>
         <source>Watermark:</source>
@@ -14097,7 +14097,7 @@ written beside the export as &quot;&lt;name&gt; - &lt;track&gt;.wav&quot;. Toget
     </message>
     <message>
         <source>Add to Queue</source>
-        <translation type="unfinished">أضف إلى جدول</translation>
+        <translation type="unfinished">إضافة إلى الطابور</translation>
     </message>
     <message>
         <source>Render it later from the Render Queue panel, and keep editing</source>
@@ -14746,7 +14746,7 @@ rather than by the scaler&apos;s faster fixed-point arithmetic (planar Y′CbCr 
     </message>
     <message>
         <source>Write</source>
-        <translation type="unfinished">اكتب</translation>
+        <translation type="unfinished">كتابة</translation>
     </message>
     <message>
         <source>Copy</source>
@@ -14774,7 +14774,7 @@ rather than by the scaler&apos;s faster fixed-point arithmetic (planar Y′CbCr 
     </message>
     <message>
         <source>Saved %1</source>
-        <translation type="unfinished">تم حفظ %1</translation>
+        <translation type="unfinished">حُفظ %1</translation>
     </message>
     <message>
         <source>This build of Montage cannot write notes: it was built without llama.cpp.</source>
@@ -14805,7 +14805,7 @@ rather than by the scaler&apos;s faster fixed-point arithmetic (planar Y′CbCr 
     </message>
     <message>
         <source>Grab Still</source>
-        <translation type="unfinished">أمسكها</translation>
+        <translation type="unfinished">التقاط صورة مرجعية</translation>
     </message>
     <message>
         <source>Keep the Program monitor&apos;s picture with the grade of the clip it shows</source>
@@ -14821,7 +14821,7 @@ rather than by the scaler&apos;s faster fixed-point arithmetic (planar Y′CbCr 
     </message>
     <message>
         <source>Apply Grade</source>
-        <translation type="unfinished">تطبيق الرتبة</translation>
+        <translation type="unfinished">تطبيق التلوين</translation>
     </message>
     <message>
         <source>Put the still&apos;s grade on the selected clips (or the clip at the playhead), in place of theirs</source>
@@ -14942,7 +14942,7 @@ Grabbed %4
     </message>
     <message>
         <source>Split Screen</source>
-        <translation type="unfinished">افصل الشاشة</translation>
+        <translation type="unfinished">شاشة مقسومة</translation>
     </message>
     <message>
         <source>Show the selected stills at once in the Program monitor, each in its part of the frame (drag the divider to see the picture)</source>
@@ -15006,18 +15006,18 @@ HDR kept as OpenEXR</source>
     <name>montage::GettingStartedDialog</name>
     <message>
         <source>Getting started</source>
-        <translation type="unfinished">بدء التشغيل</translation>
+        <translation type="unfinished">البدء</translation>
     </message>
 </context>
 <context>
     <name>montage::GradeNodePanel</name>
     <message>
         <source>Select a picture clip to see its colour nodes.</source>
-        <translation type="unfinished">انتقِ a صورة إلى رؤية اللّون.</translation>
+        <translation type="unfinished">اختر مقطع صورة لعرض عُقد الألوان الخاصة به.</translation>
     </message>
     <message>
         <source>This clip&apos;s effects run as a stack. Use Nodes to put its colour effects in nodes, one each.</source>
-        <translation type="unfinished">هذه الآثار تعمل كـ a إستعمل إلى بوصة واحد.</translation>
+        <translation type="unfinished">تعمل مؤثرات هذا المقطع كمكدّس. «استخدام العُقد» يضع كل مؤثر لوني في عقدة.</translation>
     </message>
     <message>
         <source>Picture</source>
@@ -15029,7 +15029,7 @@ HDR kept as OpenEXR</source>
     </message>
     <message>
         <source>Output</source>
-        <translation type="unfinished">الناتج</translation>
+        <translation type="unfinished">الخرج</translation>
     </message>
     <message numerus="yes">
         <source>shared · %n effect(s)</source>
@@ -15083,11 +15083,11 @@ HDR kept as OpenEXR</source>
     </message>
     <message>
         <source>Disconnect</source>
-        <translation type="unfinished">اقطع الاتصال</translation>
+        <translation type="unfinished">فصل</translation>
     </message>
     <message>
         <source>Use Nodes</source>
-        <translation type="unfinished">استخدم العقد</translation>
+        <translation type="unfinished">استخدام العُقد</translation>
     </message>
     <message>
         <source>Serial</source>
@@ -15095,27 +15095,27 @@ HDR kept as OpenEXR</source>
     </message>
     <message>
         <source>Add a node after the picked one (Alt+S)</source>
-        <translation type="unfinished">أضف عقدة بعد العقدة المختارة (Alt+S)</translation>
+        <translation type="unfinished">إضافة عقدة بعد المختارة (Alt+S)</translation>
     </message>
     <message>
         <source>Parallel</source>
-        <translation type="unfinished">موازٍ</translation>
+        <translation type="unfinished">متوازٍ</translation>
     </message>
     <message>
         <source>Add a node beside the picked one, joined by a parallel mixer (Alt+P)</source>
-        <translation type="unfinished">أضف عقدة بجانب العقدة المختارة، مع خلاط مواز (Alt+P)</translation>
+        <translation type="unfinished">إضافة عقدة بجانب المختارة يجمعهما خالط متوازٍ (Alt+P)</translation>
     </message>
     <message>
         <source>Layer</source>
-        <translation type="unfinished">الطبقة</translation>
+        <translation type="unfinished">طبقة</translation>
     </message>
     <message>
         <source>Add a node over the picked one, joined by a layer mixer (Alt+L)</source>
-        <translation type="unfinished">أضف عقدة فوق العقدة المنتقاة، مع خلاط طبقة (Alt+L)</translation>
+        <translation type="unfinished">إضافة عقدة فوق المختارة يجمعهما خالط طبقات (Alt+L)</translation>
     </message>
     <message>
         <source>Outside</source>
-        <translation type="unfinished">خارج</translation>
+        <translation type="unfinished">الخارج</translation>
     </message>
     <message>
         <source>Add a node grading what the picked node&apos;s window leaves out (Alt+O)</source>
@@ -15123,15 +15123,15 @@ HDR kept as OpenEXR</source>
     </message>
     <message>
         <source>Remove</source>
-        <translation type="unfinished">احذف</translation>
+        <translation type="unfinished">إزالة</translation>
     </message>
     <message>
         <source>Remove the picked node and its effects (Delete)</source>
-        <translation type="unfinished">احذف العقدة المنتقاة و التأثيرات</translation>
+        <translation type="unfinished">إزالة العقدة المختارة ومؤثراتها (Delete)</translation>
     </message>
     <message>
         <source>Share…</source>
-        <translation type="unfinished">شاركني…</translation>
+        <translation type="unfinished">مشاركة…</translation>
     </message>
     <message>
         <source>Make the picked node a shared node other clips can use</source>
@@ -15139,7 +15139,7 @@ HDR kept as OpenEXR</source>
     </message>
     <message>
         <source>Use Shared</source>
-        <translation type="unfinished">استخدم المشترك</translation>
+        <translation type="unfinished">استخدام المشتركة</translation>
     </message>
     <message>
         <source>Add a shared node after the clip&apos;s last node</source>
@@ -15147,15 +15147,15 @@ HDR kept as OpenEXR</source>
     </message>
     <message>
         <source>Flatten</source>
-        <translation type="unfinished">مسطح</translation>
+        <translation type="unfinished">تسطيح</translation>
     </message>
     <message>
         <source>Back to an effect stack: the nodes&apos; effects in the order they ran</source>
-        <translation type="unfinished">العودة إلى كومة التأثير: آثار العقد في الترتيب الذي كانت تجري فيه</translation>
+        <translation type="unfinished">العودة إلى مكدّس مؤثرات: مؤثرات العُقد بترتيب عملها</translation>
     </message>
     <message>
         <source>Share Node</source>
-        <translation type="unfinished">احفظ العقدة</translation>
+        <translation type="unfinished">مشاركة العقدة</translation>
     </message>
     <message>
         <source>Shared node&apos;s name:</source>
@@ -15163,39 +15163,39 @@ HDR kept as OpenEXR</source>
     </message>
     <message>
         <source>No shared nodes yet</source>
-        <translation type="unfinished">لا توجد عقد مشتركة بعد</translation>
+        <translation type="unfinished">لا توجد عُقد مشتركة بعد</translation>
     </message>
     <message>
         <source>Add Serial Node</source>
-        <translation type="unfinished">أضف العقدة التسلسلية</translation>
+        <translation type="unfinished">إضافة عقدة متسلسلة</translation>
     </message>
     <message>
         <source>Add Parallel Node</source>
-        <translation type="unfinished">إضافة عقدة موازية</translation>
+        <translation type="unfinished">إضافة عقدة متوازية</translation>
     </message>
     <message>
         <source>Add Layer Node</source>
-        <translation type="unfinished">أضف نقطة طبقة</translation>
+        <translation type="unfinished">إضافة عقدة طبقة</translation>
     </message>
     <message>
         <source>Add Outside Node</source>
-        <translation type="unfinished">أضف العقدة الخارجية</translation>
+        <translation type="unfinished">إضافة عقدة لخارج النافذة</translation>
     </message>
     <message>
         <source>Add Key Mixer</source>
-        <translation type="unfinished">أضف مُخَلِّط المفاتيح</translation>
+        <translation type="unfinished">إضافة خالط مفاتيح</translation>
     </message>
     <message>
         <source>Enable / Disable Node</source>
-        <translation type="unfinished">مكّن/ عطّل العقدة</translation>
+        <translation type="unfinished">تفعيل العقدة أو تعطيلها</translation>
     </message>
     <message>
         <source>Unshare Node</source>
-        <translation type="unfinished">حلّ العقدة</translation>
+        <translation type="unfinished">إلغاء مشاركة العقدة</translation>
     </message>
     <message>
         <source>Remove Node</source>
-        <translation type="unfinished">احذف العقدة</translation>
+        <translation type="unfinished">إزالة العقدة</translation>
     </message>
     <message>
         <source>Pick the corrector whose key input the key mixer feeds</source>
@@ -15207,27 +15207,27 @@ HDR kept as OpenEXR</source>
     </message>
     <message>
         <source>Link Nodes</source>
-        <translation type="unfinished">ربط العقد</translation>
+        <translation type="unfinished">ربط العُقد</translation>
     </message>
     <message>
         <source>Unlink Nodes</source>
-        <translation type="unfinished">فك ربط العقد</translation>
+        <translation type="unfinished">فك ربط العُقد</translation>
     </message>
     <message>
         <source>Enable Node</source>
-        <translation type="unfinished">مكّن العقدة</translation>
+        <translation type="unfinished">تفعيل العقدة</translation>
     </message>
     <message>
         <source>Disable Node</source>
-        <translation type="unfinished">عطّل العقدة</translation>
+        <translation type="unfinished">تعطيل العقدة</translation>
     </message>
     <message>
         <source>Use Shared Node</source>
-        <translation type="unfinished">استخدم العقدة المشتركة</translation>
+        <translation type="unfinished">استخدام عقدة مشتركة</translation>
     </message>
     <message>
         <source>Flatten Nodes</source>
-        <translation type="unfinished">ابسط العقد</translation>
+        <translation type="unfinished">تسطيح العُقد</translation>
     </message>
     <message>
         <source>This grade&apos;s effects run as a list. Use Nodes to put its colour effects in nodes, one each.</source>
@@ -15235,7 +15235,7 @@ HDR kept as OpenEXR</source>
     </message>
     <message>
         <source>In</source>
-        <translation type="unfinished">في</translation>
+        <translation type="unfinished">دخل</translation>
     </message>
     <message>
         <source>the compound&apos;s</source>
@@ -15243,7 +15243,7 @@ HDR kept as OpenEXR</source>
     </message>
     <message>
         <source>Out</source>
-        <translation type="unfinished">خارج</translation>
+        <translation type="unfinished">خرج</translation>
     </message>
     <message>
         <source>alpha linked</source>
@@ -15294,7 +15294,7 @@ HDR kept as OpenEXR</source>
     </message>
     <message>
         <source>Clip</source>
-        <translation type="unfinished">امسح</translation>
+        <translation type="unfinished">مقطع</translation>
     </message>
     <message>
         <source>Group pre-clip</source>
@@ -15334,7 +15334,7 @@ HDR kept as OpenEXR</source>
     </message>
     <message>
         <source>Compound</source>
-        <translation type="unfinished">المركب</translation>
+        <translation type="unfinished">مركّبة</translation>
     </message>
     <message>
         <source>Keep the picked nodes (Ctrl+click to pick several) as one compound node; save or insert one</source>
@@ -15342,7 +15342,7 @@ HDR kept as OpenEXR</source>
     </message>
     <message>
         <source>Matte</source>
-        <translation type="unfinished">مات</translation>
+        <translation type="unfinished">قناع خارجي</translation>
     </message>
     <message>
         <source>Key the picked node by a picture from the bin</source>
@@ -15350,11 +15350,11 @@ HDR kept as OpenEXR</source>
     </message>
     <message>
         <source>Make Compound</source>
-        <translation type="unfinished">جعل المجمع</translation>
+        <translation type="unfinished">إنشاء عقدة مركبة</translation>
     </message>
     <message>
         <source>Open</source>
-        <translation type="unfinished">افتح</translation>
+        <translation type="unfinished">فتح</translation>
     </message>
     <message>
         <source>Expand</source>
@@ -15362,11 +15362,11 @@ HDR kept as OpenEXR</source>
     </message>
     <message>
         <source>Save Compound…</source>
-        <translation type="unfinished">احفظ المركب…</translation>
+        <translation type="unfinished">حفظ العقدة المركبة…</translation>
     </message>
     <message>
         <source>Save Compound Node</source>
-        <translation type="unfinished">احفظ العقدة المركبة</translation>
+        <translation type="unfinished">حفظ العقدة المركبة</translation>
     </message>
     <message>
         <source>Name:</source>
@@ -15378,7 +15378,7 @@ HDR kept as OpenEXR</source>
     </message>
     <message>
         <source>No saved compound nodes yet</source>
-        <translation type="unfinished">لا توجد عقد مجمعة بعد</translation>
+        <translation type="unfinished">لا توجد عُقد مركبة محفوظة بعد</translation>
     </message>
     <message>
         <source>Its Luma</source>
@@ -15390,35 +15390,35 @@ HDR kept as OpenEXR</source>
     </message>
     <message>
         <source>No pictures in the bin</source>
-        <translation type="unfinished">لا صور في سلة المهملات</translation>
+        <translation type="unfinished">لا توجد صور في الحافظة</translation>
     </message>
     <message>
         <source>Add Splitter and Combiner</source>
-        <translation type="unfinished">أضف المفرق و المدمج</translation>
+        <translation type="unfinished">إضافة مقسّم ومجمّع</translation>
     </message>
     <message>
         <source>Open Compound</source>
-        <translation type="unfinished">افتح المجمع</translation>
+        <translation type="unfinished">فتح العقدة المركبة</translation>
     </message>
     <message>
         <source>Expand Compound</source>
-        <translation type="unfinished">توسيع المجمع</translation>
+        <translation type="unfinished">تفكيك العقدة المركبة</translation>
     </message>
     <message>
         <source>Use Key as Clip&apos;s Alpha</source>
-        <translation type="unfinished">استخدم المفتاح كألفا</translation>
+        <translation type="unfinished">استخدام المفتاح كألفا للمقطع</translation>
     </message>
     <message>
         <source>Clip&apos;s Own Alpha</source>
-        <translation type="unfinished">&quot;كلايب&quot; هو ألفا</translation>
+        <translation type="unfinished">ألفا المقطع نفسه</translation>
     </message>
     <message>
         <source>Make Compound Node</source>
-        <translation type="unfinished">جعل العقدة المركبة</translation>
+        <translation type="unfinished">إنشاء عقدة مركبة</translation>
     </message>
     <message>
         <source>Expand Compound Node</source>
-        <translation type="unfinished">توسيع العقدة المركبة</translation>
+        <translation type="unfinished">تفكيك العقدة المركبة</translation>
     </message>
     <message>
         <source>Pick a compound node to save</source>
@@ -15438,7 +15438,7 @@ HDR kept as OpenEXR</source>
     </message>
     <message>
         <source>Insert Compound Node</source>
-        <translation type="unfinished">أدرج العقدة المركبة</translation>
+        <translation type="unfinished">إدراج عقدة مركبة</translation>
     </message>
     <message>
         <source>Pick the corrector the matte keys</source>
@@ -15446,7 +15446,7 @@ HDR kept as OpenEXR</source>
     </message>
     <message>
         <source>Add Matte</source>
-        <translation type="unfinished">أضف مات</translation>
+        <translation type="unfinished">إضافة قناع مات</translation>
     </message>
     <message>
         <source>Key as Alpha</source>
@@ -15469,15 +15469,15 @@ HDR kept as OpenEXR</source>
     </message>
     <message>
         <source>Move Up</source>
-        <translation type="unfinished">نقل للأعلى</translation>
+        <translation type="unfinished">نقل لأعلى</translation>
     </message>
     <message>
         <source>Move Down</source>
-        <translation type="unfinished">انقل للأسفل</translation>
+        <translation type="unfinished">نقل لأسفل</translation>
     </message>
     <message>
         <source>Remove</source>
-        <translation type="unfinished">احذف</translation>
+        <translation type="unfinished">إزالة</translation>
     </message>
     <message>
         <source>Rename Field</source>
@@ -15516,7 +15516,7 @@ HDR kept as OpenEXR</source>
     </message>
     <message>
         <source>Insert</source>
-        <translation type="unfinished">أدرج</translation>
+        <translation type="unfinished">إدراج</translation>
     </message>
     <message>
         <source>Delete…</source>
@@ -15685,7 +15685,7 @@ Projects it was inserted into play its pictures from there, so they would need r
     </message>
     <message>
         <source>The idea shown here before (Left)</source>
-        <translation type="unfinished">الفكرة التي ظهرت هنا من قبل (الترك)</translation>
+        <translation type="unfinished">الفكرة المعروضة هنا سابقًا (السهم الأيسر)</translation>
     </message>
     <message>
         <source>Next idea</source>
@@ -15693,43 +15693,43 @@ Projects it was inserted into play its pictures from there, so they would need r
     </message>
     <message>
         <source>The idea shown here after this one (Right)</source>
-        <translation type="unfinished">الفكرة التي ظهرت بعد هذه</translation>
+        <translation type="unfinished">الفكرة المعروضة هنا بعد هذه (السهم الأيمن)</translation>
     </message>
     <message>
         <source>Shots in this idea</source>
-        <translation type="unfinished">لقطات في هذه الفكرة</translation>
+        <translation type="unfinished">لقطات هذه الفكرة</translation>
     </message>
     <message>
         <source>Play</source>
-        <translation type="unfinished">شغل</translation>
+        <translation type="unfinished">تشغيل</translation>
     </message>
     <message>
         <source>Play this idea in the player; your video stays as it is</source>
-        <translation type="unfinished">شغل هذه الفكرة في اللاعب، سيبقى الفيديو كما هو</translation>
+        <translation type="unfinished">تشغيل هذه الفكرة في المشغّل؛ يبقى الفيديو كما هو</translation>
     </message>
     <message>
         <source>Use this</source>
-        <translation type="unfinished">استخدم هذا</translation>
+        <translation type="unfinished">استخدام هذه</translation>
     </message>
     <message>
         <source>Use this idea</source>
-        <translation type="unfinished">استخدم هذه الفكرة</translation>
+        <translation type="unfinished">استخدام هذه الفكرة</translation>
     </message>
     <message>
         <source>Make this idea a new version of your video, beside the one you have (you can undo it)</source>
-        <translation type="unfinished">اجعل هذه الفكرة نسخة جديدة من الفيديو، بجانب الذي لديك (يمكنك التراجع عنه)</translation>
+        <translation type="unfinished">جعل هذه الفكرة نسخة جديدة من الفيديو إلى جانب الحالية (يمكن التراجع)</translation>
     </message>
     <message>
         <source>Not this</source>
-        <translation type="unfinished">ليس هذا</translation>
+        <translation type="unfinished">ليست هذه</translation>
     </message>
     <message>
         <source>Not this idea</source>
-        <translation type="unfinished">ليس هذه الفكرة</translation>
+        <translation type="unfinished">ليست هذه الفكرة</translation>
     </message>
     <message>
         <source>Show another idea here; this one will not be suggested again</source>
-        <translation type="unfinished">اعرض فكرة أخرى هنا، لن يقترح هذا مرة أخرى</translation>
+        <translation type="unfinished">عرض فكرة أخرى هنا؛ لن تُقترح هذه ثانيةً</translation>
     </message>
     <message>
         <source>Adjust</source>
@@ -15741,51 +15741,51 @@ Projects it was inserted into play its pictures from there, so they would need r
     </message>
     <message>
         <source>Change the length, pace or music, then get a new idea with those settings</source>
-        <translation type="unfinished">غيّر الطول، السرعة أو الموسيقى، ثمّ احصل على فكرة جديدة مع تلك الإعدادات</translation>
+        <translation type="unfinished">غيّر الطول أو الإيقاع أو الموسيقى، ثم احصل على فكرة جديدة بهذه الإعدادات</translation>
     </message>
     <message>
         <source>What was wrong with the last one?</source>
-        <translation type="unfinished">ما كان الخطأ في آخر واحد؟</translation>
+        <translation type="unfinished">ما الذي لم يعجبك في السابقة؟</translation>
     </message>
     <message>
         <source>Too long</source>
-        <translation type="unfinished">طويل جدا</translation>
+        <translation type="unfinished">طويلة جدًا</translation>
     </message>
     <message>
         <source>Wrong music</source>
-        <translation type="unfinished">الموسيقى الخاطئة</translation>
+        <translation type="unfinished">موسيقى غير مناسبة</translation>
     </message>
     <message>
         <source>Boring</source>
-        <translation type="unfinished">ممل</translation>
+        <translation type="unfinished">مملّة</translation>
     </message>
     <message>
         <source>Wrong people</source>
-        <translation type="unfinished">الأشخاص الخطأ</translation>
+        <translation type="unfinished">أشخاص غير مناسبين</translation>
     </message>
     <message>
         <source>&amp;Length</source>
-        <translation type="unfinished">&amp;الطول</translation>
+        <translation type="unfinished">المدة (&amp;L)</translation>
     </message>
     <message>
         <source>&amp;Pace</source>
-        <translation type="unfinished">&amp;بيس</translation>
+        <translation type="unfinished">الإيقاع (&amp;P)</translation>
     </message>
     <message>
         <source>&amp;Music</source>
-        <translation type="unfinished">&amp;الموسيقى</translation>
+        <translation type="unfinished">الموسيقى (&amp;M)</translation>
     </message>
     <message>
         <source>Get a new idea</source>
-        <translation type="unfinished">احصل على فكرة جديدة</translation>
+        <translation type="unfinished">الحصول على فكرة جديدة</translation>
     </message>
     <message>
         <source>Get a new idea with these settings</source>
-        <translation type="unfinished">احصل على فكرة جديدة مع هذه الإعدادات</translation>
+        <translation type="unfinished">الحصول على فكرة جديدة بهذه الإعدادات</translation>
     </message>
     <message>
         <source>Change the length, pace or music first</source>
-        <translation type="unfinished">غيّر الطول أو الوتيرة أو الموسيقى أولاً</translation>
+        <translation type="unfinished">غيّر الطول أو الإيقاع أو الموسيقى أولًا</translation>
     </message>
     <message>
         <source>%1 of %2</source>
@@ -15801,27 +15801,27 @@ Projects it was inserted into play its pictures from there, so they would need r
     </message>
     <message>
         <source>Stop</source>
-        <translation type="unfinished">توقف</translation>
+        <translation type="unfinished">إيقاف</translation>
     </message>
     <message>
         <source>Stop playing this idea</source>
-        <translation type="unfinished">توقف عن لعب هذه الفكرة</translation>
+        <translation type="unfinished">إيقاف تشغيل هذه الفكرة</translation>
     </message>
     <message>
         <source>Play this idea</source>
-        <translation type="unfinished">شغل هذه الفكرة</translation>
+        <translation type="unfinished">تشغيل هذه الفكرة</translation>
     </message>
     <message>
         <source>You turned this one down. You can still use it.</source>
-        <translation type="unfinished">لقد رفضت هذا، مازال بإمكانك استخدامه.</translation>
+        <translation type="unfinished">لقد رفضت هذه. ما زال بإمكانك استخدامها.</translation>
     </message>
     <message>
         <source>Made as “%1”.</source>
-        <translation type="unfinished">صُنع بوصفه &quot;%1&quot;.</translation>
+        <translation type="unfinished">أُنشئت باسم «%1».</translation>
     </message>
     <message>
         <source>No music</source>
-        <translation type="unfinished">لا موسيقى</translation>
+        <translation type="unfinished">بلا موسيقى</translation>
     </message>
     <message>
         <source>The music this idea uses</source>
@@ -15844,7 +15844,7 @@ Projects it was inserted into play its pictures from there, so they would need r
     </message>
     <message>
         <source>Finding a new idea…</source>
-        <translation type="unfinished">جارٍ البحث عن فكرة جديدة…</translation>
+        <translation type="unfinished">البحث عن فكرة جديدة…</translation>
     </message>
 </context>
 <context>
@@ -15873,11 +15873,11 @@ Projects it was inserted into play its pictures from there, so they would need r
     </message>
     <message>
         <source>Calm</source>
-        <translation type="unfinished">اهدأ</translation>
+        <translation type="unfinished">هادئ</translation>
     </message>
     <message>
         <source>Lively</source>
-        <translation type="unfinished">حي</translation>
+        <translation type="unfinished">حيوي</translation>
     </message>
     <message>
         <source>Steady</source>
@@ -15885,39 +15885,39 @@ Projects it was inserted into play its pictures from there, so they would need r
     </message>
     <message>
         <source>Ideas</source>
-        <translation type="unfinished">الأفكار</translation>
+        <translation type="unfinished">أفكار</translation>
     </message>
     <message>
         <source>Ideas for your video appear here once you add photos, videos or music.</source>
-        <translation type="unfinished">أفكار لفيديوك تظهر هنا عندما تضيف صوراً أو أشرطة فيديو أو موسيقى.</translation>
+        <translation type="unfinished">تظهر هنا أفكار للفيديو بعد إضافة صور أو فيديوهات أو موسيقى.</translation>
     </message>
     <message>
         <source>Use This Idea</source>
-        <translation type="unfinished">استخدم هذه الفكرة</translation>
+        <translation type="unfinished">استخدام هذه الفكرة</translation>
     </message>
     <message>
         <source>This idea could not be made</source>
-        <translation type="unfinished">لم يكن بالإمكان صنع هذه الفكرة</translation>
+        <translation type="unfinished">تعذّر إنشاء هذه الفكرة</translation>
     </message>
     <message>
         <source>Your idea is now “%1”: Edit › Undo takes it back</source>
-        <translation type="unfinished">فكرتك الآن هي &quot;%1&quot;: تحرير o تراجع عن ذلك</translation>
+        <translation type="unfinished">فكرتك الآن «%1»: تحرير › تراجع لإلغائها</translation>
     </message>
     <message>
         <source>No new idea right now: try Adjust, or add more photos, videos or music</source>
-        <translation type="unfinished">لا فكرة جديدة الآن: حاول ضبط، أو أضف المزيد من الصور، أو الفيديوهات أو الموسيقى</translation>
+        <translation type="unfinished">لا فكرة جديدة الآن: جرّب «تعديل»، أو أضف مزيدًا من الصور أو الفيديو أو الموسيقى</translation>
     </message>
     <message>
         <source>Thanks: later ideas will take that into account</source>
-        <translation type="unfinished">شكراً: الأفكار لاحقاً ستأخذ ذلك بعين الاعتبار</translation>
+        <translation type="unfinished">شكرًا: ستأخذ الأفكار اللاحقة ذلك في الاعتبار</translation>
     </message>
     <message>
         <source>No idea with these settings yet: try another length, pace or music</source>
-        <translation type="unfinished">لا فكرة مع إعدادات بعد: جرب الطول أو الوتيرة أو الموسيقى</translation>
+        <translation type="unfinished">لا فكرة بهذه الإعدادات بعد: جرّب طولًا أو إيقاعًا أو موسيقى أخرى</translation>
     </message>
     <message>
         <source>Finding ideas for your video…</source>
-        <translation type="unfinished">جارٍ البحث عن أفكار لفيديوك…</translation>
+        <translation type="unfinished">البحث عن أفكار للفيديو…</translation>
     </message>
 </context>
 <context>
@@ -15928,15 +15928,15 @@ Projects it was inserted into play its pictures from there, so they would need r
     </message>
     <message>
         <source>Clip (Generated)</source>
-        <translation type="unfinished">مشبك (مولد)</translation>
+        <translation type="unfinished">مقطع (مولّد)</translation>
     </message>
     <message>
         <source>Clip</source>
-        <translation type="unfinished">امسح</translation>
+        <translation type="unfinished">مقطع</translation>
     </message>
     <message>
         <source>Values changed here go to all %1 selected clips</source>
-        <translation type="unfinished">القيم تغيرت هنا تذهب إلى جميع المقاطع المنتقاة %1</translation>
+        <translation type="unfinished">القيم المعدّلة هنا تُطبّق على كل المقاطع المحددة (%1)</translation>
     </message>
     <message>
         <source>Name</source>
@@ -15944,7 +15944,7 @@ Projects it was inserted into play its pictures from there, so they would need r
     </message>
     <message>
         <source>Rename Clip</source>
-        <translation type="unfinished">إعادة تسمية مشبك</translation>
+        <translation type="unfinished">إعادة تسمية المقطع</translation>
     </message>
     <message>
         <source>Timing</source>
@@ -15956,11 +15956,11 @@ Projects it was inserted into play its pictures from there, so they would need r
     </message>
     <message>
         <source>Ripple</source>
-        <translation type="unfinished">التمزق</translation>
+        <translation type="unfinished">ريبل</translation>
     </message>
     <message>
         <source>Shift following clips when the duration changes</source>
-        <translation type="unfinished">نقل بعد المقاطع عندما تتغير المدة</translation>
+        <translation type="unfinished">إزاحة المقاطع التالية عند تغيّر المدة</translation>
     </message>
     <message>
         <source>Speed</source>
@@ -15968,23 +15968,23 @@ Projects it was inserted into play its pictures from there, so they would need r
     </message>
     <message>
         <source>Speed / Duration</source>
-        <translation type="unfinished">السرعة/المدة</translation>
+        <translation type="unfinished">السرعة / المدة</translation>
     </message>
     <message>
         <source>Enabled</source>
-        <translation type="unfinished">ممكّن</translation>
+        <translation type="unfinished">مفعّل</translation>
     </message>
     <message>
         <source>Enable Clip</source>
-        <translation type="unfinished">مكّن المشبك</translation>
+        <translation type="unfinished">تفعيل المقطع</translation>
     </message>
     <message>
         <source>Disable Clip</source>
-        <translation type="unfinished">عطّل المشبك</translation>
+        <translation type="unfinished">تعطيل المقطع</translation>
     </message>
     <message>
         <source>Label</source>
-        <translation type="unfinished">تسمية</translation>
+        <translation type="unfinished">الملصق اللوني</translation>
     </message>
     <message>
         <source>Clip Label</source>
@@ -15992,7 +15992,7 @@ Projects it was inserted into play its pictures from there, so they would need r
     </message>
     <message>
         <source>Blend Mode</source>
-        <translation type="unfinished">نمط الإنزلاق</translation>
+        <translation type="unfinished">وضع المزج</translation>
     </message>
     <message>
         <source>Grade versions: switch between this clip&apos;s grades</source>
@@ -16036,7 +16036,7 @@ Projects it was inserted into play its pictures from there, so they would need r
     </message>
     <message>
         <source>Grade</source>
-        <translation type="unfinished">الدرجة</translation>
+        <translation type="unfinished">التلوين</translation>
     </message>
     <message>
         <source>Switch Grade Version</source>
@@ -16044,7 +16044,7 @@ Projects it was inserted into play its pictures from there, so they would need r
     </message>
     <message>
         <source>Version 1</source>
-        <translation type="unfinished">الإصدار 1</translation>
+        <translation type="unfinished">نسخة 1</translation>
     </message>
     <message>
         <source>The layer of this OpenEXR render the clip shows</source>
@@ -16060,7 +16060,7 @@ Projects it was inserted into play its pictures from there, so they would need r
     </message>
     <message>
         <source>Layer</source>
-        <translation type="unfinished">الطبقة</translation>
+        <translation type="unfinished">طبقة</translation>
     </message>
     <message>
         <source>Choose Layer</source>
@@ -16072,7 +16072,7 @@ Projects it was inserted into play its pictures from there, so they would need r
     </message>
     <message>
         <source>Reset Transform</source>
-        <translation type="unfinished">إعادة تعيين التحويل</translation>
+        <translation type="unfinished">إعادة ضبط التحويل</translation>
     </message>
     <message>
         <source>Transform</source>
@@ -16080,7 +16080,7 @@ Projects it was inserted into play its pictures from there, so they would need r
     </message>
     <message>
         <source>◀ Follow</source>
-        <translation type="unfinished">□ اتبع</translation>
+        <translation type="unfinished">◀ تتبّع</translation>
     </message>
     <message>
         <source>Move this clip with the footage beneath it, backwards from the playhead</source>
@@ -16088,7 +16088,7 @@ Projects it was inserted into play its pictures from there, so they would need r
     </message>
     <message>
         <source>Follow ▶</source>
-        <translation type="unfinished">اتبع □</translation>
+        <translation type="unfinished">تتبّع ▶</translation>
     </message>
     <message>
         <source>Move this clip with the footage beneath it, from the playhead on.
@@ -16097,15 +16097,15 @@ Put its Position on what it should follow first; Anchor then offsets it from tha
     </message>
     <message>
         <source>Position</source>
-        <translation type="unfinished">المنصب</translation>
+        <translation type="unfinished">الموضع</translation>
     </message>
     <message>
         <source>Position &amp; Scale</source>
-        <translation type="unfinished">الموضع المقياس</translation>
+        <translation type="unfinished">الموضع والحجم</translation>
     </message>
     <message>
         <source>Position, Scale &amp; Rotation</source>
-        <translation type="unfinished">الموضع، مقياس الدوران</translation>
+        <translation type="unfinished">الموضع والحجم والدوران</translation>
     </message>
     <message>
         <source>How much around the point to follow</source>
@@ -16117,7 +16117,7 @@ Put its Position on what it should follow first; Anchor then offsets it from tha
     </message>
     <message>
         <source>Medium</source>
-        <translation type="unfinished">متوسطة</translation>
+        <translation type="unfinished">متوسط</translation>
     </message>
     <message>
         <source>Large</source>
@@ -16125,27 +16125,27 @@ Put its Position on what it should follow first; Anchor then offsets it from tha
     </message>
     <message>
         <source>Follow:</source>
-        <translation type="unfinished">تابع:</translation>
+        <translation type="unfinished">تتبّع:</translation>
     </message>
     <message>
         <source>Animation</source>
-        <translation type="unfinished">الرسوم المتحركة</translation>
+        <translation type="unfinished">الحركة</translation>
     </message>
     <message>
         <source>In</source>
-        <translation type="unfinished">في</translation>
+        <translation type="unfinished">دخول</translation>
     </message>
     <message>
         <source>Out</source>
-        <translation type="unfinished">خارج</translation>
+        <translation type="unfinished">خروج</translation>
     </message>
     <message>
         <source>Combo</source>
-        <translation type="unfinished">كومبو</translation>
+        <translation type="unfinished">مركّبة</translation>
     </message>
     <message>
         <source>None</source>
-        <translation type="unfinished">لا يوجد</translation>
+        <translation type="unfinished">بلا</translation>
     </message>
     <message>
         <source> s</source>
@@ -16157,7 +16157,7 @@ Put its Position on what it should follow first; Anchor then offsets it from tha
     </message>
     <message>
         <source>How long it lasts</source>
-        <translation type="unfinished">كم من الوقت يستمر</translation>
+        <translation type="unfinished">مدة استمرارها</translation>
     </message>
     <message>
         <source>Clip Animation</source>
@@ -16165,15 +16165,15 @@ Put its Position on what it should follow first; Anchor then offsets it from tha
     </message>
     <message>
         <source>Volume</source>
-        <translation type="unfinished">الحجم</translation>
+        <translation type="unfinished">مستوى الصوت</translation>
     </message>
     <message>
         <source>Back to constant speed</source>
-        <translation type="unfinished">العودة إلى السرعة الثابتة</translation>
+        <translation type="unfinished">العودة إلى سرعة ثابتة</translation>
     </message>
     <message>
         <source>Time Remapping</source>
-        <translation type="unfinished">إعادة رسم الخرائط</translation>
+        <translation type="unfinished">إعادة توقيت</translation>
     </message>
     <message>
         <source>Download RIFE Model…</source>
@@ -16219,7 +16219,7 @@ Put its Position on what it should follow first; Anchor then offsets it from tha
     </message>
     <message>
         <source>Colour Nodes</source>
-        <translation type="unfinished">الزوايا اللونية</translation>
+        <translation type="unfinished">عُقد الألوان</translation>
     </message>
     <message numerus="yes">
         <source>%n node(s). Pick one in the Nodes panel to see only its effects.</source>
@@ -16289,7 +16289,7 @@ Put its Position on what it should follow first; Anchor then offsets it from tha
     </message>
     <message>
         <source>Composite</source>
-        <translation type="unfinished">مركب</translation>
+        <translation type="unfinished">تركيب</translation>
     </message>
     <message numerus="yes">
         <source>%n compositing node(s) make this clip&apos;s picture. Pick one in the Composite panel to see its settings.</source>
@@ -16323,7 +16323,7 @@ Put its Position on what it should follow first; Anchor then offsets it from tha
     </message>
     <message>
         <source>Master</source>
-        <translation type="unfinished">سيدي</translation>
+        <translation type="unfinished">الماستر</translation>
     </message>
     <message>
         <source>Track %1</source>
@@ -16331,7 +16331,7 @@ Put its Position on what it should follow first; Anchor then offsets it from tha
     </message>
     <message>
         <source>Bus %1</source>
-        <translation type="unfinished">الحافلة %1</translation>
+        <translation type="unfinished">ناقل %1</translation>
     </message>
     <message>
         <source>No effects yet. Effects here process everything this %1 carries, before its fader.</source>
@@ -16362,23 +16362,23 @@ Put its Position on what it should follow first; Anchor then offsets it from tha
     </message>
     <message>
         <source>Enable / bypass effect</source>
-        <translation type="unfinished">مكّن / تأثير تجاوز</translation>
+        <translation type="unfinished">تفعيل / تجاوز التأثير</translation>
     </message>
     <message>
         <source>Move Up</source>
-        <translation type="unfinished">نقل للأعلى</translation>
+        <translation type="unfinished">نقل لأعلى</translation>
     </message>
     <message>
         <source>Move Down</source>
-        <translation type="unfinished">انقل للأسفل</translation>
+        <translation type="unfinished">نقل لأسفل</translation>
     </message>
     <message>
         <source>Reset</source>
-        <translation type="unfinished">أعد تعيين</translation>
+        <translation type="unfinished">إعادة ضبط</translation>
     </message>
     <message>
         <source>Remove Effect</source>
-        <translation type="unfinished">احذف التأثير</translation>
+        <translation type="unfinished">إزالة التأثير</translation>
     </message>
     <message>
         <source>Editor</source>
@@ -16516,7 +16516,7 @@ Put its Position on what it should follow first; Anchor then offsets it from tha
     </message>
     <message>
         <source>Face</source>
-        <translation type="unfinished">الوجه</translation>
+        <translation type="unfinished">وجه</translation>
     </message>
     <message>
         <source>Follow the face nearest the Focus Point through the clip and focus on it</source>
@@ -16592,7 +16592,7 @@ Put its Position on what it should follow first; Anchor then offsets it from tha
     </message>
     <message>
         <source>Remove</source>
-        <translation type="unfinished">احذف</translation>
+        <translation type="unfinished">إزالة</translation>
     </message>
     <message>
         <source>Remove Pin</source>
@@ -16662,7 +16662,7 @@ Put its Position on what it should follow first; Anchor then offsets it from tha
     </message>
     <message>
         <source>Clear All</source>
-        <translation type="unfinished">امسح الكل</translation>
+        <translation type="unfinished">مسح الكل</translation>
     </message>
     <message>
         <source>Clear Frame</source>
@@ -16705,7 +16705,7 @@ Put its Position on what it should follow first; Anchor then offsets it from tha
     </message>
     <message>
         <source>Export…</source>
-        <translation type="unfinished">صدّر…</translation>
+        <translation type="unfinished">تصدير…</translation>
     </message>
     <message>
         <source>Write the camera as a Nuke .chan file and its points as a .ply beside it</source>
@@ -16749,7 +16749,7 @@ Put its Position on what it should follow first; Anchor then offsets it from tha
     </message>
     <message>
         <source>◀ Track</source>
-        <translation type="unfinished">□ المقطوعة</translation>
+        <translation type="unfinished">◀ تعقّب</translation>
     </message>
     <message>
         <source>Track the surface under the corners backwards from the playhead</source>
@@ -16757,7 +16757,7 @@ Put its Position on what it should follow first; Anchor then offsets it from tha
     </message>
     <message>
         <source>Track ▶</source>
-        <translation type="unfinished">المسار</translation>
+        <translation type="unfinished">تعقّب ▶</translation>
     </message>
     <message>
         <source>Track the surface under the corners from the playhead on.
@@ -16850,7 +16850,7 @@ Drag the corners onto it in the Program monitor first; the clip beneath this one
     </message>
     <message>
         <source>Close Mask Path</source>
-        <translation type="unfinished">أغلق مسار القناع</translation>
+        <translation type="unfinished">إغلاق مسار القناع</translation>
     </message>
     <message>
         <source>Redraw Mask Path</source>
@@ -16878,7 +16878,7 @@ Drag the corners onto it in the Program monitor first; the clip beneath this one
     </message>
     <message>
         <source>Clear</source>
-        <translation type="unfinished">امسح</translation>
+        <translation type="unfinished">مسح</translation>
     </message>
     <message>
         <source>Remove every picked object from the mask</source>
@@ -17028,11 +17028,11 @@ Drag the corners onto it in the Program monitor first; the clip beneath this one
     </message>
     <message>
         <source>Enable Effect</source>
-        <translation type="unfinished">مكّن التأثير</translation>
+        <translation type="unfinished">تفعيل التأثير</translation>
     </message>
     <message>
         <source>Bypass Effect</source>
-        <translation type="unfinished">التأثير</translation>
+        <translation type="unfinished">تجاوز التأثير</translation>
     </message>
     <message>
         <source>Reorder Effects</source>
@@ -17040,15 +17040,15 @@ Drag the corners onto it in the Program monitor first; the clip beneath this one
     </message>
     <message>
         <source>Reset Effect</source>
-        <translation type="unfinished">إعادة تعيين التأثير</translation>
+        <translation type="unfinished">إعادة ضبط التأثير</translation>
     </message>
     <message>
         <source>Add Video Effect…</source>
-        <translation type="unfinished">أضف تأثير الفيديو…</translation>
+        <translation type="unfinished">إضافة تأثير فيديو…</translation>
     </message>
     <message>
         <source>Add Audio Effect…</source>
-        <translation type="unfinished">أضف تأثير الصوت…</translation>
+        <translation type="unfinished">إضافة تأثير صوت…</translation>
     </message>
     <message>
         <source>Add %1</source>
@@ -17056,11 +17056,11 @@ Drag the corners onto it in the Program monitor first; the clip beneath this one
     </message>
     <message>
         <source>Plugins</source>
-        <translation type="unfinished">ملحقات</translation>
+        <translation type="unfinished">الإضافات</translation>
     </message>
     <message>
         <source>Other</source>
-        <translation type="unfinished">غير ذلك</translation>
+        <translation type="unfinished">أخرى</translation>
     </message>
     <message>
         <source>Could not load %1: %2</source>
@@ -17068,7 +17068,7 @@ Drag the corners onto it in the Program monitor first; the clip beneath this one
     </message>
     <message>
         <source>Transition</source>
-        <translation type="unfinished">المرحلة الانتقالية</translation>
+        <translation type="unfinished">انتقال</translation>
     </message>
     <message>
         <source>Type</source>
@@ -17084,7 +17084,7 @@ Drag the corners onto it in the Program monitor first; the clip beneath this one
     </message>
     <message>
         <source>Alignment</source>
-        <translation type="unfinished">المواءمة</translation>
+        <translation type="unfinished">المحاذاة</translation>
     </message>
     <message>
         <source>Change Transition</source>
@@ -17092,27 +17092,27 @@ Drag the corners onto it in the Program monitor first; the clip beneath this one
     </message>
     <message>
         <source>Transition Duration</source>
-        <translation type="unfinished">الفترة الانتقالية</translation>
+        <translation type="unfinished">مدة الانتقال</translation>
     </message>
     <message>
         <source>Centre at cut</source>
-        <translation type="unfinished">وسط عند القطع</translation>
+        <translation type="unfinished">متوسّط عند القطع</translation>
     </message>
     <message>
         <source>End of clip (fade out)</source>
-        <translation type="unfinished">نهاية المقطع (مُنْتَهِج)</translation>
+        <translation type="unfinished">نهاية المقطع (تلاشٍ)</translation>
     </message>
     <message>
         <source>Start of clip (fade in)</source>
-        <translation type="unfinished">ابدأ من مشبك بوصة</translation>
+        <translation type="unfinished">بداية المقطع (ظهور)</translation>
     </message>
     <message>
         <source>Parameters</source>
-        <translation type="unfinished">البارامترات</translation>
+        <translation type="unfinished">المعاملات</translation>
     </message>
     <message>
         <source>Delete Transition</source>
-        <translation type="unfinished">احذف الانتقال</translation>
+        <translation type="unfinished">حذف الانتقال</translation>
     </message>
     <message>
         <source>%1 Balance</source>
@@ -17120,15 +17120,15 @@ Drag the corners onto it in the Program monitor first; the clip beneath this one
     </message>
     <message>
         <source>Lift</source>
-        <translation type="unfinished">رفع</translation>
+        <translation type="unfinished">رفع الظلال</translation>
     </message>
     <message>
         <source>Gamma</source>
-        <translation type="unfinished">جاما</translation>
+        <translation type="unfinished">غاما</translation>
     </message>
     <message>
         <source>Gain</source>
-        <translation type="unfinished">المكاسب</translation>
+        <translation type="unfinished">رفع الإضاءات</translation>
     </message>
     <message>
         <source>Global</source>
@@ -17228,15 +17228,15 @@ Drag the corners onto it in the Program monitor first; the clip beneath this one
     </message>
     <message>
         <source>Reset to Default</source>
-        <translation type="unfinished">أعد تعيين الإفتراضي</translation>
+        <translation type="unfinished">إعادة إلى الافتراضي</translation>
     </message>
     <message>
         <source>Expression…</source>
-        <translation type="unfinished">التعبير…</translation>
+        <translation type="unfinished">تعبير برمجي…</translation>
     </message>
     <message>
         <source>Publish to Graphic…</source>
-        <translation type="unfinished">انشر إلى الرسم البياني…</translation>
+        <translation type="unfinished">نشر في القالب الرسومي…</translation>
     </message>
     <message>
         <source>Set by its expression (=)</source>
@@ -17244,23 +17244,23 @@ Drag the corners onto it in the Program monitor first; the clip beneath this one
     </message>
     <message>
         <source>Toggle animation (keyframes)</source>
-        <translation type="unfinished">تبديل الرسوم المتحركة</translation>
+        <translation type="unfinished">تبديل الحركة (إطارات مفتاحية)</translation>
     </message>
     <message>
         <source>Previous keyframe</source>
-        <translation type="unfinished">الإطار الرئيسي السابق</translation>
+        <translation type="unfinished">الإطار المفتاحي السابق</translation>
     </message>
     <message>
         <source>Add / remove keyframe at the playhead</source>
-        <translation type="unfinished">أضف/ أزل الإطار الرئيسي في لعبة الرأس</translation>
+        <translation type="unfinished">إضافة / إزالة إطار مفتاحي عند المؤشر</translation>
     </message>
     <message>
         <source>Next keyframe</source>
-        <translation type="unfinished">الإطار التالي</translation>
+        <translation type="unfinished">الإطار المفتاحي التالي</translation>
     </message>
     <message>
         <source>Expression</source>
-        <translation type="unfinished">التعبير</translation>
+        <translation type="unfinished">تعبير برمجي</translation>
     </message>
     <message>
         <source>Animate %1</source>
@@ -17328,7 +17328,7 @@ Drag the corners onto it in the Program monitor first; the clip beneath this one
     </message>
     <message>
         <source>Weight</source>
-        <translation type="unfinished">الوزن</translation>
+        <translation type="unfinished">سُمك الخط</translation>
     </message>
     <message>
         <source>A variable font&apos;s weight axis (100 thin to 900 black)</source>
@@ -17340,23 +17340,23 @@ Drag the corners onto it in the Program monitor first; the clip beneath this one
     </message>
     <message>
         <source>Fill</source>
-        <translation type="unfinished">املأ</translation>
+        <translation type="unfinished">تعبئة</translation>
     </message>
     <message>
         <source>Outline Width</source>
-        <translation type="unfinished">مخطط الودث</translation>
+        <translation type="unfinished">سُمك الحد</translation>
     </message>
     <message>
         <source>Outline Color</source>
-        <translation type="unfinished">لون المخطط</translation>
+        <translation type="unfinished">لون الحد</translation>
     </message>
     <message>
         <source>Tracking</source>
-        <translation type="unfinished">التتبع</translation>
+        <translation type="unfinished">تباعد الأحرف</translation>
     </message>
     <message>
         <source>Baseline Shift</source>
-        <translation type="unfinished">نقل خط الأساس</translation>
+        <translation type="unfinished">إزاحة خط الأساس</translation>
     </message>
     <message>
         <source>Style Text</source>
@@ -17396,7 +17396,7 @@ Drag the corners onto it in the Program monitor first; the clip beneath this one
     </message>
     <message>
         <source>Reset All</source>
-        <translation type="unfinished">أعد تعيين الكل</translation>
+        <translation type="unfinished">إعادة ضبط الكل</translation>
     </message>
     <message>
         <source>Selected point&apos;s brightness:</source>
@@ -17408,7 +17408,7 @@ Drag the corners onto it in the Program monitor first; the clip beneath this one
     </message>
     <message>
         <source>Presets</source>
-        <translation type="unfinished">المجموعات المسبقة</translation>
+        <translation type="unfinished">إعدادات مسبقة</translation>
     </message>
     <message>
         <source>Choose a graphic: its .ograf.json</source>
@@ -17701,7 +17701,7 @@ Drag the corners onto it in the Program monitor first; the clip beneath this one
     </message>
     <message>
         <source>Add</source>
-        <translation type="unfinished">أضف</translation>
+        <translation type="unfinished">إضافة</translation>
     </message>
     <message>
         <source>Add a shape, a fill or stroke, an operator that changes the paths above it, a repeater or a group</source>
@@ -17912,7 +17912,7 @@ Drag the corners onto it in the Program monitor first; the clip beneath this one
     </message>
     <message>
         <source>Text</source>
-        <translation type="unfinished">نص</translation>
+        <translation type="unfinished">النص</translation>
     </message>
     <message>
         <source>Text: %1</source>
@@ -18091,7 +18091,7 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>None</source>
-        <translation type="unfinished">لا يوجد</translation>
+        <translation type="unfinished">بلا</translation>
     </message>
     <message>
         <source>Removed (%1 stretches of cadence)</source>
@@ -18231,7 +18231,7 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Clip</source>
-        <translation type="unfinished">امسح</translation>
+        <translation type="unfinished">قصّ</translation>
     </message>
     <message>
         <source>Blend</source>
@@ -18298,43 +18298,43 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     <name>montage::KeyframePanel</name>
     <message>
         <source>Graph</source>
-        <translation type="unfinished">الرسم البياني</translation>
+        <translation type="unfinished">رسم بياني</translation>
     </message>
     <message>
         <source>Show the values as curves, to shape them with Bezier handles</source>
-        <translation type="unfinished">أظهر القيم كمنحنىات، لتشكلها بمقابض بيزيير</translation>
+        <translation type="unfinished">عرض القيم كمنحنيات لتشكيلها بمقابض بيزيه</translation>
     </message>
     <message>
         <source>Mask Path</source>
-        <translation type="unfinished">القناع المسار</translation>
+        <translation type="unfinished">مسار القناع</translation>
     </message>
     <message>
         <source>Move Keyframes</source>
-        <translation type="unfinished">حرّك إطارات المفاتيح</translation>
+        <translation type="unfinished">نقل الإطارات المفتاحية</translation>
     </message>
     <message>
         <source>Delete Keyframes</source>
-        <translation type="unfinished">احذف المفاتيح</translation>
+        <translation type="unfinished">حذف الإطارات المفتاحية</translation>
     </message>
     <message>
         <source>Keyframe Interpolation</source>
-        <translation type="unfinished">الإطار الرئيسي للإنتربول</translation>
+        <translation type="unfinished">استيفاء الإطار المفتاحي</translation>
     </message>
     <message>
         <source>Easy Ease</source>
-        <translation type="unfinished">سهل</translation>
+        <translation type="unfinished">تسارع وتباطؤ ناعم</translation>
     </message>
     <message>
         <source>Ease In</source>
-        <translation type="unfinished">سهل إن</translation>
+        <translation type="unfinished">دخول ناعم</translation>
     </message>
     <message>
         <source>Ease Out</source>
-        <translation type="unfinished">ابسط</translation>
+        <translation type="unfinished">خروج ناعم</translation>
     </message>
     <message>
         <source>Select a clip to see its keyframes</source>
-        <translation type="unfinished">انتقِ a مشبك إلى رؤية مفتاح</translation>
+        <translation type="unfinished">اختر مقطعًا لعرض إطاراته المفتاحية</translation>
     </message>
     <message>
         <source>No keyframes on %1 yet. Animate a parameter with ◷ in the Inspector, or drag its line on the timeline.</source>
@@ -18342,23 +18342,23 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Move Keyframe</source>
-        <translation type="unfinished">حرّك إطار المفتاح</translation>
+        <translation type="unfinished">نقل الإطار المفتاحي</translation>
     </message>
     <message>
         <source>Adjust Keyframe Handle</source>
-        <translation type="unfinished">ضبط مفتاح مناولة</translation>
+        <translation type="unfinished">ضبط مقبض الإطار المفتاحي</translation>
     </message>
     <message>
         <source>Add Keyframe</source>
-        <translation type="unfinished">أضف مفتاح</translation>
+        <translation type="unfinished">إضافة إطار مفتاحي</translation>
     </message>
     <message>
         <source>Linear</source>
-        <translation type="unfinished">خطّي</translation>
+        <translation type="unfinished">خطي</translation>
     </message>
     <message>
         <source>Hold</source>
-        <translation type="unfinished">انتظر</translation>
+        <translation type="unfinished">ثبات</translation>
     </message>
     <message>
         <source>Smooth</source>
@@ -18366,7 +18366,7 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Bezier</source>
-        <translation type="unfinished">بيزير</translation>
+        <translation type="unfinished">بيزييه</translation>
     </message>
     <message>
         <source>%1, %2, %3%4</source>
@@ -18378,7 +18378,7 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Paste Keyframes at Playhead</source>
-        <translation type="unfinished">ألصق مفاتيح الواجهة عند Playhead</translation>
+        <translation type="unfinished">لصق الإطارات المفتاحية عند المؤشر</translation>
     </message>
     <message>
         <source>Copy</source>
@@ -18386,19 +18386,19 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Paste at Playhead</source>
-        <translation type="unfinished">صق على لعبة الرأس</translation>
+        <translation type="unfinished">لصق عند المؤشر</translation>
     </message>
     <message>
         <source>Smooth (Ease In and Out)</source>
-        <translation type="unfinished">ناعم (سهل الدخول والخروج)</translation>
+        <translation type="unfinished">ناعم (تسارع وتباطؤ)</translation>
     </message>
     <message>
         <source>After Last Keyframe</source>
-        <translation type="unfinished">بعد آخر مفتاح</translation>
+        <translation type="unfinished">بعد آخر إطار مفتاحي</translation>
     </message>
     <message>
         <source>Loop</source>
-        <translation type="unfinished">اقفز</translation>
+        <translation type="unfinished">تكرار</translation>
     </message>
     <message>
         <source>Ping-Pong</source>
@@ -18406,15 +18406,15 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Loop and Offset</source>
-        <translation type="unfinished">امسح و احذف</translation>
+        <translation type="unfinished">تكرار مع إزاحة</translation>
     </message>
     <message>
         <source>Delete</source>
-        <translation type="unfinished">احذف</translation>
+        <translation type="unfinished">حذف</translation>
     </message>
     <message>
         <source>Keyframe Repeat</source>
-        <translation type="unfinished">الإطار الرئيسي تكرار</translation>
+        <translation type="unfinished">تكرار الإطارات المفتاحية</translation>
     </message>
     <message numerus="yes">
         <source>Copied %n keyframe(s)</source>
@@ -18429,7 +18429,7 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Paste Keyframes</source>
-        <translation type="unfinished">ألصق أطر المفاتيح</translation>
+        <translation type="unfinished">لصق الإطارات المفتاحية</translation>
     </message>
     <message>
         <source>This clip has none of the copied parameters</source>
@@ -18441,11 +18441,11 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Stretch Keyframes</source>
-        <translation type="unfinished">مدّ الإطارات الرئيسية</translation>
+        <translation type="unfinished">تمديد الإطارات المفتاحية</translation>
     </message>
     <message>
         <source>Exponential</source>
-        <translation type="unfinished">أسطوري</translation>
+        <translation type="unfinished">أُسّي</translation>
     </message>
     <message>
         <source>Logarithmic</source>
@@ -18453,7 +18453,7 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Sine</source>
-        <translation type="unfinished">سين</translation>
+        <translation type="unfinished">جيبي</translation>
     </message>
     <message>
         <source>Circular</source>
@@ -18461,15 +18461,15 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Back (Overshoot)</source>
-        <translation type="unfinished">(اطلاق النار)</translation>
+        <translation type="unfinished">رجوع (تجاوز)</translation>
     </message>
     <message>
         <source>Elastic</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">مرن</translation>
     </message>
     <message>
         <source>Bounce</source>
-        <translation type="unfinished">انحن</translation>
+        <translation type="unfinished">ارتداد</translation>
     </message>
     <message>
         <source>%1 In</source>
@@ -18485,19 +18485,19 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Easing Curve</source>
-        <translation type="unfinished">منحنى تيسيري</translation>
+        <translation type="unfinished">منحنى التسارع</translation>
     </message>
     <message>
         <source>In</source>
-        <translation type="unfinished">في</translation>
+        <translation type="unfinished">بداية</translation>
     </message>
     <message>
         <source>Out</source>
-        <translation type="unfinished">خارج</translation>
+        <translation type="unfinished">نهاية</translation>
     </message>
     <message>
         <source>In and Out</source>
-        <translation type="unfinished">الدخول والخروج</translation>
+        <translation type="unfinished">بداية ونهاية</translation>
     </message>
 </context>
 <context>
@@ -18520,7 +18520,7 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Remove</source>
-        <translation type="unfinished">احذف</translation>
+        <translation type="unfinished">إزالة</translation>
     </message>
     <message>
         <source>Training steps:</source>
@@ -18552,7 +18552,7 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Close</source>
-        <translation type="unfinished">أغلق</translation>
+        <translation type="unfinished">إغلاق</translation>
     </message>
     <message>
         <source>The clip is gone.</source>
@@ -18598,7 +18598,7 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Stop</source>
-        <translation type="unfinished">توقف</translation>
+        <translation type="unfinished">إيقاف</translation>
     </message>
     <message>
         <source>Stopped.</source>
@@ -18953,7 +18953,7 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     <name>montage::LinedScriptPanel</name>
     <message>
         <source>Open Script…</source>
-        <translation type="unfinished">افتح سكربت…</translation>
+        <translation type="unfinished">فتح سيناريو…</translation>
     </message>
     <message>
         <source>Read a screenplay (Fountain, Final Draft .fdx or plain text) and find each line in the transcribed takes</source>
@@ -18961,11 +18961,11 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Find Takes</source>
-        <translation type="unfinished">اعثر على الخيوط</translation>
+        <translation type="unfinished">البحث عن اللقطات</translation>
     </message>
     <message>
         <source>Export PDF…</source>
-        <translation type="unfinished">صدّر PDF…</translation>
+        <translation type="unfinished">تصدير PDF…</translation>
     </message>
     <message>
         <source>Write the lined script as a PDF</source>
@@ -19040,11 +19040,11 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Script</source>
-        <translation type="unfinished">مخطوط</translation>
+        <translation type="unfinished">السيناريو</translation>
     </message>
     <message>
         <source>Type</source>
-        <translation type="unfinished">النوع</translation>
+        <translation type="unfinished">كتابة</translation>
     </message>
     <message>
         <source>Type the script beside its pages, each line laid out as you type it</source>
@@ -19056,7 +19056,7 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Two-Up</source>
-        <translation type="unfinished">اثنان للأعلى</translation>
+        <translation type="unfinished">عرض مزدوج</translation>
     </message>
     <message>
         <source>Play two takes of the line picked side by side, each from where it starts the line</source>
@@ -19064,7 +19064,7 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Revision</source>
-        <translation type="unfinished">التنقيح</translation>
+        <translation type="unfinished">مراجعة</translation>
     </message>
     <message>
         <source>Script revisions: what changes is starred and its pages issued in the revision&apos;s colour</source>
@@ -19167,7 +19167,7 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Media</source>
-        <translation type="unfinished">وسائط الإعلام</translation>
+        <translation type="unfinished">الوسائط</translation>
     </message>
     <message>
         <source>Last known place</source>
@@ -19229,43 +19229,43 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     <name>montage::LoudnessReadout</name>
     <message>
         <source>M</source>
-        <translation type="unfinished">ميم</translation>
+        <translation type="unfinished">M</translation>
     </message>
     <message>
         <source>Momentary loudness: the last 400 ms (LUFS)</source>
-        <translation type="unfinished">الـ 400 متر الأخيرة (LUFS)</translation>
+        <translation type="unfinished">الجهارة اللحظية: آخر 400 ms ‏(LUFS)</translation>
     </message>
     <message>
         <source>S</source>
-        <translation type="unfinished">ق ق</translation>
+        <translation type="unfinished">S</translation>
     </message>
     <message>
         <source>Short-term loudness: the last 3 s (LUFS)</source>
-        <translation type="unfinished">صوت قصير المدى: آخر 3 s (LUFS)</translation>
+        <translation type="unfinished">الجهارة قصيرة المدى: آخر 3 s ‏(LUFS)</translation>
     </message>
     <message>
         <source>I</source>
-        <translation type="unfinished">أولا</translation>
+        <translation type="unfinished">I</translation>
     </message>
     <message>
         <source>Integrated loudness since the last reset (LUFS)</source>
-        <translation type="unfinished">الصوت المدمج منذ إعادة الضبط الأخيرة (LUFS)</translation>
+        <translation type="unfinished">الجهارة المتكاملة منذ آخر إعادة ضبط (LUFS)</translation>
     </message>
     <message>
         <source>LRA</source>
-        <translation type="unfinished">جيش الرب للمقاومة</translation>
+        <translation type="unfinished">LRA</translation>
     </message>
     <message>
         <source>Loudness range: how much the loudness varies (LU)</source>
-        <translation type="unfinished">مدى الصوت: مدى اختلاف الصوت (LU)</translation>
+        <translation type="unfinished">مدى الجهارة: مقدار تغيّر الجهارة (LU)</translation>
     </message>
     <message>
         <source>TP</source>
-        <translation type="unfinished">ط ط</translation>
+        <translation type="unfinished">TP</translation>
     </message>
     <message>
         <source>Highest true peak (dBTP); keep it below -1 (-2 for Netflix and US broadcast)</source>
-        <translation type="unfinished">أعلى ذروة حقيقية (DBTP)؛ أبقها دون -1 (-2 لشبكة نتفليكس وبث الولايات المتحدة)</translation>
+        <translation type="unfinished">أعلى ذروة حقيقية (dBTP)؛ أبقها تحت -1 (وتحت -2 لـ Netflix والبث الأمريكي)</translation>
     </message>
     <message>
         <source>Dialogue loudness: integrated over speech only (LKFS), as Netflix measures it. Speech-gated loudness from Montage&apos;s own speech detection: the Dialogue clips (or transcribed words) playing. Live, whole Dialogue clips count, pauses too; Quality Check and exports measure only where they sound</source>
@@ -19273,11 +19273,11 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>D</source>
-        <translation type="unfinished">دال</translation>
+        <translation type="unfinished">D</translation>
     </message>
     <message>
         <source>SP</source>
-        <translation type="unfinished">البرنامج التنفيذي</translation>
+        <translation type="unfinished">SP</translation>
     </message>
     <message>
         <source>How much of the sound is speech; under 15 % the integrated loudness counts instead</source>
@@ -19293,39 +19293,39 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>-23 (EBU R128)</source>
-        <translation type="unfinished">- 23 (EBU R128)</translation>
+        <translation type="unfinished">-23 (EBU R128)</translation>
     </message>
     <message>
         <source>-24 (ATSC A/85)</source>
-        <translation type="unfinished">- 24 (ATSCA/85)</translation>
+        <translation type="unfinished">-24 (ATSC A/85)</translation>
     </message>
     <message>
         <source>-14 (Streaming)</source>
-        <translation type="unfinished">-14 (تَحْلمُ)</translation>
+        <translation type="unfinished">-14 (البث عبر الإنترنت)</translation>
     </message>
     <message>
         <source>-16 (Apple, podcasts)</source>
-        <translation type="unfinished">-16 (نبشة، بثّات)</translation>
+        <translation type="unfinished">-16 (Apple، بودكاست)</translation>
     </message>
     <message>
         <source>-27 dialogue (Netflix)</source>
-        <translation type="unfinished">- 27 حوارا (Netflix)</translation>
+        <translation type="unfinished">-27 حوار (Netflix)</translation>
     </message>
     <message>
         <source>The integrated loudness to aim for</source>
-        <translation type="unfinished">الصوت المدمج الذي يجب أن يستهدف</translation>
+        <translation type="unfinished">الجهارة المتكاملة المستهدفة</translation>
     </message>
     <message>
         <source>Reset</source>
-        <translation type="unfinished">أعد تعيين</translation>
+        <translation type="unfinished">تصفير</translation>
     </message>
     <message>
         <source>Measure again from now</source>
-        <translation type="unfinished">قياس مرة أخرى من الآن</translation>
+        <translation type="unfinished">القياس من جديد من الآن</translation>
     </message>
     <message>
         <source>DO</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">DO</translation>
     </message>
     <message>
         <source>Dropouts of the audio device since the last reset: times it ran out of sound or lost a block of its input, as a busy computer makes it. A larger buffer in Monitoring › Audio device helps</source>
@@ -19336,7 +19336,7 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     <name>montage::MainWindow</name>
     <message>
         <source>%1 · %2×%3 · %4 fps · cache %5 MB</source>
-        <translation type="unfinished">%1 ; %2 × %3 ; %4 fps ; مخبأ %5 ميكروغرام</translation>
+        <translation type="unfinished">%1 · %2×%3 · %4 إطار/ث · الذاكرة المؤقتة %5 MB</translation>
     </message>
     <message>
         <source>Welcome to Montage — import media with Ctrl+I or drag files onto the Media bin</source>
@@ -19360,51 +19360,51 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Inspector</source>
-        <translation type="unfinished">المفتش</translation>
+        <translation type="unfinished">المفتّش</translation>
     </message>
     <message>
         <source>Media</source>
-        <translation type="unfinished">وسائط الإعلام</translation>
+        <translation type="unfinished">الوسائط</translation>
     </message>
     <message>
         <source>Effects</source>
-        <translation type="unfinished">التأثيرات</translation>
+        <translation type="unfinished">تأثيرات</translation>
     </message>
     <message>
         <source>Scopes</source>
-        <translation type="unfinished">النطاقات</translation>
+        <translation type="unfinished">أجهزة القياس</translation>
     </message>
     <message>
         <source>Audio Mixer</source>
-        <translation type="unfinished">مزج الصوت</translation>
+        <translation type="unfinished">مازج الصوت</translation>
     </message>
     <message>
         <source>Captions</source>
-        <translation type="unfinished">المحتويات</translation>
+        <translation type="unfinished">التسميات التوضيحية</translation>
     </message>
     <message>
         <source>Transcript</source>
-        <translation type="unfinished">ترجمة</translation>
+        <translation type="unfinished">النص المفرّغ</translation>
     </message>
     <message>
         <source>Find Shots</source>
-        <translation type="unfinished">ابحث عن الطلقات</translation>
+        <translation type="unfinished">البحث عن لقطات</translation>
     </message>
     <message>
         <source>Sound Library</source>
-        <translation type="unfinished">المكتبة الصوتية</translation>
+        <translation type="unfinished">مكتبة الأصوات</translation>
     </message>
     <message>
         <source>People</source>
-        <translation type="unfinished">الناس</translation>
+        <translation type="unfinished">الأشخاص</translation>
     </message>
     <message>
         <source>Assistant</source>
-        <translation type="unfinished">مساعد</translation>
+        <translation type="unfinished">المساعد</translation>
     </message>
     <message>
         <source>Script Console</source>
-        <translation type="unfinished">مخطوط</translation>
+        <translation type="unfinished">وحدة السكربتات</translation>
     </message>
     <message>
         <source>its panel was closed</source>
@@ -19416,39 +19416,39 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Stacked Timeline</source>
-        <translation type="unfinished">جدول زمني معبّأ</translation>
+        <translation type="unfinished">خط زمني مكدّس</translation>
     </message>
     <message>
         <source>Multicam</source>
-        <translation type="unfinished">متعدد الكمّات</translation>
+        <translation type="unfinished">كاميرات متعددة</translation>
     </message>
     <message>
         <source>ADR</source>
-        <translation type="unfinished">تقييم النتائج الإنمائية</translation>
+        <translation type="unfinished">دبلجة ADR</translation>
     </message>
     <message>
         <source>Monitoring</source>
-        <translation type="unfinished">الرصد</translation>
+        <translation type="unfinished">المراقبة الصوتية</translation>
     </message>
     <message>
         <source>Cue Sheet</source>
-        <translation type="unfinished">ورقة</translation>
+        <translation type="unfinished">كشف الموسيقى</translation>
     </message>
     <message>
         <source>Keyframes</source>
-        <translation type="unfinished">الأطر الرئيسية</translation>
+        <translation type="unfinished">إطارات مفتاحية</translation>
     </message>
     <message>
         <source>Nodes</source>
-        <translation type="unfinished">العقد</translation>
+        <translation type="unfinished">العُقد</translation>
     </message>
     <message>
         <source>Composite</source>
-        <translation type="unfinished">مركب</translation>
+        <translation type="unfinished">تركيب</translation>
     </message>
     <message>
         <source>Script</source>
-        <translation type="unfinished">مخطوط</translation>
+        <translation type="unfinished">السيناريو</translation>
     </message>
     <message>
         <source>Gallery</source>
@@ -19456,11 +19456,11 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Clips</source>
-        <translation type="unfinished">مشبك</translation>
+        <translation type="unfinished">المقاطع</translation>
     </message>
     <message>
         <source>Trims</source>
-        <translation type="unfinished">الترميمات</translation>
+        <translation type="unfinished">نسخ التلوين للأجهزة</translation>
     </message>
     <message>
         <source>Render the Trim Passes Into</source>
@@ -19468,7 +19468,7 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Render Queue</source>
-        <translation type="unfinished">اضبط الصف</translation>
+        <translation type="unfinished">طابور الرندر</translation>
     </message>
     <message>
         <source>Production</source>
@@ -19492,23 +19492,23 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Meters</source>
-        <translation type="unfinished">متر</translation>
+        <translation type="unfinished">المقاييس</translation>
     </message>
     <message>
         <source>Editing</source>
-        <translation type="unfinished">تحرير</translation>
+        <translation type="unfinished">المونتاج</translation>
     </message>
     <message>
         <source>Colour</source>
-        <translation type="unfinished">اللون</translation>
+        <translation type="unfinished">الألوان</translation>
     </message>
     <message>
         <source>Audio</source>
-        <translation type="unfinished">صوت</translation>
+        <translation type="unfinished">الصوت</translation>
     </message>
     <message>
         <source>Logging</source>
-        <translation type="unfinished">تسجيل الأشجار</translation>
+        <translation type="unfinished">التوصيف</translation>
     </message>
     <message>
         <source>HDR Viewer: %1; HDR is shown tone mapped to SDR</source>
@@ -19516,83 +19516,83 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>&amp;File</source>
-        <translation type="unfinished">&amp;ملف</translation>
+        <translation type="unfinished">ملف (&amp;F)</translation>
     </message>
     <message>
         <source>&amp;New Project</source>
-        <translation type="unfinished">&amp;مشروع جديد</translation>
+        <translation type="unfinished">مشروع جديد (&amp;N)</translation>
     </message>
     <message>
         <source>&amp;Open Project…</source>
-        <translation type="unfinished">&amp;افتح المشروع…</translation>
+        <translation type="unfinished">فتح مشروع… (&amp;O)</translation>
     </message>
     <message>
         <source>Open &amp;Recent</source>
-        <translation type="unfinished">&amp;افتح مؤخراً</translation>
+        <translation type="unfinished">فتح الأخيرة (&amp;R)</translation>
     </message>
     <message>
         <source>&amp;Save</source>
-        <translation type="unfinished">&amp;احفظ</translation>
+        <translation type="unfinished">حفظ (&amp;S)</translation>
     </message>
     <message>
         <source>Save &amp;As…</source>
-        <translation type="unfinished">&amp;احفظ كـ…</translation>
+        <translation type="unfinished">حفظ باسم… (&amp;A)</translation>
     </message>
     <message>
         <source>Open Auto-Save S&amp;napshot…</source>
-        <translation type="unfinished">&amp;افتح صورة المنقذ التلقائي…</translation>
+        <translation type="unfinished">فتح نسخة حفظ تلقائي… (&amp;N)</translation>
     </message>
     <message>
         <source>&amp;Import Media…</source>
-        <translation type="unfinished">&amp;استيراد وسائط…</translation>
+        <translation type="unfinished">استيراد وسائط… (&amp;I)</translation>
     </message>
     <message>
         <source>Import Image Sequence…</source>
-        <translation type="unfinished">استيراد صورة تسلسل…</translation>
+        <translation type="unfinished">استيراد تسلسل صور…</translation>
     </message>
     <message>
         <source>Watch Folders…</source>
-        <translation type="unfinished">راقب المجلدات…</translation>
+        <translation type="unfinished">المجلدات المراقبة…</translation>
     </message>
     <message>
         <source>&amp;Export Media…</source>
-        <translation type="unfinished">&amp;صدّر وسائط…</translation>
+        <translation type="unfinished">تصدير الوسائط… (&amp;E)</translation>
     </message>
     <message>
         <source>Export &amp;Versions…</source>
-        <translation type="unfinished">&amp;صدّر الإصدارات…</translation>
+        <translation type="unfinished">تصدير النسخ… (&amp;V)</translation>
     </message>
     <message>
         <source>Export for Re&amp;view…</source>
-        <translation type="unfinished">&amp;صدّر إلى مراجعة…</translation>
+        <translation type="unfinished">تصدير للمراجعة… (&amp;V)</translation>
     </message>
     <message>
         <source>Export &amp;DCP (Digital Cinema)…</source>
-        <translation type="unfinished">&amp;صدّر DCP (Digital Cinema)…</translation>
+        <translation type="unfinished">تصدير DCP (السينما الرقمية)… (&amp;D)</translation>
     </message>
     <message>
         <source>Make &amp;KDMs…</source>
-        <translation type="unfinished">&amp;اجعل KDM…</translation>
+        <translation type="unfinished">إنشاء مفاتيح KDM… (&amp;K)</translation>
     </message>
     <message>
         <source>Export &amp;IMF Master…</source>
-        <translation type="unfinished">&amp;صدّر صندوق النقد الدولي سيد…</translation>
+        <translation type="unfinished">تصدير ماستر IMF… (&amp;I)</translation>
     </message>
     <message>
         <source>Export Immersive Master (&amp;ADM BWF)…</source>
-        <translation type="unfinished">&amp;صدّر معلم…</translation>
+        <translation type="unfinished">تصدير ماستر صوت مجسّم (ADM BWF)… (&amp;A)</translation>
     </message>
     <message>
         <source>Export Immersive Audio (&amp;IAMF)…</source>
-        <translation type="unfinished">&amp;صدّر صوت غير مرئي…</translation>
+        <translation type="unfinished">تصدير صوت مجسّم (IAMF)… (&amp;I)</translation>
     </message>
     <message>
         <source>Watch Remote Review…</source>
-        <translation type="unfinished">شاهدي الاستعراض عن بعد…</translation>
+        <translation type="unfinished">متابعة مراجعة عن بُعد…</translation>
     </message>
     <message>
         <source>Import Review Notes…</source>
-        <translation type="unfinished">ملاحظات استعراض الاستيراد…</translation>
+        <translation type="unfinished">استيراد ملاحظات المراجعة…</translation>
     </message>
     <message>
         <source>Import Review Notes</source>
@@ -19604,11 +19604,11 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Project &amp;Manager…</source>
-        <translation type="unfinished">&amp;مدير المشروع…</translation>
+        <translation type="unfinished">مدير المشاريع… (&amp;M)</translation>
     </message>
     <message>
         <source>Save a Copy for Another Editor…</source>
-        <translation type="unfinished">احفظ نسخة لمحرر آخر…</translation>
+        <translation type="unfinished">حفظ نسخة لمونتير آخر…</translation>
     </message>
     <message>
         <source>Save a Copy for Another Editor</source>
@@ -19620,15 +19620,15 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Mer&amp;ge Project…</source>
-        <translation type="unfinished">&amp;مشروع الدمج…</translation>
+        <translation type="unfinished">دمج مشروع… (&amp;G)</translation>
     </message>
     <message>
         <source>Productio&amp;n</source>
-        <translation type="unfinished">&amp;الإنتاج</translation>
+        <translation type="unfinished">الإنتاج (&amp;N)</translation>
     </message>
     <message>
         <source>&amp;New Production…</source>
-        <translation type="unfinished">&amp;إنتاج جديد…</translation>
+        <translation type="unfinished">إنتاج جديد… (&amp;N)</translation>
     </message>
     <message>
         <source>New Production: Choose or Make Its Folder (on the Shared Drive)</source>
@@ -19644,7 +19644,7 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>&amp;Open Production…</source>
-        <translation type="unfinished">&amp;افتح الإنتاج…</translation>
+        <translation type="unfinished">فتح إنتاج… (&amp;O)</translation>
     </message>
     <message>
         <source>Open Production</source>
@@ -19656,23 +19656,23 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>&amp;Import from Project…</source>
-        <translation type="unfinished">&amp;استيراد من مشروع…</translation>
+        <translation type="unfinished">استيراد من مشروع… (&amp;I)</translation>
     </message>
     <message>
         <source>&amp;Edit Project (Take the Lock)</source>
-        <translation type="unfinished">&amp;تحرير مشروع قفل</translation>
+        <translation type="unfinished">تحرير المشروع (أخذ القفل) (&amp;E)</translation>
     </message>
     <message>
         <source>&amp;Capture…</source>
-        <translation type="unfinished">...&amp;أمسك…</translation>
+        <translation type="unfinished">التقاط… (&amp;C)</translation>
     </message>
     <message>
         <source>&amp;Offload Card…</source>
-        <translation type="unfinished">&amp;افرغ بطاقة…</translation>
+        <translation type="unfinished">نسخ بطاقة التصوير… (&amp;O)</translation>
     </message>
     <message>
         <source>Verify Media &amp;Hash List…</source>
-        <translation type="unfinished">&amp;تحقق من قائمة حشيش وسائط…</translation>
+        <translation type="unfinished">التحقق من قائمة تجزئة الوسائط… (&amp;H)</translation>
     </message>
     <message>
         <source>Verify a Folder Against Its ASC MHL Hash List</source>
@@ -19688,27 +19688,27 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>&amp;Link Media…</source>
-        <translation type="unfinished">&amp;وصلة وسائط…</translation>
+        <translation type="unfinished">ربط الوسائط… (&amp;L)</translation>
     </message>
     <message>
         <source>Export &amp;Frame…</source>
-        <translation type="unfinished">&amp;صدّر الإطار…</translation>
+        <translation type="unfinished">تصدير إطار… (&amp;F)</translation>
     </message>
     <message>
         <source>Export &amp;VFX Pulls…</source>
-        <translation type="unfinished">&amp;صدّر VFX سحب…</translation>
+        <translation type="unfinished">تصدير لقطات المؤثرات… (&amp;V)</translation>
     </message>
     <message>
         <source>&amp;Import Timeline (FCP XML, FCPXML, OTIO, EDL, AAF, bin)…</source>
-        <translation type="unfinished">&amp;استيراد الوقت XML، FCPXML، OTIO، EDL، AAF، بن…</translation>
+        <translation type="unfinished">استيراد خط زمني (FCP XML، ‏FCPXML، ‏OTIO، ‏EDL، ‏AAF، ‏bin)… (&amp;I)</translation>
     </message>
     <message>
         <source>Import IMF &amp;Package…</source>
-        <translation type="unfinished">&amp;استيراد صندوق النقد الدولي حزمة…</translation>
+        <translation type="unfinished">استيراد حزمة IMF… (&amp;P)</translation>
     </message>
     <message>
         <source>Import Media Composer &amp;Bin…</source>
-        <translation type="unfinished">&amp;استيراد وسائط المُحَلِّم بن…</translation>
+        <translation type="unfinished">استيراد حافظة Media Composer… (&amp;B)</translation>
     </message>
     <message>
         <source>Import Media Composer Bin</source>
@@ -19720,7 +19720,7 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Import A&amp;LE (Avid Log Exchange)…</source>
-        <translation type="unfinished">&amp;استيراد ALE (مبادلة سجلّ…</translation>
+        <translation type="unfinished">استيراد ALE‏ (Avid Log Exchange)… (&amp;L)</translation>
     </message>
     <message>
         <source>Import ALE</source>
@@ -19732,7 +19732,7 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Export ALE…</source>
-        <translation type="unfinished">صدّر…</translation>
+        <translation type="unfinished">تصدير ALE…</translation>
     </message>
     <message>
         <source>Export ALE</source>
@@ -19744,15 +19744,15 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Export E&amp;DL (CMX 3600)…</source>
-        <translation type="unfinished">&amp;صدّر EDL (CMX 3600)…</translation>
+        <translation type="unfinished">تصدير EDL‏ (CMX 3600)… (&amp;D)</translation>
     </message>
     <message>
         <source>Export &amp;OpenTimelineIO…</source>
-        <translation type="unfinished">&amp;صدّر OpenTimeLineio…</translation>
+        <translation type="unfinished">تصدير OpenTimelineIO… (&amp;O)</translation>
     </message>
     <message>
         <source>Export Film &amp;Lists…</source>
-        <translation type="unfinished">&amp;صدّر الأفلام القوائم…</translation>
+        <translation type="unfinished">تصدير قوائم الفيلم… (&amp;L)</translation>
     </message>
     <message>
         <source>(no change list)</source>
@@ -19772,75 +19772,75 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Export Pape&amp;rwork</source>
-        <translation type="unfinished">&amp;صدّر العمل الورقي</translation>
+        <translation type="unfinished">تصدير المستندات (&amp;R)</translation>
     </message>
     <message>
         <source>&amp;Music Cue Sheet…</source>
-        <translation type="unfinished">.... &amp;الموسيقى…</translation>
+        <translation type="unfinished">كشف الموسيقى… (&amp;M)</translation>
     </message>
     <message>
         <source>&amp;Dialogue List…</source>
-        <translation type="unfinished">&amp;قائمة الحوار…</translation>
+        <translation type="unfinished">قائمة الحوار… (&amp;D)</translation>
     </message>
     <message>
         <source>&amp;As-Broadcast Script…</source>
-        <translation type="unfinished">.... &amp;كما هو مخطوط الإذاعة…</translation>
+        <translation type="unfinished">نص كما بُث… (&amp;A)</translation>
     </message>
     <message>
         <source>&amp;CCSL (Continuity and Spotting List)…</source>
-        <translation type="unfinished">... (&amp;قائمة استمرارية و ثبات)…</translation>
+        <translation type="unfinished">قائمة CCSL (التتابع وتوقيت الحوار)… (&amp;C)</translation>
     </message>
     <message>
         <source>&amp;Quit</source>
-        <translation type="unfinished">&amp;احذف</translation>
+        <translation type="unfinished">إنهاء (&amp;Q)</translation>
     </message>
     <message>
         <source>&amp;Edit</source>
-        <translation type="unfinished">&amp;حرّر</translation>
+        <translation type="unfinished">تحرير (&amp;E)</translation>
     </message>
     <message>
         <source>&amp;Undo</source>
-        <translation type="unfinished">&amp;تراجع</translation>
+        <translation type="unfinished">تراجع (&amp;U)</translation>
     </message>
     <message>
         <source>&amp;Redo</source>
-        <translation type="unfinished">&amp;أعد</translation>
+        <translation type="unfinished">إعادة (&amp;R)</translation>
     </message>
     <message>
         <source>Cu&amp;t</source>
-        <translation type="unfinished">&amp;اقطع</translation>
+        <translation type="unfinished">قص (&amp;T)</translation>
     </message>
     <message>
         <source>&amp;Copy</source>
-        <translation type="unfinished">&amp;نسخ</translation>
+        <translation type="unfinished">نسخ (&amp;C)</translation>
     </message>
     <message>
         <source>&amp;Paste</source>
-        <translation type="unfinished">&amp;صق</translation>
+        <translation type="unfinished">لصق (&amp;P)</translation>
     </message>
     <message>
         <source>Paste &amp;Insert</source>
-        <translation type="unfinished">&amp;ألصق إدراج</translation>
+        <translation type="unfinished">لصق مع إدراج (&amp;I)</translation>
     </message>
     <message>
         <source>Paste A&amp;ttributes…</source>
-        <translation type="unfinished">&amp;ألصق الصفات…</translation>
+        <translation type="unfinished">لصق السمات… (&amp;T)</translation>
     </message>
     <message>
         <source>Paste Attributes</source>
-        <translation type="unfinished">ألصق الصفات</translation>
+        <translation type="unfinished">لصق السمات</translation>
     </message>
     <message>
         <source>Remove Attributes…</source>
-        <translation type="unfinished">احذف الصفات…</translation>
+        <translation type="unfinished">إزالة السمات…</translation>
     </message>
     <message>
         <source>Remove Attributes</source>
-        <translation type="unfinished">احذف الصفات</translation>
+        <translation type="unfinished">إزالة السمات</translation>
     </message>
     <message>
         <source>D&amp;uplicate</source>
-        <translation type="unfinished">&amp;تكرار</translation>
+        <translation type="unfinished">تكرار (&amp;U)</translation>
     </message>
     <message>
         <source>Duplicate</source>
@@ -19848,55 +19848,55 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>&amp;Delete (Lift)</source>
-        <translation type="unfinished">&amp;احذف (خُفْف)</translation>
+        <translation type="unfinished">حذف مع ترك فراغ (&amp;D)</translation>
     </message>
     <message>
         <source>&amp;Ripple Delete</source>
-        <translation type="unfinished">&amp;احذف</translation>
+        <translation type="unfinished">حذف مع سد الفراغ (&amp;R)</translation>
     </message>
     <message>
         <source>Delete &amp;Gaps</source>
-        <translation type="unfinished">&amp;احذف الثغرات</translation>
+        <translation type="unfinished">حذف الفراغات (&amp;G)</translation>
     </message>
     <message>
         <source>Select &amp;All</source>
-        <translation type="unfinished">&amp;انتقِ الكل</translation>
+        <translation type="unfinished">تحديد الكل (&amp;A)</translation>
     </message>
     <message>
         <source>Dese&amp;lect All</source>
-        <translation type="unfinished">&amp;ألغِ اختيار الكل</translation>
+        <translation type="unfinished">إلغاء تحديد الكل (&amp;L)</translation>
     </message>
     <message>
         <source>&amp;Link</source>
-        <translation type="unfinished">&amp;وصلة</translation>
+        <translation type="unfinished">ربط (&amp;L)</translation>
     </message>
     <message>
         <source>Link</source>
-        <translation type="unfinished">وصلة</translation>
+        <translation type="unfinished">ربط</translation>
     </message>
     <message>
         <source>U&amp;nlink</source>
-        <translation type="unfinished">&amp;فك الارتباط</translation>
+        <translation type="unfinished">فك الربط (&amp;N)</translation>
     </message>
     <message>
         <source>Unlink</source>
-        <translation type="unfinished">فك الارتباط</translation>
+        <translation type="unfinished">فك الربط</translation>
     </message>
     <message>
         <source>&amp;Enable / Disable</source>
-        <translation type="unfinished">&amp;مكّن/ عطّل</translation>
+        <translation type="unfinished">تفعيل / تعطيل (&amp;E)</translation>
     </message>
     <message>
         <source>Enable / Disable</source>
-        <translation type="unfinished">مكّن/ عطّل</translation>
+        <translation type="unfinished">تفعيل / تعطيل</translation>
     </message>
     <message>
         <source>Spe&amp;lling</source>
-        <translation type="unfinished">&amp;تهجئة</translation>
+        <translation type="unfinished">التدقيق الإملائي (&amp;L)</translation>
     </message>
     <message>
         <source>Check Spelling as You Type</source>
-        <translation type="unfinished">كِش تهجئة كنوع</translation>
+        <translation type="unfinished">تدقيق الإملاء أثناء الكتابة</translation>
     </message>
     <message>
         <source>English (US)</source>
@@ -19912,43 +19912,43 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Control &amp;Surface…</source>
-        <translation type="unfinished">&amp;التحكم السطح…</translation>
+        <translation type="unfinished">سطح التحكم… (&amp;S)</translation>
     </message>
     <message>
         <source>&amp;Clip</source>
-        <translation type="unfinished">&amp;امسح</translation>
+        <translation type="unfinished">مقطع (&amp;C)</translation>
     </message>
     <message>
         <source>&amp;Speed / Duration…</source>
-        <translation type="unfinished">&amp;السرعة / المدة…</translation>
+        <translation type="unfinished">السرعة / المدة… (&amp;S)</translation>
     </message>
     <message>
         <source>Add &amp;Edit</source>
-        <translation type="unfinished">&amp;أضف تحرير</translation>
+        <translation type="unfinished">إضافة نقطة قطع (&amp;E)</translation>
     </message>
     <message>
         <source>Add Edit to &amp;All Tracks</source>
-        <translation type="unfinished">&amp;أضف تحرير إلى كل المسارات</translation>
+        <translation type="unfinished">إضافة نقطة قطع إلى كل المسارات (&amp;A)</translation>
     </message>
     <message>
         <source>Apply Default &amp;Transition</source>
-        <translation type="unfinished">&amp;تطبيق افتراضي انتقال</translation>
+        <translation type="unfinished">تطبيق الانتقال الافتراضي (&amp;T)</translation>
     </message>
     <message>
         <source>Apply Default Audio &amp;Crossfade</source>
-        <translation type="unfinished">&amp;تطبيق افتراضي صوت المتقاطع</translation>
+        <translation type="unfinished">تطبيق التلاشي الصوتي الافتراضي (&amp;C)</translation>
     </message>
     <message>
         <source>Apply Default Transitions to Selection</source>
-        <translation type="unfinished">تطبيق افتراضي إلى تحديد</translation>
+        <translation type="unfinished">تطبيق الانتقالات الافتراضية على التحديد</translation>
     </message>
     <message>
         <source>&amp;Nest (Compound Clip)…</source>
-        <translation type="unfinished">...&amp;العشاء (مُخَدَّم)…</translation>
+        <translation type="unfinished">تداخل (مقطع مركّب)… (&amp;N)</translation>
     </message>
     <message>
         <source>Nest</source>
-        <translation type="unfinished">العش</translation>
+        <translation type="unfinished">تداخل</translation>
     </message>
     <message>
         <source>Compound clip name:</source>
@@ -19956,15 +19956,15 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Nested Sequence</source>
-        <translation type="unfinished">تسلسل مُنتَج</translation>
+        <translation type="unfinished">تسلسل متداخل</translation>
     </message>
     <message>
         <source>Detect &amp;Scene Cuts</source>
-        <translation type="unfinished">&amp;اكشف عن مقاطع المشهد</translation>
+        <translation type="unfinished">اكتشاف قطعات المشاهد (&amp;S)</translation>
     </message>
     <message>
         <source>Export &amp;LUT from Grade…</source>
-        <translation type="unfinished">&amp;صدّر LUT من الدرجة…</translation>
+        <translation type="unfinished">تصدير LUT من التلوين… (&amp;L)</translation>
     </message>
     <message>
         <source>Select a graded clip under the playhead to export its LUT</source>
@@ -19980,7 +19980,7 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Rebuild LUT as &amp;Grade…</source>
-        <translation type="unfinished">&amp;إعادة بناء LUT كصف…</translation>
+        <translation type="unfinished">إعادة بناء LUT كتلوين… (&amp;G)</translation>
     </message>
     <message>
         <source>Select a clip with a LUT effect under the playhead to rebuild it as a grade</source>
@@ -19992,11 +19992,11 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Measure &amp;Grain</source>
-        <translation type="unfinished">&amp;قياس الحبوب</translation>
+        <translation type="unfinished">قياس الحبيبات (&amp;G)</translation>
     </message>
     <message>
         <source>Import CDL…</source>
-        <translation type="unfinished">استورد CDL…</translation>
+        <translation type="unfinished">استيراد CDL…</translation>
     </message>
     <message>
         <source>Import CDL</source>
@@ -20008,7 +20008,7 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Export CDL…</source>
-        <translation type="unfinished">صدّر CDL…</translation>
+        <translation type="unfinished">تصدير CDL…</translation>
     </message>
     <message>
         <source>Export CDL</source>
@@ -20020,7 +20020,7 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Import ACES Metadata (AMF)…</source>
-        <translation type="unfinished">استيراد بيانات بيانات البيانات الفوقية ACES (AMF)…</translation>
+        <translation type="unfinished">استيراد بيانات ACES الوصفية (AMF)…</translation>
     </message>
     <message>
         <source>Import ACES Metadata</source>
@@ -20032,7 +20032,7 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Export ACES Metadata (AMF)…</source>
-        <translation type="unfinished">صدّر بيانات البيانات الفوقية ACES (AMF)…</translation>
+        <translation type="unfinished">تصدير بيانات ACES الوصفية (AMF)…</translation>
     </message>
     <message>
         <source>Select the clips of footage to write ACES Metadata Files for</source>
@@ -20052,11 +20052,11 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Find Similar S&amp;hots</source>
-        <translation type="unfinished">&amp;اعثر على صور مماثلة</translation>
+        <translation type="unfinished">البحث عن لقطات مشابهة (&amp;H)</translation>
     </message>
     <message>
         <source>Checkerboard Dialogue by Speaker</source>
-        <translation type="unfinished">حوار لوحة المدقق بواسطة المتحدث</translation>
+        <translation type="unfinished">توزيع الحوار على مسارات حسب المتحدث</translation>
     </message>
     <message>
         <source>Select the dialogue clips to split by speaker</source>
@@ -20079,11 +20079,11 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Normalize &amp;Loudness…</source>
-        <translation type="unfinished">...&amp;طمّن الصوت…</translation>
+        <translation type="unfinished">تسوية الجهارة… (&amp;L)</translation>
     </message>
     <message>
         <source>Auto &amp;Duck Music…</source>
-        <translation type="unfinished">&amp;موسيقى البط الآلي…</translation>
+        <translation type="unfinished">خفض الموسيقى تلقائيًا… (&amp;D)</translation>
     </message>
     <message>
         <source>Select the music clips to duck</source>
@@ -20091,7 +20091,7 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Breath Control…</source>
-        <translation type="unfinished">التحكم بالتنفس…</translation>
+        <translation type="unfinished">التحكم بأصوات التنفس…</translation>
     </message>
     <message>
         <source>Breath Control</source>
@@ -20103,11 +20103,11 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Repair Damaged Frames…</source>
-        <translation type="unfinished">إصلاح الإطارات المتضررة…</translation>
+        <translation type="unfinished">إصلاح الإطارات التالفة…</translation>
     </message>
     <message>
         <source>Edit Sound by Samples…</source>
-        <translation type="unfinished">تحرير الصوت أداء عينات…</translation>
+        <translation type="unfinished">تحرير الصوت بالعينات…</translation>
     </message>
     <message>
         <source>Select the sound clip to edit by samples</source>
@@ -20115,11 +20115,11 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Remove Mic &amp;Bleed…</source>
-        <translation type="unfinished">&amp;أزل الميك المنزف…</translation>
+        <translation type="unfinished">إزالة تسرّب الميكروفونات… (&amp;B)</translation>
     </message>
     <message>
         <source>Separate Stems…</source>
-        <translation type="unfinished">.... (انفصلوا عن (ستيمز…</translation>
+        <translation type="unfinished">فصل المسارات الصوتية…</translation>
     </message>
     <message>
         <source>Select the audio clips to separate into stems</source>
@@ -20127,31 +20127,31 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>S&amp;pectral Repair…</source>
-        <translation type="unfinished">&amp;إصلاح الأطياف…</translation>
+        <translation type="unfinished">إصلاح طيفي… (&amp;P)</translation>
     </message>
     <message>
         <source>Pan to &amp;Follow…</source>
-        <translation type="unfinished">...&amp;من (بان) إلى (التابع)…</translation>
+        <translation type="unfinished">بان يتبع الصورة… (&amp;F)</translation>
     </message>
     <message>
         <source>Redact &amp;Faces…</source>
-        <translation type="unfinished">&amp;وجوه الضبط…</translation>
+        <translation type="unfinished">طمس الوجوه… (&amp;F)</translation>
     </message>
     <message>
         <source>Learn Effect from E&amp;xamples…</source>
-        <translation type="unfinished">&amp;تعلّم التأثير من الامثلة…</translation>
+        <translation type="unfinished">تعلّم تأثير من أمثلة… (&amp;X)</translation>
     </message>
     <message>
         <source>Remove Letterbo&amp;x</source>
-        <translation type="unfinished">&amp;احذف صندوق الرسائل</translation>
+        <translation type="unfinished">إزالة الأشرطة السوداء (&amp;X)</translation>
     </message>
     <message>
         <source>Colour &amp;Group</source>
-        <translation type="unfinished">&amp;مجموعة الألوان</translation>
+        <translation type="unfinished">مجموعة ألوان (&amp;G)</translation>
     </message>
     <message>
         <source>New Group from Selection…</source>
-        <translation type="unfinished">جديد المجموعة من الانتقاء…</translation>
+        <translation type="unfinished">مجموعة جديدة من التحديد…</translation>
     </message>
     <message>
         <source>New Colour Group</source>
@@ -20159,15 +20159,15 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Add Selection to Group</source>
-        <translation type="unfinished">أضف التحديد للمجموعة</translation>
+        <translation type="unfinished">إضافة التحديد إلى مجموعة</translation>
     </message>
     <message>
         <source>Remove Selection from Group</source>
-        <translation type="unfinished">احذف التحديد من المجموعة</translation>
+        <translation type="unfinished">إزالة التحديد من المجموعة</translation>
     </message>
     <message>
         <source>Group Shots by Angle and Scene…</source>
-        <translation type="unfinished">لقطات جماعية من قبل الزاوية و المشهد…</translation>
+        <translation type="unfinished">تجميع اللقطات حسب الزاوية والمشهد…</translation>
     </message>
     <message>
         <source>Group Shots</source>
@@ -20199,51 +20199,51 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Auto &amp;Colour</source>
-        <translation type="unfinished">&amp;اللون التلقائي</translation>
+        <translation type="unfinished">لون تلقائي (&amp;C)</translation>
     </message>
     <message>
         <source>Set Colour &amp;Reference</source>
-        <translation type="unfinished">&amp;ضبط اللون المرجع</translation>
+        <translation type="unfinished">تعيين مرجع اللون (&amp;R)</translation>
     </message>
     <message>
         <source>Grab Still</source>
-        <translation type="unfinished">أمسكها</translation>
+        <translation type="unfinished">التقاط صورة مرجعية</translation>
     </message>
     <message>
         <source>&amp;Key Out Green / Blue Screen</source>
-        <translation type="unfinished">&amp;مفتاح الشاشة الخضراء/ الزرقاء</translation>
+        <translation type="unfinished">عزل الخلفية الخضراء / الزرقاء (&amp;K)</translation>
     </message>
     <message>
         <source>Match Colour Chart…</source>
-        <translation type="unfinished">تطابق مخطط الألوان…</translation>
+        <translation type="unfinished">مطابقة لوحة الألوان…</translation>
     </message>
     <message>
         <source>Correct Lens…</source>
-        <translation type="unfinished">صحيح يا (لينس)…</translation>
+        <translation type="unfinished">تصحيح العدسة…</translation>
     </message>
     <message>
         <source>Calibrate Lens…</source>
-        <translation type="unfinished">.... (العدوى)…</translation>
+        <translation type="unfinished">معايرة العدسة…</translation>
     </message>
     <message>
         <source>Match Colour to Reference</source>
-        <translation type="unfinished">تطابق اللون مع المرجع</translation>
+        <translation type="unfinished">مطابقة اللون مع المرجع</translation>
     </message>
     <message>
         <source>Compare with Reference</source>
-        <translation type="unfinished">قارن مع المرجع</translation>
+        <translation type="unfinished">مقارنة بالمرجع</translation>
     </message>
     <message>
         <source>Auto Reframe</source>
-        <translation type="unfinished">إعادة تشكيل تلقائي</translation>
+        <translation type="unfinished">إعادة تأطير تلقائية</translation>
     </message>
     <message>
         <source>Add Frame &amp;Hold</source>
-        <translation type="unfinished">&amp;أضف إطار</translation>
+        <translation type="unfinished">إضافة تثبيت إطار (&amp;H)</translation>
     </message>
     <message>
         <source>E&amp;xtend Clip</source>
-        <translation type="unfinished">&amp;ابسط المشبك</translation>
+        <translation type="unfinished">تمديد المقطع (&amp;X)</translation>
     </message>
     <message>
         <source>Select a video clip to extend</source>
@@ -20251,15 +20251,15 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>By 1 Second</source>
-        <translation type="unfinished">بـ 1 ثانية</translation>
+        <translation type="unfinished">بمقدار ثانية واحدة</translation>
     </message>
     <message>
         <source>By 2 Seconds</source>
-        <translation type="unfinished">بثانيتين</translation>
+        <translation type="unfinished">بمقدار ثانيتين</translation>
     </message>
     <message>
         <source>To the Playhead</source>
-        <translation type="unfinished">إلى لعبة الرأس</translation>
+        <translation type="unfinished">حتى مؤشر التشغيل</translation>
     </message>
     <message>
         <source>Put the playhead after the clip&apos;s end</source>
@@ -20267,19 +20267,19 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Speed &amp;Ramp</source>
-        <translation type="unfinished">&amp;سرعة الراميل</translation>
+        <translation type="unfinished">تدرّج السرعة (&amp;R)</translation>
     </message>
     <message>
         <source>Remove Ramp</source>
-        <translation type="unfinished">احذف الرابيل</translation>
+        <translation type="unfinished">إزالة التدرّج</translation>
     </message>
     <message>
         <source>&amp;Grade Versions</source>
-        <translation type="unfinished">&amp;الإصدارات</translation>
+        <translation type="unfinished">نسخ التلوين (&amp;G)</translation>
     </message>
     <message>
         <source>New Version</source>
-        <translation type="unfinished">الإصدار الجديد</translation>
+        <translation type="unfinished">نسخة جديدة</translation>
     </message>
     <message>
         <source>New Grade Version</source>
@@ -20287,11 +20287,11 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Next Version</source>
-        <translation type="unfinished">الإصدارة التالية</translation>
+        <translation type="unfinished">النسخة التالية</translation>
     </message>
     <message>
         <source>Previous Version</source>
-        <translation type="unfinished">الإصدارة السابقة</translation>
+        <translation type="unfinished">النسخة السابقة</translation>
     </message>
     <message>
         <source>Switch Grade Version</source>
@@ -20299,15 +20299,15 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Animate to Audio…</source>
-        <translation type="unfinished">حرك إلى الصوت…</translation>
+        <translation type="unfinished">تحريك مع الصوت…</translation>
     </message>
     <message>
         <source>Align in Frame</source>
-        <translation type="unfinished">محاذاة في الإطار</translation>
+        <translation type="unfinished">محاذاة داخل الكادر</translation>
     </message>
     <message>
         <source>Centre</source>
-        <translation type="unfinished">المركز</translation>
+        <translation type="unfinished">وسط</translation>
     </message>
     <message>
         <source>Top</source>
@@ -20323,7 +20323,7 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Right</source>
-        <translation type="unfinished">صحيح</translation>
+        <translation type="unfinished">يمين</translation>
     </message>
     <message>
         <source>Top Left</source>
@@ -20343,83 +20343,83 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Audio Channels</source>
-        <translation type="unfinished">القنوات الصوتية</translation>
+        <translation type="unfinished">قنوات الصوت</translation>
     </message>
     <message>
         <source>Choose Channels…</source>
-        <translation type="unfinished">اختر القنوات…</translation>
+        <translation type="unfinished">اختيار القنوات…</translation>
     </message>
     <message>
         <source>Split into Mono Clips</source>
-        <translation type="unfinished">انقسم إلى مشبك مونو</translation>
+        <translation type="unfinished">تقسيم إلى مقاطع أحادية</translation>
     </message>
     <message>
         <source>Split into Stereo Pairs</source>
-        <translation type="unfinished">انقسموا إلى ستيريو بيرز</translation>
+        <translation type="unfinished">تقسيم إلى أزواج ستيريو</translation>
     </message>
     <message>
         <source>Play Stereo Mix</source>
-        <translation type="unfinished">اعزف المزج المُنتظم</translation>
+        <translation type="unfinished">تشغيل مزيج الستيريو</translation>
     </message>
     <message>
         <source>Swap with Previous Clip</source>
-        <translation type="unfinished">استبدل مع السابق مشبك</translation>
+        <translation type="unfinished">تبديل مع المقطع السابق</translation>
     </message>
     <message>
         <source>Swap with Next Clip</source>
-        <translation type="unfinished">استبدل مع التالي مشبك</translation>
+        <translation type="unfinished">تبديل مع المقطع التالي</translation>
     </message>
     <message>
         <source>Join Through Edits</source>
-        <translation type="unfinished">انضم من خلال التحرير</translation>
+        <translation type="unfinished">ضم القطعات المتصلة</translation>
     </message>
     <message>
         <source>Close Up</source>
-        <translation type="unfinished">أغلق</translation>
+        <translation type="unfinished">لقطة قريبة</translation>
     </message>
     <message>
         <source>Layout</source>
-        <translation type="unfinished">التصميم</translation>
+        <translation type="unfinished">التخطيط</translation>
     </message>
     <message>
         <source>Picture in Picture</source>
-        <translation type="unfinished">الصورة في الصورة</translation>
+        <translation type="unfinished">صورة داخل صورة</translation>
     </message>
     <message>
         <source>Side by Side</source>
-        <translation type="unfinished">جنباً إلى جنب</translation>
+        <translation type="unfinished">جنبًا إلى جنب</translation>
     </message>
     <message>
         <source>Top and Bottom</source>
-        <translation type="unfinished">أعلى و أسفل</translation>
+        <translation type="unfinished">أعلى وأسفل</translation>
     </message>
     <message>
         <source>Three Across</source>
-        <translation type="unfinished">ثلاثة عبر</translation>
+        <translation type="unfinished">ثلاثة متجاورة</translation>
     </message>
     <message>
         <source>2 × 2 Grid</source>
-        <translation type="unfinished">2×2 شبكة</translation>
+        <translation type="unfinished">شبكة 2 × 2</translation>
     </message>
     <message>
         <source>Full Frame (Reset)</source>
-        <translation type="unfinished">إطار كامل (إعادة تعيين)</translation>
+        <translation type="unfinished">الكادر الكامل (إعادة ضبط)</translation>
     </message>
     <message>
         <source>Audio Role</source>
-        <translation type="unfinished">الدور الصوتي</translation>
+        <translation type="unfinished">دور الصوت</translation>
     </message>
     <message>
         <source>Dialogue</source>
-        <translation type="unfinished">الحوار</translation>
+        <translation type="unfinished">حوار</translation>
     </message>
     <message>
         <source>Music</source>
-        <translation type="unfinished">الموسيقى</translation>
+        <translation type="unfinished">موسيقى</translation>
     </message>
     <message>
         <source>New Role…</source>
-        <translation type="unfinished">جديد دور…</translation>
+        <translation type="unfinished">دور جديد…</translation>
     </message>
     <message>
         <source>New Role</source>
@@ -20431,15 +20431,15 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>No Role</source>
-        <translation type="unfinished">لا دور</translation>
+        <translation type="unfinished">بلا دور</translation>
     </message>
     <message>
         <source>Detect Roles by Listening</source>
-        <translation type="unfinished">كشف الأدوار عن طريق الاستماع</translation>
+        <translation type="unfinished">اكتشاف الأدوار بالاستماع</translation>
     </message>
     <message>
         <source>Save Effects as Preset…</source>
-        <translation type="unfinished">احفظ التأثيرات كـ set…</translation>
+        <translation type="unfinished">حفظ التأثيرات كإعداد مسبق…</translation>
     </message>
     <message>
         <source>Save Effects as Preset</source>
@@ -20447,51 +20447,51 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Preset name:</source>
-        <translation type="unfinished">الاسم السابق:</translation>
+        <translation type="unfinished">اسم الإعداد المسبق:</translation>
     </message>
     <message>
         <source>Audition</source>
-        <translation type="unfinished">الاختبار</translation>
+        <translation type="unfinished">مفاضلة اللقطات</translation>
     </message>
     <message>
         <source>Add Selected Media as Takes</source>
-        <translation type="unfinished">أضف وسائط مختارة كما هو مُتَوَقّع</translation>
+        <translation type="unfinished">إضافة الوسائط المحددة كلقطات بديلة</translation>
     </message>
     <message>
         <source>Next Take</source>
-        <translation type="unfinished">التالي</translation>
+        <translation type="unfinished">اللقطة البديلة التالية</translation>
     </message>
     <message>
         <source>Previous Take</source>
-        <translation type="unfinished">السابق</translation>
+        <translation type="unfinished">اللقطة البديلة السابقة</translation>
     </message>
     <message>
         <source>Finalize Audition</source>
-        <translation type="unfinished">اكمِل المراجعة</translation>
+        <translation type="unfinished">اعتماد اللقطة المختارة</translation>
     </message>
     <message>
         <source>Replace with Source Clip</source>
-        <translation type="unfinished">استبدل بالمصدر المشبك</translation>
+        <translation type="unfinished">استبدال بمقطع المصدر</translation>
     </message>
     <message>
         <source>Fit to Fill</source>
-        <translation type="unfinished">مناسب للملء</translation>
+        <translation type="unfinished">ملاءمة للمدة</translation>
     </message>
     <message>
         <source>Set Voice Reference</source>
-        <translation type="unfinished">ضبط صوت المرجع</translation>
+        <translation type="unfinished">تعيين مرجع الصوت البشري</translation>
     </message>
     <message>
         <source>Match Voice to Reference</source>
-        <translation type="unfinished">تطابق مع الصوت إلى المرجع</translation>
+        <translation type="unfinished">مطابقة الصوت مع المرجع</translation>
     </message>
     <message>
         <source>Match Dialogue to Reference…</source>
-        <translation type="unfinished">طابق حوار إلى المرجع…</translation>
+        <translation type="unfinished">مطابقة الحوار مع المرجع…</translation>
     </message>
     <message>
         <source>Convert Voice…</source>
-        <translation type="unfinished">حوّل صوت…</translation>
+        <translation type="unfinished">تحويل الصوت البشري…</translation>
     </message>
     <message>
         <source>Select a clip with speech to convert into another voice</source>
@@ -20499,59 +20499,59 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Add Bar Markers</source>
-        <translation type="unfinished">أضف علامات شريط</translation>
+        <translation type="unfinished">إضافة علامات الموازير</translation>
     </message>
     <message>
         <source>Add Beat Markers</source>
-        <translation type="unfinished">أضف علامات الضرب</translation>
+        <translation type="unfinished">إضافة علامات الإيقاع</translation>
     </message>
     <message>
         <source>Fit Music to Length…</source>
-        <translation type="unfinished">موسيقى مناسبة للطول…</translation>
+        <translation type="unfinished">ملاءمة الموسيقى للمدة…</translation>
     </message>
     <message>
         <source>Cut Selected Media to the Beat</source>
-        <translation type="unfinished">اقطع وسائط مختارة إلى الإيقاع</translation>
+        <translation type="unfinished">قطع الوسائط المحددة على الإيقاع</translation>
     </message>
     <message>
         <source>Make Highlights…</source>
-        <translation type="unfinished">اصنع نقاط بارزة…</translation>
+        <translation type="unfinished">إنشاء أبرز اللقطات…</translation>
     </message>
     <message>
         <source>Import Embedded Captions</source>
-        <translation type="unfinished">استورد إضافات مُدمجة</translation>
+        <translation type="unfinished">استيراد التسميات المضمّنة</translation>
     </message>
     <message>
         <source>Read Burned-In Subtitles…</source>
-        <translation type="unfinished">اقرأ محروق في الترجمة…</translation>
+        <translation type="unfinished">قراءة الترجمة المحروقة على الصورة…</translation>
     </message>
     <message>
         <source>Add B-Roll by What Is Said</source>
-        <translation type="unfinished">أضف B-ROL بما هو مذكور</translation>
+        <translation type="unfinished">إضافة لقطات تغطية حسب الكلام</translation>
     </message>
     <message>
         <source>S&amp;ynchronize by Audio</source>
-        <translation type="unfinished">&amp;مزامنة بواسطة الصوت</translation>
+        <translation type="unfinished">مزامنة بالصوت (&amp;Y)</translation>
     </message>
     <message>
         <source>&amp;Insert from Source</source>
-        <translation type="unfinished">&amp;أدرج من المصدر</translation>
+        <translation type="unfinished">إدراج من المصدر (&amp;I)</translation>
     </message>
     <message>
         <source>&amp;Overwrite from Source</source>
-        <translation type="unfinished">&amp;اكتب فوق المصدر</translation>
+        <translation type="unfinished">كتابة فوقية من المصدر (&amp;O)</translation>
     </message>
     <message>
         <source>Place on Top</source>
-        <translation type="unfinished">مكان على الأعلى</translation>
+        <translation type="unfinished">وضع في الأعلى</translation>
     </message>
     <message>
         <source>Append at End</source>
-        <translation type="unfinished">ملحق في النهاية</translation>
+        <translation type="unfinished">إلحاق في النهاية</translation>
     </message>
     <message>
         <source>Ripple Overwrite</source>
-        <translation type="unfinished">التمزق الكتابة فوقه</translation>
+        <translation type="unfinished">كتابة فوقية مع إزاحة</translation>
     </message>
     <message>
         <source>Smart Insert</source>
@@ -20587,7 +20587,7 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Insert Sequences as Clips</source>
-        <translation type="unfinished">إدراج تسلسل ك</translation>
+        <translation type="unfinished">إدراج التسلسلات كمقاطع</translation>
     </message>
     <message>
         <source>Edit a sequence from the Source monitor or the bin as its own clips instead of one nested clip</source>
@@ -20595,15 +20595,15 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>&amp;Match Frame</source>
-        <translation type="unfinished">&amp;تطابق الإطار</translation>
+        <translation type="unfinished">مطابقة الإطار (&amp;M)</translation>
     </message>
     <message>
         <source>Reverse Match Frame</source>
-        <translation type="unfinished">عكس إطار المطابق</translation>
+        <translation type="unfinished">مطابقة الإطار العكسية</translation>
     </message>
     <message>
         <source>Make S&amp;ubclip</source>
-        <translation type="unfinished">&amp;اصنع مشبك فرعي</translation>
+        <translation type="unfinished">إنشاء مقطع فرعي (&amp;U)</translation>
     </message>
     <message>
         <source>Save the Source monitor&apos;s In to Out as a subclip in the media bin</source>
@@ -20611,27 +20611,27 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Nudge &amp;Left</source>
-        <translation type="unfinished">&amp;منعطف يسار</translation>
+        <translation type="unfinished">إزاحة إلى اليسار (&amp;L)</translation>
     </message>
     <message>
         <source>Nudge &amp;Right</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">إزاحة إلى اليمين (&amp;R)</translation>
     </message>
     <message>
         <source>New &amp;Title</source>
-        <translation type="unfinished">&amp;عنوان جديد</translation>
+        <translation type="unfinished">عنوان جديد (&amp;T)</translation>
     </message>
     <message>
         <source>Add OGraf Graphic…</source>
-        <translation type="unfinished">أضف رسماً…</translation>
+        <translation type="unfinished">إضافة رسم OGraf…</translation>
     </message>
     <message>
         <source>Insert Graphics Template…</source>
-        <translation type="unfinished">أدرج قالب الرسوميات…</translation>
+        <translation type="unfinished">إدراج قالب رسومي…</translation>
     </message>
     <message>
         <source>Publish Picture to Graphic…</source>
-        <translation type="unfinished">نشر الصورة إلى الرسم البياني…</translation>
+        <translation type="unfinished">نشر صورة في القالب الرسومي…</translation>
     </message>
     <message>
         <source>Select one clip of an image or video in the graphic&apos;s sequence</source>
@@ -20651,7 +20651,7 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Fill Graphics from Table…</source>
-        <translation type="unfinished">املأ الرسومات من الجدول…</translation>
+        <translation type="unfinished">تعبئة الرسومات من جدول…</translation>
     </message>
     <message>
         <source>Select a graphic with fields (a clip of a sequence that publishes some)</source>
@@ -20667,7 +20667,7 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>New &amp;Colour Matte</source>
-        <translation type="unfinished">&amp;لون جديد</translation>
+        <translation type="unfinished">لوحة لون جديدة (&amp;C)</translation>
     </message>
     <message>
         <source>New Colour Matte</source>
@@ -20675,7 +20675,7 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>New &amp;Adjustment Layer</source>
-        <translation type="unfinished">&amp;طبقة جديدة للتعديل</translation>
+        <translation type="unfinished">طبقة ضبط جديدة (&amp;A)</translation>
     </message>
     <message>
         <source>New Adjustment Layer</source>
@@ -20683,27 +20683,27 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>&amp;Sequence</source>
-        <translation type="unfinished">&amp;التعاقب</translation>
+        <translation type="unfinished">تسلسل (&amp;S)</translation>
     </message>
     <message>
         <source>Sequence &amp;Settings…</source>
-        <translation type="unfinished">&amp;إعدادات التسلسل…</translation>
+        <translation type="unfinished">إعدادات التسلسل… (&amp;S)</translation>
     </message>
     <message>
         <source>&amp;New Sequence…</source>
-        <translation type="unfinished">&amp;تسلسل جديد…</translation>
+        <translation type="unfinished">تسلسل جديد… (&amp;N)</translation>
     </message>
     <message>
         <source>Save as Graphics Template…</source>
-        <translation type="unfinished">احفظ كنموذج الرسوميات…</translation>
+        <translation type="unfinished">حفظ كقالب رسومي…</translation>
     </message>
     <message>
         <source>Graphic Fields…</source>
-        <translation type="unfinished">حقول الرسوم…</translation>
+        <translation type="unfinished">حقول الرسم…</translation>
     </message>
     <message>
         <source>&amp;Duplicate Sequence</source>
-        <translation type="unfinished">&amp;تكرار التسلسل</translation>
+        <translation type="unfinished">تكرار التسلسل (&amp;D)</translation>
     </message>
     <message>
         <source>Duplicate Sequence</source>
@@ -20711,47 +20711,47 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Auto &amp;Reframe Sequence…</source>
-        <translation type="unfinished">&amp;تلقائي إعادة إطار تسلسل…</translation>
+        <translation type="unfinished">إعادة تأطير التسلسل تلقائيًا… (&amp;R)</translation>
     </message>
     <message>
         <source>Make &amp;Shorts…</source>
-        <translation type="unfinished">...&amp;اصنعي شورت…</translation>
+        <translation type="unfinished">إنشاء مقاطع قصيرة… (&amp;S)</translation>
     </message>
     <message>
         <source>Build Cut from &amp;Script…</source>
-        <translation type="unfinished">&amp;اصنع قطع من سكربت…</translation>
+        <translation type="unfinished">بناء مونتاج من النص… (&amp;S)</translation>
     </message>
     <message>
         <source>&amp;Lined Script</source>
-        <translation type="unfinished">&amp;مخطوط مخطوط</translation>
+        <translation type="unfinished">سيناريو مخطّط (&amp;L)</translation>
     </message>
     <message>
         <source>Add LTC &amp;Track</source>
-        <translation type="unfinished">&amp;أضف مسار LTC</translation>
+        <translation type="unfinished">إضافة مسار LTC (&amp;T)</translation>
     </message>
     <message>
         <source>Auto &amp;Mix…</source>
-        <translation type="unfinished">&amp;المزج التلقائي…</translation>
+        <translation type="unfinished">مزج تلقائي… (&amp;M)</translation>
     </message>
     <message>
         <source>Record &amp;Voiceover…</source>
-        <translation type="unfinished">&amp;تسجيل الصوت…</translation>
+        <translation type="unfinished">تسجيل تعليق صوتي… (&amp;V)</translation>
     </message>
     <message>
         <source>A&amp;DR (Dialogue Replacement)…</source>
-        <translation type="unfinished">&amp;ADR (التغيير الحوار)…</translation>
+        <translation type="unfinished">دبلجة ADR (استبدال الحوار)… (&amp;D)</translation>
     </message>
     <message>
         <source>Audio &amp;Description…</source>
-        <translation type="unfinished">&amp;وصف الصوت…</translation>
+        <translation type="unfinished">وصف صوتي… (&amp;D)</translation>
     </message>
     <message>
         <source>&amp;Generate Voiceover…</source>
-        <translation type="unfinished">&amp;توليد صوت…</translation>
+        <translation type="unfinished">توليد تعليق صوتي… (&amp;G)</translation>
     </message>
     <message>
         <source>Global &amp;Mute</source>
-        <translation type="unfinished">&amp;الحكم العالمي</translation>
+        <translation type="unfinished">كتم عام (&amp;M)</translation>
     </message>
     <message>
         <source>Global Mute: playback is silent (clips, tracks and exports are unchanged)</source>
@@ -20763,19 +20763,19 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Clear Solo</source>
-        <translation type="unfinished">امسح</translation>
+        <translation type="unfinished">إلغاء السولو</translation>
     </message>
     <message>
         <source>Render In to Out</source>
-        <translation type="unfinished">اطرحها من البداية الى النهاية</translation>
+        <translation type="unfinished">رندر من البداية إلى النهاية</translation>
     </message>
     <message>
         <source>Delete Render Files</source>
-        <translation type="unfinished">احذف ملفات المُنح</translation>
+        <translation type="unfinished">حذف ملفات الرندر</translation>
     </message>
     <message>
         <source>&amp;Background Render</source>
-        <translation type="unfinished">&amp;الخلفية</translation>
+        <translation type="unfinished">رندر في الخلفية (&amp;B)</translation>
     </message>
     <message>
         <source>Render stretches with effects, titles or transitions while you are not editing or playing</source>
@@ -20783,55 +20783,55 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Add &amp;Video Track</source>
-        <translation type="unfinished">&amp;أضف مسار الفيديو</translation>
+        <translation type="unfinished">إضافة مسار فيديو (&amp;V)</translation>
     </message>
     <message>
         <source>Add Video Track</source>
-        <translation type="unfinished">أضف مسار الفيديو</translation>
+        <translation type="unfinished">إضافة مسار فيديو</translation>
     </message>
     <message>
         <source>Add &amp;Audio Track</source>
-        <translation type="unfinished">&amp;أضف المقطوعة الصوتية</translation>
+        <translation type="unfinished">إضافة مسار صوت (&amp;A)</translation>
     </message>
     <message>
         <source>Add Audio Track</source>
-        <translation type="unfinished">أضف المقطوعة الصوتية</translation>
+        <translation type="unfinished">إضافة مسار صوت</translation>
     </message>
     <message>
         <source>Mark &amp;In</source>
-        <translation type="unfinished">&amp;مارك إن</translation>
+        <translation type="unfinished">تحديد نقطة البداية (&amp;I)</translation>
     </message>
     <message>
         <source>Mark &amp;Out</source>
-        <translation type="unfinished">&amp;علامة خارج</translation>
+        <translation type="unfinished">تحديد نقطة النهاية (&amp;O)</translation>
     </message>
     <message>
         <source>Mark Clip</source>
-        <translation type="unfinished">علامة المشبك</translation>
+        <translation type="unfinished">تحديد المقطع</translation>
     </message>
     <message>
         <source>&amp;Clear In and Out</source>
-        <translation type="unfinished">&amp;امسح الدخول والخروج</translation>
+        <translation type="unfinished">مسح البداية والنهاية (&amp;C)</translation>
     </message>
     <message>
         <source>Clear In</source>
-        <translation type="unfinished">امسح</translation>
+        <translation type="unfinished">مسح نقطة البداية</translation>
     </message>
     <message>
         <source>Clear Out</source>
-        <translation type="unfinished">امسح</translation>
+        <translation type="unfinished">مسح نقطة النهاية</translation>
     </message>
     <message>
         <source>Go to In</source>
-        <translation type="unfinished">إذهب إلى إن</translation>
+        <translation type="unfinished">الانتقال إلى نقطة البداية</translation>
     </message>
     <message>
         <source>Go to Out</source>
-        <translation type="unfinished">اذهب للخارج</translation>
+        <translation type="unfinished">الانتقال إلى نقطة النهاية</translation>
     </message>
     <message>
         <source>&amp;Lift</source>
-        <translation type="unfinished">&amp;رفع</translation>
+        <translation type="unfinished">رفع مع ترك فراغ (&amp;L)</translation>
     </message>
     <message>
         <source>Lift</source>
@@ -20839,107 +20839,107 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>E&amp;xtract</source>
-        <translation type="unfinished">&amp;استخرج</translation>
+        <translation type="unfinished">استخراج مع سد الفراغ (&amp;X)</translation>
     </message>
     <message>
         <source>Extract</source>
-        <translation type="unfinished">استخرج</translation>
+        <translation type="unfinished">استخراج</translation>
     </message>
     <message>
         <source>Select Nearest Edit (Trim Mode)</source>
-        <translation type="unfinished">انتقِ أقرب تحرير نمط</translation>
+        <translation type="unfinished">تحديد أقرب قطعة (وضع التشذيب)</translation>
     </message>
     <message>
         <source>Cycle Trim Side</source>
-        <translation type="unfinished">جانب ثلاثي الدورة</translation>
+        <translation type="unfinished">تبديل جهة التشذيب</translation>
     </message>
     <message>
         <source>Extend Edit</source>
-        <translation type="unfinished">ابسط تحرير</translation>
+        <translation type="unfinished">مدّ القطعة</translation>
     </message>
     <message>
         <source>Trim Backward</source>
-        <translation type="unfinished">الترميم إلى الخلف</translation>
+        <translation type="unfinished">تشذيب للخلف</translation>
     </message>
     <message>
         <source>Trim Forward</source>
-        <translation type="unfinished">التدرج إلى الأمام</translation>
+        <translation type="unfinished">تشذيب للأمام</translation>
     </message>
     <message>
         <source>Trim Backward Five Frames</source>
-        <translation type="unfinished">إطارات خمسة</translation>
+        <translation type="unfinished">تشذيب خمسة إطارات للخلف</translation>
     </message>
     <message>
         <source>Trim Forward Five Frames</source>
-        <translation type="unfinished">اقذف للأمام خمسة أطر</translation>
+        <translation type="unfinished">تشذيب خمسة إطارات للأمام</translation>
     </message>
     <message>
         <source>End Trim Mode</source>
-        <translation type="unfinished">انهي نمط الترايم</translation>
+        <translation type="unfinished">إنهاء وضع التشذيب</translation>
     </message>
     <message>
         <source>Ripple Trim Previous Edit to Playhead</source>
-        <translation type="unfinished">إعادة الترميز السابق تحرير إلى لعبة الرأس</translation>
+        <translation type="unfinished">تشذيب مع إزاحة من القطعة السابقة إلى المؤشر</translation>
     </message>
     <message>
         <source>Ripple Trim Next Edit to Playhead</source>
-        <translation type="unfinished">الترنح التّالي تحرير إلى لعبة الرأس</translation>
+        <translation type="unfinished">تشذيب مع إزاحة من القطعة التالية إلى المؤشر</translation>
     </message>
     <message>
         <source>Select Clips After Playhead</source>
-        <translation type="unfinished">انتقِ بعد لعبة الرأس</translation>
+        <translation type="unfinished">تحديد المقاطع بعد المؤشر</translation>
     </message>
     <message>
         <source>Select Clips After Playhead on Target Track</source>
-        <translation type="unfinished">انتقِ بعد تشغيل رأسي على المسار المستهدف</translation>
+        <translation type="unfinished">تحديد المقاطع بعد المؤشر على المسار الهدف</translation>
     </message>
     <message>
         <source>Select Next Clip</source>
-        <translation type="unfinished">انتقِ التالي مشبك</translation>
+        <translation type="unfinished">تحديد المقطع التالي</translation>
     </message>
     <message>
         <source>Select Previous Clip</source>
-        <translation type="unfinished">انتقِ السابق مشبك</translation>
+        <translation type="unfinished">تحديد المقطع السابق</translation>
     </message>
     <message>
         <source>Select Clip on Track Above</source>
-        <translation type="unfinished">انتقِ مشبك يعمل المسار أعلى</translation>
+        <translation type="unfinished">تحديد المقطع في المسار الأعلى</translation>
     </message>
     <message>
         <source>Select Clip on Track Below</source>
-        <translation type="unfinished">انتقِ مشبك يعمل المقطوعة أسفل</translation>
+        <translation type="unfinished">تحديد المقطع في المسار الأسفل</translation>
     </message>
     <message>
         <source>Select Clip at Playhead</source>
-        <translation type="unfinished">انتقِ مشبك عند لعبة الرأس</translation>
+        <translation type="unfinished">تحديد المقطع عند المؤشر</translation>
     </message>
     <message>
         <source>Add &amp;Marker</source>
-        <translation type="unfinished">&amp;أضف علامة</translation>
+        <translation type="unfinished">إضافة علامة (&amp;M)</translation>
     </message>
     <message>
         <source>Add C&amp;hapter Marker</source>
-        <translation type="unfinished">&amp;أضف علامة الفصل</translation>
+        <translation type="unfinished">إضافة علامة فصل (&amp;H)</translation>
     </message>
     <message>
         <source>Add C&amp;lip Marker</source>
-        <translation type="unfinished">&amp;أضف علامة مشبك</translation>
+        <translation type="unfinished">إضافة علامة على المقطع (&amp;L)</translation>
     </message>
     <message>
         <source>Copy Chapters for YouTube</source>
-        <translation type="unfinished">نسخ الفصول لـ يوتيوب</translation>
+        <translation type="unfinished">نسخ الفصول ليوتيوب</translation>
     </message>
     <message>
         <source>Suggest Chapters…</source>
-        <translation type="unfinished">.... اصحاحات مقترحة…</translation>
+        <translation type="unfinished">اقتراح فصول…</translation>
     </message>
     <message>
         <source>Summary and Notes…</source>
-        <translation type="unfinished">الموجز والملاحظات…</translation>
+        <translation type="unfinished">ملخص وملاحظات…</translation>
     </message>
     <message>
         <source>Compare with Sequence…</source>
-        <translation type="unfinished">مقارنة مع التسلسل…</translation>
+        <translation type="unfinished">مقارنة مع تسلسل…</translation>
     </message>
     <message>
         <source>Duplicate the sequence before changing it, then compare the two versions</source>
@@ -20955,11 +20955,11 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Conform Check…</source>
-        <translation type="unfinished">ضبط…</translation>
+        <translation type="unfinished">فحص المطابقة…</translation>
     </message>
     <message>
         <source>Export Markers…</source>
-        <translation type="unfinished">صدّر علامات…</translation>
+        <translation type="unfinished">تصدير العلامات…</translation>
     </message>
     <message>
         <source>Export Markers</source>
@@ -20971,7 +20971,7 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Import Markers…</source>
-        <translation type="unfinished">استيراد علامات…</translation>
+        <translation type="unfinished">استيراد العلامات…</translation>
     </message>
     <message>
         <source>Import Markers</source>
@@ -20983,11 +20983,11 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>&amp;Quality Check…</source>
-        <translation type="unfinished">&amp;جودة الفحص…</translation>
+        <translation type="unfinished">فحص الجودة… (&amp;Q)</translation>
     </message>
     <message>
         <source>Dialogue &amp;Intelligibility…</source>
-        <translation type="unfinished">&amp;الحوار…</translation>
+        <translation type="unfinished">وضوح الحوار… (&amp;I)</translation>
     </message>
     <message>
         <source>Dialogue Intelligibility</source>
@@ -20999,7 +20999,7 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Loudness &amp;Report…</source>
-        <translation type="unfinished">&amp;تقرير بصوت عال…</translation>
+        <translation type="unfinished">تقرير الجهارة… (&amp;R)</translation>
     </message>
     <message>
         <source>EBU R128: -23 LUFS, -1 dBTP</source>
@@ -21047,7 +21047,7 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Analyse HDR &amp;Light Levels…</source>
-        <translation type="unfinished">&amp;تحليل مستويات الضوء…</translation>
+        <translation type="unfinished">تحليل مستويات إضاءة HDR… (&amp;L)</translation>
     </message>
     <message>
         <source>Next Marker</source>
@@ -21059,7 +21059,7 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Clear Marker at Playhead</source>
-        <translation type="unfinished">امسح علامة عند Playhead</translation>
+        <translation type="unfinished">مسح العلامة عند المؤشر</translation>
     </message>
     <message>
         <source>Clear Marker</source>
@@ -21067,11 +21067,11 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>S&amp;napping</source>
-        <translation type="unfinished">&amp;العض</translation>
+        <translation type="unfinished">انجذاب (&amp;N)</translation>
     </message>
     <message>
         <source>Show Clip &amp;Volume</source>
-        <translation type="unfinished">&amp;أظهر حجم المشبك</translation>
+        <translation type="unfinished">إظهار مستوى صوت المقطع (&amp;V)</translation>
     </message>
     <message>
         <source>Draw each audio clip&apos;s volume as a line: drag it, Ctrl/Cmd-click to add a keyframe, Alt-click a keyframe to delete it</source>
@@ -21079,11 +21079,11 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Show Clip &amp;Opacity</source>
-        <translation type="unfinished">&amp;أظهر عتمة الكليب</translation>
+        <translation type="unfinished">إظهار عتامة المقطع (&amp;O)</translation>
     </message>
     <message>
         <source>Show &amp;Track Automation</source>
-        <translation type="unfinished">&amp;أظهر تلقائية المسار</translation>
+        <translation type="unfinished">إظهار أتمتة المسار (&amp;T)</translation>
     </message>
     <message>
         <source>Draw each audio track&apos;s volume automation across its row: drag the line or a point, Ctrl/Cmd-click to add a point, Alt-click a point to delete it</source>
@@ -21091,11 +21091,11 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Show Clip &amp;Durations</source>
-        <translation type="unfinished">&amp;أظهر مدة المشبك</translation>
+        <translation type="unfinished">إظهار مدد المقاطع (&amp;D)</translation>
     </message>
     <message>
         <source>Normalise Waveforms</source>
-        <translation type="unfinished">طمّن الموجات</translation>
+        <translation type="unfinished">تسوية أشكال الموجة</translation>
     </message>
     <message>
         <source>Draw each audio clip&apos;s waveform to the full height from its own loudest point (quiet sound becomes readable; the clip&apos;s level no longer scales it)</source>
@@ -21103,7 +21103,7 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Show &amp;Duplicate Frame Markers</source>
-        <translation type="unfinished">&amp;أظهر علامات الإطار المزدوجة</translation>
+        <translation type="unfinished">إظهار علامات الإطارات المكررة (&amp;D)</translation>
     </message>
     <message>
         <source>Mark video frames used more than once in the sequence with a stripe, one colour per file</source>
@@ -21111,23 +21111,23 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Zoom &amp;In</source>
-        <translation type="unfinished">&amp;كبّر</translation>
+        <translation type="unfinished">تكبير (&amp;I)</translation>
     </message>
     <message>
         <source>Zoom &amp;Out</source>
-        <translation type="unfinished">&amp;تكبير</translation>
+        <translation type="unfinished">تصغير (&amp;O)</translation>
     </message>
     <message>
         <source>Zoom to &amp;Fit</source>
-        <translation type="unfinished">&amp;تكبير إلى تناسب</translation>
+        <translation type="unfinished">ملاءمة العرض (&amp;F)</translation>
     </message>
     <message>
         <source>&amp;Playback</source>
-        <translation type="unfinished">&amp;إعادة التشغيل</translation>
+        <translation type="unfinished">تشغيل (&amp;P)</translation>
     </message>
     <message>
         <source>&amp;Hardware Decoding</source>
-        <translation type="unfinished">&amp;فكّ العتاد</translation>
+        <translation type="unfinished">فك ترميز بالعتاد (&amp;H)</translation>
     </message>
     <message>
         <source>Hardware decoding on: video decodes on the GPU or media engine where supported</source>
@@ -21151,7 +21151,7 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>&amp;GPU Rendering</source>
-        <translation type="unfinished">&amp;GPU منح</translation>
+        <translation type="unfinished">رندر بمعالج الرسوميات (&amp;G)</translation>
     </message>
     <message>
         <source>No GPU rendering: %1</source>
@@ -21167,7 +21167,7 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Two-Up Trim View</source>
-        <translation type="unfinished">عرض ثلاثي</translation>
+        <translation type="unfinished">عرض تشذيب مزدوج</translation>
     </message>
     <message>
         <source>While trimming, rolling, slipping or sliding, show the frames either side of the edit side by side</source>
@@ -21175,7 +21175,7 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Show Review Drawings</source>
-        <translation type="unfinished">اعرض رسومات الاستعراض</translation>
+        <translation type="unfinished">إظهار رسومات المراجعة</translation>
     </message>
     <message>
         <source>Show what reviewers drew on a frame (notes imported from a review page) over the Program monitor at its marker</source>
@@ -21183,7 +21183,7 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>HDR Viewer</source>
-        <translation type="unfinished">عارض تقرير التنمية البشرية</translation>
+        <translation type="unfinished">عارض HDR</translation>
     </message>
     <message>
         <source>Show HDR sequences as HDR on an HDR display (macOS EDR, Windows with HDR switched on) instead of tone mapped to SDR</source>
@@ -21195,7 +21195,7 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Full Screen Program</source>
-        <translation type="unfinished">برنامج الشاشة الكاملة</translation>
+        <translation type="unfinished">البرنامج بملء الشاشة</translation>
     </message>
     <message>
         <source>The Program picture alone, full screen (Esc to leave)</source>
@@ -21203,11 +21203,11 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Video Output</source>
-        <translation type="unfinished">مخرجات الفيديو</translation>
+        <translation type="unfinished">خرج الفيديو</translation>
     </message>
     <message>
         <source>Off</source>
-        <translation type="unfinished">مُغلق</translation>
+        <translation type="unfinished">إيقاف</translation>
     </message>
     <message>
         <source>Screen %1: %2 (%3 × %4)</source>
@@ -21215,7 +21215,7 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Reference Output…</source>
-        <translation type="unfinished">مرجع المخرجات…</translation>
+        <translation type="unfinished">خرج المرجع…</translation>
     </message>
     <message>
         <source>The Program to a broadcast monitor through a DeckLink card (SDI or HDMI) or over NDI</source>
@@ -21223,7 +21223,7 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Remote Review…</source>
-        <translation type="unfinished">مراجعة عن بعد…</translation>
+        <translation type="unfinished">مراجعة عن بُعد…</translation>
     </message>
     <message>
         <source>Colourist&apos;s wipe</source>
@@ -21235,7 +21235,7 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Remote Grading…</source>
-        <translation type="unfinished">عن بعد التدرج…</translation>
+        <translation type="unfinished">تلوين عن بُعد…</translation>
     </message>
     <message>
         <source>Another Montage with its own media follows this one&apos;s grade, playhead and viewer live (or this one follows another)</source>
@@ -21243,7 +21243,7 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Monitor Calibration…</source>
-        <translation type="unfinished">...مُراقبة المعايرة…</translation>
+        <translation type="unfinished">معايرة الشاشة…</translation>
     </message>
     <message>
         <source>A calibration LUT for each display and the reference output, and a patch generator for calibration software</source>
@@ -21251,27 +21251,27 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Ambisonic Monitoring</source>
-        <translation type="unfinished">الرصد المجسّد</translation>
+        <translation type="unfinished">مراقبة الأمبيسونيك</translation>
     </message>
     <message>
         <source>Binaural (Headphones)</source>
-        <translation type="unfinished">بيناورال (الهواتف)</translation>
+        <translation type="unfinished">ثنائي الأذن (سماعات الرأس)</translation>
     </message>
     <message>
         <source>Stereo (Speakers)</source>
-        <translation type="unfinished">ستيريو (متحدثين)</translation>
+        <translation type="unfinished">ستيريو (مكبرات الصوت)</translation>
     </message>
     <message>
         <source>Spherical Head Model</source>
-        <translation type="unfinished">عارضة الرأس</translation>
+        <translation type="unfinished">نموذج رأس كروي</translation>
     </message>
     <message>
         <source>Measured Head (SADIE II KU100)</source>
-        <translation type="unfinished">رأس مقيس (SADEE II KU100)</translation>
+        <translation type="unfinished">رأس مقيس (SADIE II KU100)</translation>
     </message>
     <message>
         <source>Personal HRTF (SOFA File)...</source>
-        <translation type="unfinished">شخصي HRTF (ملف SOFA)...</translation>
+        <translation type="unfinished">HRTF شخصي (ملف SOFA)...</translation>
     </message>
     <message>
         <source>Personal HRTF</source>
@@ -21291,7 +21291,7 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Stereo 3D View</source>
-        <translation type="unfinished">عرض ثلاثي الأبعاد</translation>
+        <translation type="unfinished">عرض مجسّم ثلاثي الأبعاد</translation>
     </message>
     <message>
         <source>For stereoscopic 3D sequences: one eye, red-cyan anaglyph, both eyes, or where they differ</source>
@@ -21307,7 +21307,7 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Anaglyph (Red-Cyan)</source>
-        <translation type="unfinished">أناجليف (ريد - سيان)</translation>
+        <translation type="unfinished">أناغليف (أحمر-سماوي)</translation>
     </message>
     <message>
         <source>Difference</source>
@@ -21323,67 +21323,67 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Timecode</source>
-        <translation type="unfinished">رمز الوقت</translation>
+        <translation type="unfinished">تايم كود</translation>
     </message>
     <message>
         <source>Feet and Frames</source>
-        <translation type="unfinished">الأقدام والأطر</translation>
+        <translation type="unfinished">أقدام وإطارات</translation>
     </message>
     <message>
         <source>Feet and Frames from the First Picture</source>
-        <translation type="unfinished">القدم والأطر من الصورة الأولى</translation>
+        <translation type="unfinished">أقدام وإطارات من أول إطار صورة</translation>
     </message>
     <message>
         <source>&amp;Play / Pause</source>
-        <translation type="unfinished">&amp;شغل/ أوقف</translation>
+        <translation type="unfinished">تشغيل / إيقاف مؤقت (&amp;P)</translation>
     </message>
     <message>
         <source>Shuttle &amp;Reverse</source>
-        <translation type="unfinished">&amp;المكوك عكس</translation>
+        <translation type="unfinished">تشغيل سريع للخلف (&amp;R)</translation>
     </message>
     <message>
         <source>&amp;Stop</source>
-        <translation type="unfinished">&amp;توقف</translation>
+        <translation type="unfinished">إيقاف (&amp;S)</translation>
     </message>
     <message>
         <source>Shuttle &amp;Forward</source>
-        <translation type="unfinished">&amp;المكوك إلى الأمام</translation>
+        <translation type="unfinished">تشغيل سريع للأمام (&amp;F)</translation>
     </message>
     <message>
         <source>Step Back</source>
-        <translation type="unfinished">تراجع</translation>
+        <translation type="unfinished">إطار للخلف</translation>
     </message>
     <message>
         <source>Step Forward</source>
-        <translation type="unfinished">خطوة للأمام</translation>
+        <translation type="unfinished">إطار للأمام</translation>
     </message>
     <message>
         <source>Back 5 Frames</source>
-        <translation type="unfinished">إطارات الخلف</translation>
+        <translation type="unfinished">5 إطارات للخلف</translation>
     </message>
     <message>
         <source>Forward 5 Frames</source>
-        <translation type="unfinished">ابعث 5 أطر</translation>
+        <translation type="unfinished">5 إطارات للأمام</translation>
     </message>
     <message>
         <source>Previous Edit</source>
-        <translation type="unfinished">تحرير سابق</translation>
+        <translation type="unfinished">القطعة السابقة</translation>
     </message>
     <message>
         <source>Next Edit</source>
-        <translation type="unfinished">التالي تحرير</translation>
+        <translation type="unfinished">القطعة التالية</translation>
     </message>
     <message>
         <source>Go to Start</source>
-        <translation type="unfinished">ابدأ</translation>
+        <translation type="unfinished">الانتقال إلى البداية</translation>
     </message>
     <message>
         <source>Go to End</source>
-        <translation type="unfinished">اذهب إلى النهاية</translation>
+        <translation type="unfinished">الانتقال إلى النهاية</translation>
     </message>
     <message>
         <source>&amp;Tools</source>
-        <translation type="unfinished">&amp;أدوات</translation>
+        <translation type="unfinished">أدوات (&amp;T)</translation>
     </message>
     <message>
         <source>Tools</source>
@@ -21391,63 +21391,63 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Select</source>
-        <translation type="unfinished">انتقِ</translation>
+        <translation type="unfinished">تحديد</translation>
     </message>
     <message>
         <source>Selection tool: move, trim, select</source>
-        <translation type="unfinished">أداة التحديد: تحرك، قلّم، حدّد</translation>
+        <translation type="unfinished">أداة التحديد: نقل وتشذيب وتحديد</translation>
     </message>
     <message>
         <source>Razor</source>
-        <translation type="unfinished">حلّ</translation>
+        <translation type="unfinished">شفرة</translation>
     </message>
     <message>
         <source>Razor: cut clips (Shift = all tracks)</source>
-        <translation type="unfinished">zazor: تقطيع المقاطع (sheft = جميع المسارات)</translation>
+        <translation type="unfinished">الشفرة: قطع المقاطع (Shift = كل المسارات)</translation>
     </message>
     <message>
         <source>Ripple</source>
-        <translation type="unfinished">التمزق</translation>
+        <translation type="unfinished">ريبل</translation>
     </message>
     <message>
         <source>Ripple edit: trim and shift following clips</source>
-        <translation type="unfinished">إعادة تحرير و تحول بعد</translation>
+        <translation type="unfinished">ريبل: تشذيب مع إزاحة المقاطع التالية</translation>
     </message>
     <message>
         <source>Roll</source>
-        <translation type="unfinished">لفّ</translation>
+        <translation type="unfinished">رول</translation>
     </message>
     <message>
         <source>Rolling edit: move a cut between two clips</source>
-        <translation type="unfinished">جاري التدحرج حرّر a قطع بين إثنان</translation>
+        <translation type="unfinished">رول: نقل نقطة القطع بين مقطعين</translation>
     </message>
     <message>
         <source>Slip</source>
-        <translation type="unfinished">انزلاق</translation>
+        <translation type="unfinished">سليب</translation>
     </message>
     <message>
         <source>Slip: change a clip&apos;s content, not its position</source>
-        <translation type="unfinished">زلّة غيّر a مُلْقط s المحتوى ليس موقع</translation>
+        <translation type="unfinished">سليب: تغيير محتوى المقطع دون موضعه</translation>
     </message>
     <message>
         <source>Slide</source>
-        <translation type="unfinished">انزلاق</translation>
+        <translation type="unfinished">سلايد</translation>
     </message>
     <message>
         <source>Slide: move a clip between its neighbours</source>
-        <translation type="unfinished">انزلاق: حرك مقطع بين جيرانها</translation>
+        <translation type="unfinished">سلايد: نقل المقطع بين جاريه</translation>
     </message>
     <message>
         <source>Hand</source>
-        <translation type="unfinished">اليد</translation>
+        <translation type="unfinished">يد</translation>
     </message>
     <message>
         <source>Hand: pan the timeline</source>
-        <translation type="unfinished">اليد: قُم بتقسيم الجدول الزمني</translation>
+        <translation type="unfinished">اليد: تحريك الخط الزمني</translation>
     </message>
     <message>
         <source>Let AI Agents Edit This Project</source>
-        <translation type="unfinished">دع عملاء الـ AI يحررون هذا المشروع</translation>
+        <translation type="unfinished">السماح لوكلاء الذكاء الاصطناعي بتحرير المشروع</translation>
     </message>
     <message>
         <source>Claude and other MCP clients edit the project open here, each change one undo step</source>
@@ -21455,11 +21455,11 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Agent Link…</source>
-        <translation type="unfinished">عميل لينك…</translation>
+        <translation type="unfinished">ربط الوكلاء…</translation>
     </message>
     <message>
         <source>&amp;Scripts</source>
-        <translation type="unfinished">&amp;مخطوطات</translation>
+        <translation type="unfinished">سكربتات (&amp;S)</translation>
     </message>
     <message>
         <source>A script is running</source>
@@ -21467,11 +21467,11 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>No Scripts in the Folder Yet</source>
-        <translation type="unfinished">لا مخطوطات في المجلد بعد</translation>
+        <translation type="unfinished">لا سكربتات في المجلد بعد</translation>
     </message>
     <message>
         <source>Run Script…</source>
-        <translation type="unfinished">شغّل سكربت…</translation>
+        <translation type="unfinished">تشغيل سكربت…</translation>
     </message>
     <message>
         <source>Run Script</source>
@@ -21483,27 +21483,27 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Open Scripts Folder</source>
-        <translation type="unfinished">افتح مجلد النصوص</translation>
+        <translation type="unfinished">فتح مجلد السكربتات</translation>
     </message>
     <message>
         <source>Audio &amp;Plugins…</source>
-        <translation type="unfinished">&amp;ملحقات صوتية…</translation>
+        <translation type="unfinished">إضافات الصوت… (&amp;P)</translation>
     </message>
     <message>
         <source>AI Models Run On</source>
-        <translation type="unfinished">النماذج التي تعمل بها AI</translation>
+        <translation type="unfinished">تشغيل نماذج الذكاء الاصطناعي على</translation>
     </message>
     <message>
         <source>Automatic (the GPU when there is one)</source>
-        <translation type="unfinished">تلقائي (GPU عندما يكون هناك واحد)</translation>
+        <translation type="unfinished">تلقائي (معالج الرسوميات إن وُجد)</translation>
     </message>
     <message>
         <source>Power Saving (an NPU first)</source>
-        <translation type="unfinished">توفير الطاقة (NPU أولا)</translation>
+        <translation type="unfinished">توفير الطاقة (وحدة NPU أولًا)</translation>
     </message>
     <message>
         <source>This Computer&apos;s Processor Only</source>
-        <translation type="unfinished">معالج الكمبيوتر هذا فقط</translation>
+        <translation type="unfinished">معالج هذا الحاسوب فقط</translation>
     </message>
     <message>
         <source>AI models opened from now on run %1</source>
@@ -21562,19 +21562,19 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>&amp;Window</source>
-        <translation type="unfinished">&amp;النافذة</translation>
+        <translation type="unfinished">نافذة (&amp;W)</translation>
     </message>
     <message>
         <source>&amp;Workspaces</source>
-        <translation type="unfinished">&amp;أماكن العمل</translation>
+        <translation type="unfinished">مساحات العمل (&amp;W)</translation>
     </message>
     <message>
         <source>&amp;Save as New Workspace…</source>
-        <translation type="unfinished">&amp;احفظ كمساحة عمل جديدة…</translation>
+        <translation type="unfinished">حفظ كمساحة عمل جديدة… (&amp;S)</translation>
     </message>
     <message>
         <source>Save Workspace</source>
-        <translation type="unfinished">احفظ مساحة العمل</translation>
+        <translation type="unfinished">حفظ مساحة العمل</translation>
     </message>
     <message>
         <source>Choose a name other than a built-in workspace&apos;s</source>
@@ -21582,31 +21582,31 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>&amp;Delete Workspace</source>
-        <translation type="unfinished">&amp;احذف مساحة العمل</translation>
+        <translation type="unfinished">حذف مساحة عمل (&amp;D)</translation>
     </message>
     <message>
         <source>&amp;Reset Workspace to Saved Layout</source>
-        <translation type="unfinished">&amp;أعد تعيين مساحة العمل للتصميم الموفر</translation>
+        <translation type="unfinished">إعادة مساحة العمل إلى التخطيط المحفوظ (&amp;R)</translation>
     </message>
     <message>
         <source>Next Panel</source>
-        <translation type="unfinished">الحلقة التالية</translation>
+        <translation type="unfinished">اللوحة التالية</translation>
     </message>
     <message>
         <source>Previous Panel</source>
-        <translation type="unfinished">الفريق السابق</translation>
+        <translation type="unfinished">اللوحة السابقة</translation>
     </message>
     <message>
         <source>Next Tab in Panel</source>
-        <translation type="unfinished">اللسان التالي في اللوحة</translation>
+        <translation type="unfinished">التبويب التالي في اللوحة</translation>
     </message>
     <message>
         <source>&amp;High Contrast</source>
-        <translation type="unfinished">&amp;التباين المرتفع</translation>
+        <translation type="unfinished">تباين عالٍ (&amp;H)</translation>
     </message>
     <message>
         <source>Text &amp;Size</source>
-        <translation type="unfinished">&amp;حجم النص</translation>
+        <translation type="unfinished">حجم النص (&amp;S)</translation>
     </message>
     <message>
         <source>%1 %</source>
@@ -21614,7 +21614,7 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>&amp;Language</source>
-        <translation type="unfinished">&amp;اللغة</translation>
+        <translation type="unfinished">اللغة (&amp;L)</translation>
     </message>
     <message>
         <source>System Language</source>
@@ -21634,35 +21634,35 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>&amp;Help</source>
-        <translation type="unfinished">&amp;مساعدة</translation>
+        <translation type="unfinished">مساعدة (&amp;H)</translation>
     </message>
     <message>
         <source>&amp;Keyboard Shortcuts</source>
-        <translation type="unfinished">&amp;اختصارات لوحة المفاتيح</translation>
+        <translation type="unfinished">اختصارات لوحة المفاتيح (&amp;K)</translation>
     </message>
     <message>
         <source>&amp;Licences…</source>
-        <translation type="unfinished">&amp;رخص…</translation>
+        <translation type="unfinished">التراخيص… (&amp;L)</translation>
     </message>
     <message>
         <source>About &amp;Qt</source>
-        <translation type="unfinished">&amp;حول Qt</translation>
+        <translation type="unfinished">حول Qt (&amp;Q)</translation>
     </message>
     <message>
         <source>&amp;About Montage</source>
-        <translation type="unfinished">&amp;عن مونتاج</translation>
+        <translation type="unfinished">حول Montage (&amp;A)</translation>
     </message>
     <message>
         <source>Close Gap</source>
-        <translation type="unfinished">أغلق الفجوة</translation>
+        <translation type="unfinished">سد الفراغ</translation>
     </message>
     <message>
         <source>Paste Here</source>
-        <translation type="unfinished">ألصق هنا</translation>
+        <translation type="unfinished">لصق هنا</translation>
     </message>
     <message>
         <source>Fill Gap with Room Tone</source>
-        <translation type="unfinished">املأ الفجوة بحجرة الطنين</translation>
+        <translation type="unfinished">ملء الفراغ بصوت المكان</translation>
     </message>
     <message>
         <source>Room tone fills a gap on an audio track</source>
@@ -21670,19 +21670,19 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>&amp;Undo %1</source>
-        <translation type="unfinished">&amp;تراجع %1</translation>
+        <translation type="unfinished">تراجع عن %1 (&amp;U)</translation>
     </message>
     <message>
         <source>&amp;Redo %1</source>
-        <translation type="unfinished">&amp;إعادة التّعيد %1</translation>
+        <translation type="unfinished">إعادة %1 (&amp;R)</translation>
     </message>
     <message>
         <source>Untitled</source>
-        <translation type="unfinished">بدون عنوان</translation>
+        <translation type="unfinished">بلا عنوان</translation>
     </message>
     <message>
         <source> (Read-Only)</source>
-        <translation type="unfinished"> (قراءة فقط)</translation>
+        <translation type="unfinished"> (للقراءة فقط)</translation>
     </message>
     <message>
         <source> (Read-Only: %1 is editing)</source>
@@ -21745,7 +21745,7 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Open Project</source>
-        <translation type="unfinished">افتح المشروع</translation>
+        <translation type="unfinished">فتح مشروع</translation>
     </message>
     <message>
         <source>Montage projects (*.montage);;All files (*)</source>
@@ -21804,15 +21804,15 @@ Take it over and edit it?</source>
     </message>
     <message>
         <source>Save</source>
-        <translation type="unfinished">احفظ</translation>
+        <translation type="unfinished">حفظ</translation>
     </message>
     <message>
         <source>Saved %1</source>
-        <translation type="unfinished">تم حفظ %1</translation>
+        <translation type="unfinished">حُفظ %1</translation>
     </message>
     <message>
         <source>Save Project</source>
-        <translation type="unfinished">احفظ المشروع</translation>
+        <translation type="unfinished">حفظ المشروع</translation>
     </message>
     <message>
         <source>Edit Project</source>
@@ -21875,7 +21875,7 @@ Take it over and edit it?</source>
     </message>
     <message>
         <source>Export</source>
-        <translation type="unfinished">صدِّر</translation>
+        <translation type="unfinished">تصدير</translation>
     </message>
     <message>
         <source>The sequence is empty.</source>
@@ -21974,7 +21974,7 @@ Take it over and edit it?</source>
     </message>
     <message>
         <source>Delete Transition</source>
-        <translation type="unfinished">احذف الانتقال</translation>
+        <translation type="unfinished">حذف الانتقال</translation>
     </message>
     <message>
         <source>Ripple Delete Gap</source>
@@ -21986,7 +21986,7 @@ Take it over and edit it?</source>
     </message>
     <message>
         <source>Delete</source>
-        <translation type="unfinished">احذف</translation>
+        <translation type="unfinished">حذف</translation>
     </message>
     <message>
         <source>Solo cleared: Clear Solo again brings it back</source>
@@ -22002,11 +22002,11 @@ Take it over and edit it?</source>
     </message>
     <message>
         <source>Add Edit to All Tracks</source>
-        <translation type="unfinished">أضف تحرير إلى كل المسارات</translation>
+        <translation type="unfinished">إضافة نقطة قطع إلى كل المسارات</translation>
     </message>
     <message>
         <source>Add Edit</source>
-        <translation type="unfinished">أضف تحرير</translation>
+        <translation type="unfinished">إضافة نقطة قطع</translation>
     </message>
     <message>
         <source>Select the clips to give transitions</source>
@@ -22026,11 +22026,11 @@ Take it over and edit it?</source>
     </message>
     <message>
         <source>Add Transition</source>
-        <translation type="unfinished">أضف الانتقال</translation>
+        <translation type="unfinished">إضافة انتقال</translation>
     </message>
     <message>
         <source>Speed / Duration</source>
-        <translation type="unfinished">السرعة/المدة</translation>
+        <translation type="unfinished">السرعة / المدة</translation>
     </message>
     <message>
         <source>Speed:</source>
@@ -22213,11 +22213,11 @@ Take it over and edit it?</source>
     </message>
     <message>
         <source>1 clip selected · %1</source>
-        <translation type="unfinished">تم اختيار مقطع واحد %1</translation>
+        <translation type="unfinished">مقطع واحد محدد · %1</translation>
     </message>
     <message>
         <source>%1 clips selected · %2</source>
-        <translation type="unfinished">%1 مقاطع مُنتقاة □ %2</translation>
+        <translation type="unfinished">المقاطع المحددة: %1 · %2</translation>
     </message>
     <message>
         <source>Open a clip in the Source monitor first</source>
@@ -22253,7 +22253,7 @@ Take it over and edit it?</source>
     </message>
     <message>
         <source>Trim</source>
-        <translation type="unfinished">الترميم</translation>
+        <translation type="unfinished">تشذيب</translation>
     </message>
     <message>
         <source>Select a clip or an edit to extend to the playhead</source>
@@ -22953,7 +22953,7 @@ Take it over and edit it?</source>
     </message>
     <message>
         <source>Time Remapping</source>
-        <translation type="unfinished">إعادة رسم الخرائط</translation>
+        <translation type="unfinished">إعادة توقيت</translation>
     </message>
     <message>
         <source>Volume and pan</source>
@@ -23665,7 +23665,7 @@ Take it over and edit it?</source>
     </message>
     <message>
         <source>Choose…</source>
-        <translation type="unfinished">اختر…</translation>
+        <translation type="unfinished">اختيار…</translation>
     </message>
     <message>
         <source>Export Versions To</source>
@@ -24079,7 +24079,7 @@ Export the stereo bed anyway?</source>
     </message>
     <message>
         <source>Graded</source>
-        <translation type="unfinished">الدرجة</translation>
+        <translation type="unfinished">مع التلوين</translation>
     </message>
     <message>
         <source>Ungraded (the shots before the grade)</source>
@@ -24199,7 +24199,7 @@ Export the stereo bed anyway?</source>
     </message>
     <message>
         <source>Remove</source>
-        <translation type="unfinished">احذف</translation>
+        <translation type="unfinished">إزالة</translation>
     </message>
     <message>
         <source>Sound:</source>
@@ -24347,7 +24347,7 @@ Export the stereo bed anyway?</source>
     </message>
     <message>
         <source>None</source>
-        <translation type="unfinished">لا يوجد</translation>
+        <translation type="unfinished">بلا</translation>
     </message>
     <message>
         <source>%1 (%2, %3 captions)</source>
@@ -24399,7 +24399,7 @@ Export the stereo bed anyway?</source>
     </message>
     <message>
         <source>Frame rate:</source>
-        <translation type="unfinished">معدل الإطار:</translation>
+        <translation type="unfinished">معدل الإطارات:</translation>
     </message>
     <message>
         <source>Sound language:</source>
@@ -24546,7 +24546,7 @@ Export the stereo bed anyway?</source>
     </message>
     <message>
         <source>Disconnect</source>
-        <translation type="unfinished">اقطع الاتصال</translation>
+        <translation type="unfinished">فصل</translation>
     </message>
     <message>
         <source>Choose the surface&apos;s MIDI input and output.</source>
@@ -24710,7 +24710,7 @@ Export the stereo bed anyway?</source>
     </message>
     <message>
         <source>Reset All</source>
-        <translation type="unfinished">أعد تعيين الكل</translation>
+        <translation type="unfinished">إعادة ضبط الكل</translation>
     </message>
     <message>
         <source>Trims are worked out from an HDR master (PQ or HLG); see Sequence Settings</source>
@@ -24726,7 +24726,7 @@ Export the stereo bed anyway?</source>
     </message>
     <message>
         <source>Analyse Trims</source>
-        <translation type="unfinished">تحليل الترايمز</translation>
+        <translation type="unfinished">تحليل النسخ</translation>
     </message>
     <message numerus="yes">
         <source>%n starting trim(s) from %1 shot(s) measured</source>
@@ -24745,7 +24745,7 @@ Export the stereo bed anyway?</source>
     </message>
     <message>
         <source>Master</source>
-        <translation type="unfinished">سيدي</translation>
+        <translation type="unfinished">الماستر</translation>
     </message>
     <message>
         <source>Light levels are measured on HDR sequences (PQ or HLG); see Sequence Settings</source>
@@ -24852,7 +24852,7 @@ Adaptive HDR metadata (ST 2094-50): %n scene(s) fitted to their SDR renditions, 
     </message>
     <message>
         <source>Add Folder…</source>
-        <translation type="unfinished">أضف مجلد…</translation>
+        <translation type="unfinished">إضافة مجلد…</translation>
     </message>
     <message>
         <source>Stop Watching</source>
@@ -24938,7 +24938,7 @@ Adaptive HDR metadata (ST 2094-50): %n scene(s) fitted to their SDR renditions, 
     </message>
     <message>
         <source>Captions:</source>
-        <translation type="unfinished">العناوين:</translation>
+        <translation type="unfinished">التسميات التوضيحية:</translation>
     </message>
     <message>
         <source>Optional: what they should be about, e.g. &quot;pricing, customers&quot;</source>
@@ -25079,7 +25079,7 @@ Adaptive HDR metadata (ST 2094-50): %n scene(s) fitted to their SDR renditions, 
     </message>
     <message>
         <source>In to Out</source>
-        <translation type="unfinished">إلى الخارج</translation>
+        <translation type="unfinished">من البداية إلى النهاية</translation>
     </message>
     <message>
         <source>The picture</source>
@@ -25194,7 +25194,7 @@ Adaptive HDR metadata (ST 2094-50): %n scene(s) fitted to their SDR renditions, 
     </message>
     <message>
         <source>Timeline</source>
-        <translation type="unfinished">الجدول الزمني</translation>
+        <translation type="unfinished">الخط الزمني</translation>
     </message>
     <message>
         <source>Nothing to reframe</source>
@@ -25562,35 +25562,35 @@ Adaptive HDR metadata (ST 2094-50): %n scene(s) fitted to their SDR renditions, 
     </message>
     <message>
         <source>&amp;Elastic Audio</source>
-        <translation type="unfinished">&amp;صوت عالي</translation>
+        <translation type="unfinished">الصوت المرن (&amp;E)</translation>
     </message>
     <message>
         <source>&amp;Warp Selected Clips</source>
-        <translation type="unfinished">&amp;مشبك مُنتقى</translation>
+        <translation type="unfinished">مرونة المقاطع المحددة (&amp;W)</translation>
     </message>
     <message>
         <source>Add Warp Markers at &amp;Onsets</source>
-        <translation type="unfinished">&amp;أضف علامات وارب عند أونتسيت</translation>
+        <translation type="unfinished">إضافة علامات مرونة عند بدايات الأصوات (&amp;O)</translation>
     </message>
     <message>
         <source>&amp;Speech Mode</source>
-        <translation type="unfinished">&amp;نمط الكلام</translation>
+        <translation type="unfinished">وضع الكلام (&amp;S)</translation>
     </message>
     <message>
         <source>&amp;General Mode</source>
-        <translation type="unfinished">&amp;الوضع العام</translation>
+        <translation type="unfinished">الوضع العام (&amp;G)</translation>
     </message>
     <message>
         <source>&amp;Varispeed Mode</source>
-        <translation type="unfinished">&amp;نمط التسرّع</translation>
+        <translation type="unfinished">وضع تغيير السرعة مع الطبقة (&amp;V)</translation>
     </message>
     <message>
         <source>&amp;Remove Elastic Audio</source>
-        <translation type="unfinished">&amp;احذف صوت الرفع</translation>
+        <translation type="unfinished">إزالة الصوت المرن (&amp;R)</translation>
     </message>
     <message>
         <source>S&amp;hift Pitch…</source>
-        <translation type="unfinished">&amp;نقلة…</translation>
+        <translation type="unfinished">إزاحة طبقة الصوت… (&amp;H)</translation>
     </message>
     <message>
         <source>Shift Pitch</source>
@@ -25602,7 +25602,7 @@ Adaptive HDR metadata (ST 2094-50): %n scene(s) fitted to their SDR renditions, 
     </message>
     <message>
         <source>&amp;Flatten Pitch</source>
-        <translation type="unfinished">&amp;مسطحة</translation>
+        <translation type="unfinished">تسطيح طبقة الصوت (&amp;F)</translation>
     </message>
     <message>
         <source>Flatten Pitch</source>
@@ -25610,7 +25610,7 @@ Adaptive HDR metadata (ST 2094-50): %n scene(s) fitted to their SDR renditions, 
     </message>
     <message>
         <source>Scale &amp;Inflection…</source>
-        <translation type="unfinished">&amp;قياس الانقلاب…</translation>
+        <translation type="unfinished">تغيير مدى التنغيم… (&amp;I)</translation>
     </message>
     <message>
         <source>Scale Inflection</source>
@@ -25622,7 +25622,7 @@ Adaptive HDR metadata (ST 2094-50): %n scene(s) fitted to their SDR renditions, 
     </message>
     <message>
         <source>&amp;Correct Pitch to Scale…</source>
-        <translation type="unfinished">&amp;تصحيح الترميز إلى التدرج…</translation>
+        <translation type="unfinished">تصحيح النغمة إلى السلّم… (&amp;C)</translation>
     </message>
     <message>
         <source>Correct Pitch to Scale</source>
@@ -25658,7 +25658,7 @@ Adaptive HDR metadata (ST 2094-50): %n scene(s) fitted to their SDR renditions, 
     </message>
     <message>
         <source>Shift F&amp;ormants…</source>
-        <translation type="unfinished">&amp;تغيير التكوين…</translation>
+        <translation type="unfinished">إزاحة الفورمانت… (&amp;O)</translation>
     </message>
     <message>
         <source>Shift Formants</source>
@@ -25670,11 +25670,11 @@ Adaptive HDR metadata (ST 2094-50): %n scene(s) fitted to their SDR renditions, 
     </message>
     <message>
         <source>C&amp;lear Pitch Edits</source>
-        <translation type="unfinished">&amp;امسح تحريرات</translation>
+        <translation type="unfinished">مسح تعديلات الطبقة (&amp;L)</translation>
     </message>
     <message>
         <source>Show &amp;Pitch Curves</source>
-        <translation type="unfinished">&amp;أظهر منحنى المناورة</translation>
+        <translation type="unfinished">إظهار منحنيات الطبقة (&amp;P)</translation>
     </message>
     <message>
         <source>Select the audio clips to warp</source>
@@ -25737,15 +25737,15 @@ Adaptive HDR metadata (ST 2094-50): %n scene(s) fitted to their SDR renditions, 
     </message>
     <message>
         <source>VFX Shots…</source>
-        <translation type="unfinished">طلقات VFX…</translation>
+        <translation type="unfinished">لقطات المؤثرات…</translation>
     </message>
     <message>
         <source>Next VFX Version</source>
-        <translation type="unfinished">الإصدارة التالية من VFX</translation>
+        <translation type="unfinished">نسخة المؤثرات التالية</translation>
     </message>
     <message>
         <source>Previous VFX Version</source>
-        <translation type="unfinished">الإصدار السابق VFX</translation>
+        <translation type="unfinished">نسخة المؤثرات السابقة</translation>
     </message>
     <message>
         <source>The clips&apos; names</source>
@@ -25812,7 +25812,7 @@ Adaptive HDR metadata (ST 2094-50): %n scene(s) fitted to their SDR renditions, 
     </message>
     <message>
         <source>Strip Si&amp;lence…</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">إزالة الصمت… (&amp;L)</translation>
     </message>
     <message>
         <source>Select the audio clips to strip silence from</source>
@@ -25878,7 +25878,7 @@ Adaptive HDR metadata (ST 2094-50): %n scene(s) fitted to their SDR renditions, 
     </message>
     <message>
         <source>Import FDL (Framing Decision List)…</source>
-        <translation type="unfinished">استيراد FDL (قائمة القرارات الإطارية)…</translation>
+        <translation type="unfinished">استيراد FDL (قائمة قرارات التأطير)…</translation>
     </message>
     <message>
         <source>Import FDL</source>
@@ -25890,7 +25890,7 @@ Adaptive HDR metadata (ST 2094-50): %n scene(s) fitted to their SDR renditions, 
     </message>
     <message>
         <source>Export FDL…</source>
-        <translation type="unfinished">صدّر FDL…</translation>
+        <translation type="unfinished">تصدير FDL…</translation>
     </message>
     <message>
         <source>Export FDL</source>
@@ -25902,11 +25902,11 @@ Adaptive HDR metadata (ST 2094-50): %n scene(s) fitted to their SDR renditions, 
     </message>
     <message>
         <source>Frame with FDL Template…</source>
-        <translation type="unfinished">إطار مع FDL قالب…</translation>
+        <translation type="unfinished">تأطير بقالب FDL…</translation>
     </message>
     <message>
         <source>Show Frame Lines</source>
-        <translation type="unfinished">اعرض خطوط الإطار</translation>
+        <translation type="unfinished">إظهار خطوط الكادر</translation>
     </message>
     <message>
         <source>Show the framing chosen for the footage (its Framing Decision List: File &gt; Import FDL) over the monitors</source>
@@ -25992,27 +25992,27 @@ Adaptive HDR metadata (ST 2094-50): %n scene(s) fitted to their SDR renditions, 
     </message>
     <message>
         <source>Sampler</source>
-        <translation type="unfinished">سامبلر</translation>
+        <translation type="unfinished">العيّنات الصوتية</translation>
     </message>
     <message>
         <source>Export &amp;Streaming Package (HLS, DASH)…</source>
-        <translation type="unfinished">&amp;صدّر حزمة…</translation>
+        <translation type="unfinished">تصدير حزمة بث (HLS وDASH)… (&amp;S)</translation>
     </message>
     <message>
         <source>MIDI &amp;Learn</source>
-        <translation type="unfinished">&amp;تعلم</translation>
+        <translation type="unfinished">تعلّم MIDI (&amp;L)</translation>
     </message>
     <message>
         <source>MIDI &amp;Map…</source>
-        <translation type="unfinished">&amp;خريطة MIDI…</translation>
+        <translation type="unfinished">خريطة MIDI… (&amp;M)</translation>
     </message>
     <message>
         <source>Sa&amp;mpler (Sound Effects to Picture)…</source>
-        <translation type="unfinished">&amp;سامبلر (الآثار الصوتية للصورة)…</translation>
+        <translation type="unfinished">عيّنات صوتية (مؤثرات على الصورة)… (&amp;M)</translation>
     </message>
     <message>
         <source>Add A&amp;d Break Marker</source>
-        <translation type="unfinished">&amp;أضف علامة كسر الإعلان</translation>
+        <translation type="unfinished">إضافة علامة فاصل إعلاني (&amp;D)</translation>
     </message>
     <message>
         <source>Add Ad Break Marker</source>
@@ -26112,7 +26112,7 @@ Adaptive HDR metadata (ST 2094-50): %n scene(s) fitted to their SDR renditions, 
     </message>
     <message>
         <source>&amp;Deck Control…</source>
-        <translation type="unfinished">&amp;التحكم في سطح…</translation>
+        <translation type="unfinished">التحكم بجهاز الشريط… (&amp;D)</translation>
     </message>
     <message>
         <source>ProRes master (Application ProRes, RDD 45)</source>
@@ -26148,15 +26148,15 @@ Adaptive HDR metadata (ST 2094-50): %n scene(s) fitted to their SDR renditions, 
     </message>
     <message>
         <source>Plug-in &amp;Hosting…</source>
-        <translation type="unfinished">...&amp;الاستضافة…</translation>
+        <translation type="unfinished">تشغيل الإضافات… (&amp;H)</translation>
     </message>
     <message>
         <source>Live Ad &amp;Break</source>
-        <translation type="unfinished">&amp;استراحة إعلانية حية</translation>
+        <translation type="unfinished">فاصل إعلاني مباشر (&amp;B)</translation>
     </message>
     <message>
         <source>Live C&amp;hapter</source>
-        <translation type="unfinished">&amp;فصل حي</translation>
+        <translation type="unfinished">فصل مباشر (&amp;H)</translation>
     </message>
     <message>
         <source>No live package is being made</source>
@@ -26172,11 +26172,11 @@ Adaptive HDR metadata (ST 2094-50): %n scene(s) fitted to their SDR renditions, 
     </message>
     <message>
         <source>&amp;Multiviewer…</source>
-        <translation type="unfinished">&amp;متعدد العروض…</translation>
+        <translation type="unfinished">شاشة متعددة العرض… (&amp;M)</translation>
     </message>
     <message>
         <source>Nest In to Out…</source>
-        <translation type="unfinished">...اللعنه من أجل…</translation>
+        <translation type="unfinished">تداخل من البداية إلى النهاية…</translation>
     </message>
     <message>
         <source>Mark In and Out on the timeline first</source>
@@ -26188,11 +26188,11 @@ Adaptive HDR metadata (ST 2094-50): %n scene(s) fitted to their SDR renditions, 
     </message>
     <message>
         <source>Replace Source of Selected…</source>
-        <translation type="unfinished">استبدل مصدر مختار…</translation>
+        <translation type="unfinished">استبدال مصدر المحدد…</translation>
     </message>
     <message>
         <source>Extract Sound to Files…</source>
-        <translation type="unfinished">استخرج الصوت إلى الملفات…</translation>
+        <translation type="unfinished">استخراج الصوت إلى ملفات…</translation>
     </message>
     <message>
         <source>Select the clips whose sound to write out</source>
@@ -26204,11 +26204,11 @@ Adaptive HDR metadata (ST 2094-50): %n scene(s) fitted to their SDR renditions, 
     </message>
     <message>
         <source>Track &amp;Groups…</source>
-        <translation type="unfinished">&amp;مجموعات المسار…</translation>
+        <translation type="unfinished">مجموعات المسارات… (&amp;G)</translation>
     </message>
     <message>
         <source>Suspend Track Groups</source>
-        <translation type="unfinished">علّق مجموعات المسار</translation>
+        <translation type="unfinished">تعليق مجموعات المسارات</translation>
     </message>
     <message>
         <source>Resume Track Groups</source>
@@ -26224,7 +26224,7 @@ Adaptive HDR metadata (ST 2094-50): %n scene(s) fitted to their SDR renditions, 
     </message>
     <message>
         <source>Reselect Last Edit Points</source>
-        <translation type="unfinished">أعد اختيار آخر نقاط التحرير</translation>
+        <translation type="unfinished">إعادة تحديد آخر نقاط القطع</translation>
     </message>
     <message>
         <source>No multiviewer input %1</source>
@@ -26635,7 +26635,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Clip</source>
-        <translation type="unfinished">امسح</translation>
+        <translation type="unfinished">مقطع</translation>
     </message>
     <message>
         <source>Extracting the sound failed: %1</source>
@@ -26662,7 +26662,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>&amp;Find Command…</source>
-        <translation type="unfinished">&amp;ابحث عن الأمر…</translation>
+        <translation type="unfinished">البحث عن أمر… (&amp;F)</translation>
     </message>
     <message numerus="yes">
         <source> %n events track(s) of the earlier package end before this one does and were left out.</source>
@@ -26709,7 +26709,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Encode Folders…</source>
-        <translation type="unfinished">تشفير المجلدات…</translation>
+        <translation type="unfinished">مجلدات الترميز…</translation>
     </message>
     <message>
         <source>FCPXML 1.15 (*.fcpxml);;FCPXML 1.10 (*.fcpxml)</source>
@@ -26717,7 +26717,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Pre&amp;ferences…</source>
-        <translation type="unfinished">&amp;تفضيلات…</translation>
+        <translation type="unfinished">التفضيلات… (&amp;F)</translation>
     </message>
     <message>
         <source>Scale the handles by each shot&apos;s speed</source>
@@ -26785,11 +26785,11 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Save Grain Profile…</source>
-        <translation type="unfinished">حفظ ملفّات الحبوب…</translation>
+        <translation type="unfinished">حفظ ملف الحبيبات…</translation>
     </message>
     <message>
         <source>Grain as Decoded</source>
-        <translation type="unfinished">الحبوب كما تم فك تشفيرها</translation>
+        <translation type="unfinished">الحبيبات كما فُكّ ترميزها</translation>
     </message>
     <message>
         <source>The Program monitor shows each shot cleaned of its grain with the grain put back from AV1 film grain parameters, as a player&apos;s decoder puts it back (paused frames at full resolution)</source>
@@ -26849,31 +26849,31 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Hardware &amp;Self-Test…</source>
-        <translation type="unfinished">...&amp;المعدات، اختبار الذات…</translation>
+        <translation type="unfinished">اختبار ذاتي للعتاد… (&amp;S)</translation>
     </message>
     <message>
         <source>New Project from &amp;Template…</source>
-        <translation type="unfinished">&amp;مشروع جديد من قالب…</translation>
+        <translation type="unfinished">مشروع جديد من قالب… (&amp;T)</translation>
     </message>
     <message>
         <source>Save Project as Template…</source>
-        <translation type="unfinished">احفظ المشروع كنموذج…</translation>
+        <translation type="unfinished">حفظ المشروع كقالب…</translation>
     </message>
     <message>
         <source>Open the Sample Project</source>
-        <translation type="unfinished">افتح مشروع العينة</translation>
+        <translation type="unfinished">فتح المشروع التجريبي</translation>
     </message>
     <message>
         <source>New Sequence from Template…</source>
-        <translation type="unfinished">جديد تسلسل من قالب…</translation>
+        <translation type="unfinished">تسلسل جديد من قالب…</translation>
     </message>
     <message>
         <source>Save Sequence as Template…</source>
-        <translation type="unfinished">احفظ التتابع كنموذج…</translation>
+        <translation type="unfinished">حفظ التسلسل كقالب…</translation>
     </message>
     <message>
         <source>Start &amp;Window…</source>
-        <translation type="unfinished">&amp;ابدأ النافذة…</translation>
+        <translation type="unfinished">نافذة البداية… (&amp;W)</translation>
     </message>
     <message>
         <source>A new project from the template “%1”</source>
@@ -26959,7 +26959,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Match EQ and Level to Reference…</source>
-        <translation type="unfinished">طابق EQ و مستوى إلى المرجع…</translation>
+        <translation type="unfinished">مطابقة المعادل والمستوى مع المرجع…</translation>
     </message>
     <message>
         <source>Select the clip that sounds right and choose Clip › Set Voice Reference first</source>
@@ -27006,27 +27006,27 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>3D Scene</source>
-        <translation type="unfinished">المشهد الثلاثي الأبعاد</translation>
+        <translation type="unfinished">مشهد ثلاثي الأبعاد</translation>
     </message>
     <message>
         <source>Export Final Cut Pro &amp;7 XML…</source>
-        <translation type="unfinished">&amp;صدّر نهائي قطع المُتّبع 7 XML…</translation>
+        <translation type="unfinished">تصدير Final Cut Pro 7 XML… (&amp;7)</translation>
     </message>
     <message>
         <source>Export &amp;FCPXML…</source>
-        <translation type="unfinished">&amp;صدّر FCPXML…</translation>
+        <translation type="unfinished">تصدير FCPXML… (&amp;F)</translation>
     </message>
     <message>
         <source>Export &amp;AAF…</source>
-        <translation type="unfinished">&amp;صدّر AF…</translation>
+        <translation type="unfinished">تصدير AAF… (&amp;A)</translation>
     </message>
     <message>
         <source>Export AAF, Sound Only…</source>
-        <translation type="unfinished">صدّر AF، الصوت فقط…</translation>
+        <translation type="unfinished">تصدير AAF للصوت فقط…</translation>
     </message>
     <message>
         <source>Export AAF with Media…</source>
-        <translation type="unfinished">صدّر AF مع وسائط الإعلام…</translation>
+        <translation type="unfinished">تصدير AAF مع الوسائط…</translation>
     </message>
     <message>
         <source>The protocol the surface is set to (most offer both)</source>
@@ -27034,11 +27034,11 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>&amp;Tethered Capture…</source>
-        <translation type="unfinished">...&amp;مُسَيَّد…</translation>
+        <translation type="unfinished">التقاط من كاميرا موصولة… (&amp;T)</translation>
     </message>
     <message>
         <source>Sort Clips</source>
-        <translation type="unfinished">افرز المشابك</translation>
+        <translation type="unfinished">ترتيب المقاطع</translation>
     </message>
     <message>
         <source>The selected clips (or the target video track&apos;s) in order, back to back; what follows moves up</source>
@@ -27046,23 +27046,23 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>By &amp;Name</source>
-        <translation type="unfinished">&amp;الاسم</translation>
+        <translation type="unfinished">حسب الاسم (&amp;N)</translation>
     </message>
     <message>
         <source>By &amp;Timecode</source>
-        <translation type="unfinished">&amp;بواسطة رمز الزمن</translation>
+        <translation type="unfinished">حسب التايم كود (&amp;T)</translation>
     </message>
     <message>
         <source>By &amp;Reel</source>
-        <translation type="unfinished">&amp;بواسطة الرميل</translation>
+        <translation type="unfinished">حسب البكرة (&amp;R)</translation>
     </message>
     <message>
         <source>By Scene and T&amp;ake</source>
-        <translation type="unfinished">&amp;عن طريق المشهد و أخذ</translation>
+        <translation type="unfinished">حسب المشهد واللقطة (&amp;A)</translation>
     </message>
     <message>
         <source>By Name, &amp;Descending</source>
-        <translation type="unfinished">&amp;بالاسم، تنازلي</translation>
+        <translation type="unfinished">حسب الاسم، تنازليًا (&amp;D)</translation>
     </message>
     <message>
         <source>Dynamic trim at %1x: the shuttle&apos;s middle keeps it</source>
@@ -27070,7 +27070,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Export DAW Session…</source>
-        <translation type="unfinished">صدّر DAW جلسة…</translation>
+        <translation type="unfinished">تصدير جلسة DAW…</translation>
     </message>
     <message>
         <source>Export DAW Session</source>
@@ -27093,7 +27093,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Update Sequence from DAW Session…</source>
-        <translation type="unfinished">تحديث تسلسل من DAW جلسة…</translation>
+        <translation type="unfinished">تحديث التسلسل من جلسة DAW…</translation>
     </message>
     <message>
         <source>Update Sequence from DAW Session</source>
@@ -27228,7 +27228,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Project History…</source>
-        <translation type="unfinished">مشروع التاريخ…</translation>
+        <translation type="unfinished">سجل المشروع…</translation>
     </message>
     <message>
         <source>Stereoscopic 3D (both eyes)</source>
@@ -27308,19 +27308,19 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>&amp;Manual</source>
-        <translation type="unfinished">&amp;يدوي</translation>
+        <translation type="unfinished">دليل الاستخدام (&amp;M)</translation>
     </message>
     <message>
         <source>Manual for This &amp;Panel</source>
-        <translation type="unfinished">&amp;دليل لهذا الفريق</translation>
+        <translation type="unfinished">دليل هذه اللوحة (&amp;P)</translation>
     </message>
     <message>
         <source>&amp;Release Notes</source>
-        <translation type="unfinished">&amp;ملاحظات الإصدار</translation>
+        <translation type="unfinished">ملاحظات الإصدار (&amp;R)</translation>
     </message>
     <message>
         <source>Known &amp;Issues</source>
-        <translation type="unfinished">&amp;المسائل المعروفة</translation>
+        <translation type="unfinished">مشكلات معروفة (&amp;I)</translation>
     </message>
     <message>
         <source>DCP %1 made in 4K 3D, outside DCI (which defines 3D at 2K): many cinema servers refuse it</source>
@@ -27347,7 +27347,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <name>montage::MaskOverlay</name>
     <message>
         <source>Adjust Corner Pin</source>
-        <translation type="unfinished">تعديل زاوية</translation>
+        <translation type="unfinished">ضبط تثبيت الزوايا</translation>
     </message>
     <message>
         <source>Remove Cryptomatte Object</source>
@@ -27359,7 +27359,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Finding the object…</source>
-        <translation type="unfinished">.... العثور على الشيء…</translation>
+        <translation type="unfinished">جارٍ العثور على الكائن…</translation>
     </message>
     <message>
         <source>Clear Object Clicks</source>
@@ -27367,19 +27367,19 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Pick Object</source>
-        <translation type="unfinished">اختر كائن</translation>
+        <translation type="unfinished">اختيار كائن</translation>
     </message>
     <message>
         <source>Adjust Mask</source>
-        <translation type="unfinished">تعديل القناع</translation>
+        <translation type="unfinished">ضبط القناع</translation>
     </message>
     <message>
         <source>Adjust Mask Path</source>
-        <translation type="unfinished">تعديل مسار القناع</translation>
+        <translation type="unfinished">ضبط مسار القناع</translation>
     </message>
     <message>
         <source>Close Mask Path</source>
-        <translation type="unfinished">أغلق مسار القناع</translation>
+        <translation type="unfinished">إغلاق مسار القناع</translation>
     </message>
     <message>
         <source>Remove Mask Point</source>
@@ -27387,11 +27387,11 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Smooth Mask Point</source>
-        <translation type="unfinished">نقطة القناع السلسة</translation>
+        <translation type="unfinished">تنعيم نقطة القناع</translation>
     </message>
     <message>
         <source>Draw Mask Point</source>
-        <translation type="unfinished">رسم القناع نقطة</translation>
+        <translation type="unfinished">رسم نقطة قناع</translation>
     </message>
     <message>
         <source>Add Mask Point</source>
@@ -27430,15 +27430,15 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>OFFLINE</source>
-        <translation type="unfinished">((الفليـن))</translation>
+        <translation type="unfinished">غير متصل</translation>
     </message>
     <message>
         <source>AUDIO</source>
-        <translation type="unfinished">آديو</translation>
+        <translation type="unfinished">صوت</translation>
     </message>
     <message>
         <source>SEQUENCE</source>
-        <translation type="unfinished">الـكـويـة</translation>
+        <translation type="unfinished">تسلسل</translation>
     </message>
     <message>
         <source>GROWING</source>
@@ -27523,11 +27523,11 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <name>montage::MediaBinWidget</name>
     <message>
         <source>Import</source>
-        <translation type="unfinished">استورد</translation>
+        <translation type="unfinished">استيراد</translation>
     </message>
     <message>
         <source>Import media files (Ctrl+I)</source>
-        <translation type="unfinished">استورد ملفات الوسائط (Ctrl+I)</translation>
+        <translation type="unfinished">استيراد ملفات وسائط (Ctrl+I)</translation>
     </message>
     <message>
         <source>Title</source>
@@ -27535,11 +27535,11 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>New title at the playhead</source>
-        <translation type="unfinished">عنوان جديد في لعبة الرأس</translation>
+        <translation type="unfinished">عنوان جديد عند مؤشر التشغيل</translation>
     </message>
     <message>
         <source>Sequence</source>
-        <translation type="unfinished">التعاقب</translation>
+        <translation type="unfinished">التسلسل</translation>
     </message>
     <message>
         <source>New sequence</source>
@@ -27547,27 +27547,27 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Bin</source>
-        <translation type="unfinished">بن</translation>
+        <translation type="unfinished">حافظة</translation>
     </message>
     <message>
         <source>New bin (the arrow: a new smart bin)</source>
-        <translation type="unfinished">صندوق جديد (السهم: سلة ذكية جديدة)</translation>
+        <translation type="unfinished">حافظة جديدة (السهم: حافظة ذكية جديدة)</translation>
     </message>
     <message>
         <source>New Bin</source>
-        <translation type="unfinished">سلة جديدة</translation>
+        <translation type="unfinished">حافظة جديدة</translation>
     </message>
     <message>
         <source>New Smart Bin…</source>
-        <translation type="unfinished">جديد ذكي بن…</translation>
+        <translation type="unfinished">حافظة ذكية جديدة…</translation>
     </message>
     <message>
         <source>Icon view</source>
-        <translation type="unfinished">أيقونة العرض</translation>
+        <translation type="unfinished">عرض الأيقونات</translation>
     </message>
     <message>
         <source>List view, with metadata columns</source>
-        <translation type="unfinished">قائمة اعرض مع بيانات فوقية</translation>
+        <translation type="unfinished">عرض قائمة بأعمدة بيانات وصفية</translation>
     </message>
     <message>
         <source>Board view: arrange thumbnails anywhere as a storyboard, then drag or assemble them in that order</source>
@@ -27575,7 +27575,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Search media</source>
-        <translation type="unfinished">البحث وسائط</translation>
+        <translation type="unfinished">بحث</translation>
     </message>
     <message>
         <source>Finds names, keywords, metadata and what is said; &quot;quotes&quot; for a phrase</source>
@@ -27630,7 +27630,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Interpret Footage</source>
-        <translation type="unfinished">ترجمة القُطَح</translation>
+        <translation type="unfinished">تفسير المادة المصوّرة</translation>
     </message>
     <message>
         <source>SDR in HDR</source>
@@ -27685,7 +27685,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Smart Bins</source>
-        <translation type="unfinished">سلة ذكية</translation>
+        <translation type="unfinished">حافظات ذكية</translation>
     </message>
     <message numerus="yes">
         <source>%n item(s); double-click to change its rules</source>
@@ -27700,7 +27700,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Reject</source>
-        <translation type="unfinished">ارفض</translation>
+        <translation type="unfinished">رفض</translation>
     </message>
     <message>
         <source>Rate %1</source>
@@ -27708,7 +27708,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Set Label</source>
-        <translation type="unfinished">ضبط تسمية</translation>
+        <translation type="unfinished">تعيين الملصق اللوني</translation>
     </message>
     <message>
         <source>Add Keywords</source>
@@ -27720,11 +27720,11 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Move to Bin</source>
-        <translation type="unfinished">انقل إلى سلة</translation>
+        <translation type="unfinished">نقل إلى حافظة</translation>
     </message>
     <message>
         <source>Rename Bin</source>
-        <translation type="unfinished">إعادة تسمية سلة</translation>
+        <translation type="unfinished">إعادة تسمية الحافظة</translation>
     </message>
     <message>
         <source>Move Bin</source>
@@ -27732,11 +27732,11 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Delete Bin</source>
-        <translation type="unfinished">احذف سلة</translation>
+        <translation type="unfinished">حذف الحافظة</translation>
     </message>
     <message>
         <source>New Smart Bin</source>
-        <translation type="unfinished">سلة ذكية جديدة</translation>
+        <translation type="unfinished">حافظة ذكية جديدة</translation>
     </message>
     <message>
         <source>Smart Bin</source>
@@ -27822,7 +27822,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Audio Channels</source>
-        <translation type="unfinished">القنوات الصوتية</translation>
+        <translation type="unfinished">قنوات الصوت</translation>
     </message>
     <message>
         <source>Sync Dailies</source>
@@ -27842,7 +27842,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Timecode</source>
-        <translation type="unfinished">رمز الوقت</translation>
+        <translation type="unfinished">تايم كود</translation>
     </message>
     <message>
         <source>Sound (waveform)</source>
@@ -27870,7 +27870,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Replace Footage</source>
-        <translation type="unfinished">استبدل الصورة</translation>
+        <translation type="unfinished">استبدال المادة المصوّرة</translation>
     </message>
     <message>
         <source>Default Columns</source>
@@ -27906,7 +27906,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Thumbnail Size</source>
-        <translation type="unfinished">حجم الأظافر</translation>
+        <translation type="unfinished">حجم الصور المصغّرة</translation>
     </message>
     <message>
         <source>Small</source>
@@ -27914,7 +27914,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Medium</source>
-        <translation type="unfinished">متوسطة</translation>
+        <translation type="unfinished">متوسط</translation>
     </message>
     <message>
         <source>Large</source>
@@ -27922,15 +27922,15 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Extra Large</source>
-        <translation type="unfinished">كبير إضافي</translation>
+        <translation type="unfinished">كبير جدًا</translation>
     </message>
     <message>
         <source>Open Sequence</source>
-        <translation type="unfinished">افتح تسلسل</translation>
+        <translation type="unfinished">فتح التسلسل</translation>
     </message>
     <message>
         <source>Open in Source Monitor</source>
-        <translation type="unfinished">افتح في المصدر مراقب</translation>
+        <translation type="unfinished">فتح في شاشة المصدر</translation>
     </message>
     <message>
         <source>Open in Stacked Timeline</source>
@@ -27938,7 +27938,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Replace Footage...</source>
-        <translation type="unfinished">استبدل الصورة...</translation>
+        <translation type="unfinished">استبدال المادة المصوّرة...</translation>
     </message>
     <message>
         <source>Could not replace the footage: %1</source>
@@ -27950,7 +27950,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Reveal in File Manager</source>
-        <translation type="unfinished">أظهر في مدير الملفات</translation>
+        <translation type="unfinished">إظهار في مدير الملفات</translation>
     </message>
     <message>
         <source>Rename...</source>
@@ -27958,11 +27958,11 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Link Media...</source>
-        <translation type="unfinished">وصلة وسائط...</translation>
+        <translation type="unfinished">ربط الوسائط...</translation>
     </message>
     <message>
         <source>Merge Clips…</source>
-        <translation type="unfinished">ادمج الكلبيات…</translation>
+        <translation type="unfinished">دمج المقاطع…</translation>
     </message>
     <message>
         <source>No picture could be matched with a sound file</source>
@@ -27993,15 +27993,15 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Label</source>
-        <translation type="unfinished">تسمية</translation>
+        <translation type="unfinished">الملصق اللوني</translation>
     </message>
     <message>
         <source>None</source>
-        <translation type="unfinished">لا يوجد</translation>
+        <translation type="unfinished">بلا</translation>
     </message>
     <message>
         <source>Add Keywords…</source>
-        <translation type="unfinished">أضف كلمات مفتاحية…</translation>
+        <translation type="unfinished">إضافة كلمات مفتاحية…</translation>
     </message>
     <message>
         <source>Auto-Tag Shots</source>
@@ -28017,11 +28017,11 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>New Bin…</source>
-        <translation type="unfinished">جديد بن…</translation>
+        <translation type="unfinished">حافظة جديدة…</translation>
     </message>
     <message>
         <source>Transcribe...</source>
-        <translation type="unfinished">ترجم...</translation>
+        <translation type="unfinished">تفريغ نصي...</translation>
     </message>
     <message>
         <source>Export Transcript...</source>
@@ -28056,11 +28056,11 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Interpret Colour</source>
-        <translation type="unfinished">ترجم اللون</translation>
+        <translation type="unfinished">تفسير اللون</translation>
     </message>
     <message>
         <source>As Detected</source>
-        <translation type="unfinished">كما تم اكتشافه</translation>
+        <translation type="unfinished">كما اكتُشف</translation>
     </message>
     <message>
         <source>As Detected (%1)</source>
@@ -28068,11 +28068,11 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Interpret Footage…</source>
-        <translation type="unfinished">…</translation>
+        <translation type="unfinished">تفسير المادة المصوّرة…</translation>
     </message>
     <message>
         <source>Interpret Frame Rate…</source>
-        <translation type="unfinished">تفسير إطار المعدل…</translation>
+        <translation type="unfinished">تفسير معدل الإطارات…</translation>
     </message>
     <message>
         <source>Import Layers as Sequence</source>
@@ -28116,7 +28116,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Create Proxy Media…</source>
-        <translation type="unfinished">إنشاء وسيط…</translation>
+        <translation type="unfinished">إنشاء وسائط بروكسي…</translation>
     </message>
     <message>
         <source>Attach Proxies From Folder…</source>
@@ -28136,11 +28136,11 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Remove from Project</source>
-        <translation type="unfinished">احذف من المشروع</translation>
+        <translation type="unfinished">إزالة من المشروع</translation>
     </message>
     <message>
         <source>Import...</source>
-        <translation type="unfinished">استورد...</translation>
+        <translation type="unfinished">استيراد...</translation>
     </message>
     <message>
         <source>Repair Media…</source>
@@ -28196,7 +28196,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Super Scale</source>
-        <translation type="unfinished">المقياس السوبر</translation>
+        <translation type="unfinished">تكبير فائق</translation>
     </message>
     <message numerus="yes">
         <source>Super Scale: %n copy/copies added to the bin</source>
@@ -28211,7 +28211,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Create Proxy Media</source>
-        <translation type="unfinished">إنشاء وسيط</translation>
+        <translation type="unfinished">إنشاء بروكسي</translation>
     </message>
     <message>
         <source>H.264 (fast seeking)</source>
@@ -28275,7 +28275,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Create</source>
-        <translation type="unfinished">أنشئ</translation>
+        <translation type="unfinished">إنشاء</translation>
     </message>
     <message>
         <source>Attach Proxies</source>
@@ -28399,7 +28399,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Centre</source>
-        <translation type="unfinished">المركز</translation>
+        <translation type="unfinished">وسط</translation>
     </message>
     <message>
         <source>Top left</source>
@@ -28478,7 +28478,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Merge</source>
-        <translation type="unfinished">ادمج</translation>
+        <translation type="unfinished">دمج</translation>
     </message>
     <message>
         <source>Could not read %1: %2</source>
@@ -28735,7 +28735,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>None</source>
-        <translation type="unfinished">لا يوجد</translation>
+        <translation type="unfinished">بلا</translation>
     </message>
     <message>
         <source>MIDI input:</source>
@@ -28763,7 +28763,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Disconnect</source>
-        <translation type="unfinished">اقطع الاتصال</translation>
+        <translation type="unfinished">فصل</translation>
     </message>
     <message>
         <source>No MIDI input: plug the controller in and open this again.</source>
@@ -28815,7 +28815,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Invert</source>
-        <translation type="unfinished">عكس</translation>
+        <translation type="unfinished">عكس الألوان</translation>
     </message>
     <message>
         <source>Toggle</source>
@@ -28835,7 +28835,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Remove</source>
-        <translation type="unfinished">احذف</translation>
+        <translation type="unfinished">إزالة</translation>
     </message>
     <message>
         <source>Add to its targets</source>
@@ -28858,35 +28858,35 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <name>montage::MixerPanel</name>
     <message>
         <source>No audio tracks</source>
-        <translation type="unfinished">لا توجد مسارات صوتية</translation>
+        <translation type="unfinished">لا مسارات صوت</translation>
     </message>
     <message>
         <source>Master</source>
-        <translation type="unfinished">سيدي</translation>
+        <translation type="unfinished">الماستر</translation>
     </message>
     <message>
         <source>FX</source>
-        <translation type="unfinished">ف س</translation>
+        <translation type="unfinished">FX</translation>
     </message>
     <message>
         <source>Effects on the whole mix (shown in the Inspector)</source>
-        <translation type="unfinished">الآثار على المزيج بأكمله (مبينة في المفتش)</translation>
+        <translation type="unfinished">تأثيرات على المزيج كله (تظهر في المفتّش)</translation>
     </message>
     <message>
         <source>Master volume (double-click for 0 dB)</source>
-        <translation type="unfinished">الحجم الرئيسي (انقر مزدوج صفر dB)</translation>
+        <translation type="unfinished">مستوى الماستر (نقر مزدوج لـ 0 dB)</translation>
     </message>
     <message>
         <source>Master Volume</source>
-        <translation type="unfinished">الحجم الرئيسي</translation>
+        <translation type="unfinished">مستوى الماستر</translation>
     </message>
     <message>
         <source>Add Bus</source>
-        <translation type="unfinished">أضف حافلة</translation>
+        <translation type="unfinished">إضافة ناقل</translation>
     </message>
     <message>
         <source>Bus %1</source>
-        <translation type="unfinished">الحافلة %1</translation>
+        <translation type="unfinished">ناقل %1</translation>
     </message>
     <message>
         <source>This bus&apos;s effects (shown in the Inspector)</source>
@@ -28906,7 +28906,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>M</source>
-        <translation type="unfinished">ميم</translation>
+        <translation type="unfinished">M</translation>
     </message>
     <message>
         <source>Bus Surround Pan</source>
@@ -28922,7 +28922,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Rename Bus</source>
-        <translation type="unfinished">إعادة تسمية الحافلة</translation>
+        <translation type="unfinished">إعادة تسمية الناقل</translation>
     </message>
     <message>
         <source>Name:</source>
@@ -28930,15 +28930,15 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Delete Bus</source>
-        <translation type="unfinished">احذف الحافلة</translation>
+        <translation type="unfinished">حذف الناقل</translation>
     </message>
     <message>
         <source>This track&apos;s insert effects (shown in the Inspector)</source>
-        <translation type="unfinished">هذا المسار أدخل التأثيرات (موضحة في المفتش)</translation>
+        <translation type="unfinished">تأثيرات الإدراج لهذا المسار (تظهر في المفتّش)</translation>
     </message>
     <message>
         <source>Where this track goes: the master or a bus</source>
-        <translation type="unfinished">حيث يذهب هذا المسار: السيد أو الحافلة</translation>
+        <translation type="unfinished">وجهة هذا المسار: الماستر أو ناقل</translation>
     </message>
     <message>
         <source>Fader automation: Off ignores it; Read plays it; Write records the fader and pan from play to stop; Latch from the first move to stop; Touch while you hold them. The Trim modes write the fader and sends as a trim, an offset on top of the automation already there</source>
@@ -28946,7 +28946,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>+ Send</source>
-        <translation type="unfinished">أرسل</translation>
+        <translation type="unfinished">+ إرسال</translation>
     </message>
     <message>
         <source>Send this track to a bus as well, at its own level (an effects return such as a shared reverb)</source>
@@ -28958,19 +28958,19 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Pan (double-click to centre)</source>
-        <translation type="unfinished">بان (انقر إلى الوسط)</translation>
+        <translation type="unfinished">بان (نقر مزدوج للتوسيط)</translation>
     </message>
     <message>
         <source>Volume (double-click for 0 dB)</source>
-        <translation type="unfinished">الحجم (انقر مزدوج صفر dB)</translation>
+        <translation type="unfinished">مستوى الصوت (نقر مزدوج لـ 0 dB)</translation>
     </message>
     <message>
         <source>Mute</source>
-        <translation type="unfinished">اقطع</translation>
+        <translation type="unfinished">كتم</translation>
     </message>
     <message>
         <source>S</source>
-        <translation type="unfinished">ق ق</translation>
+        <translation type="unfinished">S</translation>
     </message>
     <message>
         <source>Solo</source>
@@ -28978,19 +28978,19 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Track Output</source>
-        <translation type="unfinished">مخرجات المسار</translation>
+        <translation type="unfinished">خرج المسار</translation>
     </message>
     <message>
         <source>Pre-Fader</source>
-        <translation type="unfinished">ما قبل الفتح</translation>
+        <translation type="unfinished">قبل الفيدر</translation>
     </message>
     <message>
         <source>Mute Send</source>
-        <translation type="unfinished">احذف الإرسال</translation>
+        <translation type="unfinished">كتم الإرسال</translation>
     </message>
     <message>
         <source>Remove Send</source>
-        <translation type="unfinished">احذف الإرسال</translation>
+        <translation type="unfinished">إزالة الإرسال</translation>
     </message>
     <message>
         <source>Send Pre/Post Fader</source>
@@ -28998,7 +28998,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Add Send</source>
-        <translation type="unfinished">أضف إرسال</translation>
+        <translation type="unfinished">إضافة إرسال</translation>
     </message>
     <message>
         <source>Return %1</source>
@@ -29006,11 +29006,11 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Send Level</source>
-        <translation type="unfinished">أرسل المستوى</translation>
+        <translation type="unfinished">مستوى الإرسال</translation>
     </message>
     <message>
         <source>Bus Volume</source>
-        <translation type="unfinished">حجم الحافلة</translation>
+        <translation type="unfinished">مستوى صوت الناقل</translation>
     </message>
     <message>
         <source>Bus Pan</source>
@@ -29042,11 +29042,11 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>+ Bus</source>
-        <translation type="unfinished">+ الحافلة</translation>
+        <translation type="unfinished">+ ناقل</translation>
     </message>
     <message>
         <source>Add a bus: route tracks to it to process them together</source>
-        <translation type="unfinished">أضف حافلة: مسارات المسار إليها لمعالجة معا</translation>
+        <translation type="unfinished">إضافة ناقل: وجّه المسارات إليه لمعالجتها معًا</translation>
     </message>
     <message>
         <source>A%1</source>
@@ -29134,19 +29134,19 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Track Volume</source>
-        <translation type="unfinished">حجم المسار</translation>
+        <translation type="unfinished">مستوى صوت المسار</translation>
     </message>
     <message>
         <source>Track Pan</source>
-        <translation type="unfinished">مضخة</translation>
+        <translation type="unfinished">بان المسار</translation>
     </message>
     <message>
         <source>Automation Mode</source>
-        <translation type="unfinished">نمط التشغيل الآلي</translation>
+        <translation type="unfinished">وضع الأتمتة</translation>
     </message>
     <message>
         <source>Write Automation</source>
-        <translation type="unfinished">اكتب التشغيل الآلي</translation>
+        <translation type="unfinished">كتابة الأتمتة</translation>
     </message>
     <message>
         <source>Track Surround Pan</source>
@@ -29162,19 +29162,19 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Mute Track</source>
-        <translation type="unfinished">احذف المسار</translation>
+        <translation type="unfinished">كتم المسار</translation>
     </message>
     <message>
         <source>Unmute Track</source>
-        <translation type="unfinished">فكّ المسار</translation>
+        <translation type="unfinished">إلغاء كتم المسار</translation>
     </message>
     <message>
         <source>Solo Track</source>
-        <translation type="unfinished">مسار سولو</translation>
+        <translation type="unfinished">سولو للمسار</translation>
     </message>
     <message>
         <source>Unsolo Track</source>
-        <translation type="unfinished">مسار النسيان</translation>
+        <translation type="unfinished">إلغاء سولو المسار</translation>
     </message>
     <message>
         <source>Auto</source>
@@ -29214,7 +29214,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Start</source>
-        <translation type="unfinished">ابدأ</translation>
+        <translation type="unfinished">البداية</translation>
     </message>
     <message>
         <source>End</source>
@@ -29222,7 +29222,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>In to Out</source>
-        <translation type="unfinished">إلى الخارج</translation>
+        <translation type="unfinished">من البداية إلى النهاية</translation>
     </message>
     <message>
         <source>All</source>
@@ -29238,7 +29238,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Capture</source>
-        <translation type="unfinished">اضبط</translation>
+        <translation type="unfinished">التقاط</translation>
     </message>
     <message>
         <source>Take a snapshot of every control at the playhead</source>
@@ -29640,11 +29640,11 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Stop</source>
-        <translation type="unfinished">توقف</translation>
+        <translation type="unfinished">إيقاف</translation>
     </message>
     <message>
         <source>Remove</source>
-        <translation type="unfinished">احذف</translation>
+        <translation type="unfinished">إزالة</translation>
     </message>
     <message>
         <source>Downloading…</source>
@@ -29743,11 +29743,11 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Download (%1)</source>
-        <translation type="unfinished">نزّل%1)</translation>
+        <translation type="unfinished">تنزيل (%1)</translation>
     </message>
     <message>
         <source>Stop</source>
-        <translation type="unfinished">توقف</translation>
+        <translation type="unfinished">إيقاف</translation>
     </message>
     <message>
         <source>The %1&apos;s licence is not one Montage accepts</source>
@@ -29759,11 +29759,11 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Close</source>
-        <translation type="unfinished">أغلق</translation>
+        <translation type="unfinished">إغلاق</translation>
     </message>
     <message>
         <source>Try again</source>
-        <translation type="unfinished">حاول مرة أخرى</translation>
+        <translation type="unfinished">حاول مجددًا</translation>
     </message>
     <message>
         <source>Done: the new ideas appear as your media is looked through.</source>
@@ -29861,7 +29861,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>None</source>
-        <translation type="unfinished">لا يوجد</translation>
+        <translation type="unfinished">بلا</translation>
     </message>
     <message>
         <source>%1 (cannot be read)</source>
@@ -29869,7 +29869,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Choose…</source>
-        <translation type="unfinished">اختر…</translation>
+        <translation type="unfinished">اختيار…</translation>
     </message>
     <message>
         <source>Calibration LUT</source>
@@ -29917,11 +29917,11 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Stop</source>
-        <translation type="unfinished">توقف</translation>
+        <translation type="unfinished">إيقاف</translation>
     </message>
     <message>
         <source>Start</source>
-        <translation type="unfinished">ابدأ</translation>
+        <translation type="unfinished">بدء</translation>
     </message>
     <message>
         <source>Measure with a probe</source>
@@ -30008,7 +30008,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <name>montage::MonitorPanel</name>
     <message>
         <source>Double-click a clip in the Media bin to view it here</source>
-        <translation type="unfinished">نقر مزدوج a مقطع بوصة وسائط سلة إلى اعرض الإيطالية</translation>
+        <translation type="unfinished">انقر نقرًا مزدوجًا على مقطع في حافظة الوسائط لعرضه هنا</translation>
     </message>
     <message>
         <source>Program</source>
@@ -30016,63 +30016,63 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Source monitor</source>
-        <translation type="unfinished">مراقب المصدر</translation>
+        <translation type="unfinished">شاشة المصدر</translation>
     </message>
     <message>
         <source>Program monitor</source>
-        <translation type="unfinished">مراقب البرنامج</translation>
+        <translation type="unfinished">شاشة البرنامج</translation>
     </message>
     <message>
         <source>Position</source>
-        <translation type="unfinished">المنصب</translation>
+        <translation type="unfinished">الموضع</translation>
     </message>
     <message>
         <source>Current time — type a timecode, +frames or seconds (e.g. 2.5s) and press Enter</source>
-        <translation type="unfinished">الوقت الحالي - نوع رمز زمني، + أطر أو ثوان (مثل 2.5s) واضغط على Inter</translation>
+        <translation type="unfinished">الوقت الحالي — اكتب تايم كود أو +إطارات أو ثواني (مثل 2.5s) واضغط Enter</translation>
     </message>
     <message>
         <source>Mark In (I)</source>
-        <translation type="unfinished">علامة إن (I)</translation>
+        <translation type="unfinished">تحديد نقطة البداية (I)</translation>
     </message>
     <message>
         <source>Mark Out (O)</source>
-        <translation type="unfinished">علامة O</translation>
+        <translation type="unfinished">تحديد نقطة النهاية (O)</translation>
     </message>
     <message>
         <source>Go to In (Shift+I)</source>
-        <translation type="unfinished">اذهب إلى إن (shitt+I)</translation>
+        <translation type="unfinished">الانتقال إلى نقطة البداية (Shift+I)</translation>
     </message>
     <message>
         <source>Step Back (Left)</source>
-        <translation type="unfinished">خطوة للوراء (ابتعد)</translation>
+        <translation type="unfinished">إطار للخلف (السهم الأيسر)</translation>
     </message>
     <message>
         <source>Play / Pause (Space)</source>
-        <translation type="unfinished">شغل/ أوقف التشغيل (الفضاء)</translation>
+        <translation type="unfinished">تشغيل / إيقاف مؤقت (مسافة)</translation>
     </message>
     <message>
         <source>Step Forward (Right)</source>
-        <translation type="unfinished">خطوة إلى الأمام (إلى اليمين)</translation>
+        <translation type="unfinished">إطار للأمام (السهم الأيمن)</translation>
     </message>
     <message>
         <source>Go to Out (Shift+O)</source>
-        <translation type="unfinished">اذهب إلى الخارج (shift+O)</translation>
+        <translation type="unfinished">الانتقال إلى نقطة النهاية (Shift+O)</translation>
     </message>
     <message>
         <source>Insert</source>
-        <translation type="unfinished">أدرج</translation>
+        <translation type="unfinished">إدراج</translation>
     </message>
     <message>
         <source>Insert into the timeline at the playhead (,)</source>
-        <translation type="unfinished">أدرج في الجدول الزمني عند رأس اللعب</translation>
+        <translation type="unfinished">إدراج في الخط الزمني عند المؤشر (,)</translation>
     </message>
     <message>
         <source>Overwrite</source>
-        <translation type="unfinished">اكتب فوقه</translation>
+        <translation type="unfinished">كتابة فوقية</translation>
     </message>
     <message>
         <source>Overwrite onto the timeline at the playhead (.)</source>
-        <translation type="unfinished">اكتب فوق الخط الزمني في لعبة الرأس (..)</translation>
+        <translation type="unfinished">كتابة فوقية على الخط الزمني عند المؤشر (.)</translation>
     </message>
     <message>
         <source>Lift</source>
@@ -30080,43 +30080,43 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Lift In–Out from targeted tracks (;)</source>
-        <translation type="unfinished">رفع من مسارات مستهدفة (;)</translation>
+        <translation type="unfinished">رفع ما بين البداية والنهاية من المسارات المستهدفة (;)</translation>
     </message>
     <message>
         <source>Extract</source>
-        <translation type="unfinished">استخرج</translation>
+        <translation type="unfinished">استخراج</translation>
     </message>
     <message>
         <source>Extract In–Out and close the gap (&apos;)</source>
-        <translation type="unfinished">استخرج داخل - خارج و أغلق الفجوة</translation>
+        <translation type="unfinished">استخراج ما بين البداية والنهاية وسد الفراغ (&apos;)</translation>
     </message>
     <message>
         <source>Safe</source>
-        <translation type="unfinished">آمن</translation>
+        <translation type="unfinished">حدود الأمان</translation>
     </message>
     <message>
         <source>Show title / action safe guides</source>
-        <translation type="unfinished">أظهر العنوان/الإجراءات المرشدين الآمنين</translation>
+        <translation type="unfinished">إظهار حدود أمان العنوان / الحركة</translation>
     </message>
     <message>
         <source>Loop</source>
-        <translation type="unfinished">اقفز</translation>
+        <translation type="unfinished">تكرار</translation>
     </message>
     <message>
         <source>Loop playback between In and Out</source>
-        <translation type="unfinished">إعادة تشغيل بين الدخول والخروج</translation>
+        <translation type="unfinished">تكرار التشغيل بين البداية والنهاية</translation>
     </message>
     <message>
         <source>Export Frame...</source>
-        <translation type="unfinished">صدّر الإطار...</translation>
+        <translation type="unfinished">تصدير إطار...</translation>
     </message>
     <message>
         <source>Proxy</source>
-        <translation type="unfinished">الوكيل</translation>
+        <translation type="unfinished">بروكسي</translation>
     </message>
     <message>
         <source>Play back with proxy media where available (exports always use originals)</source>
-        <translation type="unfinished">أعد تشغيل الوسائط الوكيلة حيثما كانت متاحة (تستخدم الصادرات دائما النسخ الأصلية)</translation>
+        <translation type="unfinished">التشغيل بوسائط البروكسي حيث توفرت (التصدير يستخدم الأصل دائمًا)</translation>
     </message>
     <message>
         <source>CC</source>
@@ -30124,11 +30124,11 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Show captions (the first visible caption track)</source>
-        <translation type="unfinished">اعرض الشعارات (العنوان الظاهر الأول المسار)</translation>
+        <translation type="unfinished">إظهار التسميات التوضيحية (أول مسار ظاهر)</translation>
     </message>
     <message>
         <source>Full</source>
-        <translation type="unfinished">كامل</translation>
+        <translation type="unfinished">كاملة</translation>
     </message>
     <message>
         <source>1/2</source>
@@ -30148,31 +30148,31 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Exposure: Off</source>
-        <translation type="unfinished">التعرض: مُنْفِذ</translation>
+        <translation type="unfinished">التعريض: متوقف</translation>
     </message>
     <message>
         <source>Zebras 100 %</source>
-        <translation type="unfinished">حمار الوحش 100٪</translation>
+        <translation type="unfinished">خطوط الحمار الوحشي 100 %</translation>
     </message>
     <message>
         <source>Zebras 70 %</source>
-        <translation type="unfinished">حمار الوحش 70 في المائة</translation>
+        <translation type="unfinished">خطوط الحمار الوحشي 70 %</translation>
     </message>
     <message>
         <source>False Colour</source>
-        <translation type="unfinished">لون خاطئ</translation>
+        <translation type="unfinished">ألوان زائفة</translation>
     </message>
     <message>
         <source>Out of Gamut: Rec.709</source>
-        <translation type="unfinished">من غاموت: التوصية 709</translation>
+        <translation type="unfinished">خارج النطاق اللوني: Rec.709</translation>
     </message>
     <message>
         <source>Out of Gamut: P3</source>
-        <translation type="unfinished">من جاموت: P3</translation>
+        <translation type="unfinished">خارج النطاق اللوني: P3</translation>
     </message>
     <message>
         <source>Zebra stripes over clipping (or skin-tone exposure), or false colour by brightness: purple crushed, blue near black, green 18 % grey, pink a stop over, yellow near clipping, red clipped; or magenta stripes over colours a Rec.709 or P3 delivery cannot show</source>
-        <translation type="unfinished">شرائط زيبرا فوق القصاصات (أو التعرض للجلد) أو لون زائف بالضوء: الأرجواني مسحوق، أزرق قرب الأسود، أخضر 18٪ رمادي، لون وردي توقف، أصفر قرب القصاصات، أحمر مقص؛ أو خطوط أرجواني فوق الألوان</translation>
+        <translation type="unfinished">خطوط الحمار الوحشي على المناطق المحترقة (أو تعريض البشرة)، أو ألوان زائفة حسب السطوع: البنفسجي أسود مسحوق، والأزرق قرب الأسود، والأخضر رمادي 18 %، والوردي أعلى بوقفة، والأصفر قرب الاحتراق، والأحمر محترق؛ أو خطوط أرجوانية على ألوان لا يستطيع تسليم Rec.709 أو P3 عرضها</translation>
     </message>
     <message>
         <source>Showing HDR: this display goes to %1 times SDR white</source>
@@ -30180,7 +30180,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Look Around</source>
-        <translation type="unfinished">انظر حولك</translation>
+        <translation type="unfinished">تجوّل بالنظر</translation>
     </message>
     <message>
         <source>not set</source>
@@ -30200,7 +30200,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Focus peaking</source>
-        <translation type="unfinished">التركيز</translation>
+        <translation type="unfinished">إبراز حواف التركيز</translation>
     </message>
     <message>
         <source>Focus peaking: the edges in focus marked in colour over the picture (its menu sets the colour, how sensitive it is, and whether edges are found at the monitor&apos;s size or in the picture&apos;s own pixels)</source>
@@ -30208,7 +30208,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Colour</source>
-        <translation type="unfinished">اللون</translation>
+        <translation type="unfinished">الألوان</translation>
     </message>
     <message>
         <source>Sensitivity</source>
@@ -30224,7 +30224,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>High</source>
-        <translation type="unfinished">مرتفع</translation>
+        <translation type="unfinished">عالية</translation>
     </message>
     <message>
         <source>Found</source>
@@ -30240,7 +30240,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>LIVE</source>
-        <translation type="unfinished">الحياة</translation>
+        <translation type="unfinished">مباشر</translation>
     </message>
     <message>
         <source>Live: %1, %2</source>
@@ -30275,7 +30275,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <name>montage::MonitoringPanel</name>
     <message>
         <source>Headphones</source>
-        <translation type="unfinished">سماعات</translation>
+        <translation type="unfinished">سماعات الرأس</translation>
     </message>
     <message>
         <source>Stereo</source>
@@ -30283,7 +30283,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Monitoring section</source>
-        <translation type="unfinished">قسم الرصد</translation>
+        <translation type="unfinished">قسم المراقبة</translation>
     </message>
     <message>
         <source>Speakers, Listen As, Dim, Mono, Mute, monitor solos, calibration and the cue mix, after the mix in playback alone (exports never hear them)</source>
@@ -30295,11 +30295,11 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Output</source>
-        <translation type="unfinished">الناتج</translation>
+        <translation type="unfinished">الخرج</translation>
     </message>
     <message>
         <source>Speakers</source>
-        <translation type="unfinished">المتكلمون</translation>
+        <translation type="unfinished">مكبرات الصوت</translation>
     </message>
     <message>
         <source>Speaker</source>
@@ -30319,7 +30319,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Bass management</source>
-        <translation type="unfinished">إدارة باس</translation>
+        <translation type="unfinished">إدارة الجهير</translation>
     </message>
     <message>
         <source>The mains&apos; lows and the LFE (10 dB up) to the subwoofer, through fourth-order Linkwitz-Riley crossovers</source>
@@ -30335,11 +30335,11 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Listen As</source>
-        <translation type="unfinished">اسمع</translation>
+        <translation type="unfinished">الاستماع كـ</translation>
     </message>
     <message>
         <source>Dim</source>
-        <translation type="unfinished">ديم</translation>
+        <translation type="unfinished">خفت</translation>
     </message>
     <message>
         <source>Down 20 dB (F1 on a control surface)</source>
@@ -30347,7 +30347,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Mono</source>
-        <translation type="unfinished">مونو</translation>
+        <translation type="unfinished">أحادي</translation>
     </message>
     <message>
         <source>Both front speakers play (L + R) / 2 (F2)</source>
@@ -30355,7 +30355,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Mute</source>
-        <translation type="unfinished">اقطع</translation>
+        <translation type="unfinished">كتم</translation>
     </message>
     <message>
         <source>The speakers silent; the cue mix goes on (F3)</source>
@@ -30367,23 +30367,23 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Monitor level</source>
-        <translation type="unfinished">مستوى الشاشة</translation>
+        <translation type="unfinished">مستوى المراقبة</translation>
     </message>
     <message>
         <source>Project solo (exported)</source>
-        <translation type="unfinished">مشروع منفرد (صادر)</translation>
+        <translation type="unfinished">سولو المشروع (يُصدَّر)</translation>
     </message>
     <message>
         <source>Solo in place (monitor)</source>
-        <translation type="unfinished">سولو في المكان (مراقب)</translation>
+        <translation type="unfinished">سولو في الموضع (مراقبة)</translation>
     </message>
     <message>
         <source>After fader (AFL)</source>
-        <translation type="unfinished">بعد التلاشي (AFL)</translation>
+        <translation type="unfinished">بعد الفيدر (AFL)</translation>
     </message>
     <message>
         <source>Before fader (PFL)</source>
-        <translation type="unfinished">قبل التلاشي (PFL)</translation>
+        <translation type="unfinished">قبل الفيدر (PFL)</translation>
     </message>
     <message>
         <source>What the mixer&apos;s solo buttons do: solo in the project, or only in what is heard</source>
@@ -30391,11 +30391,11 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Clear</source>
-        <translation type="unfinished">امسح</translation>
+        <translation type="unfinished">مسح</translation>
     </message>
     <message>
         <source>Mixer solos</source>
-        <translation type="unfinished">المزج المنفرد</translation>
+        <translation type="unfinished">سولو المازج</translation>
     </message>
     <message>
         <source>Calibration</source>
@@ -30411,7 +30411,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Play Noise on Selected Speaker</source>
-        <translation type="unfinished">شغّل الضجيج على مكبر الصوت المختار</translation>
+        <translation type="unfinished">تشغيل ضجيج على المكبّر المحدد</translation>
     </message>
     <message>
         <source>Pink noise, 500 Hz to 2 kHz at -20 dBFS RMS (a subwoofer&apos;s from 20 Hz to the crossover)</source>
@@ -30431,15 +30431,15 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Meter reads</source>
-        <translation type="unfinished">العداد يقرأ</translation>
+        <translation type="unfinished">قراءة المقياس</translation>
     </message>
     <message>
         <source>Cue mix (talent&apos;s headphones)</source>
-        <translation type="unfinished">مزيج كوا (سماعات سماعة الموهبة)</translation>
+        <translation type="unfinished">مزيج الاستماع (سماعات المؤدّي)</translation>
     </message>
     <message>
         <source>On</source>
-        <translation type="unfinished">عُدْ</translation>
+        <translation type="unfinished">تشغيل</translation>
     </message>
     <message>
         <source>Its first channel (the second is the next); on channels a speaker uses, it is added to that speaker</source>
@@ -30451,15 +30451,15 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Level</source>
-        <translation type="unfinished">الرتبة</translation>
+        <translation type="unfinished">المستوى</translation>
     </message>
     <message>
         <source>Tracks</source>
-        <translation type="unfinished">مسارات</translation>
+        <translation type="unfinished">المسارات</translation>
     </message>
     <message>
         <source>ADR beeps</source>
-        <translation type="unfinished">&quot;أد آر بييب&quot;</translation>
+        <translation type="unfinished">صفارات ADR</translation>
     </message>
     <message>
         <source>Programme</source>
@@ -30467,11 +30467,11 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Talkback mic</source>
-        <translation type="unfinished">مكعّب التّحدث</translation>
+        <translation type="unfinished">ميكروفون التخاطب</translation>
     </message>
     <message>
         <source>Talk</source>
-        <translation type="unfinished">تحدث</translation>
+        <translation type="unfinished">تحدّث</translation>
     </message>
     <message>
         <source>Hold to talk to the talent (F4 on a control surface)</source>
@@ -30479,7 +30479,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>The speakers&apos; own</source>
-        <translation type="unfinished">المتحدثون</translation>
+        <translation type="unfinished">مثل مكبرات الصوت</translation>
     </message>
     <message>
         <source>Binaural</source>
@@ -30535,11 +30535,11 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>System (Qt Multimedia)</source>
-        <translation type="unfinished">النظام (Qt متعدد الوسائط)</translation>
+        <translation type="unfinished">النظام (Qt Multimedia)</translation>
     </message>
     <message>
         <source>JACK</source>
-        <translation type="unfinished">جاك</translation>
+        <translation type="unfinished">JACK</translation>
     </message>
     <message>
         <source>ALSA</source>
@@ -30567,7 +30567,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Audio device</source>
-        <translation type="unfinished">جهاز صوتي</translation>
+        <translation type="unfinished">جهاز الصوت</translation>
     </message>
     <message>
         <source>What playback and recording go through: the system&apos;s devices through Qt Multimedia, or a driver for professional interfaces with its latency reported and taken off every recording</source>
@@ -30575,19 +30575,19 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Driver</source>
-        <translation type="unfinished">سائق</translation>
+        <translation type="unfinished">المشغّل</translation>
     </message>
     <message>
         <source>Output device</source>
-        <translation type="unfinished">جهاز مخرجات</translation>
+        <translation type="unfinished">جهاز الخرج</translation>
     </message>
     <message>
         <source>Input device</source>
-        <translation type="unfinished">أداة إدخال</translation>
+        <translation type="unfinished">جهاز الدخل</translation>
     </message>
     <message>
         <source>The sequence&apos;s</source>
-        <translation type="unfinished">التسلسل</translation>
+        <translation type="unfinished">مثل التسلسل</translation>
     </message>
     <message>
         <source>%1 Hz</source>
@@ -30599,7 +30599,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Rate and buffer</source>
-        <translation type="unfinished">المعدل والاحتياطي</translation>
+        <translation type="unfinished">المعدل والذاكرة المؤقتة</translation>
     </message>
     <message>
         <source>Clock</source>
@@ -30611,7 +30611,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Inputs</source>
-        <translation type="unfinished">المدخلات</translation>
+        <translation type="unfinished">المداخل</translation>
     </message>
     <message>
         <source>Out </source>
@@ -30623,7 +30623,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Measure Loopback</source>
-        <translation type="unfinished">قياس لووبباك</translation>
+        <translation type="unfinished">قياس الحلقة الراجعة</translation>
     </message>
     <message>
         <source>With a cable from the output to the input, a click is played and listened for: the round trip it takes is then taken off recordings instead of the latencies the device reports</source>
@@ -30631,15 +30631,15 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Forget</source>
-        <translation type="unfinished">إنسي</translation>
+        <translation type="unfinished">نسيان</translation>
     </message>
     <message>
         <source>Loopback</source>
-        <translation type="unfinished">تراجع</translation>
+        <translation type="unfinished">حلقة راجعة</translation>
     </message>
     <message>
         <source>Reset Xruns</source>
-        <translation type="unfinished">أعد تعيين Xruns</translation>
+        <translation type="unfinished">تصفير الانقطاعات</translation>
     </message>
     <message>
         <source>Loopback not measured: %1</source>
@@ -30651,7 +30651,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>The device&apos;s own</source>
-        <translation type="unfinished">الجهاز خاص</translation>
+        <translation type="unfinished">مثل الجهاز</translation>
     </message>
     <message>
         <source>First input</source>
@@ -30775,7 +30775,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>No other device</source>
-        <translation type="unfinished">لا يوجد جهاز آخر</translation>
+        <translation type="unfinished">لا جهاز آخر</translation>
     </message>
     <message>
         <source>; with %1 (out %2, in %3) at %4 ppm</source>
@@ -30786,7 +30786,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <name>montage::MulticamPanel</name>
     <message>
         <source>Audio follows video</source>
-        <translation type="unfinished">الصوت يتبع الفيديو</translation>
+        <translation type="unfinished">الصوت يتبع الصورة</translation>
     </message>
     <message>
         <source>Switching an angle also switches the clip&apos;s sound to that camera&apos;s own audio</source>
@@ -30972,7 +30972,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Timecode</source>
-        <translation type="unfinished">رمز الوقت</translation>
+        <translation type="unfinished">تايم كود</translation>
     </message>
     <message>
         <source>In points (start together)</source>
@@ -30995,7 +30995,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Multicam</source>
-        <translation type="unfinished">متعدد الكمّات</translation>
+        <translation type="unfinished">كاميرات متعددة</translation>
     </message>
     <message>
         <source>Keys 1–%1: angles %2–%3</source>
@@ -31018,7 +31018,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <name>montage::Multiviewer</name>
     <message>
         <source>Input</source>
-        <translation type="unfinished">إدخال</translation>
+        <translation type="unfinished">دخل</translation>
     </message>
     <message>
         <source>Rec</source>
@@ -31042,7 +31042,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Record</source>
-        <translation type="unfinished">السجل</translation>
+        <translation type="unfinished">تسجيل</translation>
     </message>
     <message>
         <source>Record the inputs chosen (Rec on their tiles), each into the folder and the Captures bin</source>
@@ -31054,7 +31054,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Choose…</source>
-        <translation type="unfinished">اختر…</translation>
+        <translation type="unfinished">اختيار…</translation>
     </message>
     <message>
         <source>Record Into</source>
@@ -31094,7 +31094,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Remove</source>
-        <translation type="unfinished">احذف</translation>
+        <translation type="unfinished">إزالة</translation>
     </message>
     <message>
         <source>Choose a folder to record into</source>
@@ -31132,7 +31132,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Add Input</source>
-        <translation type="unfinished">أضف مدخل</translation>
+        <translation type="unfinished">إضافة مدخل</translation>
     </message>
     <message>
         <source>Network stream (SRT, RIST, UDP...)</source>
@@ -31195,7 +31195,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Choose…</source>
-        <translation type="unfinished">اختر…</translation>
+        <translation type="unfinished">اختيار…</translation>
     </message>
     <message>
         <source>Card to Offload</source>
@@ -31211,7 +31211,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Remove</source>
-        <translation type="unfinished">احذف</translation>
+        <translation type="unfinished">إزالة</translation>
     </message>
     <message>
         <source>Copy To</source>
@@ -31452,11 +31452,11 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <name>montage::OverflowBar</name>
     <message>
         <source>More controls</source>
-        <translation type="unfinished">المزيد من الضوابط</translation>
+        <translation type="unfinished">عناصر تحكم إضافية</translation>
     </message>
     <message>
         <source>The controls this panel is too narrow to show</source>
-        <translation type="unfinished">التحكم في هذه اللوحة ضيق جداً لتظهر</translation>
+        <translation type="unfinished">عناصر التحكم التي لا يتسع لها عرض اللوحة</translation>
     </message>
 </context>
 <context>
@@ -31514,7 +31514,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Follow:</source>
-        <translation type="unfinished">تابع:</translation>
+        <translation type="unfinished">تتبّع:</translation>
     </message>
     <message>
         <source>Small Area</source>
@@ -31542,7 +31542,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Close</source>
-        <translation type="unfinished">أغلق</translation>
+        <translation type="unfinished">إغلاق</translation>
     </message>
     <message>
         <source>The audio clip is no longer in the sequence.</source>
@@ -31566,7 +31566,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Stop</source>
-        <translation type="unfinished">توقف</translation>
+        <translation type="unfinished">إيقاف</translation>
     </message>
     <message>
         <source>Following…</source>
@@ -31601,7 +31601,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Off</source>
-        <translation type="unfinished">مُغلق</translation>
+        <translation type="unfinished">إيقاف</translation>
     </message>
     <message>
         <source>Waiting for the calibration software at %1</source>
@@ -31634,7 +31634,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <name>montage::PeoplePanel</name>
     <message>
         <source>Find People</source>
-        <translation type="unfinished">اعثر على الناس</translation>
+        <translation type="unfinished">البحث عن أشخاص</translation>
     </message>
     <message>
         <source>Look for faces in the videos and stills not looked through yet, and group them into people</source>
@@ -31666,7 +31666,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Open in Source Monitor</source>
-        <translation type="unfinished">افتح في المصدر مراقب</translation>
+        <translation type="unfinished">فتح في شاشة المصدر</translation>
     </message>
     <message>
         <source>Make Subclip</source>
@@ -31717,7 +31717,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>New Smart Bin</source>
-        <translation type="unfinished">سلة ذكية جديدة</translation>
+        <translation type="unfinished">حافظة ذكية جديدة</translation>
     </message>
     <message>
         <source>Subclip &quot;%1&quot; added to the media bin</source>
@@ -31795,7 +31795,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Close</source>
-        <translation type="unfinished">أغلق</translation>
+        <translation type="unfinished">إغلاق</translation>
     </message>
     <message>
         <source>%1 stopped responding</source>
@@ -31856,11 +31856,11 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <name>montage::PluginManagerDialog</name>
     <message>
         <source>Audio Plugins</source>
-        <translation type="unfinished">ملحقات الصوت</translation>
+        <translation type="unfinished">إضافات الصوت</translation>
     </message>
     <message>
         <source>On</source>
-        <translation type="unfinished">عُدْ</translation>
+        <translation type="unfinished">تشغيل</translation>
     </message>
     <message>
         <source>Name</source>
@@ -31888,7 +31888,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Rescan</source>
-        <translation type="unfinished">إعادة المسح</translation>
+        <translation type="unfinished">إعادة الفحص</translation>
     </message>
     <message>
         <source>Look for new or changed plugins</source>
@@ -31964,11 +31964,11 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Add Folder…</source>
-        <translation type="unfinished">أضف مجلد…</translation>
+        <translation type="unfinished">إضافة مجلد…</translation>
     </message>
     <message>
         <source>Remove</source>
-        <translation type="unfinished">احذف</translation>
+        <translation type="unfinished">إزالة</translation>
     </message>
     <message>
         <source>Standard folders: %1</source>
@@ -32102,15 +32102,15 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <name>montage::Preferences</name>
     <message>
         <source>General</source>
-        <translation type="unfinished">ألف - لمحة عامة</translation>
+        <translation type="unfinished">عام</translation>
     </message>
     <message>
         <source>Media</source>
-        <translation type="unfinished">وسائط الإعلام</translation>
+        <translation type="unfinished">الوسائط</translation>
     </message>
     <message>
         <source>Playback</source>
-        <translation type="unfinished">إعادة التشغيل</translation>
+        <translation type="unfinished">التشغيل</translation>
     </message>
     <message>
         <source>Sound</source>
@@ -32118,7 +32118,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Editing</source>
-        <translation type="unfinished">تحرير</translation>
+        <translation type="unfinished">المونتاج</translation>
     </message>
     <message>
         <source>Programs</source>
@@ -32641,11 +32641,11 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <name>montage::PreferencesDialog</name>
     <message>
         <source>Preferences</source>
-        <translation type="unfinished">تفضيلات</translation>
+        <translation type="unfinished">التفضيلات</translation>
     </message>
     <message>
         <source>Search the settings</source>
-        <translation type="unfinished">ابحث عن الإعدادات</translation>
+        <translation type="unfinished">البحث في الإعدادات</translation>
     </message>
     <message>
         <source>No setting has those words in its name or description.</source>
@@ -32661,7 +32661,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Used from when Montage next starts.</source>
-        <translation type="unfinished">استخدمت من عندما بدأ مونتاج بعد ذلك.</translation>
+        <translation type="unfinished">يسري عند التشغيل التالي لـ Montage.</translation>
     </message>
     <message>
         <source>Save to File…</source>
@@ -32705,11 +32705,11 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Choose…</source>
-        <translation type="unfinished">اختر…</translation>
+        <translation type="unfinished">اختيار…</translation>
     </message>
     <message>
         <source>Choose a Folder</source>
-        <translation type="unfinished">اختر مجلد</translation>
+        <translation type="unfinished">اختيار مجلد</translation>
     </message>
     <message>
         <source>Choose a File</source>
@@ -32749,7 +32749,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Forget</source>
-        <translation type="unfinished">إنسي</translation>
+        <translation type="unfinished">نسيان</translation>
     </message>
     <message>
         <source>Forget All</source>
@@ -32769,7 +32769,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>None</source>
-        <translation type="unfinished">لا يوجد</translation>
+        <translation type="unfinished">بلا</translation>
     </message>
     <message>
         <source>Nothing in this file changes your settings.</source>
@@ -32797,11 +32797,11 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>On</source>
-        <translation type="unfinished">عُدْ</translation>
+        <translation type="unfinished">تشغيل</translation>
     </message>
     <message>
         <source>Off</source>
-        <translation type="unfinished">مُغلق</translation>
+        <translation type="unfinished">إيقاف</translation>
     </message>
     <message>
         <source>Names a program Montage runs or an address it uses, or lets other programs drive Montage: tick it only if you trust where this file came from.</source>
@@ -32840,7 +32840,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Open</source>
-        <translation type="unfinished">افتح</translation>
+        <translation type="unfinished">فتح</translation>
     </message>
     <message>
         <source>Open Read-Only</source>
@@ -32927,7 +32927,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Clips</source>
-        <translation type="unfinished">مشبك</translation>
+        <translation type="unfinished">المقاطع</translation>
     </message>
     <message>
         <source>Change</source>
@@ -32935,7 +32935,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Sequence</source>
-        <translation type="unfinished">التعاقب</translation>
+        <translation type="unfinished">التسلسل</translation>
     </message>
     <message>
         <source>Item</source>
@@ -32943,11 +32943,11 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Track</source>
-        <translation type="unfinished">المقطوعة</translation>
+        <translation type="unfinished">المسار</translation>
     </message>
     <message>
         <source>Timecode</source>
-        <translation type="unfinished">رمز الوقت</translation>
+        <translation type="unfinished">تايم كود</translation>
     </message>
     <message>
         <source>Details</source>
@@ -33138,7 +33138,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Preset name:</source>
-        <translation type="unfinished">الاسم السابق:</translation>
+        <translation type="unfinished">اسم الإعداد المسبق:</translation>
     </message>
     <message>
         <source>Save Consolidate Preset</source>
@@ -33170,7 +33170,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Preset:</source>
-        <translation type="unfinished">المجموعة المسبقة:</translation>
+        <translation type="unfinished">الإعداد المسبق:</translation>
     </message>
     <message>
         <source>For finishing: the parts used, in their own formats</source>
@@ -33194,11 +33194,11 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Timecode</source>
-        <translation type="unfinished">رمز الوقت</translation>
+        <translation type="unfinished">تايم كود</translation>
     </message>
     <message>
         <source>None</source>
-        <translation type="unfinished">لا يوجد</translation>
+        <translation type="unfinished">بلا</translation>
     </message>
     <message>
         <source>The whole file</source>
@@ -33250,7 +33250,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Colour space:</source>
-        <translation type="unfinished">مساحة الألوان:</translation>
+        <translation type="unfinished">فضاء اللون:</translation>
     </message>
     <message>
         <source>Each source&apos;s own</source>
@@ -33333,7 +33333,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Use this</source>
-        <translation type="unfinished">استخدم هذا</translation>
+        <translation type="unfinished">استخدام هذه</translation>
     </message>
     <message>
         <source>Make the proposed cut, in one step you can undo</source>
@@ -33341,7 +33341,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Not this</source>
-        <translation type="unfinished">ليس هذا</translation>
+        <translation type="unfinished">ليست هذه</translation>
     </message>
     <message>
         <source>Dismiss it for good: it will not be offered again (Edit › Preferences lists what you dismissed)</source>
@@ -33349,7 +33349,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Later</source>
-        <translation type="unfinished">لاحقاً</translation>
+        <translation type="unfinished">لاحقًا</translation>
     </message>
     <message>
         <source>Put it aside without using or dismissing it</source>
@@ -33418,11 +33418,11 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>In to Out</source>
-        <translation type="unfinished">إلى الخارج</translation>
+        <translation type="unfinished">من البداية إلى النهاية</translation>
     </message>
     <message>
         <source>Range:</source>
-        <translation type="unfinished">المدى:</translation>
+        <translation type="unfinished">النطاق:</translation>
     </message>
     <message>
         <source>Flashing that can trigger seizures (ITU-R BT.1702, Ofcom, WCAG)</source>
@@ -33546,7 +33546,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Start</source>
-        <translation type="unfinished">ابدأ</translation>
+        <translation type="unfinished">البداية</translation>
     </message>
     <message>
         <source>End</source>
@@ -33825,7 +33825,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <name>montage::RedactFacesDialog</name>
     <message>
         <source>Redact Faces</source>
-        <translation type="unfinished">وجوه الضبط</translation>
+        <translation type="unfinished">طمس الوجوه</translation>
     </message>
     <message>
         <source>Finds every face in the clip, follows it from frame to frame and covers it. Untick anyone who may be shown. Strength, shape and how long a lost face stays covered are in Effect Controls.</source>
@@ -33865,7 +33865,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Close</source>
-        <translation type="unfinished">أغلق</translation>
+        <translation type="unfinished">إغلاق</translation>
     </message>
     <message>
         <source>This clip has no picture to look for faces in.</source>
@@ -33893,7 +33893,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Stop</source>
-        <translation type="unfinished">توقف</translation>
+        <translation type="unfinished">إيقاف</translation>
     </message>
     <message>
         <source>Finding and following the faces…</source>
@@ -33984,7 +33984,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Off</source>
-        <translation type="unfinished">مُغلق</translation>
+        <translation type="unfinished">إيقاف</translation>
     </message>
     <message>
         <source>Stopped</source>
@@ -34149,7 +34149,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>None</source>
-        <translation type="unfinished">لا يوجد</translation>
+        <translation type="unfinished">بلا</translation>
     </message>
     <message>
         <source>2 channels</source>
@@ -34197,7 +34197,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Start</source>
-        <translation type="unfinished">ابدأ</translation>
+        <translation type="unfinished">بدء</translation>
     </message>
     <message>
         <source>No %1 device found</source>
@@ -34209,11 +34209,11 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>The sequence&apos;s</source>
-        <translation type="unfinished">التسلسل</translation>
+        <translation type="unfinished">مثل التسلسل</translation>
     </message>
     <message>
         <source>Stop</source>
-        <translation type="unfinished">توقف</translation>
+        <translation type="unfinished">إيقاف</translation>
     </message>
     <message>
         <source>The Program sent to a broadcast monitor: SDI or HDMI through a Blackmagic DeckLink or UltraStudio, or over the network as an NDI® or Open Media Transport source or as SMPTE ST 2110 streams. 10-bit 4:2:2, HDR signalled, timecode and embedded sound.</source>
@@ -34503,7 +34503,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Off</source>
-        <translation type="unfinished">مُغلق</translation>
+        <translation type="unfinished">إيقاف</translation>
     </message>
     <message>
         <source>Notes are sent while following a colourist (join first)</source>
@@ -34615,7 +34615,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Send</source>
-        <translation type="unfinished">أرسل</translation>
+        <translation type="unfinished">إرسال</translation>
     </message>
     <message>
         <source>Note:</source>
@@ -34627,11 +34627,11 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Close</source>
-        <translation type="unfinished">أغلق</translation>
+        <translation type="unfinished">إغلاق</translation>
     </message>
     <message>
         <source>Stop</source>
-        <translation type="unfinished">توقف</translation>
+        <translation type="unfinished">إيقاف</translation>
     </message>
     <message>
         <source>A note at the frame shown as you begin it</source>
@@ -34670,7 +34670,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>None</source>
-        <translation type="unfinished">لا يوجد</translation>
+        <translation type="unfinished">بلا</translation>
     </message>
     <message>
         <source>Also changed by the colourist (yours shown): %1</source>
@@ -34693,7 +34693,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Off</source>
-        <translation type="unfinished">مُغلق</translation>
+        <translation type="unfinished">إيقاف</translation>
     </message>
     <message>
         <source>Stopped</source>
@@ -34988,15 +34988,15 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Close</source>
-        <translation type="unfinished">أغلق</translation>
+        <translation type="unfinished">إغلاق</translation>
     </message>
     <message>
         <source>Stop</source>
-        <translation type="unfinished">توقف</translation>
+        <translation type="unfinished">إيقاف</translation>
     </message>
     <message>
         <source>Start</source>
-        <translation type="unfinished">ابدأ</translation>
+        <translation type="unfinished">بدء</translation>
     </message>
     <message>
         <source>Viewers open %1</source>
@@ -35104,7 +35104,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>None</source>
-        <translation type="unfinished">لا يوجد</translation>
+        <translation type="unfinished">بلا</translation>
     </message>
     <message>
         <source>TURN relay:</source>
@@ -35309,7 +35309,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <name>montage::RenderQueue</name>
     <message>
         <source>Cancelled</source>
-        <translation type="unfinished">ألغيت</translation>
+        <translation type="unfinished">أُلغي</translation>
     </message>
     <message>
         <source>Rendering</source>
@@ -35320,15 +35320,15 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <name>montage::RenderQueuePanel</name>
     <message>
         <source>Job</source>
-        <translation type="unfinished">الوظيفة</translation>
+        <translation type="unfinished">المهمة</translation>
     </message>
     <message>
         <source>Preset</source>
-        <translation type="unfinished">المجموعة المسبقة</translation>
+        <translation type="unfinished">إعداد مسبق</translation>
     </message>
     <message>
         <source>Output</source>
-        <translation type="unfinished">الناتج</translation>
+        <translation type="unfinished">الخرج</translation>
     </message>
     <message>
         <source>Status</source>
@@ -35336,31 +35336,31 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Start Queue</source>
-        <translation type="unfinished">ابدأ الصف</translation>
+        <translation type="unfinished">بدء الطابور</translation>
     </message>
     <message>
         <source>Stop</source>
-        <translation type="unfinished">توقف</translation>
+        <translation type="unfinished">إيقاف</translation>
     </message>
     <message>
         <source>Remove</source>
-        <translation type="unfinished">احذف</translation>
+        <translation type="unfinished">إزالة</translation>
     </message>
     <message>
         <source>Retry</source>
-        <translation type="unfinished">أعد المحاولة</translation>
+        <translation type="unfinished">إعادة المحاولة</translation>
     </message>
     <message>
         <source>Clear Finished</source>
-        <translation type="unfinished">امسح</translation>
+        <translation type="unfinished">مسح المنتهية</translation>
     </message>
     <message>
         <source>Show File</source>
-        <translation type="unfinished">أظهر الملف</translation>
+        <translation type="unfinished">إظهار الملف</translation>
     </message>
     <message>
         <source>Send to Farm</source>
-        <translation type="unfinished">أرسل إلى المزرعة</translation>
+        <translation type="unfinished">إرسال إلى المزرعة</translation>
     </message>
     <message>
         <source>Send the job to the render farm, for its render nodes, and take it off this queue</source>
@@ -35397,7 +35397,7 @@ montage-cli node &lt;folder&gt;</source>
     </message>
     <message>
         <source>No render farm folder</source>
-        <translation type="unfinished">لا تحويل مجلد المزرعة</translation>
+        <translation type="unfinished">لا مجلد لمزرعة الرندر</translation>
     </message>
     <message>
         <source>Farm: %1</source>
@@ -35437,7 +35437,7 @@ montage-cli node &lt;folder&gt;</source>
     </message>
     <message>
         <source>Cancelled</source>
-        <translation type="unfinished">ألغيت</translation>
+        <translation type="unfinished">أُلغي</translation>
     </message>
     <message>
         <source>rendering</source>
@@ -35464,7 +35464,7 @@ montage-cli node &lt;folder&gt;</source>
     </message>
     <message>
         <source>Waiting</source>
-        <translation type="unfinished">انتظر</translation>
+        <translation type="unfinished">في الانتظار</translation>
     </message>
     <message>
         <source>Done %1</source>
@@ -35486,7 +35486,7 @@ with rate control per segment, and image sequences. The sound is rendered once, 
     </message>
     <message>
         <source>Cancel Job</source>
-        <translation type="unfinished">إلغاء الوظيفة</translation>
+        <translation type="unfinished">إلغاء المهمة</translation>
     </message>
     <message>
         <source>Stop the picked job (the others go on), or set a waiting one aside</source>
@@ -35515,7 +35515,7 @@ background calls MCP runs at once</source>
     </message>
     <message>
         <source>Pause</source>
-        <translation type="unfinished">توقف</translation>
+        <translation type="unfinished">إيقاف مؤقت</translation>
     </message>
     <message>
         <source>Hold the picked task where it is, or let it go on</source>
@@ -35523,7 +35523,7 @@ background calls MCP runs at once</source>
     </message>
     <message>
         <source>Move Up</source>
-        <translation type="unfinished">نقل للأعلى</translation>
+        <translation type="unfinished">نقل لأعلى</translation>
     </message>
     <message>
         <source>Run the picked waiting task before the one above it</source>
@@ -35571,7 +35571,7 @@ background calls MCP runs at once</source>
     </message>
     <message>
         <source>Resume</source>
-        <translation type="unfinished">استكمل</translation>
+        <translation type="unfinished">استئناف</translation>
     </message>
     <message>
         <source>Farm Server…</source>
@@ -35619,7 +35619,7 @@ montage-cli farm-server --database FILE, which prints its address with its key</
     </message>
     <message>
         <source>Choose…</source>
-        <translation type="unfinished">اختر…</translation>
+        <translation type="unfinished">اختيار…</translation>
     </message>
     <message>
         <source>Damaged Recording</source>
@@ -35777,7 +35777,7 @@ montage-cli farm-server --database FILE, which prints its address with its key</
     </message>
     <message>
         <source>Stop</source>
-        <translation type="unfinished">توقف</translation>
+        <translation type="unfinished">إيقاف</translation>
     </message>
     <message>
         <source>Connecting…</source>
@@ -35855,15 +35855,15 @@ montage-cli farm-server --database FILE, which prints its address with its key</
     </message>
     <message>
         <source>MIDI:</source>
-        <translation type="unfinished">ميدي:</translation>
+        <translation type="unfinished">MIDI:</translation>
     </message>
     <message>
         <source>None</source>
-        <translation type="unfinished">لا يوجد</translation>
+        <translation type="unfinished">بلا</translation>
     </message>
     <message>
         <source>Computer keys</source>
-        <translation type="unfinished">مفاتيح الحاسوب</translation>
+        <translation type="unfinished">لوحة المفاتيح</translation>
     </message>
     <message>
         <source>Z to M play C3 to B3 (S, D, G, H, J the sharps); Q to P play C4 to E5</source>
@@ -35871,7 +35871,7 @@ montage-cli farm-server --database FILE, which prints its address with its key</
     </message>
     <message>
         <source>Velocity:</source>
-        <translation type="unfinished">السرعة:</translation>
+        <translation type="unfinished">شدة النقر:</translation>
     </message>
     <message>
         <source>Key</source>
@@ -35915,11 +35915,11 @@ montage-cli farm-server --database FILE, which prints its address with its key</
     </message>
     <message>
         <source>Add Sounds…</source>
-        <translation type="unfinished">أضف أصوات…</translation>
+        <translation type="unfinished">إضافة أصوات…</translation>
     </message>
     <message>
         <source>Split by Onsets…</source>
-        <translation type="unfinished">&quot;قُسم بواسطة &quot;أونت…</translation>
+        <translation type="unfinished">تقسيم حسب بدايات الأصوات…</translation>
     </message>
     <message>
         <source>Cut a recording of hits onto successive keys from the one selected</source>
@@ -35927,15 +35927,15 @@ montage-cli farm-server --database FILE, which prints its address with its key</
     </message>
     <message>
         <source>Remove</source>
-        <translation type="unfinished">احذف</translation>
+        <translation type="unfinished">إزالة</translation>
     </message>
     <message>
         <source>Record</source>
-        <translation type="unfinished">السجل</translation>
+        <translation type="unfinished">تسجيل</translation>
     </message>
     <message>
         <source>Voice Again</source>
-        <translation type="unfinished">صوت ثانية</translation>
+        <translation type="unfinished">إعادة التوزيع على الأصوات</translation>
     </message>
     <message>
         <source>Render the pass&apos;s notes again through the slots as they are now</source>
@@ -36021,11 +36021,11 @@ montage-cli farm-server --database FILE, which prints its address with its key</
     </message>
     <message>
         <source>Output</source>
-        <translation type="unfinished">الناتج</translation>
+        <translation type="unfinished">الخرج</translation>
     </message>
     <message>
         <source>One Clip a Hit</source>
-        <translation type="unfinished">واحد مُقلّب a ضرب</translation>
+        <translation type="unfinished">مقطع لكل ضربة</translation>
     </message>
     <message>
         <source>Place each pass recorded as a clip for each note, cut where the next note falls</source>
@@ -36069,7 +36069,7 @@ montage-cli farm-server --database FILE, which prints its address with its key</
     </message>
     <message>
         <source>Tempo</source>
-        <translation type="unfinished">تيمبو</translation>
+        <translation type="unfinished">السرعة الإيقاعية</translation>
     </message>
     <message>
         <source>MIDI Clock</source>
@@ -36097,7 +36097,7 @@ montage-cli farm-server --database FILE, which prints its address with its key</
     </message>
     <message>
         <source>Mix</source>
-        <translation type="unfinished">اخلط</translation>
+        <translation type="unfinished">المزج</translation>
     </message>
     <message>
         <source>Out %1-%2</source>
@@ -36208,43 +36208,43 @@ montage-cli farm-server --database FILE, which prints its address with its key</
     <name>montage::ScopesWidget</name>
     <message>
         <source>Scopes</source>
-        <translation type="unfinished">النطاقات</translation>
+        <translation type="unfinished">أجهزة القياس</translation>
     </message>
     <message>
         <source>Waveform</source>
-        <translation type="unfinished">الموجة</translation>
+        <translation type="unfinished">شكل الموجة</translation>
     </message>
     <message>
         <source>RGB Parade</source>
-        <translation type="unfinished">استعراض RGB</translation>
+        <translation type="unfinished">باريد RGB</translation>
     </message>
     <message>
         <source>Vectorscope</source>
-        <translation type="unfinished">منظار النّار</translation>
+        <translation type="unfinished">فكتورسكوب</translation>
     </message>
     <message>
         <source>Histogram</source>
-        <translation type="unfinished">هسّج</translation>
+        <translation type="unfinished">هيستوغرام</translation>
     </message>
     <message>
         <source>All Four</source>
-        <translation type="unfinished">الأربعة</translation>
+        <translation type="unfinished">الأربعة معًا</translation>
     </message>
     <message>
         <source>CIE Chromaticity</source>
-        <translation type="unfinished">CIE Croomaticity</translation>
+        <translation type="unfinished">مخطط CIE اللوني</translation>
     </message>
     <message>
         <source>Scope type</source>
-        <translation type="unfinished">نوع النطاق</translation>
+        <translation type="unfinished">نوع جهاز القياس</translation>
     </message>
     <message>
         <source>Output</source>
-        <translation type="unfinished">الناتج</translation>
+        <translation type="unfinished">الخرج</translation>
     </message>
     <message>
         <source>Working Space</source>
-        <translation type="unfinished">حيز العمل</translation>
+        <translation type="unfinished">فضاء العمل</translation>
     </message>
     <message>
         <source>Measure the picture as delivered, or (in a sequence graded scene-referred) the values its grade
@@ -36257,7 +36257,7 @@ works on, in its working space; read when the playhead stops</source>
     </message>
     <message>
         <source>The top of the waveform and parade</source>
-        <translation type="unfinished">أعلى الموجة و العرض</translation>
+        <translation type="unfinished">الحد الأعلى لشكل الموجة والباريد</translation>
     </message>
     <message>
         <source>CIE 1931 xy</source>
@@ -36265,7 +36265,7 @@ works on, in its working space; read when the playhead stops</source>
     </message>
     <message>
         <source>CIE 1976 u′v′</source>
-        <translation type="unfinished">CIE 1976 uv</translation>
+        <translation type="unfinished">CIE 1976 u′v′</translation>
     </message>
     <message>
         <source>The chromaticity diagram: 1931 xy, or 1976 u&apos;v&apos; (its distances closer to how different colours look)</source>
@@ -36337,15 +36337,15 @@ works on, in its working space; read when the playhead stops</source>
     </message>
     <message>
         <source>Rec.709</source>
-        <translation type="unfinished">التوصية 709</translation>
+        <translation type="unfinished">Rec.709</translation>
     </message>
     <message>
         <source>P3</source>
-        <translation type="unfinished">ف-3</translation>
+        <translation type="unfinished">P3</translation>
     </message>
     <message>
         <source>Rec.2020</source>
-        <translation type="unfinished">التوصية 2020</translation>
+        <translation type="unfinished">Rec.2020</translation>
     </message>
     <message>
         <source>Outside Rec.709 %1 % · P3 %2 %</source>
@@ -36378,7 +36378,7 @@ wheel of the colours pressed. Escape gives a drag up.</source>
     </message>
     <message>
         <source>Stop</source>
-        <translation type="unfinished">توقف</translation>
+        <translation type="unfinished">إيقاف</translation>
     </message>
     <message>
         <source>The script&apos;s language (a script opened or saved follows its file&apos;s)</source>
@@ -36505,7 +36505,7 @@ Neither did I.</source>
     </message>
     <message>
         <source>Open Script…</source>
-        <translation type="unfinished">افتح سكربت…</translation>
+        <translation type="unfinished">فتح سيناريو…</translation>
     </message>
     <message>
         <source>Line</source>
@@ -36629,11 +36629,11 @@ Neither did I.</source>
     <name>montage::ScriptTwoUpView</name>
     <message>
         <source>Two-Up</source>
-        <translation type="unfinished">اثنان للأعلى</translation>
+        <translation type="unfinished">عرض مزدوج</translation>
     </message>
     <message>
         <source>Play</source>
-        <translation type="unfinished">شغل</translation>
+        <translation type="unfinished">تشغيل</translation>
     </message>
     <message>
         <source>Sound: Left</source>
@@ -36645,7 +36645,7 @@ Neither did I.</source>
     </message>
     <message>
         <source>Close</source>
-        <translation type="unfinished">أغلق</translation>
+        <translation type="unfinished">إغلاق</translation>
     </message>
     <message>
         <source>Sound: Right</source>
@@ -36653,7 +36653,7 @@ Neither did I.</source>
     </message>
     <message>
         <source>Stop</source>
-        <translation type="unfinished">توقف</translation>
+        <translation type="unfinished">إيقاف</translation>
     </message>
 </context>
 <context>
@@ -36704,7 +36704,7 @@ Neither did I.</source>
     </message>
     <message>
         <source>Stop</source>
-        <translation type="unfinished">توقف</translation>
+        <translation type="unfinished">إيقاف</translation>
     </message>
     <message>
         <source>Save Report…</source>
@@ -36716,7 +36716,7 @@ Neither did I.</source>
     </message>
     <message>
         <source>Close</source>
-        <translation type="unfinished">أغلق</translation>
+        <translation type="unfinished">إغلاق</translation>
     </message>
     <message>
         <source>Save Self-Test Report</source>
@@ -36787,7 +36787,7 @@ Neither did I.</source>
     </message>
     <message>
         <source>Colour</source>
-        <translation type="unfinished">اللون</translation>
+        <translation type="unfinished">الألوان</translation>
     </message>
     <message>
         <source>Role</source>
@@ -36795,11 +36795,11 @@ Neither did I.</source>
     </message>
     <message>
         <source>Track</source>
-        <translation type="unfinished">المقطوعة</translation>
+        <translation type="unfinished">المسار</translation>
     </message>
     <message>
         <source>Start</source>
-        <translation type="unfinished">ابدأ</translation>
+        <translation type="unfinished">البداية</translation>
     </message>
     <message>
         <source>End</source>
@@ -36815,11 +36815,11 @@ Neither did I.</source>
     </message>
     <message>
         <source>Media</source>
-        <translation type="unfinished">وسائط الإعلام</translation>
+        <translation type="unfinished">الوسائط</translation>
     </message>
     <message>
         <source>Effects</source>
-        <translation type="unfinished">التأثيرات</translation>
+        <translation type="unfinished">تأثيرات</translation>
     </message>
     <message>
         <source>Title</source>
@@ -36835,7 +36835,7 @@ Neither did I.</source>
     </message>
     <message>
         <source>Audio</source>
-        <translation type="unfinished">صوت</translation>
+        <translation type="unfinished">الصوت</translation>
     </message>
     <message>
         <source> (off)</source>
@@ -36875,7 +36875,7 @@ Neither did I.</source>
     </message>
     <message>
         <source>Rename Clip</source>
-        <translation type="unfinished">إعادة تسمية مشبك</translation>
+        <translation type="unfinished">إعادة تسمية المقطع</translation>
     </message>
 </context>
 <context>
@@ -37023,19 +37023,19 @@ and each track and bus gets a surround panner in the mixer.</source>
     </message>
     <message>
         <source>Frame rate:</source>
-        <translation type="unfinished">معدل الإطار:</translation>
+        <translation type="unfinished">معدل الإطارات:</translation>
     </message>
     <message>
         <source>Sample rate:</source>
-        <translation type="unfinished">معدل العينة:</translation>
+        <translation type="unfinished">معدل العيّنات:</translation>
     </message>
     <message>
         <source>Audio channels:</source>
-        <translation type="unfinished">القنوات الصوتية:</translation>
+        <translation type="unfinished">قنوات الصوت:</translation>
     </message>
     <message>
         <source>Colour space:</source>
-        <translation type="unfinished">مساحة الألوان:</translation>
+        <translation type="unfinished">فضاء اللون:</translation>
     </message>
     <message>
         <source>HDR peak:</source>
@@ -37085,7 +37085,7 @@ View › Stereo 3D chooses what the viewer shows; exports are side by side unles
     </message>
     <message>
         <source>None</source>
-        <translation type="unfinished">لا يوجد</translation>
+        <translation type="unfinished">بلا</translation>
     </message>
     <message>
         <source>For a cut that goes back to film: the gauge its feet and frames, key numbers and film lists
@@ -37098,7 +37098,7 @@ View › Stereo 3D chooses what the viewer shows; exports are side by side unles
     </message>
     <message>
         <source>Sequence 1</source>
-        <translation type="unfinished">التسلسل 1</translation>
+        <translation type="unfinished">تسلسل 1</translation>
     </message>
     <message>
         <source>ACES 2.0 (needs OpenColorIO 2.5; filmic here)</source>
@@ -37134,7 +37134,7 @@ View › Stereo 3D chooses what the viewer shows; exports are side by side unles
     </message>
     <message>
         <source>Sequence</source>
-        <translation type="unfinished">التعاقب</translation>
+        <translation type="unfinished">التسلسل</translation>
     </message>
     <message>
         <source>New Sequence</source>
@@ -37227,15 +37227,15 @@ of a frame (180° is open for half of it)</source>
     <name>montage::ShotSearchPanel</name>
     <message>
         <source>What&apos;s Shown</source>
-        <translation type="unfinished">ما هو العرض</translation>
+        <translation type="unfinished">ما يظهر</translation>
     </message>
     <message>
         <source>What&apos;s Said</source>
-        <translation type="unfinished">ما الذي قاله</translation>
+        <translation type="unfinished">ما يُقال</translation>
     </message>
     <message>
         <source>What&apos;s Heard</source>
-        <translation type="unfinished">ما الذي سمعه</translation>
+        <translation type="unfinished">ما يُسمع</translation>
     </message>
     <message>
         <source>Search the footage by what it shows, the transcripts by what is said (by meaning, not only the words), or the sound by what it is</source>
@@ -37247,11 +37247,11 @@ of a frame (180° is open for half of it)</source>
     </message>
     <message>
         <source>Find</source>
-        <translation type="unfinished">ابحث</translation>
+        <translation type="unfinished">بحث</translation>
     </message>
     <message>
         <source>Index</source>
-        <translation type="unfinished">الفهرس</translation>
+        <translation type="unfinished">فهرسة</translation>
     </message>
     <message>
         <source>Look through the videos that are not indexed yet, so they can be searched</source>
@@ -37259,7 +37259,7 @@ of a frame (180° is open for half of it)</source>
     </message>
     <message>
         <source>Open in Source Monitor</source>
-        <translation type="unfinished">افتح في المصدر مراقب</translation>
+        <translation type="unfinished">فتح في شاشة المصدر</translation>
     </message>
     <message>
         <source>Make Subclip</source>
@@ -37371,7 +37371,7 @@ of a frame (180° is open for half of it)</source>
     </message>
     <message>
         <source>Looking through media for ideas</source>
-        <translation type="unfinished">البحث من خلال وسائل الإعلام عن الأفكار</translation>
+        <translation type="unfinished">البحث في الوسائط عن أفكار</translation>
     </message>
     <message>
         <source>Turns what is said into words, for ideas that tell the story.</source>
@@ -37379,30 +37379,30 @@ of a frame (180° is open for half of it)</source>
     </message>
     <message>
         <source>Describes each shot in a sentence, for themes and titles.</source>
-        <translation type="unfinished">يصف كل طلقة في جملة، للمواضيع والعناوين.</translation>
+        <translation type="unfinished">يصف كل لقطة بجملة، للموضوعات والعناوين.</translation>
     </message>
     <message>
         <source>Finds shots by what they show, for ideas on one theme.</source>
-        <translation type="unfinished">يجد صوراً لما يعرضونه للأفكار حول موضوع واحد.</translation>
+        <translation type="unfinished">يعثر على اللقطات بحسب ما تعرضه، لأفكار حول موضوع واحد.</translation>
     </message>
     <message>
         <source>Names ideas and suggests themes in words.</source>
-        <translation type="unfinished">اسم الأفكار واقتراح المواضيع في الكلمات.</translation>
+        <translation type="unfinished">يسمّي الأفكار ويقترح الموضوعات بالكلمات.</translation>
     </message>
 </context>
 <context>
     <name>montage::SimpleExportButton</name>
     <message>
         <source>Export</source>
-        <translation type="unfinished">صدِّر</translation>
+        <translation type="unfinished">تصدير</translation>
     </message>
     <message>
         <source>Save the video as a file for a phone, a wide screen or a square frame</source>
-        <translation type="unfinished">احفظ الفيديو كملف لهاتف أو شاشة واسعة أو إطار مربع</translation>
+        <translation type="unfinished">حفظ الفيديو كملف لهاتف أو شاشة عريضة أو إطار مربع</translation>
     </message>
     <message>
         <source>Phone (vertical)</source>
-        <translation type="unfinished">الهاتف (عمودي)</translation>
+        <translation type="unfinished">هاتف (عمودي)</translation>
     </message>
     <message>
         <source>Widescreen</source>
@@ -37414,23 +37414,23 @@ of a frame (180° is open for half of it)</source>
     </message>
     <message>
         <source>A tall 9:16 video, framed round each shot&apos;s subject</source>
-        <translation type="unfinished">فيديو طويل 9: 16، مُؤَرَّفُ حول كُلّ موضوع لقطة</translation>
+        <translation type="unfinished">فيديو طولي 9:16، مؤطّر حول موضوع كل لقطة</translation>
     </message>
     <message>
         <source>A wide 16:9 video</source>
-        <translation type="unfinished">فيديو عريض 16: 9</translation>
+        <translation type="unfinished">فيديو عريض 16:9</translation>
     </message>
     <message>
         <source>A square 1:1 video, framed round each shot&apos;s subject</source>
-        <translation type="unfinished">فيديو مربع 1: 1، مُوَرَّفُ حول كلّ موضوع لقطة</translation>
+        <translation type="unfinished">فيديو مربع 1:1، مؤطّر حول موضوع كل لقطة</translation>
     </message>
     <message>
         <source>There is nothing in the story to export yet</source>
-        <translation type="unfinished">لا يوجد شيء في القصة للتصدير بعد</translation>
+        <translation type="unfinished">لا شيء في القصة لتصديره بعد</translation>
     </message>
     <message>
         <source>Save the video</source>
-        <translation type="unfinished">احفظ الفيديو</translation>
+        <translation type="unfinished">حفظ الفيديو</translation>
     </message>
     <message>
         <source>Video (*.mp4)</source>
@@ -37438,7 +37438,7 @@ of a frame (180° is open for half of it)</source>
     </message>
     <message>
         <source>Saving the video...</source>
-        <translation type="unfinished">حفظ الفيديو...</translation>
+        <translation type="unfinished">جارٍ حفظ الفيديو...</translation>
     </message>
     <message>
         <source>The video could not be saved</source>
@@ -37450,7 +37450,7 @@ of a frame (180° is open for half of it)</source>
     </message>
     <message>
         <source>Saved %1</source>
-        <translation type="unfinished">تم حفظ %1</translation>
+        <translation type="unfinished">حُفظ %1</translation>
     </message>
     <message>
         <source>%1 already exists. Replace it?</source>
@@ -37465,19 +37465,19 @@ of a frame (180° is open for half of it)</source>
     <name>montage::SimpleMode</name>
     <message>
         <source>&amp;View</source>
-        <translation type="unfinished">&amp;اعرض</translation>
+        <translation type="unfinished">عرض (&amp;V)</translation>
     </message>
     <message>
         <source>&amp;Simple Mode</source>
-        <translation type="unfinished">&amp;بسيط</translation>
+        <translation type="unfinished">الوضع البسيط (&amp;S)</translation>
     </message>
     <message>
         <source>Simple: your media, a player, the story row and ideas. Full: every panel and command.</source>
-        <translation type="unfinished">بسيط: وسائل إعلامك، لاعبك، صف القصة والأفكار. كامل: كل لوحة و أمر.</translation>
+        <translation type="unfinished">البسيط: وسائطك ومشغّل وصف القصة وأفكار. الكامل: كل اللوحات والأوامر.</translation>
     </message>
     <message>
         <source>Simple or Full mode</source>
-        <translation type="unfinished">بسيط أو كامل</translation>
+        <translation type="unfinished">الوضع البسيط أو الكامل</translation>
     </message>
     <message>
         <source>Simple</source>
@@ -37489,102 +37489,102 @@ of a frame (180° is open for half of it)</source>
     </message>
     <message>
         <source>Simple mode</source>
-        <translation type="unfinished">بسيط</translation>
+        <translation type="unfinished">الوضع البسيط</translation>
     </message>
     <message>
         <source>Full mode</source>
-        <translation type="unfinished">كامل</translation>
+        <translation type="unfinished">الوضع الكامل</translation>
     </message>
     <message>
         <source>Your media, a player, the story row and ideas</source>
-        <translation type="unfinished">وسائل إعلامك، لاعب، صف القصة والأفكار</translation>
+        <translation type="unfinished">وسائطك ومشغّل وصف القصة وأفكار</translation>
     </message>
     <message>
         <source>Every panel and command</source>
-        <translation type="unfinished">كل لوحة و أمر</translation>
+        <translation type="unfinished">كل اللوحات والأوامر</translation>
     </message>
     <message>
         <source>How would you like to start? You can switch at any time at the top right.</source>
-        <translation type="unfinished">كيف تريد أن تبدأ؟ يمكنك أن تبدل في أي وقت في الأعلى اليمين.</translation>
+        <translation type="unfinished">كيف تودّ أن تبدأ؟ يمكنك التبديل في أي وقت من أعلى الزاوية.</translation>
     </message>
     <message>
         <source>Just want to make a video?</source>
-        <translation type="unfinished">فقط أريد أن أصنع فيديو؟</translation>
+        <translation type="unfinished">تريد فقط صنع فيديو؟</translation>
     </message>
     <message>
         <source>Simple: your media, a player, the story row and ideas</source>
-        <translation type="unfinished">بسيط: وسائل إعلامك، لاعب، صف القصة والأفكار</translation>
+        <translation type="unfinished">البسيط: وسائطك ومشغّل وصف القصة وأفكار</translation>
     </message>
     <message>
         <source>I know editing</source>
-        <translation type="unfinished">أعرف التحرير</translation>
+        <translation type="unfinished">أعرف المونتاج</translation>
     </message>
     <message>
         <source>Full: every panel and command</source>
-        <translation type="unfinished">كامل: كل لوحة و أمر</translation>
+        <translation type="unfinished">الكامل: كل اللوحات والأوامر</translation>
     </message>
     <message>
         <source>&amp;File</source>
-        <translation type="unfinished">&amp;ملف</translation>
+        <translation type="unfinished">ملف (&amp;F)</translation>
     </message>
     <message>
         <source>&amp;Edit</source>
-        <translation type="unfinished">&amp;حرّر</translation>
+        <translation type="unfinished">تحرير (&amp;E)</translation>
     </message>
     <message>
         <source>&amp;Help</source>
-        <translation type="unfinished">&amp;مساعدة</translation>
+        <translation type="unfinished">مساعدة (&amp;H)</translation>
     </message>
     <message>
         <source>&amp;Getting Started</source>
-        <translation type="unfinished">&amp;بدء التشغيل</translation>
+        <translation type="unfinished">البدء (&amp;G)</translation>
     </message>
 </context>
 <context>
     <name>montage::SimpleView</name>
     <message>
         <source>Your media</source>
-        <translation type="unfinished">وسائل إعلامك</translation>
+        <translation type="unfinished">وسائطك</translation>
     </message>
     <message>
         <source>Drag a tile to the story row, or press Enter to add it to the end of the story</source>
-        <translation type="unfinished">اسحب بلاطة إلى صف القصة، أو اضغط أدخل لإضافة إلى نهاية القصة</translation>
+        <translation type="unfinished">اسحب صورة مصغّرة إلى صف القصة، أو اضغط Enter لإضافتها إلى نهاية القصة</translation>
     </message>
     <message>
         <source>Add photos, videos and music, or drag them here from your computer.</source>
-        <translation type="unfinished">أضف صوراً وفيديوهات وموسيقى أو إسحبهم من حاسوبك.</translation>
+        <translation type="unfinished">أضف صورًا وفيديوهات وموسيقى، أو اسحبها إلى هنا من حاسوبك.</translation>
     </message>
     <message>
         <source>Add photos, videos and music</source>
-        <translation type="unfinished">أضف صوراً وفيديوهات وموسيقى</translation>
+        <translation type="unfinished">إضافة صور وفيديوهات وموسيقى</translation>
     </message>
     <message>
         <source>Choose files to add (Ctrl+I); you can also drag them onto your media</source>
-        <translation type="unfinished">اختر ملفات لإضافة (Ctrl+I)، يمكنك أيضاً سحبها إلى وسائطك</translation>
+        <translation type="unfinished">اختر الملفات لإضافتها (Ctrl+I)؛ يمكنك أيضًا سحبها إلى وسائطك</translation>
     </message>
     <message>
         <source>Player</source>
-        <translation type="unfinished">اللاعب</translation>
+        <translation type="unfinished">المشغّل</translation>
     </message>
     <message>
         <source>Position</source>
-        <translation type="unfinished">المنصب</translation>
+        <translation type="unfinished">الموضع</translation>
     </message>
     <message>
         <source>Drag to move through the video</source>
-        <translation type="unfinished">اسحب للتحرك من خلال الفيديو</translation>
+        <translation type="unfinished">اسحب للتنقل في الفيديو</translation>
     </message>
     <message>
         <source>Full screen</source>
-        <translation type="unfinished">كامل الشاشة</translation>
+        <translation type="unfinished">ملء الشاشة</translation>
     </message>
     <message>
         <source>Play full screen (Esc to come back)</source>
-        <translation type="unfinished">شغل الشاشة الكاملة (استدعاء للعودة)</translation>
+        <translation type="unfinished">تشغيل بملء الشاشة (Esc للعودة)</translation>
     </message>
     <message>
         <source>Ideas</source>
-        <translation type="unfinished">الأفكار</translation>
+        <translation type="unfinished">أفكار</translation>
     </message>
     <message>
         <source>Story row</source>
@@ -37592,27 +37592,27 @@ of a frame (180° is open for half of it)</source>
     </message>
     <message>
         <source>Play / Pause</source>
-        <translation type="unfinished">شغل/ أوقف</translation>
+        <translation type="unfinished">تشغيل / إيقاف مؤقت</translation>
     </message>
     <message>
         <source>Add Photos, Videos and Music…</source>
-        <translation type="unfinished">أضف صور و فيديو و موسيقى…</translation>
+        <translation type="unfinished">إضافة صور وفيديوهات وموسيقى…</translation>
     </message>
     <message>
         <source>Pause</source>
-        <translation type="unfinished">توقف</translation>
+        <translation type="unfinished">إيقاف مؤقت</translation>
     </message>
     <message>
         <source>Play</source>
-        <translation type="unfinished">شغل</translation>
+        <translation type="unfinished">تشغيل</translation>
     </message>
     <message>
         <source>Pause (Space)</source>
-        <translation type="unfinished">توقف مؤقت (الفضاء)</translation>
+        <translation type="unfinished">إيقاف مؤقت (مسافة)</translation>
     </message>
     <message>
         <source>Play (Space)</source>
-        <translation type="unfinished">تشغيل (الفضاء)</translation>
+        <translation type="unfinished">تشغيل (مسافة)</translation>
     </message>
     <message>
         <source>%1 of %2</source>
@@ -37620,7 +37620,7 @@ of a frame (180° is open for half of it)</source>
     </message>
     <message>
         <source>Add Photos, Videos and Music</source>
-        <translation type="unfinished">أضف صوراً وفيديو وموسيقى</translation>
+        <translation type="unfinished">إضافة صور وفيديوهات وموسيقى</translation>
     </message>
     <message numerus="yes">
         <source>Added %n file(s)</source>
@@ -37639,27 +37639,27 @@ of a frame (180° is open for half of it)</source>
     </message>
     <message>
         <source>Starter pack</source>
-        <translation type="unfinished">حزمة بدء</translation>
+        <translation type="unfinished">حزمة البداية</translation>
     </message>
     <message>
         <source>Free music, sounds and title styles to use in your video</source>
-        <translation type="unfinished">الموسيقى المجانية، الأصوات و أساليب العنوان لاستخدامها في الفيديو الخاص بك</translation>
+        <translation type="unfinished">موسيقى وأصوات وأنماط عناوين مجانية لاستخدامها في الفيديو</translation>
     </message>
     <message>
         <source>Download the optional models (what is said, what each shot shows, titles in words) for more ideas</source>
-        <translation type="unfinished">نزّل النماذج الاختيارية (ما يقال، ما تظهره كل لقطة، العناوين في الكلمات) لمزيد من الأفكار</translation>
+        <translation type="unfinished">تنزيل النماذج الاختيارية (ما يُقال، وما تعرضه كل لقطة، وعناوين بالكلمات) لمزيد من الأفكار</translation>
     </message>
     <message>
         <source>Forget My Idea Preferences</source>
-        <translation type="unfinished">انس تفضيلاتي في الافكار</translation>
+        <translation type="unfinished">نسيان تفضيلات أفكاري</translation>
     </message>
     <message>
         <source>What Montage learned from your choices of ideas is forgotten</source>
-        <translation type="unfinished">ما تعلمه مونتاج من اختياراتك للأفكار قد نسي</translation>
+        <translation type="unfinished">نُسي ما تعلّمه Montage من اختياراتك للأفكار</translation>
     </message>
     <message>
         <source>Get more ideas (%1)</source>
-        <translation type="unfinished">الحصول على المزيد من الأفكار (%1)</translation>
+        <translation type="unfinished">الحصول على مزيد من الأفكار (%1)</translation>
     </message>
     <message>
         <source>Get more ideas: download %1 of models</source>
@@ -37670,7 +37670,7 @@ of a frame (180° is open for half of it)</source>
     <name>montage::SmartBinDialog</name>
     <message>
         <source>New Smart Bin</source>
-        <translation type="unfinished">سلة ذكية جديدة</translation>
+        <translation type="unfinished">حافظة ذكية جديدة</translation>
     </message>
     <message>
         <source>Smart Bin</source>
@@ -37714,7 +37714,7 @@ of a frame (180° is open for half of it)</source>
     </message>
     <message>
         <source>Audio</source>
-        <translation type="unfinished">صوت</translation>
+        <translation type="unfinished">الصوت</translation>
     </message>
     <message>
         <source>Still Image</source>
@@ -37722,7 +37722,7 @@ of a frame (180° is open for half of it)</source>
     </message>
     <message>
         <source>Sequence</source>
-        <translation type="unfinished">التعاقب</translation>
+        <translation type="unfinished">التسلسل</translation>
     </message>
     <message>
         <source>Subclip</source>
@@ -37752,19 +37752,19 @@ of a frame (180° is open for half of it)</source>
     <name>montage::SoundLibraryPanel</name>
     <message>
         <source>Waveform</source>
-        <translation type="unfinished">الموجة</translation>
+        <translation type="unfinished">شكل الموجة</translation>
     </message>
     <message>
         <source>Search sounds: name, category, description</source>
-        <translation type="unfinished">الأصوات: الاسم، الفئة، الوصف</translation>
+        <translation type="unfinished">بحث عن أصوات: الاسم، الفئة، الوصف</translation>
     </message>
     <message>
         <source>Words</source>
-        <translation type="unfinished">الكلمات</translation>
+        <translation type="unfinished">كلمات</translation>
     </message>
     <message>
         <source>Sounds Like</source>
-        <translation type="unfinished">يبدو</translation>
+        <translation type="unfinished">يشبه صوت</translation>
     </message>
     <message>
         <source>Words: names, UCS categories, descriptions and tags, as you type.
@@ -37789,7 +37789,7 @@ Sounds Like: what it sounds like (&quot;a heavy wooden door creaking&quot;), by 
     </message>
     <message>
         <source>Length</source>
-        <translation type="unfinished">الطول</translation>
+        <translation type="unfinished">المدة</translation>
     </message>
     <message>
         <source>Channels</source>
@@ -37797,19 +37797,19 @@ Sounds Like: what it sounds like (&quot;a heavy wooden door creaking&quot;), by 
     </message>
     <message>
         <source>Rate</source>
-        <translation type="unfinished">المعدل</translation>
+        <translation type="unfinished">معدل العينات</translation>
     </message>
     <message>
         <source>Drag across to choose a stretch; Space plays it. Drag the stretch onto the timeline to place it.</source>
-        <translation type="unfinished">اسحب لتختار مدّة، الفضاء يعزفها. اسحب التمدد على الخط الزمني لوضعه.</translation>
+        <translation type="unfinished">اسحب لتحديد جزء، ومفتاح المسافة يشغّله. اسحب الجزء إلى الخط الزمني لوضعه.</translation>
     </message>
     <message>
         <source>Play</source>
-        <translation type="unfinished">شغل</translation>
+        <translation type="unfinished">تشغيل</translation>
     </message>
     <message>
         <source>Play the stretch, or the whole sound (Space)</source>
-        <translation type="unfinished">شغل التمدد، أو الصوت الكامل (الفضاء)</translation>
+        <translation type="unfinished">تشغيل الجزء المحدد أو الصوت كاملًا (مفتاح المسافة)</translation>
     </message>
     <message>
         <source> st</source>
@@ -37821,7 +37821,7 @@ Sounds Like: what it sounds like (&quot;a heavy wooden door creaking&quot;), by 
     </message>
     <message>
         <source>Varispeed</source>
-        <translation type="unfinished">الـمُتَعَلِّق</translation>
+        <translation type="unfinished">سرعة وطبقة</translation>
     </message>
     <message>
         <source>Change speed with pitch, as tape would</source>
@@ -37829,7 +37829,7 @@ Sounds Like: what it sounds like (&quot;a heavy wooden door creaking&quot;), by 
     </message>
     <message>
         <source>Copy into project folder</source>
-        <translation type="unfinished">نسخ إلى مشروع مجلد</translation>
+        <translation type="unfinished">نسخ إلى مجلد المشروع</translation>
     </message>
     <message>
         <source>Sounds placed from the library are copied into a &quot;Sound Effects&quot; folder beside the project first</source>
@@ -37837,15 +37837,15 @@ Sounds Like: what it sounds like (&quot;a heavy wooden door creaking&quot;), by 
     </message>
     <message>
         <source>Pitch</source>
-        <translation type="unfinished">نقطة</translation>
+        <translation type="unfinished">طبقة الصوت</translation>
     </message>
     <message>
         <source>Describe the sound, then press Return</source>
-        <translation type="unfinished">صف الصوت، ثم اضغط على العودة</translation>
+        <translation type="unfinished">صِف الصوت ثم اضغط Return</translation>
     </message>
     <message>
         <source>Find More Like This</source>
-        <translation type="unfinished">جد المزيد مثل هذا</translation>
+        <translation type="unfinished">البحث عن أصوات مشابهة</translation>
     </message>
     <message>
         <source>Show in Folder</source>
@@ -37853,7 +37853,7 @@ Sounds Like: what it sounds like (&quot;a heavy wooden door creaking&quot;), by 
     </message>
     <message>
         <source>Add Folder…</source>
-        <translation type="unfinished">أضف مجلد…</translation>
+        <translation type="unfinished">إضافة مجلد…</translation>
     </message>
     <message>
         <source>Add a Folder of Sounds</source>
@@ -37865,7 +37865,7 @@ Sounds Like: what it sounds like (&quot;a heavy wooden door creaking&quot;), by 
     </message>
     <message>
         <source>Rescan</source>
-        <translation type="unfinished">إعادة المسح</translation>
+        <translation type="unfinished">إعادة الفحص</translation>
     </message>
     <message>
         <source>The sound library could not be opened</source>
@@ -37873,7 +37873,7 @@ Sounds Like: what it sounds like (&quot;a heavy wooden door creaking&quot;), by 
     </message>
     <message>
         <source>No folders yet: Folders › Add Folder… to bring in a library of sounds</source>
-        <translation type="unfinished">لا مجلدات بعد: المجلدات o إضافة مجلد... لجلب مكتبة من الأصوات</translation>
+        <translation type="unfinished">لا توجد مجلدات بعد: المجلدات › إضافة مجلد… لجلب مكتبة أصوات</translation>
     </message>
     <message numerus="yes">
         <source>%n sound(s)</source>
@@ -37911,7 +37911,7 @@ Sounds Like: what it sounds like (&quot;a heavy wooden door creaking&quot;), by 
     </message>
     <message>
         <source>Sound Library</source>
-        <translation type="unfinished">المكتبة الصوتية</translation>
+        <translation type="unfinished">مكتبة الأصوات</translation>
     </message>
     <message>
         <source>Searching sounds by what they sound like uses CLAP (LAION, Apache-2.0), which runs on this computer.</source>
@@ -37989,7 +37989,7 @@ Sounds Like: what it sounds like (&quot;a heavy wooden door creaking&quot;), by 
     <name>montage::SoundWaveView</name>
     <message>
         <source>Choose a sound</source>
-        <translation type="unfinished">اختر صوت</translation>
+        <translation type="unfinished">اختر صوتًا</translation>
     </message>
 </context>
 <context>
@@ -38028,7 +38028,7 @@ Sounds Like: what it sounds like (&quot;a heavy wooden door creaking&quot;), by 
     </message>
     <message>
         <source>Clear All</source>
-        <translation type="unfinished">امسح الكل</translation>
+        <translation type="unfinished">مسح الكل</translation>
     </message>
     <message>
         <source>This clip has no sound to repair.</source>
@@ -38245,11 +38245,11 @@ Sounds Like: what it sounds like (&quot;a heavy wooden door creaking&quot;), by 
     </message>
     <message>
         <source>Slide</source>
-        <translation type="unfinished">انزلاق</translation>
+        <translation type="unfinished">سلايد</translation>
     </message>
     <message>
         <source>Slip</source>
-        <translation type="unfinished">انزلاق</translation>
+        <translation type="unfinished">سليب</translation>
     </message>
     <message>
         <source>No sound at the playhead on the target audio track</source>
@@ -38269,7 +38269,7 @@ Sounds Like: what it sounds like (&quot;a heavy wooden door creaking&quot;), by 
     </message>
     <message>
         <source>Transition Duration</source>
-        <translation type="unfinished">الفترة الانتقالية</translation>
+        <translation type="unfinished">مدة الانتقال</translation>
     </message>
     <message>
         <source>Transition %1 frames</source>
@@ -38281,15 +38281,15 @@ Sounds Like: what it sounds like (&quot;a heavy wooden door creaking&quot;), by 
     </message>
     <message>
         <source>Cut</source>
-        <translation type="unfinished">اقطع</translation>
+        <translation type="unfinished">قطع</translation>
     </message>
     <message>
         <source>Smooth Cut</source>
-        <translation type="unfinished">قص سلس</translation>
+        <translation type="unfinished">قطع ناعم</translation>
     </message>
     <message>
         <source>Dissolve</source>
-        <translation type="unfinished">انحل</translation>
+        <translation type="unfinished">تلاشٍ متداخل</translation>
     </message>
     <message>
         <source>No bank %1 of angles here</source>
@@ -38340,14 +38340,14 @@ Sounds Like: what it sounds like (&quot;a heavy wooden door creaking&quot;), by 
     <name>montage::StackedTimelineCanvas</name>
     <message>
         <source>Make another sequence to stack it here</source>
-        <translation type="unfinished">اصنع تسلسل آخر لتكديسه هنا</translation>
+        <translation type="unfinished">أنشئ تسلسلًا آخر لتكديسه هنا</translation>
     </message>
 </context>
 <context>
     <name>montage::StackedTimelineWidget</name>
     <message>
         <source>Stacked timelines</source>
-        <translation type="unfinished">الجداول الزمنية المتوقفة</translation>
+        <translation type="unfinished">خطوط زمنية مكدّسة</translation>
     </message>
     <message>
         <source>The sequences one above another (the Timeline reads the active one)</source>
@@ -38355,11 +38355,11 @@ Sounds Like: what it sounds like (&quot;a heavy wooden door creaking&quot;), by 
     </message>
     <message>
         <source>The sequence to take clips from</source>
-        <translation type="unfinished">المتوالية لأخذ المقاطع من</translation>
+        <translation type="unfinished">التسلسل الذي تؤخذ منه المقاطع</translation>
     </message>
     <message>
         <source>Swap</source>
-        <translation type="unfinished">المبادلة</translation>
+        <translation type="unfinished">تبديل</translation>
     </message>
     <message>
         <source>Edit this sequence, and stack the one open now</source>
@@ -38367,7 +38367,7 @@ Sounds Like: what it sounds like (&quot;a heavy wooden door creaking&quot;), by 
     </message>
     <message>
         <source>Drag selected clips, or the range marked with I and O, onto the timeline (Ctrl inserts)</source>
-        <translation type="unfinished">اسحب المقاطع المحددة، أو المدى المحدد مع I و O، على الخط الزمني (مدرجات Ctrl)</translation>
+        <translation type="unfinished">اسحب المقاطع المحددة أو النطاق المعلَّم بـ I وO إلى الخط الزمني (Ctrl للإدراج)</translation>
     </message>
     <message numerus="yes">
         <source>%n clip(s) selected</source>
@@ -38389,11 +38389,11 @@ Sounds Like: what it sounds like (&quot;a heavy wooden door creaking&quot;), by 
     <name>montage::StartWindow</name>
     <message>
         <source>Welcome to Montage</source>
-        <translation type="unfinished">مرحباً بك في مونتاج</translation>
+        <translation type="unfinished">مرحبًا بك في Montage</translation>
     </message>
     <message>
         <source>Open a recent project</source>
-        <translation type="unfinished">افتح مشروع حديث</translation>
+        <translation type="unfinished">فتح مشروع حديث</translation>
     </message>
     <message>
         <source>None yet</source>
@@ -38401,19 +38401,19 @@ Sounds Like: what it sounds like (&quot;a heavy wooden door creaking&quot;), by 
     </message>
     <message>
         <source>Start a new project from a template</source>
-        <translation type="unfinished">ابدأ مشروع جديد من قالب</translation>
+        <translation type="unfinished">بدء مشروع جديد من قالب</translation>
     </message>
     <message>
         <source>Open the Sample Project</source>
-        <translation type="unfinished">افتح مشروع العينة</translation>
+        <translation type="unfinished">فتح المشروع التجريبي</translation>
     </message>
     <message>
         <source>A short project Montage makes on this computer from its own generators, titles and music, free to use</source>
-        <translation type="unfinished">مشروع قصير يصنعه مونتاج على هذا الكمبيوتر من مولداته و عناوينه و موسيقاه، مجاناً لاستخدامه</translation>
+        <translation type="unfinished">مشروع قصير ينشئه Montage على هذا الحاسوب من مولّداته وعناوينه وموسيقاه، ويمكنك استخدامه بحرية</translation>
     </message>
     <message>
         <source>Open Another Project…</source>
-        <translation type="unfinished">افتح مشروع آخر…</translation>
+        <translation type="unfinished">فتح مشروع آخر…</translation>
     </message>
     <message>
         <source>New Empty Project</source>
@@ -38421,7 +38421,7 @@ Sounds Like: what it sounds like (&quot;a heavy wooden door creaking&quot;), by 
     </message>
     <message>
         <source>Show this window when Montage starts</source>
-        <translation type="unfinished">أظهر هذه النافذة عندما يبدأ مونتاج</translation>
+        <translation type="unfinished">إظهار هذه النافذة عند بدء Montage</translation>
     </message>
     <message>
         <source>Before you start</source>
@@ -38429,46 +38429,46 @@ Sounds Like: what it sounds like (&quot;a heavy wooden door creaking&quot;), by 
     </message>
     <message>
         <source>New projects are saved in</source>
-        <translation type="unfinished">مشاريع جديدة يتم توفيرها في</translation>
+        <translation type="unfinished">تُحفظ المشاريع الجديدة في</translation>
     </message>
     <message>
         <source>What Montage can make again is kept in</source>
-        <translation type="unfinished">ما يمكن أن يفعله مونتاج مرة أخرى هو الاحتفاظ في</translation>
+        <translation type="unfinished">يُحفظ ما يمكن لـ Montage إعادة إنشائه في</translation>
     </message>
     <message>
         <source>Downloaded models are kept in</source>
-        <translation type="unfinished">النماذج المنزّلة مُحتفظ بها في</translation>
+        <translation type="unfinished">تُحفظ النماذج المنزّلة في</translation>
     </message>
     <message>
         <source>Change…</source>
-        <translation type="unfinished">غيّر…</translation>
+        <translation type="unfinished">تغيير…</translation>
     </message>
     <message>
         <source>Choose a Folder</source>
-        <translation type="unfinished">اختر مجلد</translation>
+        <translation type="unfinished">اختيار مجلد</translation>
     </message>
     <message>
         <source>Montage works without downloading anything. Some features use a model (for masks, speech, sound, translation…): each offers to download its own the first time, or download them all now, see their sizes and licences, and remove them from the model manager. Everything you change here is in Preferences too.</source>
-        <translation type="unfinished">يعمل مونتاج دون تحميل أي شيء. بعض الميزات تستخدم نموذج (للأقنعة، الكلام، الصوت، الترجمة...): كل عرض يعرض تحميله الخاص به للمرة الأولى، أو تحميله الآن، رؤية أحجامه و رخصه، وإزالة هذه الأشياء من مدير النموذج. كل شيء تغيره هنا في نظام الأفضليات أيضا.</translation>
+        <translation type="unfinished">يعمل Montage دون تنزيل أي شيء. تستخدم بعض الميزات نموذجًا (للأقنعة والكلام والصوت والترجمة…): تعرض كل ميزة تنزيل نموذجها عند أول استخدام، أو يمكنك تنزيلها كلها الآن ومعرفة أحجامها وتراخيصها وإزالتها من مدير النماذج. وكل ما تغيّره هنا موجود أيضًا في التفضيلات.</translation>
     </message>
     <message>
         <source>Manage Models…</source>
-        <translation type="unfinished">ادير النماذج…</translation>
+        <translation type="unfinished">إدارة النماذج…</translation>
     </message>
     <message>
         <source>A change is used from the next time Montage starts</source>
-        <translation type="unfinished">تم استخدام تغيير من المرة القادمة Montage</translation>
+        <translation type="unfinished">يسري التغيير عند تشغيل Montage في المرة القادمة</translation>
     </message>
 </context>
 <context>
     <name>montage::StarterPackMenu</name>
     <message>
         <source>Starter pack</source>
-        <translation type="unfinished">حزمة بدء</translation>
+        <translation type="unfinished">حزمة البداية</translation>
     </message>
     <message>
         <source>Music</source>
-        <translation type="unfinished">الموسيقى</translation>
+        <translation type="unfinished">موسيقى</translation>
     </message>
     <message>
         <source>Sounds</source>
@@ -38480,7 +38480,7 @@ Sounds Like: what it sounds like (&quot;a heavy wooden door creaking&quot;), by 
     </message>
     <message>
         <source>By %1 (public domain, CC0)</source>
-        <translation type="unfinished">بواسطة %1 (مجال عام، CC0)</translation>
+        <translation type="unfinished">من %1 (ملكية عامة، CC0)</translation>
     </message>
 </context>
 <context>
@@ -38559,7 +38559,7 @@ Sounds Like: what it sounds like (&quot;a heavy wooden door creaking&quot;), by 
     </message>
     <message>
         <source>Each stem goes on its own track (with the Dialogue, Music or Effects role), linked with the clip. Bandit v2 runs on this computer, slower than real time without a GPU; the model for the dialogue&apos;s language is downloaded the first time (447 MB each). Dialogue comes out cleanest: music and effects are less exact on real film mixes, so check an M&amp;E built from them. For a language not listed, the many-language model is the one to choose.</source>
-        <translation type="unfinished">&amp;كل جذع يسير على مساره الخاص (مع الحوار، الموسيقى أو التأثيرات) مرتبط مع مقطع. اللص v2 يعمل على هذا الكمبيوتر، أبطأ من الوقت الحقيقي بدون وحدة غلوبال؛ نموذج لغة الحوار يتم تحميله في المرة الأولى (447 ميغابايت لكل منهما). الحوار يخرج أنظف: الموسيقى والتأثيرات أقل دقة على مزيج الأفلام الحقيقية، لذلك تحقق من Mi بنيت من تلك. بالنسبة للغة غير مدرجة، النموذج المتعدد اللغات هو الذي يختار.</translation>
+        <translation type="unfinished">يوضع كل ستيم في مسار خاص به (بدور الحوار أو الموسيقى أو المؤثرات) مرتبطًا بالمقطع. يعمل Bandit v2 على هذا الكمبيوتر، أبطأ من الزمن الحقيقي دون وحدة GPU؛ ويُنزَّل نموذج لغة الحوار في المرة الأولى (447 م.ب لكل منها). الحوار هو الأنقى: أما الموسيقى والمؤثرات فأقل دقة في ميكسات الأفلام الحقيقية، فراجع أي M&amp;E يُبنى منها. وللغة غير مدرجة، اختر النموذج متعدد اللغات.</translation>
     </message>
     <message>
         <source>Each voice goes on its own track (with the Dialogue role), linked with the clip, heard as mono at 16 kHz. Conv-TasNet runs on this computer; the model is downloaded the first time (20 MB). It was trained on clean read speech: a voice that moves, music or a noisy room under the voices make it less exact.</source>
@@ -38625,11 +38625,11 @@ Sounds Like: what it sounds like (&quot;a heavy wooden door creaking&quot;), by 
     <name>montage::StoryClipSettings</name>
     <message>
         <source>Edited in Full mode</source>
-        <translation type="unfinished">تم تحريره في الوضع الكامل</translation>
+        <translation type="unfinished">حُرّر في الوضع الكامل</translation>
     </message>
     <message>
         <source>Volume</source>
-        <translation type="unfinished">الحجم</translation>
+        <translation type="unfinished">مستوى الصوت</translation>
     </message>
     <message>
         <source>%1 dB</source>
@@ -38645,7 +38645,7 @@ Sounds Like: what it sounds like (&quot;a heavy wooden door creaking&quot;), by 
     </message>
     <message>
         <source>Double</source>
-        <translation type="unfinished">مزدوج</translation>
+        <translation type="unfinished">ضعف</translation>
     </message>
     <message>
         <source>Speed</source>
@@ -38653,15 +38653,15 @@ Sounds Like: what it sounds like (&quot;a heavy wooden door creaking&quot;), by 
     </message>
     <message>
         <source>Fit</source>
-        <translation type="unfinished">مناسب</translation>
+        <translation type="unfinished">ملاءمة</translation>
     </message>
     <message>
         <source>Fill</source>
-        <translation type="unfinished">املأ</translation>
+        <translation type="unfinished">تعبئة</translation>
     </message>
     <message>
         <source>Fit shows the whole picture; Fill fills the frame, cropping the edges</source>
-        <translation type="unfinished">مناسب يظهر الصورة كاملة؛ يملأ الإطار، يزرع الحواف</translation>
+        <translation type="unfinished">«ملاءمة» تعرض الصورة كاملة؛ «تعبئة» تملأ الإطار مع قص الحواف</translation>
     </message>
     <message>
         <source>Picture</source>
@@ -38669,19 +38669,19 @@ Sounds Like: what it sounds like (&quot;a heavy wooden door creaking&quot;), by 
     </message>
     <message>
         <source>Fit or Fill</source>
-        <translation type="unfinished">مناسب أو مليء</translation>
+        <translation type="unfinished">ملاءمة أو تعبئة</translation>
     </message>
     <message>
         <source>Text</source>
-        <translation type="unfinished">نص</translation>
+        <translation type="unfinished">النص</translation>
     </message>
     <message>
         <source>Title Text</source>
-        <translation type="unfinished">العنوان النص</translation>
+        <translation type="unfinished">نص العنوان</translation>
     </message>
     <message>
         <source>None</source>
-        <translation type="unfinished">لا يوجد</translation>
+        <translation type="unfinished">بلا</translation>
     </message>
     <message>
         <source>Warm</source>
@@ -38689,39 +38689,39 @@ Sounds Like: what it sounds like (&quot;a heavy wooden door creaking&quot;), by 
     </message>
     <message>
         <source>Cool</source>
-        <translation type="unfinished">رائع</translation>
+        <translation type="unfinished">بارد</translation>
     </message>
     <message>
         <source>Vivid</source>
-        <translation type="unfinished">حي</translation>
+        <translation type="unfinished">نابض</translation>
     </message>
     <message>
         <source>Faded</source>
-        <translation type="unfinished">مُفتَح</translation>
+        <translation type="unfinished">باهت</translation>
     </message>
     <message>
         <source>Black and white</source>
-        <translation type="unfinished">أسود وأبيض</translation>
+        <translation type="unfinished">أبيض وأسود</translation>
     </message>
     <message>
         <source>Look</source>
-        <translation type="unfinished">انظر</translation>
+        <translation type="unfinished">المظهر</translation>
     </message>
     <message>
         <source>Fade in</source>
-        <translation type="unfinished">&quot;تعذّب&quot;</translation>
+        <translation type="unfinished">ظهور تدريجي</translation>
     </message>
     <message>
         <source>Start</source>
-        <translation type="unfinished">ابدأ</translation>
+        <translation type="unfinished">البداية</translation>
     </message>
     <message>
         <source>Fade In</source>
-        <translation type="unfinished">&quot;فيد إن&quot;</translation>
+        <translation type="unfinished">ظهور تدريجي</translation>
     </message>
     <message>
         <source>Fade out</source>
-        <translation type="unfinished">&quot;تعذّر&quot;</translation>
+        <translation type="unfinished">تلاشٍ تدريجي</translation>
     </message>
     <message>
         <source>End</source>
@@ -38729,15 +38729,15 @@ Sounds Like: what it sounds like (&quot;a heavy wooden door creaking&quot;), by 
     </message>
     <message>
         <source>Fade Out</source>
-        <translation type="unfinished">&quot;مزيف&quot;</translation>
+        <translation type="unfinished">تلاشٍ تدريجي</translation>
     </message>
     <message>
         <source>Cut</source>
-        <translation type="unfinished">اقطع</translation>
+        <translation type="unfinished">قطع</translation>
     </message>
     <message>
         <source>Dissolve</source>
-        <translation type="unfinished">انحل</translation>
+        <translation type="unfinished">تلاشٍ متداخل</translation>
     </message>
     <message>
         <source>To the next clip</source>
@@ -38745,11 +38745,11 @@ Sounds Like: what it sounds like (&quot;a heavy wooden door creaking&quot;), by 
     </message>
     <message>
         <source>Pick a clip in the story row to change it</source>
-        <translation type="unfinished">اختر مقطع في صف القصة لتغييره</translation>
+        <translation type="unfinished">اختر مقطعًا في صف القصة لتغييره</translation>
     </message>
     <message>
         <source>Made in Full mode and kept as it is: %1</source>
-        <translation type="unfinished">صنع في وضع كامل وبقي كما هو: %1</translation>
+        <translation type="unfinished">أُنشئ في الوضع الكامل ويبقى كما هو: %1</translation>
     </message>
 </context>
 <context>
@@ -38764,11 +38764,11 @@ Sounds Like: what it sounds like (&quot;a heavy wooden door creaking&quot;), by 
     </message>
     <message>
         <source>Story</source>
-        <translation type="unfinished">قصة</translation>
+        <translation type="unfinished">القصة</translation>
     </message>
     <message>
         <source>Music</source>
-        <translation type="unfinished">الموسيقى</translation>
+        <translation type="unfinished">موسيقى</translation>
     </message>
     <message>
         <source>Voice</source>
@@ -38776,7 +38776,7 @@ Sounds Like: what it sounds like (&quot;a heavy wooden door creaking&quot;), by 
     </message>
     <message>
         <source>Edited in Full mode</source>
-        <translation type="unfinished">تم تحريره في الوضع الكامل</translation>
+        <translation type="unfinished">حُرّر في الوضع الكامل</translation>
     </message>
     <message>
         <source>Full</source>
@@ -38784,75 +38784,75 @@ Sounds Like: what it sounds like (&quot;a heavy wooden door creaking&quot;), by 
     </message>
     <message>
         <source>Edited in Full mode: %1</source>
-        <translation type="unfinished">تم تحريره في الوضع الكامل: %1</translation>
+        <translation type="unfinished">حُرّر في الوضع الكامل: %1</translation>
     </message>
     <message>
         <source>Add Music</source>
-        <translation type="unfinished">أضف موسيقى</translation>
+        <translation type="unfinished">إضافة موسيقى</translation>
     </message>
     <message>
         <source>Add Voice</source>
-        <translation type="unfinished">أضف صوت</translation>
+        <translation type="unfinished">إضافة صوت</translation>
     </message>
     <message>
         <source>Make a simple copy</source>
-        <translation type="unfinished">اصنع نسخة بسيطة</translation>
+        <translation type="unfinished">إنشاء نسخة بسيطة</translation>
     </message>
     <message>
         <source>Make a new version of this cut that Simple mode can edit; this one is left as it is</source>
-        <translation type="unfinished">اصنع نسخة جديدة من هذا القطع يمكن أن يحررها بسيط، هذا هو اليسار كما هو</translation>
+        <translation type="unfinished">إنشاء نسخة جديدة من هذا المونتاج يمكن للوضع البسيط تحريرها؛ وتبقى هذه كما هي</translation>
     </message>
     <message>
         <source>Open in Full mode</source>
-        <translation type="unfinished">افتح في الوضع الكامل</translation>
+        <translation type="unfinished">فتح في الوضع الكامل</translation>
     </message>
     <message>
         <source>Split</source>
-        <translation type="unfinished">انقسم</translation>
+        <translation type="unfinished">تقسيم</translation>
     </message>
     <message>
         <source>Split the clip at the playhead</source>
-        <translation type="unfinished">قسم المشبك عند رأس اللعبة</translation>
+        <translation type="unfinished">تقسيم المقطع عند مؤشر التشغيل</translation>
     </message>
     <message>
         <source>Delete</source>
-        <translation type="unfinished">احذف</translation>
+        <translation type="unfinished">حذف</translation>
     </message>
     <message>
         <source>Delete the selected clip; the clips after it close the gap</source>
-        <translation type="unfinished">احذف مُنتقى مُنتقى مُنتقى بعد الإيطالية إغلاق</translation>
+        <translation type="unfinished">حذف المقطع المحدد؛ تسدّ المقاطع التالية الفراغ</translation>
     </message>
     <message>
         <source>Add title</source>
-        <translation type="unfinished">أضف العنوان</translation>
+        <translation type="unfinished">إضافة عنوان</translation>
     </message>
     <message>
         <source>Add a title at the playhead</source>
-        <translation type="unfinished">أضف عنواناً في لعبة</translation>
+        <translation type="unfinished">إضافة عنوان عند مؤشر التشغيل</translation>
     </message>
     <message>
         <source>This cut is too complex to show simply, so it is shown as it plays and cannot be changed here. %1</source>
-        <translation type="unfinished">هذا القطع معقد جداً ليظهر ببساطة، لذا فهو يظهر كما يلعب ولا يمكن تغييره هنا. %1</translation>
+        <translation type="unfinished">هذا المونتاج أعقد من أن يُعرض ببساطة، لذا يُعرض كما يُشغَّل ولا يمكن تغييره هنا. %1</translation>
     </message>
     <message>
         <source>Add to Story</source>
-        <translation type="unfinished">أضف إلى القصة</translation>
+        <translation type="unfinished">إضافة إلى القصة</translation>
     </message>
     <message>
         <source>Nothing could be added to the story</source>
-        <translation type="unfinished">لا شيء يمكن أن يضاف إلى القصة</translation>
+        <translation type="unfinished">تعذّرت إضافة أي شيء إلى القصة</translation>
     </message>
     <message>
         <source>Split Clip</source>
-        <translation type="unfinished">اقسم المشبك</translation>
+        <translation type="unfinished">تقسيم المقطع</translation>
     </message>
     <message>
         <source>Delete Clip</source>
-        <translation type="unfinished">احذف مشبك</translation>
+        <translation type="unfinished">حذف المقطع</translation>
     </message>
     <message>
         <source>Add Title</source>
-        <translation type="unfinished">أضف العنوان</translation>
+        <translation type="unfinished">إضافة عنوان</translation>
     </message>
     <message>
         <source>Title</source>
@@ -38860,15 +38860,15 @@ Sounds Like: what it sounds like (&quot;a heavy wooden door creaking&quot;), by 
     </message>
     <message>
         <source>Move Clip</source>
-        <translation type="unfinished">انقل المشبك</translation>
+        <translation type="unfinished">نقل المقطع</translation>
     </message>
     <message>
         <source>Trim Clip</source>
-        <translation type="unfinished">مشبك ثلاثي</translation>
+        <translation type="unfinished">تشذيب المقطع</translation>
     </message>
     <message>
         <source>Make a Simple Copy</source>
-        <translation type="unfinished">اصنع نسخة بسيطة</translation>
+        <translation type="unfinished">إنشاء نسخة بسيطة</translation>
     </message>
     <message numerus="yes">
         <source>Made a simple copy; %n clip(s) Simple cannot show were left out of it</source>
@@ -38883,15 +38883,15 @@ Sounds Like: what it sounds like (&quot;a heavy wooden door creaking&quot;), by 
     </message>
     <message>
         <source>Made a simple copy</source>
-        <translation type="unfinished">صنعت نسخة بسيطة</translation>
+        <translation type="unfinished">أُنشئت نسخة بسيطة</translation>
     </message>
     <message>
         <source>The titles row holds titles: drop pictures and videos on the story row</source>
-        <translation type="unfinished">صف العناوين مخصص للعناوين: أفلِت الصور ومقاطع الفيديو على صف القصة</translation>
+        <translation type="unfinished">صف العناوين للعناوين فقط: أفلت الصور والفيديو على صف القصة</translation>
     </message>
     <message>
         <source>Swap Clips</source>
-        <translation type="unfinished">مشابك المبادلة</translation>
+        <translation type="unfinished">تبديل المقاطع</translation>
     </message>
 </context>
 <context>
@@ -38911,7 +38911,7 @@ Right-click: width, LFE, height and audio object.</source>
     </message>
     <message>
         <source>Width</source>
-        <translation type="unfinished">الودث</translation>
+        <translation type="unfinished">العرض</translation>
     </message>
     <message>
         <source>A point (mono)</source>
@@ -38927,7 +38927,7 @@ Right-click: width, LFE, height and audio object.</source>
     </message>
     <message>
         <source>Off</source>
-        <translation type="unfinished">مُغلق</translation>
+        <translation type="unfinished">إيقاف</translation>
     </message>
     <message>
         <source>%1 dB</source>
@@ -39005,35 +39005,35 @@ Right-click: width, LFE, height and audio object.</source>
     <name>montage::Templates</name>
     <message>
         <source>HD film, 24 fps</source>
-        <translation type="unfinished">فيلم ذو تردد عالي 24 إف بي إس</translation>
+        <translation type="unfinished">فيلم HD، ‏24 إطارًا/ث</translation>
     </message>
     <message>
         <source>1920 × 1080 at 24 frames a second: tracks for picture and titles, dialogue, effects and music, an opening title and an end title.</source>
-        <translation type="unfinished">1920×1080 في 24 إطار في الثانية: مسارات للصور والعناوين، والحوار، والآثار والموسيقى، عنوان افتتاحي وعنوان نهائي.</translation>
+        <translation type="unfinished">1920 × 1080 بمعدل 24 إطارًا في الثانية: مسارات للصورة والعناوين والحوار والمؤثرات والموسيقى، مع عنوان افتتاحي وعنوان ختامي.</translation>
     </message>
     <message>
         <source>Interview, 25 fps</source>
-        <translation type="unfinished">مقابلة، 25 إف بي إس</translation>
+        <translation type="unfinished">مقابلة، 25 إطارًا/ث</translation>
     </message>
     <message>
         <source>1920 × 1080 at 25 frames a second: tracks for the interview and cutaways, a sound track for each voice and the music, a name title to fill in.</source>
-        <translation type="unfinished">1920×1080 في 25 إطار في الثانية: مسارات للمقابلة و قطع، مسار صوت لكل صوت والموسيقى، اسم للملء.</translation>
+        <translation type="unfinished">1920 × 1080 بمعدل 25 إطارًا في الثانية: مسارات للمقابلة واللقطات القاطعة، ومسار صوت لكل متحدث وللموسيقى، وعنوان بالاسم لتعبئته.</translation>
     </message>
     <message>
         <source>Vertical video, 30 fps</source>
-        <translation type="unfinished">فيديو رأسي، 30 fps</translation>
+        <translation type="unfinished">فيديو عمودي، 30 إطارًا/ث</translation>
     </message>
     <message>
         <source>1080 × 1920 upright at 30 frames a second for phones, with a title at the start.</source>
-        <translation type="unfinished">1080×1920 مستقيمة في 30 إطار للثانية للهواتف، مع عنوان في البداية.</translation>
+        <translation type="unfinished">1080 × 1920 عمودي بمعدل 30 إطارًا في الثانية للهواتف، مع عنوان في البداية.</translation>
     </message>
     <message>
         <source>UHD HDR, 25 fps</source>
-        <translation type="unfinished">تقرير التنمية البشرية، 25 إف بي إس</translation>
+        <translation type="unfinished">UHD HDR، ‏25 إطارًا/ث</translation>
     </message>
     <message>
         <source>3840 × 2160 at 25 frames a second in Rec. 2100 PQ, mastered at 1000 nits.</source>
-        <translation type="unfinished">3840×2160 في 25 إطار في الثانية في الرايك 2100 PQ، أتقن في 1000 نيت.</translation>
+        <translation type="unfinished">3840 × 2160 بمعدل 25 إطارًا في الثانية بمعيار Rec. 2100 PQ، بماستر 1000 شمعة/م² (nit).</translation>
     </message>
     <message>
         <source>%1 could not be read</source>
@@ -39041,7 +39041,7 @@ Right-click: width, LFE, height and audio object.</source>
     </message>
     <message>
         <source>%1 is not a Montage template</source>
-        <translation type="unfinished">%1 ليس قالب مونتاج</translation>
+        <translation type="unfinished">%1 ليس قالبًا من Montage</translation>
     </message>
     <message>
         <source>%1 could not be read: %2</source>
@@ -39061,7 +39061,7 @@ Right-click: width, LFE, height and audio object.</source>
     </message>
     <message>
         <source>Montage&apos;s own templates cannot be deleted</source>
-        <translation type="unfinished">لا يمكن حذف قوالب مونتاج الخاصة</translation>
+        <translation type="unfinished">لا يمكن حذف قوالب Montage نفسها</translation>
     </message>
     <message>
         <source>%1 could not be deleted</source>
@@ -39092,11 +39092,11 @@ Right-click: width, LFE, height and audio object.</source>
     </message>
     <message>
         <source>Create</source>
-        <translation type="unfinished">أنشئ</translation>
+        <translation type="unfinished">إنشاء</translation>
     </message>
     <message>
         <source>Delete</source>
-        <translation type="unfinished">احذف</translation>
+        <translation type="unfinished">حذف</translation>
     </message>
     <message>
         <source>%1 (yours)</source>
@@ -39143,7 +39143,7 @@ Right-click: width, LFE, height and audio object.</source>
     </message>
     <message>
         <source>Choose…</source>
-        <translation type="unfinished">اختر…</translation>
+        <translation type="unfinished">اختيار…</translation>
     </message>
     <message>
         <source>Folder for the shots</source>
@@ -39175,7 +39175,7 @@ Right-click: width, LFE, height and audio object.</source>
     </message>
     <message>
         <source>Start</source>
-        <translation type="unfinished">ابدأ</translation>
+        <translation type="unfinished">بدء</translation>
     </message>
     <message>
         <source>Take Shot</source>
@@ -39237,7 +39237,7 @@ Right-click: width, LFE, height and audio object.</source>
     </message>
     <message>
         <source>Stop</source>
-        <translation type="unfinished">توقف</translation>
+        <translation type="unfinished">إيقاف</translation>
     </message>
     <message numerus="yes">
         <source>%n shot(s)</source>
@@ -39283,11 +39283,11 @@ Right-click: width, LFE, height and audio object.</source>
     <name>montage::TimelineWidget</name>
     <message>
         <source>Timeline</source>
-        <translation type="unfinished">الجدول الزمني</translation>
+        <translation type="unfinished">الخط الزمني</translation>
     </message>
     <message>
         <source>Use This Take</source>
-        <translation type="unfinished">استخدم هذا</translation>
+        <translation type="unfinished">استخدام هذه اللقطة</translation>
     </message>
     <message>
         <source>Pick Take</source>
@@ -39319,7 +39319,7 @@ Right-click: width, LFE, height and audio object.</source>
     </message>
     <message>
         <source>None</source>
-        <translation type="unfinished">لا يوجد</translation>
+        <translation type="unfinished">بلا</translation>
     </message>
     <message>
         <source>Rate Take</source>
@@ -39331,15 +39331,15 @@ Right-click: width, LFE, height and audio object.</source>
     </message>
     <message>
         <source>Hide Take Lanes</source>
-        <translation type="unfinished">إخفاء مسارات</translation>
+        <translation type="unfinished">إخفاء مسارات اللقطات</translation>
     </message>
     <message>
         <source>Show Take Lanes</source>
-        <translation type="unfinished">اعرض مسارات</translation>
+        <translation type="unfinished">إظهار مسارات اللقطات</translation>
     </message>
     <message>
         <source>Track Versions</source>
-        <translation type="unfinished">الإصدارات المقطوعة</translation>
+        <translation type="unfinished">نسخ المسار</translation>
     </message>
     <message>
         <source>Switch Track Version</source>
@@ -39415,31 +39415,31 @@ Right-click: width, LFE, height and audio object.</source>
     </message>
     <message>
         <source>Delete Keyframe</source>
-        <translation type="unfinished">احذف مفتاح الإطار</translation>
+        <translation type="unfinished">حذف الإطار المفتاحي</translation>
     </message>
     <message>
         <source>Add Keyframe</source>
-        <translation type="unfinished">أضف مفتاح</translation>
+        <translation type="unfinished">إضافة إطار مفتاحي</translation>
     </message>
     <message>
         <source>Linear</source>
-        <translation type="unfinished">خطّي</translation>
+        <translation type="unfinished">خطي</translation>
     </message>
     <message>
         <source>Hold</source>
-        <translation type="unfinished">انتظر</translation>
+        <translation type="unfinished">ثبات</translation>
     </message>
     <message>
         <source>Smooth (Ease In and Out)</source>
-        <translation type="unfinished">ناعم (سهل الدخول والخروج)</translation>
+        <translation type="unfinished">ناعم (تسارع وتباطؤ)</translation>
     </message>
     <message>
         <source>Bezier</source>
-        <translation type="unfinished">بيزير</translation>
+        <translation type="unfinished">بيزييه</translation>
     </message>
     <message>
         <source>Keyframe Interpolation</source>
-        <translation type="unfinished">الإطار الرئيسي للإنتربول</translation>
+        <translation type="unfinished">استيفاء الإطار المفتاحي</translation>
     </message>
     <message>
         <source>Video</source>
@@ -39451,11 +39451,11 @@ Right-click: width, LFE, height and audio object.</source>
     </message>
     <message>
         <source>Audio</source>
-        <translation type="unfinished">صوت</translation>
+        <translation type="unfinished">الصوت</translation>
     </message>
     <message>
         <source>Rename Folder...</source>
-        <translation type="unfinished">أعد تسمية المجلد...</translation>
+        <translation type="unfinished">إعادة تسمية المجلد...</translation>
     </message>
     <message>
         <source>Rename Folder</source>
@@ -39491,31 +39491,31 @@ Right-click: width, LFE, height and audio object.</source>
     </message>
     <message>
         <source>Lock Track</source>
-        <translation type="unfinished">اقفل المسار</translation>
+        <translation type="unfinished">قفل المسار</translation>
     </message>
     <message>
         <source>Toggle Track Output</source>
-        <translation type="unfinished">تبديل مخرجات المسار</translation>
+        <translation type="unfinished">تبديل خرج المسار</translation>
     </message>
     <message>
         <source>Mute Track</source>
-        <translation type="unfinished">احذف المسار</translation>
+        <translation type="unfinished">كتم المسار</translation>
     </message>
     <message>
         <source>Solo Track</source>
-        <translation type="unfinished">مسار سولو</translation>
+        <translation type="unfinished">سولو للمسار</translation>
     </message>
     <message>
         <source>Show Captions</source>
-        <translation type="unfinished">اعرض</translation>
+        <translation type="unfinished">إظهار التسميات التوضيحية</translation>
     </message>
     <message>
         <source>Add Edit to All Tracks</source>
-        <translation type="unfinished">أضف تحرير إلى كل المسارات</translation>
+        <translation type="unfinished">إضافة نقطة قطع إلى كل المسارات</translation>
     </message>
     <message>
         <source>Add Edit</source>
-        <translation type="unfinished">أضف تحرير</translation>
+        <translation type="unfinished">إضافة نقطة قطع</translation>
     </message>
     <message>
         <source>Insert Move</source>
@@ -39527,23 +39527,23 @@ Right-click: width, LFE, height and audio object.</source>
     </message>
     <message>
         <source>Ripple Trim</source>
-        <translation type="unfinished">الترم المُنتَج</translation>
+        <translation type="unfinished">تشذيب مع إزاحة</translation>
     </message>
     <message>
         <source>Trim</source>
-        <translation type="unfinished">الترميم</translation>
+        <translation type="unfinished">تشذيب</translation>
     </message>
     <message>
         <source>Roll Edit</source>
-        <translation type="unfinished">حرّر</translation>
+        <translation type="unfinished">تحريك القطعة (رول)</translation>
     </message>
     <message>
         <source>Slip</source>
-        <translation type="unfinished">انزلاق</translation>
+        <translation type="unfinished">سليب</translation>
     </message>
     <message>
         <source>Slide</source>
-        <translation type="unfinished">انزلاق</translation>
+        <translation type="unfinished">سلايد</translation>
     </message>
     <message>
         <source>Move Caption</source>
@@ -39555,19 +39555,19 @@ Right-click: width, LFE, height and audio object.</source>
     </message>
     <message>
         <source>Opacity</source>
-        <translation type="unfinished">عتمة</translation>
+        <translation type="unfinished">العتامة</translation>
     </message>
     <message>
         <source>Volume</source>
-        <translation type="unfinished">الحجم</translation>
+        <translation type="unfinished">مستوى الصوت</translation>
     </message>
     <message>
         <source>Move Keyframe</source>
-        <translation type="unfinished">حرّك إطار المفتاح</translation>
+        <translation type="unfinished">نقل الإطار المفتاحي</translation>
     </message>
     <message>
         <source>Track Volume</source>
-        <translation type="unfinished">حجم المسار</translation>
+        <translation type="unfinished">مستوى صوت المسار</translation>
     </message>
     <message>
         <source>Move Automation Point</source>
@@ -39575,7 +39575,7 @@ Right-click: width, LFE, height and audio object.</source>
     </message>
     <message>
         <source>Transition Duration</source>
-        <translation type="unfinished">الفترة الانتقالية</translation>
+        <translation type="unfinished">مدة الانتقال</translation>
     </message>
     <message>
         <source>Transition %1</source>
@@ -39583,15 +39583,15 @@ Right-click: width, LFE, height and audio object.</source>
     </message>
     <message>
         <source>Slip %1</source>
-        <translation type="unfinished">ازلق %1</translation>
+        <translation type="unfinished">سليب %1</translation>
     </message>
     <message>
         <source>Slide %1</source>
-        <translation type="unfinished">انزلاق %1</translation>
+        <translation type="unfinished">سلايد %1</translation>
     </message>
     <message>
         <source>Rename Track</source>
-        <translation type="unfinished">إعادة تسمية المقطوعة</translation>
+        <translation type="unfinished">إعادة تسمية المسار</translation>
     </message>
     <message>
         <source>Rendered Video</source>
@@ -39603,7 +39603,7 @@ Right-click: width, LFE, height and audio object.</source>
     </message>
     <message>
         <source>Clip</source>
-        <translation type="unfinished">امسح</translation>
+        <translation type="unfinished">مقطع</translation>
     </message>
     <message>
         <source>Render failed: %1</source>
@@ -39611,11 +39611,11 @@ Right-click: width, LFE, height and audio object.</source>
     </message>
     <message>
         <source>Render and Replace</source>
-        <translation type="unfinished">استبدل و استبدل</translation>
+        <translation type="unfinished">رندر واستبدال</translation>
     </message>
     <message>
         <source>Multicam Angle</source>
-        <translation type="unfinished">زاوية متعددة الكاميرات</translation>
+        <translation type="unfinished">زاوية الكاميرات المتعددة</translation>
     </message>
     <message>
         <source>Switch to Angle %1</source>
@@ -39627,19 +39627,19 @@ Right-click: width, LFE, height and audio object.</source>
     </message>
     <message>
         <source>All Sources Mixed</source>
-        <translation type="unfinished">جميع المصادر مختلطة</translation>
+        <translation type="unfinished">كل المصادر ممزوجة</translation>
     </message>
     <message>
         <source>Flatten Multicam</source>
-        <translation type="unfinished">مسطح متعدد الكمامات</translation>
+        <translation type="unfinished">تسطيح الكاميرات المتعددة</translation>
     </message>
     <message>
         <source>Move into Sync</source>
-        <translation type="unfinished">انقل إلى المزامنة</translation>
+        <translation type="unfinished">نقل إلى التزامن</translation>
     </message>
     <message>
         <source>Slip into Sync</source>
-        <translation type="unfinished">انقلب إلى تزامن</translation>
+        <translation type="unfinished">سليب إلى التزامن</translation>
     </message>
     <message>
         <source>Render and Replace as APV</source>
@@ -39647,23 +39647,23 @@ Right-click: width, LFE, height and audio object.</source>
     </message>
     <message>
         <source>Restore Unrendered</source>
-        <translation type="unfinished">استعيد غير مُقدّم</translation>
+        <translation type="unfinished">استعادة ما قبل الرندر</translation>
     </message>
     <message>
         <source>Delete Transition</source>
-        <translation type="unfinished">احذف الانتقال</translation>
+        <translation type="unfinished">حذف الانتقال</translation>
     </message>
     <message>
         <source>Folder</source>
-        <translation type="unfinished">المجلد</translation>
+        <translation type="unfinished">مجلد</translation>
     </message>
     <message>
         <source>Remove from Folder</source>
-        <translation type="unfinished">احذف من المجلد</translation>
+        <translation type="unfinished">إزالة من المجلد</translation>
     </message>
     <message>
         <source>Move to Folder</source>
-        <translation type="unfinished">انقل إلى المجلد</translation>
+        <translation type="unfinished">نقل إلى مجلد</translation>
     </message>
     <message>
         <source>New Folder...</source>
@@ -39679,27 +39679,27 @@ Right-click: width, LFE, height and audio object.</source>
     </message>
     <message>
         <source>Add Video Track</source>
-        <translation type="unfinished">أضف مسار الفيديو</translation>
+        <translation type="unfinished">إضافة مسار فيديو</translation>
     </message>
     <message>
         <source>Add Audio Track</source>
-        <translation type="unfinished">أضف المقطوعة الصوتية</translation>
+        <translation type="unfinished">إضافة مسار صوت</translation>
     </message>
     <message>
         <source>Add Track</source>
-        <translation type="unfinished">أضف المقطوعة</translation>
+        <translation type="unfinished">إضافة مسار</translation>
     </message>
     <message>
         <source>Delete Track</source>
-        <translation type="unfinished">احذف المقطوعة</translation>
+        <translation type="unfinished">حذف المسار</translation>
     </message>
     <message>
         <source>Sync Lock</source>
-        <translation type="unfinished">تزامن القفل</translation>
+        <translation type="unfinished">قفل المزامنة</translation>
     </message>
     <message>
         <source>Track Height</source>
-        <translation type="unfinished">الارتفاع</translation>
+        <translation type="unfinished">ارتفاع المسار</translation>
     </message>
     <message>
         <source>Small</source>
@@ -39707,7 +39707,7 @@ Right-click: width, LFE, height and audio object.</source>
     </message>
     <message>
         <source>Medium</source>
-        <translation type="unfinished">متوسطة</translation>
+        <translation type="unfinished">متوسط</translation>
     </message>
     <message>
         <source>Large</source>
@@ -39715,15 +39715,15 @@ Right-click: width, LFE, height and audio object.</source>
     </message>
     <message>
         <source>Extra Large</source>
-        <translation type="unfinished">كبير إضافي</translation>
+        <translation type="unfinished">كبير جدًا</translation>
     </message>
     <message>
         <source>Insert</source>
-        <translation type="unfinished">أدرج</translation>
+        <translation type="unfinished">إدراج</translation>
     </message>
     <message>
         <source>Overwrite</source>
-        <translation type="unfinished">اكتب فوقه</translation>
+        <translation type="unfinished">كتابة فوقية</translation>
     </message>
     <message>
         <source>Sequence settings changed to match %1</source>
@@ -39763,7 +39763,7 @@ Right-click: width, LFE, height and audio object.</source>
     </message>
     <message>
         <source>Add Transition</source>
-        <translation type="unfinished">أضف الانتقال</translation>
+        <translation type="unfinished">إضافة انتقال</translation>
     </message>
     <message>
         <source>Remove Warp Marker</source>
@@ -39779,15 +39779,15 @@ Right-click: width, LFE, height and audio object.</source>
     </message>
     <message>
         <source>Pin Track</source>
-        <translation type="unfinished">مسار الدبوس</translation>
+        <translation type="unfinished">تثبيت المسار</translation>
     </message>
     <message>
         <source>Unpin Track</source>
-        <translation type="unfinished">فكّ المسار</translation>
+        <translation type="unfinished">إلغاء تثبيت المسار</translation>
     </message>
     <message>
         <source>Pin to Top</source>
-        <translation type="unfinished">دبوس إلى أعلى</translation>
+        <translation type="unfinished">تثبيت في الأعلى</translation>
     </message>
     <message>
         <source>Keeps the track in a band under the ruler that stays put while the other tracks scroll</source>
@@ -39799,11 +39799,11 @@ Right-click: width, LFE, height and audio object.</source>
     </message>
     <message>
         <source>Group</source>
-        <translation type="unfinished">المجموعة</translation>
+        <translation type="unfinished">مجموعة</translation>
     </message>
     <message>
         <source>New Group...</source>
-        <translation type="unfinished">المجموعة الجديدة...</translation>
+        <translation type="unfinished">مجموعة جديدة...</translation>
     </message>
     <message>
         <source>New Track Group</source>
@@ -39847,11 +39847,11 @@ Right-click: width, LFE, height and audio object.</source>
     </message>
     <message>
         <source>Track Groups...</source>
-        <translation type="unfinished">مجموعات المسار...</translation>
+        <translation type="unfinished">مجموعات المسارات...</translation>
     </message>
     <message>
         <source>Track Colour</source>
-        <translation type="unfinished">لون المقطوعة</translation>
+        <translation type="unfinished">لون المسار</translation>
     </message>
     <message>
         <source>Custom...</source>
@@ -39867,19 +39867,19 @@ Right-click: width, LFE, height and audio object.</source>
     </message>
     <message>
         <source>Easing Curve</source>
-        <translation type="unfinished">منحنى تيسيري</translation>
+        <translation type="unfinished">منحنى التسارع</translation>
     </message>
     <message>
         <source>In</source>
-        <translation type="unfinished">في</translation>
+        <translation type="unfinished">بداية</translation>
     </message>
     <message>
         <source>Out</source>
-        <translation type="unfinished">خارج</translation>
+        <translation type="unfinished">نهاية</translation>
     </message>
     <message>
         <source>In and Out</source>
-        <translation type="unfinished">الدخول والخروج</translation>
+        <translation type="unfinished">بداية ونهاية</translation>
     </message>
     <message>
         <source>New Group of Folder...</source>
@@ -39911,7 +39911,7 @@ Right-click: width, LFE, height and audio object.</source>
     </message>
     <message>
         <source>Mute</source>
-        <translation type="unfinished">اقطع</translation>
+        <translation type="unfinished">كتم</translation>
     </message>
     <message>
         <source>Solo</source>
@@ -39919,23 +39919,23 @@ Right-click: width, LFE, height and audio object.</source>
     </message>
     <message>
         <source>Lock</source>
-        <translation type="unfinished">أغلق</translation>
+        <translation type="unfinished">قفل</translation>
     </message>
     <message>
         <source>Show</source>
-        <translation type="unfinished">أظهر</translation>
+        <translation type="unfinished">إظهار</translation>
     </message>
     <message>
         <source>Pan</source>
-        <translation type="unfinished">مقلي</translation>
+        <translation type="unfinished">بان</translation>
     </message>
     <message>
         <source>Automation</source>
-        <translation type="unfinished">التشغيل الآلي</translation>
+        <translation type="unfinished">الأتمتة</translation>
     </message>
     <message>
         <source>Record Arming</source>
-        <translation type="unfinished">التسليح</translation>
+        <translation type="unfinished">تجهيز المسار للتسجيل</translation>
     </message>
     <message>
         <source>Comping</source>
@@ -39958,7 +39958,7 @@ Right-click: width, LFE, height and audio object.</source>
     </message>
     <message>
         <source>&amp;Groups:</source>
-        <translation type="unfinished">&amp;المجموعات:</translation>
+        <translation type="unfinished">المجموعات: (&amp;G)</translation>
     </message>
     <message>
         <source>Track groups</source>
@@ -39966,7 +39966,7 @@ Right-click: width, LFE, height and audio object.</source>
     </message>
     <message>
         <source>&amp;New…</source>
-        <translation type="unfinished">&amp;جديد…</translation>
+        <translation type="unfinished">جديد… (&amp;N)</translation>
     </message>
     <message>
         <source>Make a group of the tracks ticked on the right, or of none to tick them after</source>
@@ -39974,11 +39974,11 @@ Right-click: width, LFE, height and audio object.</source>
     </message>
     <message>
         <source>&amp;Rename…</source>
-        <translation type="unfinished">&amp;إعادة تسمية…</translation>
+        <translation type="unfinished">إعادة تسمية… (&amp;R)</translation>
     </message>
     <message>
         <source>&amp;Delete</source>
-        <translation type="unfinished">&amp;احذف</translation>
+        <translation type="unfinished">احذف (&amp;D)</translation>
     </message>
     <message>
         <source>The group goes; its tracks stay</source>
@@ -39990,31 +39990,31 @@ Right-click: width, LFE, height and audio object.</source>
     </message>
     <message>
         <source>&amp;Selection and editing (cut, trim, move, delete, fades)</source>
-        <translation type="unfinished">&amp;الانتقاء والتحرير (قطع، تشذيب، نقل، حذف، تتلاشى)</translation>
+        <translation type="unfinished">الانتقاء والتحرير (قطع، تشذيب، نقل، حذف، تتلاشى) (&amp;S)</translation>
     </message>
     <message>
         <source>&amp;Volume (relative)</source>
-        <translation type="unfinished">&amp;الحجم (النسبي)</translation>
+        <translation type="unfinished">الحجم (النسبي) (&amp;V)</translation>
     </message>
     <message>
         <source>&amp;Pan (relative)</source>
-        <translation type="unfinished">&amp;النطاق (المنسب)</translation>
+        <translation type="unfinished">النطاق (المنسب) (&amp;P)</translation>
     </message>
     <message>
         <source>&amp;Automation modes and writes</source>
-        <translation type="unfinished">&amp;أنماط التشغيل الآلي و الكتابة</translation>
+        <translation type="unfinished">أنماط التشغيل الآلي و الكتابة (&amp;A)</translation>
     </message>
     <message>
         <source>Record &amp;arming</source>
-        <translation type="unfinished">&amp;تسليح السجلات</translation>
+        <translation type="unfinished">تسليح السجلات (&amp;A)</translation>
     </message>
     <message>
         <source>&amp;Comping, auditions, ratings and Best Take</source>
-        <translation type="unfinished">&amp;تجميع، تجارب أداء، تقديرات و أفضل تراك</translation>
+        <translation type="unfinished">تجميع، تجارب أداء، تقديرات و أفضل تراك (&amp;C)</translation>
     </message>
     <message>
         <source>S&amp;uspended (each track acts alone)</source>
-        <translation type="unfinished">&amp;معلّق (كلّ مسار يَعْملُ لوحده)</translation>
+        <translation type="unfinished">معلّق (كلّ مسار يَعْملُ لوحده) (&amp;U)</translation>
     </message>
     <message>
         <source>Sequence › Suspend Track Groups (Ctrl+Shift+G) suspends every group at once</source>
@@ -40026,11 +40026,11 @@ Right-click: width, LFE, height and audio object.</source>
     </message>
     <message>
         <source>Track c&amp;olour:</source>
-        <translation type="unfinished">&amp;لون المقطوعة:</translation>
+        <translation type="unfinished">لون المقطوعة: (&amp;O)</translation>
     </message>
     <message>
         <source>Colour its c&amp;lips</source>
-        <translation type="unfinished">&amp;لون مقاطعه</translation>
+        <translation type="unfinished">لون مقاطعه (&amp;L)</translation>
     </message>
     <message>
         <source>Clips without a label of their own are drawn in the track&apos;s colour</source>
@@ -40054,7 +40054,7 @@ Right-click: width, LFE, height and audio object.</source>
     </message>
     <message>
         <source>None</source>
-        <translation type="unfinished">لا يوجد</translation>
+        <translation type="unfinished">بلا</translation>
     </message>
     <message>
         <source>Custom (%1)</source>
@@ -40098,27 +40098,27 @@ Right-click: width, LFE, height and audio object.</source>
     </message>
     <message>
         <source>Track Colour</source>
-        <translation type="unfinished">لون المقطوعة</translation>
+        <translation type="unfinished">لون المسار</translation>
     </message>
     <message>
         <source>&amp;Mute</source>
-        <translation type="unfinished">&amp;اقطع</translation>
+        <translation type="unfinished">اقطع (&amp;M)</translation>
     </message>
     <message>
         <source>Solo (&amp;heard alone)</source>
-        <translation type="unfinished">&amp;سولو (مُستمعة لوحدها)</translation>
+        <translation type="unfinished">سولو (مُستمعة لوحدها) (&amp;H)</translation>
     </message>
     <message>
         <source>Loc&amp;k</source>
-        <translation type="unfinished">&amp;أغلق</translation>
+        <translation type="unfinished">أغلق (&amp;K)</translation>
     </message>
     <message>
         <source>Sho&amp;w (picture tracks&apos; output)</source>
-        <translation type="unfinished">&amp;أظهر مخرجات مسارات الصور</translation>
+        <translation type="unfinished">أظهر مخرجات مسارات الصور (&amp;W)</translation>
     </message>
     <message>
         <source>&amp;Tracks and folders in the group:</source>
-        <translation type="unfinished">&amp;المقطوعة والمجلدات في المجموعة:</translation>
+        <translation type="unfinished">المقطوعة والمجلدات في المجموعة: (&amp;T)</translation>
     </message>
     <message>
         <source>  (by its folder)</source>
@@ -40230,11 +40230,11 @@ Right-click: width, LFE, height and audio object.</source>
     <name>montage::TranscriptPanel</name>
     <message>
         <source>Sequence</source>
-        <translation type="unfinished">التعاقب</translation>
+        <translation type="unfinished">التسلسل</translation>
     </message>
     <message>
         <source>Source Clip</source>
-        <translation type="unfinished">المصدر المُنَقِّص</translation>
+        <translation type="unfinished">مقطع المصدر</translation>
     </message>
     <message>
         <source>Show what the sequence says, or the transcript of the clip in the Source monitor</source>
@@ -40246,7 +40246,7 @@ Right-click: width, LFE, height and audio object.</source>
     </message>
     <message>
         <source>Delete</source>
-        <translation type="unfinished">احذف</translation>
+        <translation type="unfinished">حذف</translation>
     </message>
     <message>
         <source>Cut the selected words out of the sequence and close the gap (Delete)</source>
@@ -40254,7 +40254,7 @@ Right-click: width, LFE, height and audio object.</source>
     </message>
     <message>
         <source>Remove Fillers</source>
-        <translation type="unfinished">احذف</translation>
+        <translation type="unfinished">إزالة كلمات الحشو</translation>
     </message>
     <message>
         <source>Cut out um, uh, er and similar filler words, in the transcript&apos;s language</source>
@@ -40282,7 +40282,7 @@ Right-click: width, LFE, height and audio object.</source>
     </message>
     <message>
         <source>Remove Retakes</source>
-        <translation type="unfinished">احذف</translation>
+        <translation type="unfinished">إزالة الإعادات</translation>
     </message>
     <message>
         <source>Where the speaker broke off and started again, keep only the last take</source>
@@ -40290,7 +40290,7 @@ Right-click: width, LFE, height and audio object.</source>
     </message>
     <message>
         <source>Shorten Pauses...</source>
-        <translation type="unfinished">...........................................................................................</translation>
+        <translation type="unfinished">تقصير الوقفات...</translation>
     </message>
     <message>
         <source>Shorten silences between words</source>
@@ -40298,7 +40298,7 @@ Right-click: width, LFE, height and audio object.</source>
     </message>
     <message>
         <source>Bleep</source>
-        <translation type="unfinished">انفخ</translation>
+        <translation type="unfinished">صفير حجب</translation>
     </message>
     <message>
         <source>Cover words with a bleep tone, and mask them in the captions</source>
@@ -40329,7 +40329,7 @@ Right-click: width, LFE, height and audio object.</source>
     </message>
     <message>
         <source>Correct</source>
-        <translation type="unfinished">صحيح</translation>
+        <translation type="unfinished">تصحيح</translation>
     </message>
     <message>
         <source>Fix misheard words, names and terms in the transcripts</source>
@@ -40440,7 +40440,7 @@ Right-click: width, LFE, height and audio object.</source>
     </message>
     <message>
         <source>Insert</source>
-        <translation type="unfinished">أدرج</translation>
+        <translation type="unfinished">إدراج</translation>
     </message>
     <message>
         <source>Insert the selected words into the timeline at the playhead</source>
@@ -40448,7 +40448,7 @@ Right-click: width, LFE, height and audio object.</source>
     </message>
     <message>
         <source>Overwrite</source>
-        <translation type="unfinished">اكتب فوقه</translation>
+        <translation type="unfinished">كتابة فوقية</translation>
     </message>
     <message>
         <source>Overwrite the timeline at the playhead with the selected words</source>
@@ -40456,7 +40456,7 @@ Right-click: width, LFE, height and audio object.</source>
     </message>
     <message>
         <source>Smooth Cuts</source>
-        <translation type="unfinished">قطع ناعم</translation>
+        <translation type="unfinished">تنعيم القطعات</translation>
     </message>
     <message>
         <source>Put a Smooth Cut at each join that Delete, Remove Fillers and Shorten Pauses leave,
@@ -40769,15 +40769,15 @@ so the jump in the picture morphs across instead of cutting</source>
     </message>
     <message>
         <source>Montage (highlights rolled off)</source>
-        <translation type="unfinished">مونتاج (ضوء عالي مُطَلَب)</translation>
+        <translation type="unfinished">Montage (إضاءات مخفّفة)</translation>
     </message>
     <message>
         <source>BT.2446 Method A</source>
-        <translation type="unfinished">الطريقة ألف</translation>
+        <translation type="unfinished">BT.2446 الطريقة A</translation>
     </message>
     <message>
         <source>BT.2446 Method C</source>
-        <translation type="unfinished">الطريقة جيم</translation>
+        <translation type="unfinished">BT.2446 الطريقة C</translation>
     </message>
     <message>
         <source>How the HDR master is made into this SDR target, before its trims</source>
@@ -40785,11 +40785,11 @@ so the jump in the picture morphs across instead of cutting</source>
     </message>
     <message>
         <source>Tone mapping:</source>
-        <translation type="unfinished">رسم الخرائط للنيران:</translation>
+        <translation type="unfinished">تحويل النطاق اللوني:</translation>
     </message>
     <message>
         <source>Keyframe</source>
-        <translation type="unfinished">الإطار الرئيسي</translation>
+        <translation type="unfinished">إطار مفتاحي</translation>
     </message>
     <message>
         <source>Changes add keyframes at the playhead (a control with keyframes always does)</source>
@@ -40797,7 +40797,7 @@ so the jump in the picture morphs across instead of cutting</source>
     </message>
     <message>
         <source>Reset</source>
-        <translation type="unfinished">أعد تعيين</translation>
+        <translation type="unfinished">إعادة ضبط</translation>
     </message>
     <message>
         <source>Take the shot&apos;s trim for this target away</source>
@@ -40805,7 +40805,7 @@ so the jump in the picture morphs across instead of cutting</source>
     </message>
     <message>
         <source>Copy to Selected</source>
-        <translation type="unfinished">نسخ إلى مختار</translation>
+        <translation type="unfinished">نسخ إلى المحدد</translation>
     </message>
     <message>
         <source>Put this shot&apos;s trim for this target on the selected clips</source>
@@ -40813,7 +40813,7 @@ so the jump in the picture morphs across instead of cutting</source>
     </message>
     <message>
         <source>Analyse Trims</source>
-        <translation type="unfinished">تحليل الترايمز</translation>
+        <translation type="unfinished">تحليل النسخ</translation>
     </message>
     <message>
         <source>Measure each shot&apos;s light in the HDR master and give every shot with no trim of its own a starting trim for each target (the In to Out marks, else the whole sequence)</source>
@@ -40821,7 +40821,7 @@ so the jump in the picture morphs across instead of cutting</source>
     </message>
     <message>
         <source>Master Beside</source>
-        <translation type="unfinished">السيد بجانب</translation>
+        <translation type="unfinished">الماستر بجانبها</translation>
     </message>
     <message>
         <source>Split the Program monitor: the master on the left of the divider, the target on the right</source>
@@ -40829,7 +40829,7 @@ so the jump in the picture morphs across instead of cutting</source>
     </message>
     <message>
         <source>Queue Passes…</source>
-        <translation type="unfinished">…</translation>
+        <translation type="unfinished">إضافة النسخ إلى الطابور…</translation>
     </message>
     <message>
         <source>Render every target into a folder (the render queue): HDR ones as 10-bit HEVC with dynamic HDR metadata (ST 2094-40), SDR as H.264</source>
@@ -40849,11 +40849,11 @@ so the jump in the picture morphs across instead of cutting</source>
     </message>
     <message>
         <source>Master (as graded)</source>
-        <translation type="unfinished">درجة الماجستير (كمرتبة)</translation>
+        <translation type="unfinished">الماستر (كما لُوّن)</translation>
     </message>
     <message>
         <source>The master shows: pick a target to trim for</source>
-        <translation type="unfinished">الـ رئيسي اختيار a هدف إلى تشذيب لـ</translation>
+        <translation type="unfinished">يُعرض الماستر: اختر جهازًا هدفًا</translation>
     </message>
     <message>
         <source>Shot: %1</source>
@@ -40873,7 +40873,7 @@ so the jump in the picture morphs across instead of cutting</source>
     </message>
     <message>
         <source>Trim</source>
-        <translation type="unfinished">الترميم</translation>
+        <translation type="unfinished">ضبط دقيق</translation>
     </message>
     <message>
         <source>Reset Trim</source>
@@ -40889,7 +40889,7 @@ so the jump in the picture morphs across instead of cutting</source>
     </message>
     <message>
         <source>Side by Side</source>
-        <translation type="unfinished">جنباً إلى جنب</translation>
+        <translation type="unfinished">جنبًا إلى جنب</translation>
     </message>
     <message>
         <source>Master Beside as two whole pictures, the master on the left and the target on the right, rather than split by a divider</source>
@@ -40908,7 +40908,7 @@ so the jump in the picture morphs across instead of cutting</source>
     </message>
     <message>
         <source>Approved</source>
-        <translation type="unfinished">المعتمدة</translation>
+        <translation type="unfinished">معتمد</translation>
     </message>
     <message>
         <source>Final</source>
@@ -40976,11 +40976,11 @@ so the jump in the picture morphs across instead of cutting</source>
     </message>
     <message>
         <source>Previous Version</source>
-        <translation type="unfinished">الإصدارة السابقة</translation>
+        <translation type="unfinished">النسخة السابقة</translation>
     </message>
     <message>
         <source>Next Version</source>
-        <translation type="unfinished">الإصدارة التالية</translation>
+        <translation type="unfinished">النسخة التالية</translation>
     </message>
     <message>
         <source>Latest</source>
@@ -41048,11 +41048,11 @@ so the jump in the picture morphs across instead of cutting</source>
     </message>
     <message>
         <source>Next VFX Version</source>
-        <translation type="unfinished">الإصدارة التالية من VFX</translation>
+        <translation type="unfinished">نسخة المؤثرات التالية</translation>
     </message>
     <message>
         <source>Previous VFX Version</source>
-        <translation type="unfinished">الإصدار السابق VFX</translation>
+        <translation type="unfinished">نسخة المؤثرات السابقة</translation>
     </message>
     <message>
         <source>Show VFX Version</source>
@@ -41232,11 +41232,11 @@ so the jump in the picture morphs across instead of cutting</source>
     </message>
     <message>
         <source>Record</source>
-        <translation type="unfinished">السجل</translation>
+        <translation type="unfinished">تسجيل</translation>
     </message>
     <message>
         <source>Input:</source>
-        <translation type="unfinished">المدخلات:</translation>
+        <translation type="unfinished">الدخل:</translation>
     </message>
     <message>
         <source>Track:</source>
@@ -41256,7 +41256,7 @@ so the jump in the picture morphs across instead of cutting</source>
     </message>
     <message>
         <source>Stop</source>
-        <translation type="unfinished">توقف</translation>
+        <translation type="unfinished">إيقاف</translation>
     </message>
     <message>
         <source>Could not start recording</source>
@@ -41272,7 +41272,7 @@ so the jump in the picture morphs across instead of cutting</source>
     </message>
     <message>
         <source>Saved %1</source>
-        <translation type="unfinished">تم حفظ %1</translation>
+        <translation type="unfinished">حُفظ %1</translation>
     </message>
 </context>
 <context>
@@ -41460,19 +41460,19 @@ so the jump in the picture morphs across instead of cutting</source>
     </message>
     <message>
         <source>None</source>
-        <translation type="unfinished">لا يوجد</translation>
+        <translation type="unfinished">بلا</translation>
     </message>
     <message>
         <source>Reset All</source>
-        <translation type="unfinished">أعد تعيين الكل</translation>
+        <translation type="unfinished">إعادة ضبط الكل</translation>
     </message>
     <message>
         <source>Import…</source>
-        <translation type="unfinished">استورد…</translation>
+        <translation type="unfinished">استيراد…</translation>
     </message>
     <message>
         <source>Export…</source>
-        <translation type="unfinished">صدّر…</translation>
+        <translation type="unfinished">تصدير…</translation>
     </message>
     <message>
         <source>Every command has Montage&apos;s own key again.</source>
@@ -41559,7 +41559,7 @@ so the jump in the picture morphs across instead of cutting</source>
     </message>
     <message>
         <source>Test Language (Finds Untranslated Text)</source>
-        <translation type="unfinished">لغة الاختبار (تجد نص غير مترجمة)</translation>
+        <translation type="unfinished">لغة اختبار (لإيجاد النصوص غير المترجمة)</translation>
     </message>
 </context>
 </TS>

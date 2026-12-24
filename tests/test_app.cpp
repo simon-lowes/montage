@@ -39301,6 +39301,72 @@ print("added " + ui["name"])
         }
     }
 
+    void menuAcceleratorsInEveryLanguage() {
+        // Alt+letter opens one entry of a menu: in no language do two entries of a menu share a letter more often than
+        // in English. The menu bar as the English window has it, each entry's text looked up in the translation files.
+        QHash<QString, QStringList> menus;  // the menu's path -> its entries' texts, "&File"
+        std::function<void(const QString&, const QList<QAction*>&)> walk = [&](const QString& path, const QList<QAction*>& actions) {
+            for (QAction* a : actions) {
+                if (a->isSeparator() || a->text().isEmpty()) continue;
+                menus[path] << a->text();
+                if (a->menu()) walk(path + QStringLiteral(" > ") + QString(a->text()).remove(QLatin1Char('&')), a->menu()->actions());
+            }
+        };
+        walk(QStringLiteral("Menu bar"), win_->menuBar()->actions());
+        QVERIFY(menus.size() > 20);
+        auto letter = [](const QString& text) {
+            for (qsizetype i = 0; i + 1 < text.size(); ++i) {
+                if (text[i] != QLatin1Char('&')) continue;
+                if (text[i + 1] != QLatin1Char('&')) return text[i + 1].toLower();
+                ++i;
+            }
+            return QChar();
+        };
+        auto shared = [&](const QStringList& texts) {
+            QSet<QChar> seen;
+            int n = 0;
+            for (const QString& t : texts)
+                if (const QChar c = letter(t); !c.isNull()) {
+                    if (seen.contains(c)) ++n;
+                    seen.insert(c);
+                }
+            return n;
+        };
+        const QDir translations(QStringLiteral(MONTAGE_SOURCE_DIR "/translations"));
+        const QStringList files = translations.entryList({QStringLiteral("montage_*.ts")}, QDir::Files);
+        QVERIFY(files.size() >= 7);
+        QStringList worse;
+        for (const QString& name : files) {
+            QHash<QString, QString> words;  // (the main window's own texts first)
+            QFile file(translations.filePath(name));
+            QVERIFY(file.open(QIODevice::ReadOnly));
+            QXmlStreamReader r(&file);
+            QString context, source;
+            while (!r.atEnd()) {
+                r.readNext();
+                if (!r.isStartElement()) continue;
+                if (r.name() == QLatin1String("name")) context = r.readElementText();
+                else if (r.name() == QLatin1String("source")) source = r.readElementText();
+                else if (r.name() == QLatin1String("translation")) {
+                    const QString text = r.readElementText(QXmlStreamReader::IncludeChildElements);
+                    if (!text.isEmpty() && (context == QLatin1String("montage::MainWindow") || !words.contains(source))) words.insert(source, text);
+                }
+            }
+            QVERIFY(!r.hasError());
+            int translated = 0;
+            for (auto m = menus.cbegin(); m != menus.cend(); ++m) {
+                QStringList here;
+                for (const QString& t : m.value()) {
+                    translated += words.contains(t);
+                    here << words.value(t, t);
+                }
+                if (shared(here) > shared(m.value())) worse << name + QStringLiteral(", ") + m.key() + QStringLiteral(": ") + here.join(QStringLiteral(" | "));
+            }
+            QVERIFY2(translated > 400, qPrintable(QStringLiteral("%1: %2").arg(name).arg(translated)));
+        }
+        QVERIFY2(worse.isEmpty(), qPrintable(worse.join('\n')));
+    }
+
     void remoteGradingBothWays() {
         loadDemo();
         std::string why;

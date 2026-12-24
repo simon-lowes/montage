@@ -48914,6 +48914,40 @@ private slots:
         QVERIFY(!applyMainWords(ts, "Text,Other\n", again, &st, &err));
     }
 
+    void interfaceMainWordsInEveryLanguage() {
+        // Every language Montage ships holds the table's words, in the table's own spelling, and every row still names a
+        // text of the interface: run `montage-cli apply-main-words` when this fails.
+        const QDir shipped(QStringLiteral(MONTAGE_TEST_DATA_DIR "/../../translations"));
+        auto read = [&](const QString& name) {
+            QFile f(shipped.filePath(name));
+            return f.open(QIODevice::ReadOnly) ? f.readAll().toStdString() : std::string();
+        };
+        const std::string table = read(QStringLiteral("main-words.csv"));
+        QVERIFY(!table.empty());
+        const QStringList files = shipped.entryList({QStringLiteral("montage_*.ts")}, QDir::Files);
+        QVERIFY(files.size() >= 7);
+        int most = 0;
+        for (const QString& name : files) {
+            const std::string ts = read(name);
+            std::string out, err;
+            MainWordsStats st;
+            QVERIFY2(applyMainWords(ts, table, out, &st, &err), err.c_str());
+            QVERIFY2(st.language, qPrintable(name));
+            QVERIFY(st.rows > 1000);
+            most = std::max(most, st.texts);
+            QString first;
+            for (size_t i = 0; i < std::min<size_t>(st.problems.size(), 10); ++i) first += QStringLiteral("\n") + QString::fromStdString(st.problems[i]);
+            QVERIFY2(st.problems.empty(), qPrintable(name + first));
+            QVERIFY2(st.written == 0, qPrintable(QStringLiteral("%1: %2 texts differ from the table").arg(name).arg(st.written)));
+            // (what puts drafts right finds nothing to change in the table's words)
+            std::string repaired;
+            QVERIFY(repairInterfaceDrafts(ts, repaired));
+            QVERIFY(applyMainWords(repaired, table, out, &st));
+            QCOMPARE(st.written, 0);
+        }
+        QVERIFY(most > 1500);
+    }
+
     void translation() {
         // Languages and routes: direct models, English as the bridge between two others.
         const auto& langs = translationLanguages();

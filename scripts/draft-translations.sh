@@ -1,6 +1,7 @@
 #!/bin/sh
-# Machine drafts for every text of Montage's interface that has no translation yet, in each language in
-# translations/ (or the languages named), then Qt Linguist's checks with the drafts put right where they can be.
+# The interface's main words from their table (translations/main-words.csv), then machine drafts for every other text
+# of Montage's interface that has no translation yet, in each language in translations/ (or the languages named), then
+# Qt Linguist's checks with the drafts put right where they can be.
 # Run it again whenever the interface has new texts: lupdate brings the .ts files up to date first. Drafts stay
 # unfinished until a speaker of the language checks them (translations/README.md, "Review by a speaker").
 #
@@ -16,7 +17,7 @@ build=build
 while [ $# -gt 0 ]; do
     case "$1" in
         --build) build="$2"; shift 2 ;;
-        -h|--help) sed -n '2,12p' "$0"; exit 0 ;;
+        -h|--help) sed -n '2,13p' "$0"; exit 0 ;;
         *) break ;;
     esac
 done
@@ -29,12 +30,16 @@ if [ $# -eq 0 ]; then
     done
 fi
 files=
+stale=
 for lang in "$@"; do
     ts="translations/montage_$lang.ts"
     [ -f "$ts" ] || { echo "no $ts" >&2; exit 1; }
+    # (a row whose text is gone from the interface is listed, and the others are still used)
+    "$cli" apply-main-words translations/main-words.csv "$ts" || stale=1
     "$cli" draft-interface "$ts"
     files="$files $ts"
 done
 # (word-split on purpose: the files' names have no spaces)
 # shellcheck disable=SC2086
 "$cli" check-interface --fix $files
+[ -z "$stale" ] || { echo "translations/main-words.csv has rows to put right: see \"not used\" above" >&2; exit 1; }
