@@ -32,8 +32,10 @@
 #                                           translations adds English to each language Montage's interface ships in
 #                                           (translations/*.ts), 280-360 MB each, for scripts/draft-translations.sh)
 #
+#   <dir>/whisper        Transcribe         (MONTAGE_WHISPER_MODELS; whisper.cpp's eight models, 3.6 GB, only with --whisper)
+#
 #   scripts/fetch-models.sh [dir] [--voice-clone] [--stems] [--dme|--dme-all] [--hrtf] [--lipsync] [--bwe|--bwe-test]
-#                           [--translation] [--interface-translations]   (default: ./models)
+#                           [--translation] [--interface-translations] [--whisper]   (default: ./models)
 #   scripts/fetch-models.sh --list   every file of every set, one per line (folder, file, URL and SHA-256, tab-separated),
 #                                    downloading nothing: the list the app's model manager is checked against (test_app
 #                                    modelManagerDownloadsAndChecks)
@@ -45,11 +47,12 @@ HRTF=0
 LIPSYNC=0
 BWE=0
 TRANSLATION=0
+WHISPER=0
 LIST=0
 ARGS=()
 for a in "$@"; do
-  if [ "$a" = "--list" ]; then LIST=1; VOICE_CLONE=1; ALL_STEMS=1; DME=2; HRTF=1; LIPSYNC=1; BWE=2; TRANSLATION=2
-  elif [ "$a" = "--voice-clone" ]; then VOICE_CLONE=1; elif [ "$a" = "--stems" ]; then ALL_STEMS=1; elif [ "$a" = "--dme" ]; then DME=1; elif [ "$a" = "--dme-all" ]; then DME=2; elif [ "$a" = "--hrtf" ]; then HRTF=1; elif [ "$a" = "--lipsync" ]; then LIPSYNC=1; elif [ "$a" = "--bwe" ]; then BWE=2; elif [ "$a" = "--bwe-test" ]; then BWE=1; elif [ "$a" = "--translation" ]; then TRANSLATION=1; elif [ "$a" = "--interface-translations" ]; then TRANSLATION=2; else ARGS+=("$a"); fi
+  if [ "$a" = "--list" ]; then LIST=1; VOICE_CLONE=1; ALL_STEMS=1; DME=2; HRTF=1; LIPSYNC=1; BWE=2; TRANSLATION=2; WHISPER=1
+  elif [ "$a" = "--voice-clone" ]; then VOICE_CLONE=1; elif [ "$a" = "--stems" ]; then ALL_STEMS=1; elif [ "$a" = "--dme" ]; then DME=1; elif [ "$a" = "--dme-all" ]; then DME=2; elif [ "$a" = "--hrtf" ]; then HRTF=1; elif [ "$a" = "--lipsync" ]; then LIPSYNC=1; elif [ "$a" = "--bwe" ]; then BWE=2; elif [ "$a" = "--bwe-test" ]; then BWE=1; elif [ "$a" = "--translation" ]; then TRANSLATION=1; elif [ "$a" = "--interface-translations" ]; then TRANSLATION=2; elif [ "$a" = "--whisper" ]; then WHISPER=1; else ARGS+=("$a"); fi
 done
 DIR=${ARGS[0]:-models}
 sha256() { if command -v sha256sum > /dev/null; then sha256sum "$1" | cut -d' ' -f1; else shasum -a 256 "$1" | cut -d' ' -f1; fi; }
@@ -206,6 +209,22 @@ if [ "$BWE" != 0 ]; then
     bwe 24 48 00950c7782a076e218f9c5a9bbc3b59a5beb0c4617b62ccea836df5f616a63dd
   fi
   echo "Bandwidth Extension models: MONTAGE_BWE_MODELS=$DIR/bwe"
+fi
+if [ "$WHISPER" = 1 ]; then
+  # whisper.cpp's models (MIT), at the revision media/Transcriber.cpp pins.
+  while read -r name sum; do
+    fetch whisper "ggml-$name.bin" "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-$name.bin" "$sum" 3600
+  done <<'WHISPERS'
+tiny.en 921e4cf8686fdd993dcd081a5da5b6c365bfde1162e72b08d75ac75289920b1f
+base.en a03779c86df3323075f5e796cb2ce5029f00ec8869eee3fdfb897afe36c6d002
+small.en c6138d6d58ecc8322097e0f987c32f1be8bb0a18532a3f88f734d1bbf9c41e5d
+tiny be07e048e1e599ad46341c8d2a135645097a538221678b7acdd1b1919c6e1b21
+base 60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe
+small 1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b
+large-v3-turbo-q5_0 394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2
+large-v3-turbo 1fc70f774d38eb169993ac391eea357ef47c88757ef72ee5943879b7e8e2bc69
+WHISPERS
+  echo "Transcription models: MONTAGE_WHISPER_MODELS=$DIR/whisper"
 fi
 if [ "$LIPSYNC" = 1 ]; then
   # MuseTalk 1.5's UNet (MIT), Stability AI's sd-vae-ft-mse (MIT) and OpenAI's whisper-tiny (Apache-2.0), at the

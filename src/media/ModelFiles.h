@@ -25,6 +25,10 @@ struct ModelPack {
     // The licence its weights are published under (an SPDX identifier, e.g. "MIT"); "" = not stated here. The models
     // Simple mode offers in its one download prompt state theirs, and only licences Montage accepts are offered.
     std::string licence;
+    // For a model kept among others in one folder (the transcription models): that folder, in place of one named after
+    // `id`; and the folder address its files are fetched from in place of their own ("" = their own), after urlEnv.
+    std::string (*sharedFolder)() = nullptr;
+    std::string (*mirror)() = nullptr;
 
     std::string directory() const;
     std::string path(const ModelFile& f) const;

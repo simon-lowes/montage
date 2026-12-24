@@ -732,8 +732,13 @@ void ModelOfferDialog::next() {
     status_->setText(tr("Downloading the %1…").arg(QString::fromStdString(pack.title)));
     current_ = new ModelPackDownload(pack, this);
     const int64_t total = std::max<int64_t>(1, totalBytes());
-    connect(current_, &ModelPackDownload::progress, this, [this, total](qint64 got, qint64) {
+    auto* meter = new DownloadMeter(current_);
+    connect(current_, &ModelPackDownload::progress, this, [this, total, meter](qint64 got, qint64) {
         bar_->setValue(int(1000 * std::min<int64_t>(total, done_ + got) / total));
+        meter->note(got, offered_[index_].pack.bytes(), current_->received());
+    });
+    connect(meter, &DownloadMeter::said, this, [this, title = QString::fromStdString(pack.title)](const QString& text) {
+        if (current_) status_->setText(tr("Downloading the %1: %2").arg(title, text));
     });
     connect(current_, &ModelPackDownload::finished, this, [this](bool ok, const QString& error) {
         const ModelPack& p = offered_[index_].pack;

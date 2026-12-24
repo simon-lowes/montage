@@ -3,10 +3,12 @@
 // against its SHA-256 before it is used.
 #pragma once
 
+#include <QElapsedTimer>
 #include <QObject>
 #include <QString>
 #include <QUrl>
 #include <cstdint>
+#include <deque>
 #include <string>
 
 #include "core/Model.h"
@@ -16,8 +18,48 @@ class QWidget;
 class QFile;
 class QNetworkAccessManager;
 class QNetworkReply;
+class QTimer;
 
 namespace montage {
+
+// How fast a download is going: over its last ten seconds, so it follows the connection without jumping about.
+class DownloadRate {
+public:
+    // `received` bytes have come so far, `ms` milliseconds after the download began.
+    void note(qint64 received, qint64 ms);
+    // Bytes a second as of the last note; -1 until it has gone on for a second.
+    double perSecond() const;
+
+private:
+    struct At {
+        qint64 bytes, ms;
+    };
+    std::deque<At> at_;
+};
+// "3 MB of 148 MB, 2.4 MB/s, about 1 minute left"; the size alone before the speed is known (perSecond < 0), and
+// "waiting for the server" while nothing comes (0).
+QString downloadText(qint64 got, qint64 total, double perSecond);
+
+// Says how a download is going (downloadText) as it goes on: a few times a second at the most, and every second while
+// nothing comes.
+class DownloadMeter : public QObject {
+    Q_OBJECT
+public:
+    explicit DownloadMeter(QObject* parent = nullptr);
+    // `got` of `total` bytes are here, `received` of them since this download began (the rest an earlier one left).
+    void note(qint64 got, qint64 total, qint64 received);
+
+signals:
+    void said(const QString& text);
+
+private:
+    void say();
+
+    DownloadRate rate_;
+    QElapsedTimer clock_;
+    QTimer* tick_;
+    qint64 got_ = 0, total_ = 0, received_ = 0, saidAt_ = -1000;
+};
 
 // Downloads every file of a model pack that is missing, one after another. A file is written to <name>.part and kept
 // only once its SHA-256 matches. A download that stops (Stop, the connection lost, Montage quit) keeps its .part, and
@@ -35,6 +77,8 @@ public:
 
     // Bytes of the current file taken from an earlier download's .part (0 when it started from nothing).
     qint64 resumedFrom() const { return resumedFrom_; }
+    // Bytes that have come from the server since start().
+    qint64 received() const { return received_; }
     // The server could not be reached at all (the error is offlineError's).
     bool offline() const { return offline_; }
 
@@ -55,6 +99,7 @@ private:
     qint64 done_ = 0;    // bytes of the files already finished
     qint64 offset_ = 0;  // bytes of the current file already in its .part when it was asked for
     qint64 resumedFrom_ = 0;
+    qint64 received_ = 0;
     bool started_ = false;  // the current reply's first answer seen
     bool refused_ = false;  // ... and it was an error page, not the file
     bool retried_ = false;  // the current file asked for again from nothing

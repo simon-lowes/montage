@@ -41,7 +41,7 @@ QString licenceText(const std::string& spdx);
 QString modelSource(const ModelPack& pack);
 // Bytes of a model in its folder now: whole files, and parts of files an earlier download left.
 qint64 modelBytesHere(const ModelPack& pack);
-// Whether the model's folder is Montage's own (under the models folder), so that Remove may delete its files.
+// Whether the model's folder is Montage's own (under the models folder, or the transcription models' usual one), so that Remove may delete its files.
 bool modelFolderIsMontages(const ModelPack& pack);
 
 class ModelManager : public QWidget {

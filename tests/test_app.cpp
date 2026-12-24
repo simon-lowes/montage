@@ -267,6 +267,7 @@
 #include "control/TangentMaps.h"
 #include "audio/DynLib.h"
 #include "core/CrashReport.h"
+#include "core/ThreadStacks.h"
 #include "core/Cdl.h"
 #include "render/Amf.h"
 #include "control/Hui.h"
@@ -8306,11 +8307,26 @@ private slots:
         *nowhere = 1;
     }
 
+    // Recurses until the thread's stack is gone (every call's bytes used after the next returns, so none is reused).
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Winfinite-recursion"
+#endif
+    static int runOutOfStack(int depth) {
+        volatile char used[1024];
+        used[size_t(depth) % sizeof used] = char(depth);
+        const int more = depth > 0 ? runOutOfStack(depth + 1) : 0;
+        return more + used[size_t(depth) % sizeof used];
+    }
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
+
     void crashHelper() {
         // Does nothing by itself. crashReportWrittenAndOffered and safeModeAfterTwoCrashes run this binary again with
         // this as its only test, as Montage started again and again, MONTAGE_TEST_CRASH_HELPER saying what to do:
-        // "crash" (a project open, commands run, a library loaded, then a crash; refused in safe mode), "offer" (the
-        // report offered, shown and copied), "safe" (in safe mode after two crashes, then closed), "normal" (not).
+        // "crash" (a project open, commands run, a library loaded, then a crash; refused in safe mode), "deep-..." and
+        // "two-crashes" (crashes on other threads, crashReportFromAnyThread), "offer" (the report offered, shown and copied), "safe" (in safe mode after two crashes, then closed), "normal" (not).
         const QString mode = qEnvironmentVariable("MONTAGE_TEST_CRASH_HELPER");
         if (mode.isEmpty()) return;
         const crash::SafeStart safe = crash::safeStart();
@@ -8351,6 +8367,35 @@ private slots:
             std::fflush(stdout);
             writeNowhere();
             QFAIL("not crashed");
+        } else if (mode.startsWith("deep-")) {
+            // A thread runs out of its stack: one of each kind Montage starts.
+            QVERIFY(crash::installed());
+            std::atomic<bool> has{false};
+            const auto sink = [&] {
+                has = threadstacks::here();
+                runOutOfStack(1);
+            };
+            std::thread plain;
+            std::unique_ptr<QThread> qt;
+            if (mode == "deep-thread") plain = std::thread(sink);
+            else if (mode == "deep-qthread") qt.reset(QThread::create(sink)), qt->start();
+            else QThreadPool::globalInstance()->start(sink);
+            QTest::qWait(60000);  // (Montage ends as the thread's report is written)
+            qWarning("no crash; a stack of its own for the handler: %s", has.load() ? "yes" : "no");
+            std::_Exit(3);
+        } else if (mode == "two-crashes") {
+            // Two threads crash together.
+            QVERIFY(crash::installed());
+            std::atomic<int> ready{0};
+            const auto fall = [&] {
+                ++ready;
+                while (ready.load() < 2) {
+                }
+                writeNowhere();
+            };
+            std::thread a(fall), b(fall);
+            QTest::qWait(60000);
+            std::_Exit(3);
         } else if (mode == "crash-saving") {
             // A project written over its file, Montage crashing as the file is about to be replaced.
             const std::string file = qEnvironmentVariable("MONTAGE_TEST_CRASH_FILE").toStdString();
@@ -8425,6 +8470,7 @@ private slots:
 #endif
         QVERIFY2(report.contains("Qt: " + QString::fromLatin1(qVersion())), qPrintable(report));
         QVERIFY2(report.contains("System: " + QSysInfo::prettyProductName()), qPrintable(report));
+        QVERIFY2(report.contains("\nThread: the window's\n"), qPrintable(report));
 #ifdef _WIN32
         QVERIFY2(report.contains("Ended by: EXCEPTION_ACCESS_VIOLATION (a memory access fault) at address 0x"), qPrintable(report));
         const QString lib = "kernel32.dll";
@@ -8487,6 +8533,52 @@ private slots:
             QVERIFY2(!crashHelperRun(mode, recovery, settings, &out), qPrintable(out));
             QVERIFY2(out.contains("PASS   : TestApp::crashHelper()") && !out.contains("FAIL!"), qPrintable(QString(mode) + ": " + out));
         }
+    }
+
+    void crashReportFromAnyThread() {
+        // Phase 27 #14: a thread that runs out of its stack leaves a report as any other crash does, whoever started the
+        // thread: std::thread, QThread, Qt's pool (every thread has a stack for the handler, core/ThreadStacks.h). Each
+        // is a helper process that crashes so. Before, only the first thread had one, and such a crash ended Montage
+        // without a word. The report says which thread it was; and of two threads crashing together, one report is
+        // written, whole.
+        for (const char* mode : {"deep-thread", "deep-qthread", "deep-pool", "two-crashes"}) {
+            const bool deep = QByteArray(mode).startsWith("deep-");
+            const QString recovery = dir_.filePath(QStringLiteral("crash-recovery-%1").arg(mode)), settings = dir_.filePath(QStringLiteral("crash-settings-%1").arg(mode));
+            QString out;
+            QVERIFY2(crashHelperRun(mode, recovery, settings, &out), qPrintable(QString(mode) + ": " + out));
+            const QFileInfoList reports = QDir(recovery + "/crashes").entryInfoList({QStringLiteral("crash-*.txt")}, QDir::Files);
+            QVERIFY2(reports.size() == 1, qPrintable(QString(mode) + ": " + out));
+            QFile f(reports.front().absoluteFilePath());
+            QVERIFY(f.open(QIODevice::ReadOnly));
+            const QString report = QString::fromUtf8(f.readAll());
+#ifdef _WIN32
+            QVERIFY2(report.contains(deep ? "Ended by: EXCEPTION_STACK_OVERFLOW" : "Ended by: EXCEPTION_ACCESS_VIOLATION"), qPrintable(report));
+#else
+            QVERIFY2(report.contains(QRegularExpression("Ended by: SIG(SEGV|BUS) \\(a memory access fault\\) at address 0x")), qPrintable(report));
+#endif
+            QVERIFY2(report.contains("\nThread: another"), qPrintable(report));
+            const qsizetype stack = report.indexOf("\nStack:\n");
+            QVERIFY2(stack > 0 && report.mid(stack).count('\n') >= (deep ? 10 : 5) && report.endsWith('\n'), qPrintable(report));
+            QFile streak(recovery + "/crashes/in-a-row");
+            QVERIFY(streak.open(QIODevice::ReadOnly));
+            QCOMPARE(streak.readAll().trimmed(), QByteArray("1"));
+        }
+        // A thread that ends gives its stack back.
+#ifdef __linux__
+        const auto mapped = [] {
+            QFile maps(QStringLiteral("/proc/self/maps"));
+            return maps.open(QIODevice::ReadOnly) ? maps.readAll().count('\n') : 0;
+        };
+        const int before = threadstacks::given();
+        const qsizetype was = mapped();
+        for (int i = 0; i < 200; ++i) {
+            bool has = false;
+            std::thread([&] { has = threadstacks::here(); }).join();
+            QVERIFY(has);
+        }
+        QCOMPARE(threadstacks::given() - before >= 200, true);
+        QVERIFY2(mapped() < was + 100, qPrintable(QString("%1 then %2").arg(was).arg(mapped())));
+#endif
     }
 
     void dialogTaskHelper() {
@@ -11264,6 +11356,36 @@ private slots:
         QVERIFY2(state()->save(path, &err), qPrintable(err));
         QVERIFY(bytes(path) != good && !state()->isModified());
         state()->newProject();
+    }
+
+    void downloadsSaySpeedAndTimeLeft() {
+        // Phase 27 #14: how fast a download goes is measured over its last ten seconds, and with it the time left.
+        DownloadRate r;
+        r.note(0, 0);
+        QCOMPARE(r.perSecond(), -1.0);  // (not known yet)
+        r.note(400000, 500);
+        QCOMPARE(r.perSecond(), -1.0);
+        for (int s = 1; s <= 20; ++s) r.note(s * 1000000, s * 1000);
+        QCOMPARE(r.perSecond(), 1000000.0);
+        // Ten times slower from here: what is said follows within ten seconds.
+        for (int s = 1; s <= 12; ++s) r.note(20000000 + s * 100000, 20000 + s * 1000);
+        QVERIFY2(std::abs(r.perSecond() - 100000) < 1, qPrintable(QString::number(r.perSecond())));
+        // Nothing comes any more.
+        for (int s = 1; s <= 12; ++s) r.note(21200000, 32000 + s * 1000);
+        QCOMPARE(r.perSecond(), 0.0);
+        // Many small pieces close together are not kept one by one, nor lost.
+        DownloadRate fine;
+        for (int i = 0; i <= 100000; ++i) fine.note(i * 10, i / 10);
+        QVERIFY2(std::abs(fine.perSecond() - 100000) < 100, qPrintable(QString::number(fine.perSecond())));
+        for (int i = 0; i <= 120000; ++i) fine.note(1000000 + i, 10000 + i / 10);
+        QVERIFY2(std::abs(fine.perSecond() - 10000) < 100, qPrintable(QString::number(fine.perSecond())));
+
+        QCOMPARE(downloadText(3000000, 148000000, -1), QStringLiteral("3 MB of 148 MB"));
+        QCOMPARE(downloadText(3000000, 148000000, 0), QStringLiteral("3 MB of 148 MB, waiting for the server"));
+        QVERIFY2(downloadText(28000000, 148000000, 2400000).startsWith("28 MB of 148 MB, 2.4 MB/s, about 50 second"), qPrintable(downloadText(28000000, 148000000, 2400000)));
+        QVERIFY2(downloadText(0, 148000000, 1000000).contains("about 2 minute"), qPrintable(downloadText(0, 148000000, 1000000)));
+        QVERIFY2(downloadText(0, 3900000000, 200000).contains("3.9 GB, 200.0 kB/s, about 5 hour"), qPrintable(downloadText(0, 3900000000, 200000)));
+        QCOMPARE(downloadText(5000, 0, 1000), QStringLiteral("5 kB of ?, 1.0 kB/s"));  // (a server that does not say)
     }
 
     void speechModelDownload() {
@@ -22966,6 +23088,15 @@ const auto seq = [this] { return state()->sequence(); };
             }
         }
         QCOMPARE(licenceText("MIT AND Apache-2.0"), QStringLiteral("MIT License and Apache License 2.0"));
+        // Every transcription model of the Transcribe dialog is among them, "base" once (Simple mode's is the same).
+        for (const WhisperModel& m : whisperModels()) {
+            const std::string file = "ggml-" + m.name + ".bin";
+            const auto here = [&](const CatalogModel& c) { return c.pack.files.size() == 1 && c.pack.files[0].name == file; };
+            QCOMPARE(std::count_if(catalog.begin(), catalog.end(), here), 1);
+            const CatalogModel& c = *std::find_if(catalog.begin(), catalog.end(), here);
+            QCOMPARE(c.pack.files[0].bytes, m.bytes);
+            QCOMPARE(c.group, ModelManager::tr("Speech and text"));
+        }
         const QString bash = QStandardPaths::findExecutable(QStringLiteral("bash"));
 #ifndef Q_OS_WIN
         QVERIFY(!bash.isEmpty());
@@ -23162,12 +23293,39 @@ const auto seq = [this] { return state()->sequence(); };
         QVERIFY(manager.status().contains("folder of your own"));
         QVERIFY(models[4].pack.installed());
 
-        // Stopped while downloading: what came is kept, it cannot be removed meanwhile, and it carries on later.
+        // Several models in one folder (the transcription models): Remove takes the one chosen, and leaves the rest.
+        {
+            static std::string shared;
+            shared = (folder.path() + "/shared").toStdString();
+            std::vector<CatalogModel> two = {model("one", big, big), model("two", other, other)};
+            for (CatalogModel& m : two) m.pack.sharedFolder = [] { return shared; };
+            const QByteArray speech = qgetenv("MONTAGE_WHISPER_MODELS");  // (the folder is Montage's own unless it is named)
+            qunsetenv("MONTAGE_WHISPER_MODELS");
+            auto again = qScopeGuard([&] {
+                if (!speech.isEmpty()) qputenv("MONTAGE_WHISPER_MODELS", speech);
+            });
+            ModelManager both(two);
+            QSignalSpy over(&both, &ModelManager::downloadsFinished);
+            QVERIFY(both.download({"test-one", "test-two"}));
+            QVERIFY(over.count() == 1 || over.wait(30000));
+            QVERIFY2(over.at(0).at(0).toBool(), qPrintable(both.status()));
+            QVERIFY(QFileInfo::exists(QString::fromStdString(shared) + "/one.bin") && two[1].pack.installed());
+            QVERIFY(both.remove("test-one"));
+            QVERIFY(!two[0].pack.installed() && two[1].pack.installed());
+            QCOMPARE(both.stateOf("test-two"), QStringLiteral("On this computer"));
+            for (const char* id : {"one", "two"}) server.files.remove(QByteArray(id) + ".bin");
+        }
+
+        // Stopped while downloading: what came is kept, it cannot be removed meanwhile, and it carries on later. While
+        // it goes on, how much has come, how fast and how long is left are said, and that nothing comes any more.
         server.holdAt["big.bin"] = 50000;
         finished = false;
         QVERIFY(manager.download({"test-big"}));
         QVERIFY(manager.busy());
         QTRY_COMPARE_WITH_TIMEOUT(QFileInfo(bigPart).size(), qint64(50000), 30000);
+        QTRY_VERIFY2_WITH_TIMEOUT(manager.status().contains(QRegularExpression("Downloading the big model: 50 kB of 300 kB, .*/s, about \\d+ .* left$")) ||
+                                      manager.status().endsWith("50 kB of 300 kB, waiting for the server"), qPrintable(manager.status()), 30000);
+        QTRY_VERIFY2_WITH_TIMEOUT(manager.status().endsWith("50 kB of 300 kB, waiting for the server"), qPrintable(manager.status()), 30000);
         QVERIFY(!manager.remove("test-big"));
         QVERIFY(manager.status().contains("stop it first"));
         QVERIFY(!manager.download({"test-other"}));  // (one download at a time)

@@ -8,11 +8,13 @@
 
 #include "EditorState.h"
 #include "core/CrashReport.h"
+#include "core/ThreadStacks.h"
 #include "Language.h"
 #include "MainWindow.h"
 #include "Theme.h"
 
 int main(int argc, char** argv) {
+    montage::threadstacks::install();  // (before any thread is started: a crash's own stack on every one)
     QApplication app(argc, argv);
     // QApplication takes the C library's locale from the environment; numbers in files must not follow it (a German
     // system's printf writes 1,5 and its atof reads "0.5" as 0).

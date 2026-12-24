@@ -305,10 +305,13 @@ void startTranscription(EditorState* state, const std::vector<Id>& media, const 
     dlg->setAutoClose(false);
     dlg->setAutoReset(false);
     auto* download = new ModelDownload(dlg);
-    QObject::connect(download, &ModelDownload::progress, dlg, [dlg, label](qint64 got, qint64 total) {
+    auto* meter = new DownloadMeter(dlg);
+    QObject::connect(download, &ModelDownload::progress, dlg, [dlg, meter](qint64 got, qint64 total) {
         if (total > 0) dlg->setValue(int(1000 * got / total));
-        dlg->setLabelText(QObject::tr("Downloading the %1 speech model: %2 of %3")
-                              .arg(label, megabytes(got), total > 0 ? megabytes(total) : QObject::tr("?")));
+        meter->note(got, total, got);
+    });
+    QObject::connect(meter, &DownloadMeter::said, dlg, [dlg, label](const QString& text) {
+        dlg->setLabelText(QObject::tr("Downloading the %1 speech model: %2").arg(label, text));
     });
     QObject::connect(dlg, &QProgressDialog::canceled, download, &ModelDownload::abort);
     QPointer<EditorState> st(state);

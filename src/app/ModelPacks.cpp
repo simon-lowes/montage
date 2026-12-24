@@ -13,6 +13,8 @@
 #include <QPointer>
 #include <QProgressDialog>
 #include <QTimer>
+#include <algorithm>
+#include <cmath>
 
 #include "media/LensDatabase.h"
 #include "media/Segmenter.h"
@@ -40,6 +42,56 @@ namespace {
 QString megabytes(int64_t bytes) { return QLocale().toString(double(bytes) / 1e6, 'f', 0) + QStringLiteral(" MB"); }
 }  // namespace
 
+void DownloadRate::note(qint64 received, qint64 ms) {
+    // (pieces close together kept as one, a fifth of a second long)
+    if (at_.size() > 1 && at_.back().ms - at_[at_.size() - 2].ms < 200) at_.back() = {received, ms};
+    else at_.push_back({received, ms});
+    while (at_.size() > 2 && ms - at_[1].ms >= 10000) at_.pop_front();
+}
+
+double DownloadRate::perSecond() const {
+    if (at_.size() < 2) return -1;
+    const qint64 ms = at_.back().ms - at_.front().ms;
+    return ms < 1000 ? -1 : double(at_.back().bytes - at_.front().bytes) * 1000 / double(ms);
+}
+
+QString downloadText(qint64 got, qint64 total, double perSecond) {
+    const QLocale l;
+    const auto size = [&](qint64 b) { return l.formattedDataSize(b, b >= 1000000000 ? 1 : 0, QLocale::DataSizeSIFormat); };
+    const QString so = QObject::tr("%1 of %2").arg(size(got), total > 0 ? size(total) : QObject::tr("?"));
+    if (perSecond < 0) return so;
+    if (perSecond < 1) return QObject::tr("%1, waiting for the server").arg(so);
+    const QString speed = l.formattedDataSize(qint64(perSecond), 1, QLocale::DataSizeSIFormat);
+    if (total <= got) return QObject::tr("%1, %2/s").arg(so, speed);
+    const double left = double(total - got) / perSecond;
+    const QString time = left < 60 ? QObject::tr("about %n second(s) left", nullptr, std::max(1, int(std::ceil(left))))
+                         : left < 3600 ? QObject::tr("about %n minute(s) left", nullptr, int(std::lround(left / 60)))
+                                       : QObject::tr("about %n hour(s) left", nullptr, int(std::min(std::lround(left / 3600), 9999L)));
+    return QObject::tr("%1, %2/s, %3").arg(so, speed, time);
+}
+
+DownloadMeter::DownloadMeter(QObject* parent) : QObject(parent), tick_(new QTimer(this)) {
+    clock_.start();
+    rate_.note(0, 0);
+    connect(tick_, &QTimer::timeout, this, [this] {
+        rate_.note(received_, clock_.elapsed());
+        say();
+    });
+    tick_->start(1000);
+}
+
+void DownloadMeter::note(qint64 got, qint64 total, qint64 received) {
+    got_ = got, total_ = total, received_ = received;
+    rate_.note(received, clock_.elapsed());
+    if (clock_.elapsed() - saidAt_ >= 250) say();
+}
+
+void DownloadMeter::say() {
+    if (total_ <= 0 && got_ <= 0) return;  // (nothing has come yet)
+    saidAt_ = clock_.elapsed();
+    emit said(downloadText(got_, total_, rate_.perSecond()));
+}
+
 ModelPackDownload::ModelPackDownload(const ModelPack& pack, QObject* parent)
     : QObject(parent), pack_(pack), net_(new QNetworkAccessManager(this)) {}
 
@@ -56,6 +108,7 @@ ModelPackDownload::~ModelPackDownload() {
 void ModelPackDownload::start() {
     index_ = 0;
     done_ = 0;
+    received_ = 0;
     aborted_ = false;
     retried_ = false;
     offline_ = false;
@@ -148,13 +201,14 @@ void ModelPackDownload::next() {
         if (!reply_ || !file_) return;
         if (!started_) begin();
         const QByteArray got = reply_->readAll();
+        received_ += got.size();
         if (!refused_) {
             file_->write(got);
             file_->flush();  // (on disk as it comes: what a crash or a lost connection leaves is there to carry on from)
+            // (said as it comes: the reply's own signal keeps back what comes within a tenth of a second of the last)
+            emit progress(done_ + file_->size(), pack_.bytes());
         }
     });
-    connect(reply_, &QNetworkReply::downloadProgress, this,
-            [this](qint64 got, qint64) { emit progress(done_ + offset_ + got, pack_.bytes()); });
     connect(reply_, &QNetworkReply::finished, this, [this, fileIn, url] {
         QNetworkReply* r = reply_;
         reply_ = nullptr;
@@ -259,9 +313,13 @@ bool ensureModelPack(QWidget* parent, const ModelPack& pack, const QString& titl
     QEventLoop loop;
     bool ok = false;
     QString error;
-    QObject::connect(&download, &ModelPackDownload::progress, &dlg, [&dlg, name](qint64 got, qint64 total) {
+    DownloadMeter meter;
+    QObject::connect(&download, &ModelPackDownload::progress, &dlg, [&dlg, &meter, &download](qint64 got, qint64 total) {
         if (total > 0) dlg.setValue(int(1000 * got / total));
-        dlg.setLabelText(QObject::tr("Downloading the %1: %2 of %3").arg(name, megabytes(got), megabytes(total)));
+        meter.note(got, total, download.received());
+    });
+    QObject::connect(&meter, &DownloadMeter::said, &dlg, [&dlg, name](const QString& text) {
+        dlg.setLabelText(QObject::tr("Downloading the %1: %2").arg(name, text));
     });
     QObject::connect(&dlg, &QProgressDialog::canceled, &download, &ModelPackDownload::abort);
     QObject::connect(&download, &ModelPackDownload::finished, &loop, [&](bool success, const QString& err) {

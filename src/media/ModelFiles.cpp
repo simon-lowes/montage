@@ -25,6 +25,7 @@ std::string ModelPack::directory() const {
         if (const char* env = std::getenv(directoryEnv.c_str()); env && *env) return env;
     if (!parentEnv.empty())
         if (const char* env = std::getenv(parentEnv.c_str()); env && *env) return std::string(env) + "/" + id;
+    if (sharedFolder) return sharedFolder();
     return modelsDirectory() + "/models/" + id;
 }
 
@@ -34,6 +35,11 @@ std::string ModelPack::url(const ModelFile& f) const {
     if (!urlEnv.empty())
         if (const char* env = std::getenv(urlEnv.c_str()); env && *env) {
             std::string base = env;
+            if (base.back() == '/') base.pop_back();
+            return base + "/" + f.name;
+        }
+    if (mirror)
+        if (std::string base = mirror(); !base.empty()) {
             if (base.back() == '/') base.pop_back();
             return base + "/" + f.name;
         }

@@ -18,6 +18,7 @@
 #include <map>
 
 #include "ModelPacks.h"
+#include "core/Preferences.h"
 #include "media/BanditSeparation.h"
 #include "media/BandwidthExtension.h"
 #include "media/DepthMap.h"
@@ -144,9 +145,21 @@ std::vector<CatalogModel> modelCatalog() {
     v.push_back(entry(sadieKu100Pack(), ModelManager::tr("Head-related impulse responses (SADIE II KU100)"),
                       ModelManager::tr("Binaural sound from ambisonics, for headphones."), sound, sofaSupported(), "Apache-2.0"));
     // Speech and text
-    v.push_back(entry(transcriptionModel(), ModelManager::tr("Speech recognition model (Whisper base)"),
-                      ModelManager::tr("Transcripts and captions from speech in 99 languages; Simple mode's ideas."), speech,
-                      transcriberAvailable()));
+    // The transcription models, by their names in the Transcribe dialog. "base" is Simple mode's too, and has one row:
+    // kept in either's folder, both find it.
+    for (ModelPack pack : whisperModelPacks()) {
+        const bool base = pack.id == "whisper-base", english = pack.id.ends_with(".en");
+        if (base) {
+            if (transcriptionModel().installed() || !pack.installed()) pack = transcriptionModel();
+            pack.id = transcriptionModel().id;
+        }
+        const QString name = base ? QStringLiteral("base") : QString::fromStdString(pack.id).mid(8);
+        v.push_back(entry(pack, ModelManager::tr("Speech recognition model (Whisper %1)").arg(name),
+                          base      ? ModelManager::tr("Transcripts and captions from speech in 99 languages; Simple mode's ideas.")
+                          : english ? ModelManager::tr("Transcripts and captions from speech in English.")
+                                    : ModelManager::tr("Transcripts and captions from speech in 99 languages."),
+                          speech, transcriberAvailable()));
+    }
     v.push_back(entry(speakerModel(), ModelManager::tr("Speaker model (pyannote and CAM++)"),
                       ModelManager::tr("Speaker labels in transcripts: who says what."), speech, diarizerAvailable(),
                       "MIT AND Apache-2.0"));
@@ -221,6 +234,8 @@ qint64 modelBytesHere(const ModelPack& pack) {
 }
 
 bool modelFolderIsMontages(const ModelPack& pack) {
+    // (the transcription models' folder, unless Preferences or the environment names another)
+    if (pack.sharedFolder) return prefs::text(QStringLiteral("models/speech")).isEmpty();
     const QString models = QDir::cleanPath(QString::fromStdString(modelsDirectory()) + QStringLiteral("/models"));
     const QString dir = QDir::cleanPath(QString::fromStdString(pack.directory()));
     return dir.startsWith(models + QLatin1Char('/'));
@@ -416,8 +431,14 @@ void ModelManager::next() {
     status_->setText(tr("Downloading the %1…").arg(m->name));
     current_ = new ModelPackDownload(m->pack, this);
     const qint64 total = std::max<qint64>(1, m->pack.bytes());
-    connect(current_, &ModelPackDownload::progress, this, [this, total](qint64 got, qint64) {
+    // (gone with the download)
+    auto* meter = new DownloadMeter(current_);
+    connect(current_, &ModelPackDownload::progress, this, [this, total, meter](qint64 got, qint64) {
         bar_->setValue(int(1000 * std::min<qint64>(got, total) / total));
+        meter->note(std::min<qint64>(got, total), total, current_->received());
+    });
+    connect(meter, &DownloadMeter::said, this, [this, name = m->name](const QString& text) {
+        if (current_ && !stopped_) status_->setText(tr("Downloading the %1: %2").arg(name, text));
     });
     connect(current_, &ModelPackDownload::finished, this, [this](bool ok, const QString& error) {
         const CatalogModel* m = find(currentId_);
@@ -457,8 +478,8 @@ bool ModelManager::remove(const QString& id) {
         for (const QString& p : {path, path + QStringLiteral(".part")})
             if (QFileInfo::exists(p) && !QFile::remove(p)) ok = false;
     }
-    // (its folder too, Montage's own: what a model makes beside its files on first use goes with it)
-    if (ok && QDir(dir).exists() && !QDir(dir).removeRecursively()) ok = false;
+    // (its folder too, when it has one to itself: what a model makes beside its files on first use goes with it)
+    if (ok && !m->pack.sharedFolder && QDir(dir).exists() && !QDir(dir).removeRecursively()) ok = false;
     status_->setText(ok ? tr("Removed the %1.").arg(m->name) : tr("Some of the %1's files could not be removed.").arg(m->name));
     refresh();
     return ok;
