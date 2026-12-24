@@ -1,6 +1,7 @@
 #include "MonitorPanel.h"
 
 #include "Accessibility.h"
+#include "OverflowBar.h"
 #include "Settings.h"
 
 #include "ExposureView.h"
@@ -802,15 +803,17 @@ MonitorPanel::MonitorPanel(Mode mode, EditorState* state, PlaybackController* co
                                [this] { return accessibleSummary(); }, {}});
     access::describe(scrub_, {QAccessible::Slider, [this] { return tr("Position"); }, [this] { return timecode_->text(); }, {}});
 
-    auto* bar = new QHBoxLayout;
-    bar->setSpacing(1);
+    // One line of controls however narrow the monitor is docked: what there is no room for goes behind "»", the marks,
+    // the transport and the timecode last of all.
+    auto* bar = new OverflowBar(this);
+    bar->setObjectName(QStringLiteral("monitorControls"));
     timecode_ = new QLineEdit(this);
     timecode_->setFont(theme::monoFont(10));
     timecode_->setFixedWidth(100);
     timecode_->setAlignment(Qt::AlignCenter);
     timecode_->setToolTip(tr("Current time — type a timecode, +frames or seconds (e.g. 2.5s) and press Enter"));
     timecode_->setStyleSheet(QString("color: %1; background: transparent; border: none;").arg(theme::kAccent.name()));
-    bar->addWidget(timecode_);
+    bar->add(timecode_);
     bar->addStretch();
 
     auto* inBtn = tool(this, QString(), tr("Mark In (I)"), "mark-in");
@@ -820,7 +823,7 @@ MonitorPanel::MonitorPanel(Mode mode, EditorState* state, PlaybackController* co
     playButton_ = tool(this, QString(), tr("Play / Pause (Space)"), "play");
     auto* fwd = tool(this, QString(), tr("Step Forward (Right)"), "step-forward");
     auto* goOut = tool(this, QString(), tr("Go to Out (Shift+O)"), "to-out");
-    for (QToolButton* b : {inBtn, outBtn, goIn, back, playButton_, fwd, goOut}) bar->addWidget(b);
+    for (QToolButton* b : {inBtn, outBtn, goIn, back, playButton_, fwd, goOut}) bar->add(b, b == goIn || b == goOut ? 1 : 0);
     connect(inBtn, &QToolButton::clicked, this, &MonitorPanel::markIn);
     connect(outBtn, &QToolButton::clicked, this, &MonitorPanel::markOut);
     connect(goIn, &QToolButton::clicked, this, &MonitorPanel::goToIn);
@@ -832,9 +835,9 @@ MonitorPanel::MonitorPanel(Mode mode, EditorState* state, PlaybackController* co
     if (mode == Mode::Source) {
         auto* ins = tool(this, tr("Insert"), tr("Insert into the timeline at the playhead (,)"));
         auto* ovr = tool(this, tr("Overwrite"), tr("Overwrite onto the timeline at the playhead (.)"));
-        bar->addSpacing(8);
-        bar->addWidget(ins);
-        bar->addWidget(ovr);
+        bar->addSpace(8);
+        bar->add(ins, 2);
+        bar->add(ovr, 2);
         connect(ins, &QToolButton::clicked, this, [this] { state_->insertFromSource(false); });
         connect(ovr, &QToolButton::clicked, this, [this] { state_->insertFromSource(true); });
         viewer_->setDragSource(true);
@@ -863,8 +866,9 @@ MonitorPanel::MonitorPanel(Mode mode, EditorState* state, PlaybackController* co
         auto* cc = tool(this, tr("CC"), tr("Show captions (the first visible caption track)"));
         cc->setCheckable(true);
         cc->setObjectName("showCaptions");
-        bar->addSpacing(8);
-        for (QToolButton* b : {lift, extract, safe, loop, proxy, cc, still}) bar->addWidget(b);
+        bar->addSpace(8);
+        const std::pair<QToolButton*, int> tools[] = {{lift, 6}, {extract, 6}, {safe, 8}, {loop, 4}, {proxy, 9}, {cc, 3}, {still, 5}};
+        for (const auto& [b, givesWay] : tools) bar->add(b, givesWay);
         connect(proxy, &QToolButton::toggled, this, [this](bool on) { controller_->setUseProxies(on); });
         connect(cc, &QToolButton::toggled, this, [this](bool on) {
             controller_->setShowCaptions(on);
@@ -895,7 +899,7 @@ MonitorPanel::MonitorPanel(Mode mode, EditorState* state, PlaybackController* co
         resolution_->setToolTip(tr("Playback resolution (paused frames always render at full quality)"));
         connect(resolution_, &QComboBox::currentIndexChanged, this,
                 [this] { controller_->setPreviewScale(resolution_->currentData().toDouble()); });
-        bar->addWidget(resolution_);
+        bar->add(resolution_, 2);
     }
     // Exposure checks on either monitor.
     exposure_ = new QComboBox(this);
@@ -910,7 +914,7 @@ MonitorPanel::MonitorPanel(Mode mode, EditorState* state, PlaybackController* co
                              "blue near black, green 18 % grey, pink a stop over, yellow near clipping, red clipped; or "
                              "magenta stripes over colours a Rec.709 or P3 delivery cannot show"));
     connect(exposure_, &QComboBox::currentIndexChanged, viewer_, &ViewerWidget::setExposureView);
-    bar->addWidget(exposure_);
+    bar->add(exposure_, 10);
     // Focus peaking on either monitor: on and off, and from its menu its colour, how sensitive, and where the edges
     // are found (remembered for both monitors).
     peaking_ = new QToolButton(this);
@@ -976,17 +980,17 @@ MonitorPanel::MonitorPanel(Mode mode, EditorState* state, PlaybackController* co
         peaking_->setMenu(menu);
     }
     connect(peaking_, &QToolButton::toggled, viewer_, &ViewerWidget::setFocusPeaking);
-    bar->addWidget(peaking_);
+    bar->add(peaking_, 7);
     bar->addStretch();
     durationLabel_ = new QLabel(this);
     durationLabel_->setFont(theme::monoFont(9));
     durationLabel_->setStyleSheet(QString("color: %1;").arg(theme::kTextDim.name()));
-    bar->addWidget(durationLabel_);
+    bar->add(durationLabel_, 3);
     hdrBadge_ = new QLabel(QStringLiteral("HDR"), this);
     hdrBadge_->setObjectName(QStringLiteral("hdrBadge"));
     hdrBadge_->setStyleSheet(QStringLiteral("color: #111; background: #f0c040; border-radius: 3px; padding: 0 4px; font-weight: 600;"));
     hdrBadge_->hide();
-    bar->addWidget(hdrBadge_);
+    bar->add(hdrBadge_);
     if (mode == Mode::Source) {
         // Live (setLiveFeed): on while a feed is watched; off, the recording so far is scrubbed and played as media.
         auto* badge = new QToolButton(this);
@@ -1004,7 +1008,7 @@ MonitorPanel::MonitorPanel(Mode mode, EditorState* state, PlaybackController* co
             keep.setRetainSizeWhenHidden(true);
             badge->setSizePolicy(keep);
         }
-        bar->addWidget(badge);
+        bar->add(badge);
         liveBadge_ = badge;
         connect(badge, &QToolButton::toggled, this, [this](bool on) {
             if (!live_) return;
@@ -1044,7 +1048,7 @@ MonitorPanel::MonitorPanel(Mode mode, EditorState* state, PlaybackController* co
             p.restore();
         });
     }
-    lay->addLayout(bar);
+    lay->addWidget(bar);
 
     connect(scrub_, &ScrubBar::seekRequested, controller_, &PlaybackController::seek);
     connect(scrub_, &ScrubBar::seekRequested, this, [this] {

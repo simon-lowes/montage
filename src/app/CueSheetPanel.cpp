@@ -14,6 +14,7 @@
 #include <set>
 
 #include "EditorState.h"
+#include "FlowLayout.h"
 #include "core/History.h"
 #include "media/MusicTags.h"
 #include "media/StemSeparation.h"
@@ -45,10 +46,11 @@ CueSheetPanel::CueSheetPanel(EditorState* state, QWidget* parent) : QWidget(pare
     setObjectName(QStringLiteral("cueSheetPanel"));
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(4, 4, 4, 4);
-    auto* top = new QHBoxLayout;
+    auto* top = new FlowLayout;
     summary_ = new QLabel(this);
+    summary_->setWordWrap(true);
     summary_->setObjectName(QStringLiteral("cueSheetSummary"));
-    top->addWidget(summary_, 1);
+    layout->addWidget(summary_);
     suggest_ = new QPushButton(tr("Suggest Vocal"), this);
     suggest_->setObjectName(QStringLiteral("cueSheetSuggestVocal"));
     suggest_->setToolTip(tr("Mark each cue not yet marked as vocal or instrumental, from how much of it the vocal stem holds"));

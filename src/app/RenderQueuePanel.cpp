@@ -22,6 +22,7 @@
 #include <algorithm>
 
 #include "DialogJobs.h"
+#include "FlowLayout.h"
 #include "RenderQueue.h"
 #include "Settings.h"
 #include "core/Preferences.h"
@@ -49,7 +50,7 @@ RenderQueuePanel::RenderQueuePanel(RenderQueue* queue, QWidget* parent) : QWidge
     auto* localLay = new QVBoxLayout(local);
     localLay->setContentsMargins(0, 0, 0, 0);
     localLay->addWidget(list_, 1);
-    auto* row = new QHBoxLayout;
+    auto* row = new FlowLayout;  // (these rows wrap when the panel is docked narrow)
     auto button = [&](const QString& text, const char* name) {
         auto* b = new QPushButton(text, this);
         b->setObjectName(QString::fromLatin1(name));
@@ -64,10 +65,8 @@ RenderQueuePanel::RenderQueuePanel(RenderQueue* queue, QWidget* parent) : QWidge
     reveal_ = button(tr("Show File"), "queueReveal");
     send_ = button(tr("Send to Farm"), "queueSendToFarm");
     send_->setToolTip(tr("Send the job to the render farm, for its render nodes, and take it off this queue"));
-    row->addStretch(1);
     localLay->addLayout(row);
-    // (a row of its own: the one above is already the panel's widest)
-    auto* second = new QHBoxLayout;
+    auto* second = new FlowLayout;
     cancel_ = new QPushButton(tr("Cancel Job"), this);
     cancel_->setObjectName(QStringLiteral("queueCancel"));
     cancel_->setToolTip(tr("Stop the picked job (the others go on), or set a waiting one aside"));
@@ -95,7 +94,6 @@ RenderQueuePanel::RenderQueuePanel(RenderQueue* queue, QWidget* parent) : QWidge
         queue_->setAtOnce(v);
     });
     second->addWidget(atOnce_);
-    second->addStretch(1);
     localLay->addLayout(second);
     localLay_ = localLay;
 
@@ -103,8 +101,9 @@ RenderQueuePanel::RenderQueuePanel(RenderQueue* queue, QWidget* parent) : QWidge
     auto* farmBox = new QWidget(split);
     auto* farmLay = new QVBoxLayout(farmBox);
     farmLay->setContentsMargins(0, 0, 0, 0);
-    auto* farmRow = new QHBoxLayout;
+    auto* farmRow = new FlowLayout;
     farmLabel_ = new QLabel(farmBox);
+    farmLabel_->setWordWrap(true);
     farmLabel_->setObjectName(QStringLiteral("farmFolder"));
     auto* choose = new QPushButton(tr("Farm Folder…"), farmBox);
     choose->setObjectName(QStringLiteral("farmChoose"));
@@ -117,7 +116,7 @@ RenderQueuePanel::RenderQueuePanel(RenderQueue* queue, QWidget* parent) : QWidge
                           "montage-cli farm-server --database FILE, which prints its address with its key"));
     nodes_ = new QLabel(farmBox);
     nodes_->setObjectName(QStringLiteral("farmNodes"));
-    farmRow->addWidget(farmLabel_, 1);
+    farmLay->addWidget(farmLabel_);
     farmRow->addWidget(nodes_);
     farmRow->addWidget(choose);
     farmRow->addWidget(server);
@@ -133,7 +132,7 @@ RenderQueuePanel::RenderQueuePanel(RenderQueue* queue, QWidget* parent) : QWidge
     farmList_->header()->resizeSection(1, 110);
     farmList_->header()->resizeSection(2, 220);
     farmLay->addWidget(farmList_, 1);
-    auto* farmButtons = new QHBoxLayout;
+    auto* farmButtons = new FlowLayout;
     auto farmButton = [&](const QString& text, const char* name) {
         auto* b = new QPushButton(text, farmBox);
         b->setObjectName(QString::fromLatin1(name));
@@ -155,7 +154,6 @@ RenderQueuePanel::RenderQueuePanel(RenderQueue* queue, QWidget* parent) : QWidge
     segments_->setValue(std::clamp(appSettings().value(QStringLiteral("renderFarm/segments"), 1).toInt(), 1, 64));
     connect(segments_, &QSpinBox::valueChanged, this, [](int v) { appSettings().setValue(QStringLiteral("renderFarm/segments"), v); });
     farmButtons->addWidget(segments_);
-    farmButtons->addStretch(1);
     farmLay->addLayout(farmButtons);
     split->addWidget(local);
     split->addWidget(farmBox);

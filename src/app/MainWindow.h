@@ -615,6 +615,7 @@ private:
     Qt::DockWidgetArea side(Qt::DockWidgetArea area) const;
     void mirrorDocks();  // the panels as they are, the other way round
     void setSideCorner(Qt::Corner corner, Qt::DockWidgetArea area);
+    void sizeToScreen();
     void layOutBuiltIn(const QString& name);
     void syncWorkspaceUi();
     void syncProgram();

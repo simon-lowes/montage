@@ -16,6 +16,7 @@
 #include <QVBoxLayout>
 
 #include "Assistant.h"
+#include "FlowLayout.h"
 #include "LiveLink.h"
 #include "Settings.h"
 
@@ -25,8 +26,9 @@ AssistantPanel::AssistantPanel(LiveLink* link, QWidget* parent) : QWidget(parent
     setObjectName(QStringLiteral("assistantPanel"));
     auto* lay = new QVBoxLayout(this);
     lay->setContentsMargins(4, 4, 4, 4);
-    auto* top = new QHBoxLayout;
+    auto* top = new FlowLayout;
     header_ = new QLabel(this);
+    header_->setWordWrap(true);
     header_->setObjectName(QStringLiteral("assistantHeader"));
     auto* settings = new QPushButton(tr("Settings…"), this);
     settings->setObjectName(QStringLiteral("assistantSettings"));
@@ -38,7 +40,7 @@ AssistantPanel::AssistantPanel(LiveLink* link, QWidget* parent) : QWidget(parent
                               "Each step is one undo step, and Revert Plan takes them all back."));
     planFirst_->setChecked(appSettings().value(QStringLiteral("assistant/planMode"), false).toBool());
     session_->setPlanMode(planFirst_->isChecked());
-    top->addWidget(header_, 1);
+    lay->addWidget(header_);
     top->addWidget(planFirst_);
     top->addWidget(fresh);
     top->addWidget(settings);
@@ -59,7 +61,7 @@ AssistantPanel::AssistantPanel(LiveLink* link, QWidget* parent) : QWidget(parent
     planSteps_->setObjectName(QStringLiteral("assistantPlanSteps"));
     planSteps_->setWordWrap(true);
     planSteps_->setToolTip(tr("Tick the steps to carry out; the others are skipped"));
-    auto* planButtons = new QHBoxLayout;
+    auto* planButtons = new FlowLayout;
     runPlan_ = new QPushButton(tr("Carry Out Approved Steps"), planBox_);
     runPlan_->setObjectName(QStringLiteral("assistantRunPlan"));
     revertPlan_ = new QPushButton(tr("Revert Plan"), planBox_);
@@ -69,7 +71,6 @@ AssistantPanel::AssistantPanel(LiveLink* link, QWidget* parent) : QWidget(parent
     discardPlan_->setObjectName(QStringLiteral("assistantDiscardPlan"));
     planButtons->addWidget(runPlan_);
     planButtons->addWidget(revertPlan_);
-    planButtons->addStretch(1);
     planButtons->addWidget(discardPlan_);
     planLay->addWidget(planSummary_);
     planLay->addWidget(planSteps_, 1);

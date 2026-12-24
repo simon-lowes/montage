@@ -13,6 +13,7 @@
 #include <QVBoxLayout>
 
 #include "EditorState.h"
+#include "FlowLayout.h"
 #include "core/EditOps.h"
 #include "render/ColorSpace.h"
 #include "render/TrimPasses.h"
@@ -77,7 +78,7 @@ TrimPanel::TrimPanel(EditorState* state, QWidget* parent) : QWidget(parent), sta
         controls_[c.name] = box;
     }
     v->addLayout(form);
-    auto* buttons = new QHBoxLayout;
+    auto* buttons = new FlowLayout;
     key_ = new QToolButton(this);
     key_->setObjectName(QStringLiteral("trimKeyframe"));
     key_->setText(tr("Keyframe"));
@@ -93,7 +94,7 @@ TrimPanel::TrimPanel(EditorState* state, QWidget* parent) : QWidget(parent), sta
     buttons->addWidget(reset_);
     buttons->addWidget(copy_);
     v->addLayout(buttons);
-    auto* analysis = new QHBoxLayout;
+    auto* analysis = new FlowLayout;
     analyse_ = new QPushButton(tr("Analyse Trims"), this);
     analyse_->setObjectName(QStringLiteral("analyseTrims"));
     analyse_->setToolTip(tr("Measure each shot's light in the HDR master and give every shot with no trim of its own a starting "
@@ -108,7 +109,7 @@ TrimPanel::TrimPanel(EditorState* state, QWidget* parent) : QWidget(parent), sta
     sideBySide_->setText(tr("Side by Side"));
     sideBySide_->setCheckable(true);
     sideBySide_->setToolTip(tr("Master Beside as two whole pictures, the master on the left and the target on the right, rather than split by a divider"));
-    analysis->addWidget(analyse_, 1);
+    analysis->addWidget(analyse_);
     analysis->addWidget(beside_);
     analysis->addWidget(sideBySide_);
     v->addLayout(analysis);

@@ -1,5 +1,6 @@
 #include "FlowLayout.h"
 
+#include <QHBoxLayout>
 #include <QStyle>
 #include <QWidget>
 #include <algorithm>
@@ -11,6 +12,15 @@ FlowLayout::~FlowLayout() {
 }
 
 void FlowLayout::addItem(QLayoutItem* item) { items_.append(item); }
+
+void FlowLayout::addPair(QWidget* label, QWidget* field) {
+    auto* pair = new QHBoxLayout;
+    pair->setSpacing(4);
+    pair->addWidget(label);
+    pair->addWidget(field);
+    addChildLayout(pair);
+    addItem(pair);
+}
 
 QLayoutItem* FlowLayout::takeAt(int index) { return index >= 0 && index < items_.size() ? items_.takeAt(index) : nullptr; }
 
@@ -52,18 +62,30 @@ int FlowLayout::arrange(const QRect& rect, bool measureOnly) const {
     const QMargins m = contentsMargins();
     const QRect area = rect.adjusted(m.left(), m.top(), -m.right(), -m.bottom());
     const int dx = gap(QStyle::PM_LayoutHorizontalSpacing), dy = gap(QStyle::PM_LayoutVerticalSpacing);
+    const Qt::LayoutDirection reads = parentWidget() ? parentWidget()->layoutDirection() : Qt::LeftToRight;
     int x = area.x(), y = area.y(), row = 0;
+    QList<std::pair<QLayoutItem*, QRect>> line;
+    // Each row's widgets are centred on it, and run from the right in a language written right to left.
+    auto endRow = [&] {
+        if (!measureOnly)
+            for (auto& [item, at] : line)
+                item->setGeometry(QStyle::visualRect(reads, area, at.translated(0, (row - at.height()) / 2)));
+        line.clear();
+    };
     for (QLayoutItem* item : items_) {
         if (item->isEmpty()) continue;
-        const QSize s = item->sizeHint();
+        QSize s = item->sizeHint();
+        if (s.width() > area.width()) s.setWidth(std::max(area.width(), item->minimumSize().width()));  // (a wide box in a narrow panel)
         if (x > area.x() && x + s.width() > area.right() + 1) {  // no room left on this row
+            endRow();
             x = area.x();
             y += row + dy;
             row = 0;
         }
-        if (!measureOnly) item->setGeometry(QRect(QPoint(x, y), s));
+        line.append({item, QRect(QPoint(x, y), s)});
         x += s.width() + dx;
         row = std::max(row, s.height());
     }
+    endRow();
     return y + row - rect.y() + m.bottom();
 }

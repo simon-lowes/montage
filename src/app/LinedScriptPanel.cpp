@@ -33,6 +33,7 @@
 #include <set>
 
 #include "EditorState.h"
+#include "FlowLayout.h"
 #include "MonitorPanel.h"
 #include "PlaybackController.h"
 #include "core/ScriptCut.h"
@@ -289,7 +290,7 @@ private:
 LinedScriptPanel::LinedScriptPanel(EditorState* state, QWidget* parent) : QWidget(parent), state_(state) {
     auto* v = new QVBoxLayout(this);
     v->setContentsMargins(4, 4, 4, 4);
-    auto* top = new QHBoxLayout;
+    auto* top = new FlowLayout;  // (wraps when the panel is docked narrow)
     auto button = [&](const QString& text, const QString& name, const QString& tip) {
         auto* b = new QPushButton(text, this);
         b->setObjectName(name);
@@ -317,9 +318,9 @@ LinedScriptPanel::LinedScriptPanel(EditorState* state, QWidget* parent) : QWidge
     revision->setMenu(revisionMenu);
     top->addWidget(revision);
     QPushButton* pdf = button(tr("Export PDF…"), QStringLiteral("exportLinedScript"), tr("Write the lined script as a PDF"));
-    top->addStretch(1);
     v->addLayout(top);
     summary_ = new QLabel(this);
+    summary_->setWordWrap(true);
     summary_->setObjectName(QStringLiteral("linedScriptSummary"));
     v->addWidget(summary_);
 

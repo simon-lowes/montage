@@ -1,4 +1,5 @@
 #include "MediaBinWidget.h"
+#include "OverflowBar.h"
 #include "RepairMediaDialog.h"
 #include "Language.h"
 
@@ -252,18 +253,19 @@ MediaBinWidget::MediaBinWidget(EditorState* state, QWidget* parent) : QWidget(pa
     auto* lay = new QVBoxLayout(this);
     lay->setContentsMargins(2, 2, 2, 2);
     lay->setSpacing(2);
-    auto* bar = new QHBoxLayout;
-    auto addButton = [&](const QString& text, const QString& tip) {
+    auto* row = new QHBoxLayout;
+    auto* bar = new OverflowBar(this);  // (beside the search field, what there is no room for goes behind "»")
+    auto addButton = [&](const QString& text, const QString& tip, int givesWay = 0) {
         auto* b = new QToolButton(this);
         b->setText(text);
         b->setToolTip(tip);
         b->setAutoRaise(true);
-        bar->addWidget(b);
+        bar->add(b, givesWay);
         return b;
     };
     auto* importBtn = addButton(tr("Import"), tr("Import media files (Ctrl+I)"));
-    auto* titleBtn = addButton(tr("Title"), tr("New title at the playhead"));
-    auto* seqBtn = addButton(tr("Sequence"), tr("New sequence"));
+    auto* titleBtn = addButton(tr("Title"), tr("New title at the playhead"), 2);
+    auto* seqBtn = addButton(tr("Sequence"), tr("New sequence"), 3);
     auto* binBtn = addButton(tr("Bin"), tr("New bin (the arrow: a new smart bin)"));
     binBtn->setObjectName(QStringLiteral("newBin"));
     auto* binMenu = new QMenu(binBtn);
@@ -271,10 +273,9 @@ MediaBinWidget::MediaBinWidget(EditorState* state, QWidget* parent) : QWidget(pa
     binMenu->addAction(tr("New Smart Bin…"), this, [this] { newSmartBinDialog(); });
     binBtn->setMenu(binMenu);
     binBtn->setPopupMode(QToolButton::MenuButtonPopup);
-    binBtn->setMinimumWidth(binBtn->fontMetrics().horizontalAdvance(binBtn->text()) + 30);  // room for the arrow beside it
-    iconsBtn_ = addButton(QStringLiteral("▦"), tr("Icon view"));
-    listBtn_ = addButton(QStringLiteral("☰"), tr("List view, with metadata columns"));
-    boardBtn_ = addButton(QStringLiteral("⊞"), tr("Board view: arrange thumbnails anywhere as a storyboard, then drag or assemble them in that order"));
+    iconsBtn_ = addButton(QStringLiteral("▦"), tr("Icon view"), 1);
+    listBtn_ = addButton(QStringLiteral("☰"), tr("List view, with metadata columns"), 1);
+    boardBtn_ = addButton(QStringLiteral("⊞"), tr("Board view: arrange thumbnails anywhere as a storyboard, then drag or assemble them in that order"), 1);
     iconsBtn_->setObjectName(QStringLiteral("iconViewButton"));
     listBtn_->setObjectName(QStringLiteral("listViewButton"));
     boardBtn_->setObjectName(QStringLiteral("boardViewButton"));
@@ -285,8 +286,10 @@ MediaBinWidget::MediaBinWidget(EditorState* state, QWidget* parent) : QWidget(pa
     search_->setPlaceholderText(tr("Search media"));
     search_->setToolTip(tr("Finds names, keywords, metadata and what is said; \"quotes\" for a phrase"));
     search_->setClearButtonEnabled(true);
-    bar->addWidget(search_, 1);
-    lay->addLayout(bar);
+    search_->setMinimumWidth(90);
+    row->addWidget(bar);
+    row->addWidget(search_, 1);
+    lay->addLayout(row);
 
     model_ = new MediaBinModel(state_, this);
     proxy_ = new QSortFilterProxyModel(this);

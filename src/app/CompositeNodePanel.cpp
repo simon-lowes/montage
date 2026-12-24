@@ -1,4 +1,5 @@
 #include "CompositeNodePanel.h"
+#include "FlowLayout.h"
 #include "Language.h"
 
 #include <QAction>
@@ -61,7 +62,7 @@ public:
     CompositeNodeCanvas(CompositeNodePanel* panel, EditorState* state) : QWidget(panel), panel_(panel), state_(state) {
         setFocusPolicy(Qt::ClickFocus);
         setMouseTracking(true);
-        setMinimumSize(240, 140);
+        setMinimumSize(200, 90);
     }
 
     const Clip* clip() const {
@@ -426,9 +427,8 @@ CompositeNodePanel::CompositeNodePanel(EditorState* state, QWidget* parent) : QW
     v->setContentsMargins(0, 0, 0, 0);
     v->setSpacing(0);
     auto* bar = new QWidget(this);
-    auto* h = new QHBoxLayout(bar);
+    auto* h = new FlowLayout(bar, 2);  // (onto further rows when docked narrow)
     h->setContentsMargins(4, 2, 4, 2);
-    h->setSpacing(2);
     auto button = [&](const QString& text, const QString& tip, const char* name) {
         auto* b = new QToolButton(bar);
         b->setText(text);
@@ -458,7 +458,6 @@ CompositeNodePanel::CompositeNodePanel(EditorState* state, QWidget* parent) : QW
     presetMenu_ = new QMenu(presets_);
     presets_->setMenu(presetMenu_);
     presets_->setPopupMode(QToolButton::InstantPopup);
-    h->addStretch(1);
     v->addWidget(bar);
     canvas_ = new CompositeNodeCanvas(this, state_);
     v->addWidget(canvas_, 1);

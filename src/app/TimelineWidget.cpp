@@ -16,6 +16,7 @@
 #include <QMimeData>
 #include <QPainter>
 #include <QPainterPath>
+#include <QScopedValueRollback>
 #include <QScrollBar>
 #include <QToolTip>
 #include <QUrl>
@@ -168,7 +169,12 @@ TimelineWidget::TimelineWidget(EditorState* state, QWidget* parent) : QAbstractS
         duplicatesDirty_ = throughDirty_ = syncDirty_ = true;
         horizontalScrollBar()->setValue(0);
         zoomToFit();
+        scrolledUpDown_ = false;
+        showBothSides();
         access::timelineChanged(this);
+    });
+    connect(verticalScrollBar(), &QScrollBar::valueChanged, this, [this] {
+        if (!settlingScroll_) scrolledUpDown_ = true;
     });
     connect(state_, &EditorState::mediaReady, viewport(), qOverload<>(&QWidget::update));
     connect(&ThumbnailCache::instance(), &ThumbnailCache::ready, viewport(), qOverload<>(&QWidget::update));
@@ -592,12 +598,24 @@ void TimelineWidget::updateScrollBars() {
     horizontalScrollBar()->setRange(0, std::max(0, content - vw / 2));
     int vh = viewport()->height() - pinnedBandBottom();
     verticalScrollBar()->setPageStep(std::max(1, vh));
+    const QScopedValueRollback<bool> settling(settlingScroll_, true);
     verticalScrollBar()->setRange(0, std::max(0, contentHeight() - vh));
 }
 
 void TimelineWidget::resizeEvent(QResizeEvent* e) {
     QAbstractScrollArea::resizeEvent(e);
     updateScrollBars();
+    if (!scrolledUpDown_) showBothSides();
+}
+
+// A timeline too short for its tracks opens on where V1 meets A1, rather than on empty tracks above them; it stays
+// where it is once scrolled.
+void TimelineWidget::showBothSides() {
+    const Sequence* s = state_->sequence();
+    if (!s || s->videoTracks.empty() || s->audioTracks.empty()) return;
+    const int divider = dividerY() - scrollTop(), room = viewport()->height() - pinnedBandBottom();
+    const QScopedValueRollback<bool> settling(settlingScroll_, true);
+    verticalScrollBar()->setValue(divider - std::max(room / 2, trackHeight(s->videoTracks.front()) + 4));
 }
 
 void TimelineWidget::scrollContentsBy(int, int) { viewport()->update(); }

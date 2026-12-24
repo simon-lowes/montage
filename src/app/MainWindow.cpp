@@ -196,8 +196,10 @@ extern "C" {
 #include "render/AutoTrims.h"
 #include "render/TrimPasses.h"
 #include "ClipStripPanel.h"
+#include "FittedScroll.h"
 #include "MediaBinModel.h"
 #include "MediaBinWidget.h"
+#include "MetersPanel.h"
 #include "DialogJobs.h"
 #include "EncodeFoldersDialog.h"
 #include "DialogTasks.h"
@@ -497,7 +499,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     });
     cacheTimer->start(1000);
 
-    resize(1600, 960);
+    sizeToScreen();
     if (!crash::safeStart().on) restoreLayout();  // (safe mode: the default layout, the saved one kept for next time)
     syncProgram();
     rebuildSourceProject();
@@ -575,6 +577,12 @@ void MainWindow::buildPanels() {
         d->setFeatures(QDockWidget::DockWidgetMovable | QDockWidget::DockWidgetFloatable | QDockWidget::DockWidgetClosable);
         docks_.push_back(d);
         return d;
+    };
+    // A panel of many rows: docked short it scrolls, rather than hold the window (and the panels tabbed with it) tall.
+    auto makeTallDock = [this, makeDock](const QString& title, const QString& name, QWidget* w) {
+        auto* scroll = new FittedScroll(w, this);
+        scroll->setFocusPolicy(Qt::NoFocus);  // (its controls take the keyboard, and it follows them)
+        return makeDock(title, name, scroll);
     };
     sourcePanel_ = new MonitorPanel(MonitorPanel::Mode::Source, state_, source_, this);
     // A feed watched live, or no longer, or its recording so far shown: the recording's length as it is now, and the
@@ -847,9 +855,9 @@ void MainWindow::buildPanels() {
     });
     multicamDock_ = makeDock(tr("Multicam"), "multicam", multicam_);
     adr_ = new AdrPanel(state_, program_, programPanel_->viewer(), this);
-    adrDock_ = makeDock(tr("ADR"), "adr", adr_);
+    adrDock_ = makeTallDock(tr("ADR"), "adr", adr_);
     sampler_ = new SamplerPanel(state_, program_, this);
-    samplerDock_ = makeDock(tr("Sampler"), "sampler", sampler_);
+    samplerDock_ = makeTallDock(tr("Sampler"), "sampler", sampler_);
     monitoringDock_ = makeDock(tr("Monitoring"), "monitoring", monitoring_);
     cueSheet_ = new CueSheetPanel(state_, this);
     cueSheetDock_ = makeDock(tr("Cue Sheet"), "cueSheet", cueSheet_);
@@ -900,7 +908,7 @@ void MainWindow::buildPanels() {
     });
     // Trim passes: the target the Program monitor and reference output show.
     trims_ = new TrimPanel(state_, this);
-    trimsDock_ = makeDock(tr("Trims"), "trims", trims_);
+    trimsDock_ = makeTallDock(tr("Trims"), "trims", trims_);
     connect(trims_, &TrimPanel::shownChanged, this, [this](const QString& target) {
         program_->setTrimTarget(target.toStdString());
         if (masterBeside_) setMasterBeside(!target.isEmpty());  // (the master beside itself is no comparison)
@@ -955,7 +963,7 @@ void MainWindow::buildPanels() {
     auto* queuePanel = new RenderQueuePanel(queue_, this);
     queuePanel->setDialogJobs(dialogJobs_);
     connect(queuePanel, &RenderQueuePanel::taskSaid, this, [this](const QString& text) { statusBar()->showMessage(text, 8000); });
-    queueDock_ = makeDock(tr("Render Queue"), "renderqueue", queuePanel);
+    queueDock_ = makeTallDock(tr("Render Queue"), "renderqueue", queuePanel);
     production_ = new ProductionPanel(state_, this);
     productionDock_ = makeDock(tr("Production"), "production", production_);
     connect(production_, &ProductionPanel::openRequested, this, [this](const QString& path, bool readOnly) {
@@ -1090,16 +1098,10 @@ void MainWindow::buildPanels() {
     // The peak meters with the loudness readout beneath them.
     loudness_ = new LoudnessReadout(this);
     loudness_->setObjectName(QStringLiteral("loudness"));
-    auto* meters = new QWidget(this);
-    auto* ml = new QVBoxLayout(meters);
-    ml->setContentsMargins(0, 0, 0, 0);
-    ml->setSpacing(2);
-    ml->addWidget(meter_, 1);
-    ml->addWidget(loudness_);
     // Phase correlation, goniometer and spectrum beneath.
-    auto* analysis = new AudioAnalysisWidget(meters);
+    auto* analysis = new AudioAnalysisWidget;
     analysis->setObjectName(QStringLiteral("audioAnalysis"));
-    ml->addWidget(analysis, 1);
+    auto* meters = new MetersPanel(meter_, loudness_, analysis, this);
     for (PlaybackController* pc : {program_, source_}) {
         connect(pc, &PlaybackController::loudness, loudness_, &LoudnessReadout::setReading);
         connect(pc, &PlaybackController::dialogueLoudness, loudness_, &LoudnessReadout::setDialogue);
@@ -1291,55 +1293,79 @@ QString MainWindow::workspaceTitle(const QString& name) {
     return name;
 }
 
+// The window's size at its first start: the whole of a laptop's screen, or a comfortable part of a larger one. (A
+// screen smaller than any the window fits, as a test's, is not counted.)
+void MainWindow::sizeToScreen() {
+    QSize size(1600, 960);
+    if (const QScreen* on = screen()) {
+        const QRect room = on->availableGeometry();
+        if (room.width() >= 1024 && room.height() >= 600) {
+            if (room.width() < 1760 || room.height() < 1000) {
+                size = room.size();
+                setWindowState(windowState() | Qt::WindowMaximized);
+            } else {
+                size = QSize(std::min(room.width() * 9 / 10, 2400), std::min(room.height() * 9 / 10, 1400));
+                move(room.center() - QPoint(size.width() / 2, size.height() / 2));
+            }
+        }
+    }
+    resize(size);
+}
+
 void MainWindow::layOutBuiltIn(const QString& name) {
-    const int h = height();
+    // Shares of the window, so that the timeline keeps room for its tracks and the pictures theirs on a laptop as on a
+    // large display.
+    const int w = width(), h = height();
+    auto across = [w](double share, int least, int most) { return std::clamp(int(std::lround(w * share)), least, most); };
+    auto down = [h](double share, int least, int most) { return std::clamp(int(std::lround(h * share)), least, most); };
     if (name == "Colour") {
         // A large Program monitor between the scopes and the Inspector.
         // The gallery beside them, the clips under the timeline.
         arrangeDocks({{scopesDock_}, {programDock_}}, {{galleryDock_, binDock_, effectsDock_, indexDock_}}, {{nodesDock_}, {inspectorDock_, trimsDock_, keyframesDock_}},
                      {{clipsDock_}});
         setSideCorner(Qt::TopRightCorner, Qt::RightDockWidgetArea);  // the Inspector the full height
-        resizeDocks({binDock_}, {260}, Qt::Horizontal);
-        resizeDocks({inspectorDock_}, {400}, Qt::Horizontal);
-        resizeDocks({scopesDock_, programDock_}, {520, 900}, Qt::Horizontal);
-        resizeDocks({scopesDock_}, {h * 3 / 5}, Qt::Vertical);
-        resizeDocks({nodesDock_}, {h / 3}, Qt::Vertical);
-        resizeDocks({clipsDock_}, {150}, Qt::Vertical);
+        const int side = across(0.27, 390, 480), top = w - side;
+        resizeDocks({binDock_}, {across(0.16, 200, 300)}, Qt::Horizontal);
+        resizeDocks({inspectorDock_}, {side}, Qt::Horizontal);
+        resizeDocks({scopesDock_, programDock_}, {top * 36 / 100, top * 64 / 100}, Qt::Horizontal);
+        resizeDocks({scopesDock_}, {down(0.46, 260, 900)}, Qt::Vertical);
+        resizeDocks({nodesDock_, inspectorDock_}, {h * 32 / 100, h * 60 / 100}, Qt::Vertical);
+        resizeDocks({clipsDock_}, {down(0.13, 80, 150)}, Qt::Vertical);
     } else if (name == "Audio") {
         // The mixer where the Source monitor was, wide meters.
         arrangeDocks({{mixerDock_, adrDock_, samplerDock_, monitoringDock_, sourceDock_}, {programDock_}}, {{binDock_, soundLibraryDock_, effectsDock_, cueSheetDock_}}, {{meterDock_}});
-        resizeDocks({mixerDock_, programDock_}, {900, 640}, Qt::Horizontal);
-        resizeDocks({mixerDock_}, {h / 2 + 40}, Qt::Vertical);
-        resizeDocks({meterDock_}, {110}, Qt::Horizontal);
-        resizeDocks({binDock_}, {320}, Qt::Horizontal);
+        resizeDocks({mixerDock_, programDock_}, {w * 58 / 100, w * 42 / 100}, Qt::Horizontal);
+        resizeDocks({mixerDock_}, {down(0.48, 260, 800)}, Qt::Vertical);
+        resizeDocks({meterDock_}, {across(0.12, 130, 220)}, Qt::Horizontal);
+        resizeDocks({binDock_}, {across(0.2, 220, 340)}, Qt::Horizontal);
     } else if (name == "Effects") {
         arrangeDocks({{inspectorDock_, keyframesDock_, sourceDock_}, {programDock_}}, {{effectsDock_, binDock_, indexDock_}}, {{meterDock_}},
                      {{compositeDock_}});
-        resizeDocks({effectsDock_}, {360}, Qt::Horizontal);
-        resizeDocks({meterDock_}, {70}, Qt::Horizontal);
-        resizeDocks({inspectorDock_, programDock_}, {640, 900}, Qt::Horizontal);
-        resizeDocks({inspectorDock_}, {h / 2 + 40}, Qt::Vertical);
-        resizeDocks({compositeDock_}, {h / 3}, Qt::Vertical);
+        resizeDocks({effectsDock_}, {across(0.2, 220, 360)}, Qt::Horizontal);
+        resizeDocks({meterDock_}, {120}, Qt::Horizontal);
+        resizeDocks({inspectorDock_, programDock_}, {w * 38 / 100, w * 62 / 100}, Qt::Horizontal);
+        resizeDocks({inspectorDock_}, {down(0.42, 240, 800)}, Qt::Vertical);
+        resizeDocks({compositeDock_}, {down(0.2, 120, 360)}, Qt::Vertical);
     } else if (name == "Captions") {
         arrangeDocks({{captionsDock_, sourceDock_}, {programDock_}}, {{transcriptDock_, binDock_, indexDock_}}, {{meterDock_}});
-        resizeDocks({transcriptDock_}, {400}, Qt::Horizontal);
-        resizeDocks({meterDock_}, {70}, Qt::Horizontal);
-        resizeDocks({captionsDock_, programDock_}, {640, 900}, Qt::Horizontal);
-        resizeDocks({captionsDock_}, {h / 2 + 40}, Qt::Vertical);
+        resizeDocks({transcriptDock_}, {across(0.24, 260, 420)}, Qt::Horizontal);
+        resizeDocks({meterDock_}, {120}, Qt::Horizontal);
+        resizeDocks({captionsDock_, programDock_}, {w * 42 / 100, w * 58 / 100}, Qt::Horizontal);
+        resizeDocks({captionsDock_}, {down(0.52, 280, 900)}, Qt::Vertical);
     } else if (name == "Logging") {
         // A wide bin to log and search in, the Source monitor to mark in.
         arrangeDocks({{sourceDock_, inspectorDock_}, {programDock_}}, {{binDock_, shotsDock_, peopleDock_, transcriptDock_, indexDock_, assistantDock_}}, {});
-        resizeDocks({binDock_}, {760}, Qt::Horizontal);
-        resizeDocks({sourceDock_, programDock_}, {560, 280}, Qt::Horizontal);
-        resizeDocks({sourceDock_}, {h / 2 + 40}, Qt::Vertical);
+        resizeDocks({binDock_}, {across(0.46, 480, 1000)}, Qt::Horizontal);
+        resizeDocks({sourceDock_, programDock_}, {w * 60 / 100, w * 40 / 100}, Qt::Horizontal);
+        resizeDocks({sourceDock_}, {down(0.52, 280, 900)}, Qt::Vertical);
     } else {  // Editing
         arrangeDocks({{sourceDock_, inspectorDock_, scopesDock_, mixerDock_, captionsDock_, multicamDock_, keyframesDock_}, {programDock_}},
                      {{binDock_, effectsDock_, transcriptDock_, shotsDock_, soundLibraryDock_, peopleDock_, indexDock_, stackedDock_, queueDock_, assistantDock_, nodesDock_, compositeDock_, galleryDock_, clipsDock_, trimsDock_, linedScriptDock_}},
                      {{meterDock_}});
-        resizeDocks({binDock_}, {380}, Qt::Horizontal);
-        resizeDocks({meterDock_}, {70}, Qt::Horizontal);
-        resizeDocks({sourceDock_, programDock_}, {720, 860}, Qt::Horizontal);
-        resizeDocks({sourceDock_}, {h / 2 + 40}, Qt::Vertical);
+        resizeDocks({binDock_}, {across(0.24, 260, 420)}, Qt::Horizontal);
+        resizeDocks({meterDock_}, {120}, Qt::Horizontal);
+        resizeDocks({sourceDock_, programDock_}, {w * 48 / 100, w * 52 / 100}, Qt::Horizontal);
+        resizeDocks({sourceDock_}, {down(0.52, 280, 900)}, Qt::Vertical);
     }
 }
 

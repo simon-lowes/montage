@@ -31449,6 +31449,17 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
 </context>
 <context>
+    <name>montage::OverflowBar</name>
+    <message>
+        <source>More controls</source>
+        <translation type="unfinished">المزيد من الضوابط</translation>
+    </message>
+    <message>
+        <source>The controls this panel is too narrow to show</source>
+        <translation type="unfinished">التحكم في هذه اللوحة ضيق جداً لتظهر</translation>
+    </message>
+</context>
+<context>
     <name>montage::PaintOverlay</name>
     <message>
         <source>Add Pin</source>

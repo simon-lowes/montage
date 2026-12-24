@@ -340,6 +340,7 @@
 #include "media/Segmenter.h"
 #include "HdrSurface.h"
 #include "MonitorPanel.h"
+#include "OverflowBar.h"
 #include "StillEdit.h"
 #include "PreferencesDialog.h"
 #include "core/Preferences.h"
@@ -2801,6 +2802,9 @@ private slots:
         // Double-clicked where there is no point: one is put down, in one step (nightly 25 Nov: it was made and taken
         // away again, two steps for nothing). (Through the window, as a mouse does it: two presses and releases that
         // Qt takes as a double click, so the view has press, release, press, double click and release.)
+        // The panel is taller than its place on a small screen: scrolled to the curve, as an editor would.
+        for (QWidget* w = view->parentWidget(); w; w = w->parentWidget())
+            if (auto* scroll = qobject_cast<QScrollArea*>(w)) scroll->ensureWidgetVisible(view);
         const size_t undoAt = state()->history().undoCount();
         QWindow* window = view->window()->windowHandle();
         QVERIFY(window);
@@ -35983,6 +35987,128 @@ print("added " + ui["name"])
         qInfo().noquote() << "The new Weston shows the viewer's grey (sRGB 90) as" << grey;
         if (!throughQt) QVERIFY2(right, qPrintable(grey));
 #endif
+    }
+
+    // Every ready-made workspace fits a 1280 by 720 laptop screen (with room for the system's bars), and there the
+    // timeline still shows the first video and sound tracks and the Program monitor a picture worth watching.
+    void workspacesFitALaptop() {
+        const QSize was = win_->size();
+        const QString workspace = win_->currentWorkspace();
+        const auto back = qScopeGuard([&] {
+            win_->resize(was);
+            win_->applyWorkspace(workspace);
+        });
+        for (const QString& name : MainWindow::builtInWorkspaces()) {
+            win_->resize(1280, 680);
+            QVERIFY(win_->applyWorkspace(name));
+            QCoreApplication::sendPostedEvents();
+            QCoreApplication::processEvents();
+            const QSize least = win_->minimumSizeHint();
+            QVERIFY2(least.width() <= 1180 && least.height() <= 660,
+                     qPrintable(QStringLiteral("%1 needs %2 x %3").arg(name).arg(least.width()).arg(least.height())));
+            QVERIFY2(win_->width() <= 1280 && win_->height() <= 680, qPrintable(name));
+            auto* timeline = win_->findChild<TimelineWidget*>();
+            QVERIFY(timeline);
+            QVERIFY2(timeline->viewport()->height() >= 100, qPrintable(QStringLiteral("%1: a timeline %2 tall").arg(name).arg(timeline->viewport()->height())));
+            QVERIFY2(timeline->viewport()->width() >= 420, qPrintable(QStringLiteral("%1: a timeline %2 wide").arg(name).arg(timeline->viewport()->width())));
+            const auto* program = win_->findChild<QDockWidget*>(QStringLiteral("program"))->findChild<MonitorPanel*>();
+            QVERIFY(program);
+            QVERIFY2(program->viewer()->height() >= 170, qPrintable(QStringLiteral("%1: a picture %2 tall").arg(name).arg(program->viewer()->height())));
+        }
+    }
+
+    // A row of controls in a narrow panel: those with no room go behind "»", work there, and come back in their order.
+    void controlsWithoutRoomGoBehindTheMoreButton() {
+        QWidget window;
+        auto* bar = new OverflowBar(&window);
+        std::vector<QToolButton*> buttons;
+        int clicks = 0;
+        for (int i = 0; i < 6; ++i) {
+            auto* b = new QToolButton;
+            b->setText(QStringLiteral("Control %1").arg(i));
+            b->setCheckable(i == 5);
+            connect(b, &QToolButton::clicked, this, [&clicks] { ++clicks; });
+            bar->add(b, i);  // the last gives way first
+            buttons.push_back(b);
+        }
+        const int all = bar->sizeHint().width(), one = buttons[0]->sizeHint().width();
+        QVERIFY(bar->minimumSizeHint().width() < one * 2);
+        bar->resize(all, bar->sizeHint().height());
+        window.resize(all + 20, 60);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        QVERIFY(!bar->overflowing() && bar->moreButton()->isHidden());
+        for (int i = 1; i < 6; ++i) QVERIFY(buttons[size_t(i)]->x() > buttons[size_t(i - 1)]->x());
+
+        bar->resize(all / 2, bar->height());
+        QVERIFY(bar->overflowing() && bar->moreButton()->isVisible());
+        QVERIFY(!bar->isAside(buttons[0]) && bar->isAside(buttons[5]) && bar->isAside(buttons[4]));
+        for (QToolButton* b : buttons)
+            if (!bar->isAside(b)) QVERIFY(b->geometry().right() < bar->moreButton()->x() && b->isVisible());
+        QVERIFY(bar->moreButton()->geometry().right() < bar->width());
+        QVERIFY(!bar->moreButton()->accessibleName().isEmpty());
+        // Opened, they are there to use; one its owner hides or turns off meanwhile stays so.
+        bar->openMore();
+        QVERIFY(buttons[5]->isVisible() && buttons[5]->window() != &window);
+        buttons[5]->click();
+        QCOMPARE(clicks, 1);
+        QVERIFY(buttons[5]->isChecked());
+        buttons[4]->hide();
+        buttons[5]->window()->hide();
+        bar->resize(all, bar->height());
+        QVERIFY(!bar->overflowing() && bar->moreButton()->isHidden());
+        QVERIFY(buttons[4]->isHidden() && buttons[5]->isVisible() && buttons[5]->isChecked());
+        QVERIFY(buttons[5]->window() == &window && buttons[5]->x() > buttons[3]->x());
+        buttons[4]->show();
+        QCoreApplication::sendPostedEvents();
+        QVERIFY(buttons[4]->x() > buttons[3]->x() && buttons[5]->x() > buttons[4]->x());
+        // In a language written right to left the row runs the other way.
+        bar->setLayoutDirection(Qt::RightToLeft);
+        QCoreApplication::sendPostedEvents();
+        QVERIFY(buttons[1]->x() < buttons[0]->x());
+    }
+
+    // An empty check box, and a number box's arrows, stand out from the panel they are on.
+    void controlsStandOutOnThePanel() {
+        const bool was = theme::highContrast();
+        const auto back = qScopeGuard([&] {
+            theme::setHighContrast(was);
+            theme::apply(*qApp);
+        });
+        // The strongest contrast with the ground anywhere in part of a control's picture.
+        auto strongest = [](const QImage& shot, const QRect& part, const QColor& ground) {
+            double best = 1;
+            for (int y = part.top(); y <= part.bottom(); ++y)
+                for (int x = part.left(); x <= part.right(); ++x)
+                    if (shot.rect().contains(x, y)) best = std::max(best, theme::contrastRatio(shot.pixelColor(x, y), ground));
+            return best;
+        };
+        for (bool high : {false, true}) {
+            theme::setHighContrast(high);
+            theme::apply(*qApp);
+            QWidget panel;
+            QPalette p = panel.palette();
+            p.setColor(QPalette::Window, theme::kPanel);
+            panel.setPalette(p);
+            panel.resize(300, 120);
+            auto* check = new QCheckBox(&panel);
+            auto* radio = new QRadioButton(&panel);
+            auto* spin = new QSpinBox(&panel);
+            check->setGeometry(10, 10, 20, 20);
+            radio->setGeometry(40, 10, 20, 20);
+            spin->setGeometry(10, 50, 100, 26);
+            spin->setValue(5);
+            panel.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&panel));
+            const QImage shot = panel.grab().toImage();
+            QVERIFY2(strongest(shot, check->geometry(), theme::kPanel) >= 3, "an empty check box");
+            QVERIFY2(strongest(shot, radio->geometry(), theme::kPanel) >= 3, "an empty radio button");
+            const QColor inside = shot.pixelColor(60, 63);
+            QVERIFY2(strongest(shot, QRect(94, 52, 13, 10), inside) >= 3, "a number box's up arrow");
+            check->setChecked(true);
+            const QImage ticked = panel.grab().toImage();
+            QVERIFY(strongest(ticked, check->geometry(), theme::kAccent) >= 3);  // the tick on its ground
+        }
     }
 
     void workspaces() {

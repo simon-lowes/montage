@@ -1,4 +1,5 @@
 #include "GalleryPanel.h"
+#include "FlowLayout.h"
 #include "Language.h"
 
 #include <QComboBox>
@@ -61,7 +62,7 @@ GalleryPanel::GalleryPanel(EditorState* state, QWidget* parent) : QWidget(parent
     list_->setSelectionMode(QAbstractItemView::ExtendedSelection);
     v->addWidget(list_, 1);
 
-    auto* buttons = new QHBoxLayout;
+    auto* buttons = new FlowLayout;
     auto* grabButton = new QPushButton(tr("Grab Still"), this);
     grabButton->setObjectName(QStringLiteral("grabStill"));
     grabButton->setToolTip(tr("Keep the Program monitor's picture with the grade of the clip it shows"));

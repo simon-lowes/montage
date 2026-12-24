@@ -41,6 +41,7 @@
 
 #include "Accessibility.h"
 #include "EditorState.h"
+#include "FlowLayout.h"
 #include "ModelPacks.h"
 #include "Settings.h"
 #include "SoundOut.h"
@@ -197,6 +198,7 @@ SoundLibraryPanel::SoundLibraryPanel(EditorState* state, std::shared_ptr<SoundLi
     top->addWidget(folders_);
 
     status_ = new QLabel(this);
+    status_->setWordWrap(true);
     status_->setObjectName("soundLibraryStatus");
 
     table_ = new QTableWidget(0, 6, this);
@@ -217,7 +219,7 @@ SoundLibraryPanel::SoundLibraryPanel(EditorState* state, std::shared_ptr<SoundLi
     wave_->setToolTip(tr("Drag across to choose a stretch; Space plays it. Drag the stretch onto the timeline to place it."));
     wave_->installEventFilter(this);
 
-    auto* bottom = new QHBoxLayout;
+    auto* bottom = new FlowLayout;
     auto* playButton = new QPushButton(tr("Play"), this);
     playButton->setObjectName("soundLibraryPlay");
     playButton->setToolTip(tr("Play the stretch, or the whole sound (Space)"));
@@ -236,10 +238,8 @@ SoundLibraryPanel::SoundLibraryPanel(EditorState* state, std::shared_ptr<SoundLi
     copy_->setToolTip(tr("Sounds placed from the library are copied into a \"Sound Effects\" folder beside the project first"));
     copy_->setChecked(prefs::toggle(QStringLiteral("soundLibrary/copyToProject")));
     bottom->addWidget(playButton);
-    bottom->addWidget(new QLabel(tr("Pitch"), this));
-    bottom->addWidget(pitch_);
+    bottom->addPair(new QLabel(tr("Pitch"), this), pitch_);
     bottom->addWidget(varispeed_);
-    bottom->addStretch(1);
     bottom->addWidget(copy_);
 
     auto* lay = new QVBoxLayout(this);
