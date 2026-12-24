@@ -11,6 +11,12 @@ set_target_properties(montage_ui PROPERTIES AUTOMOC ON)
 # Help › Licences…: Montage's licence and the third-party notices, built in (LicencesDialog).
 qt_add_resources(montage_ui "licences" PREFIX "/montage/licences" BASE "${PROJECT_SOURCE_DIR}"
   FILES ${PROJECT_SOURCE_DIR}/LICENSE ${PROJECT_SOURCE_DIR}/LICENSE-EXCEPTION ${PROJECT_SOURCE_DIR}/THIRD_PARTY_NOTICES.md)
+# The arrows of number boxes and lists (Theme.cpp's style sheet).
+qt_add_resources(montage_ui "theme" PREFIX "/montage/theme" BASE "${PROJECT_SOURCE_DIR}/src/resources/theme"
+  FILES ${PROJECT_SOURCE_DIR}/src/resources/theme/up.png ${PROJECT_SOURCE_DIR}/src/resources/theme/up@2x.png
+        ${PROJECT_SOURCE_DIR}/src/resources/theme/down.png ${PROJECT_SOURCE_DIR}/src/resources/theme/down@2x.png
+        ${PROJECT_SOURCE_DIR}/src/resources/theme/up-off.png ${PROJECT_SOURCE_DIR}/src/resources/theme/up-off@2x.png
+        ${PROJECT_SOURCE_DIR}/src/resources/theme/down-off.png ${PROJECT_SOURCE_DIR}/src/resources/theme/down-off@2x.png)
 # Help › Getting started in Simple mode (GettingStarted.h), and the release notes and known issues (HelpManual.h): the
 # pages in docs, built in.
 qt_add_resources(montage_ui "docs" PREFIX "/montage/docs" BASE "${PROJECT_SOURCE_DIR}/docs"

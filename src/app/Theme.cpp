@@ -7,6 +7,7 @@
 #include <QPalette>
 #include <QProxyStyle>
 #include <QStyleFactory>
+#include <QStyleOption>
 #include <QSettings>
 #include <QWidget>
 #include <algorithm>
@@ -175,6 +176,36 @@ QIcon icon(const char* nameC) {
             p.drawRoundedRect(QRectF(2.5, 2.5, 11, 11), 1.5, 1.5);
             p.drawRect(QRectF(5, 2.5, 6, 3.5));
             p.drawRect(QRectF(4.5, 8.5, 7, 5));
+        } else if (name == "folder") {
+            p.setBrush(kTextDim);
+            QPainterPath path;
+            path.moveTo(1.5, 4);
+            path.lineTo(1.5, 13);
+            path.lineTo(14.5, 13);
+            path.lineTo(14.5, 5);
+            path.lineTo(7.5, 5);
+            path.lineTo(6, 3);
+            path.lineTo(2.5, 3);
+            path.closeSubpath();
+            p.drawPath(path);
+        } else if (name == "home") {
+            p.setBrush(kTextDim);
+            QPainterPath path;
+            path.moveTo(8, 2);
+            path.lineTo(15, 8.5);
+            path.lineTo(13, 8.5);
+            path.lineTo(13, 14);
+            path.lineTo(9.5, 14);
+            path.lineTo(9.5, 10);
+            path.lineTo(6.5, 10);
+            path.lineTo(6.5, 14);
+            path.lineTo(3, 14);
+            path.lineTo(3, 8.5);
+            path.lineTo(1, 8.5);
+            path.closeSubpath();
+            p.drawPath(path);
+        } else if (name == "stop") {
+            p.drawRect(QRectF(3.5, 3.5, 9, 9));
         }
         result.addPixmap(pm);
     }
@@ -182,13 +213,58 @@ QIcon icon(const char* nameC) {
 }
 
 namespace {
-// Fusion, with tab names never shortened to "Tra…": a crowded dock shows scroll arrows instead.
+// Fusion, with tab names never shortened to "Tra…": a crowded dock shows scroll arrows instead; check boxes and radio
+// buttons whose outlines show on dark panels (Fusion's own are drawn darker than the panel, so an empty one is not seen);
+// and the folder and transport icons in the interface's own drawing.
 class Style : public QProxyStyle {
 public:
     Style() : QProxyStyle(QStyleFactory::create("Fusion")) {}
     int styleHint(StyleHint hint, const QStyleOption* option, const QWidget* widget, QStyleHintReturn* ret) const override {
         if (hint == SH_TabBar_ElideMode) return Qt::ElideNone;
         return QProxyStyle::styleHint(hint, option, widget, ret);
+    }
+    QIcon standardIcon(StandardPixmap which, const QStyleOption* option, const QWidget* widget) const override {
+        switch (which) {
+            case SP_DirIcon:
+            case SP_DirClosedIcon:
+            case SP_DirOpenIcon: return icon("folder");
+            case SP_DirHomeIcon: return icon("home");
+            case SP_MediaPlay: return icon("play");
+            case SP_MediaPause: return icon("pause");
+            case SP_MediaStop: return icon("stop");
+            default: return QProxyStyle::standardIcon(which, option, widget);
+        }
+    }
+    void drawPrimitive(PrimitiveElement element, const QStyleOption* o, QPainter* p, const QWidget* widget) const override {
+        const bool box = element == PE_IndicatorCheckBox || element == PE_IndicatorItemViewItemCheck;
+        if (!box && element != PE_IndicatorRadioButton) return QProxyStyle::drawPrimitive(element, o, p, widget);
+        const bool on = o->state & State_On, partly = o->state & State_NoChange;
+        const Colours& c = current();
+        p->save();
+        p->setRenderHint(QPainter::Antialiasing);
+        if (!(o->state & State_Enabled)) p->setOpacity(p->opacity() * 0.45);
+        const double side = std::min(o->rect.width(), o->rect.height()) - 1;
+        const QRectF r(o->rect.center().x() + 0.5 - side / 2, o->rect.center().y() + 0.5 - side / 2, side, side);
+        const bool lit = on || (partly && box);
+        p->setPen(QPen(lit || (o->state & (State_HasFocus | State_MouseOver)) ? kAccent : kTextDim, gHighContrast ? 1.6 : 1.1));
+        p->setBrush(lit ? kAccent : c.base);
+        if (box) p->drawRoundedRect(r, 2.5, 2.5);
+        else p->drawEllipse(r);
+        const QColor mark = gHighContrast ? QColor(Qt::black) : QColor(Qt::white);
+        const double s = side;
+        if (!box && on) {
+            p->setPen(Qt::NoPen);
+            p->setBrush(mark);
+            p->drawEllipse(r.center(), s * 0.2, s * 0.2);
+        } else if (box && partly) {
+            p->setPen(QPen(mark, s * 0.15, Qt::SolidLine, Qt::RoundCap));
+            p->drawLine(QPointF(r.left() + s * 0.28, r.center().y()), QPointF(r.right() - s * 0.28, r.center().y()));
+        } else if (box && on) {
+            p->setPen(QPen(mark, s * 0.15, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+            const QPointF tick[] = {{r.left() + s * 0.24, r.top() + s * 0.53}, {r.left() + s * 0.43, r.top() + s * 0.72}, {r.left() + s * 0.77, r.top() + s * 0.31}};
+            p->drawPolyline(tick, 3);
+        }
+        p->restore();
     }
 };
 }  // namespace
@@ -237,6 +313,15 @@ void apply(QApplication& app) {
         QToolButton:hover { background: @hover; }
         QToolButton:checked { background: @checked; border-color: @accent; }
         QToolButton:focus { border: @focus solid @accent; }
+        QToolButton[popupMode="1"] { padding-right: 15px; }
+        QToolButton::menu-button { width: 13px; border: none; border-radius: 3px; }
+        QToolButton::menu-button:hover { background: @checked; }
+        QToolButton::menu-arrow { image: url(:/montage/theme/down.png); width: 8px; height: 8px; }
+        QToolButton::menu-arrow:disabled { image: url(:/montage/theme/down-off.png); }
+        QToolButton[popupMode="2"][text] { padding-right: 13px; }
+        QToolButton::menu-indicator { image: url(:/montage/theme/down.png); width: 8px; height: 8px;
+            subcontrol-origin: border; subcontrol-position: center right; right: 2px; }
+        QToolButton::menu-indicator:disabled { image: url(:/montage/theme/down-off.png); }
         QStatusBar { background: @panel; color: @dim; }
         QGroupBox { border: 1px solid @border; border-radius: 4px; margin-top: 10px; padding-top: 6px; }
         QGroupBox::title { subcontrol-origin: margin; left: 8px; padding: 0 4px; color: @text; }
@@ -244,6 +329,12 @@ void apply(QApplication& app) {
         QLineEdit, QSpinBox, QDoubleSpinBox, QComboBox, QPlainTextEdit {
             background: @base; border: 1px solid @border; border-radius: 3px; padding: 2px 4px; }
         QLineEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus, QComboBox:focus, QPlainTextEdit:focus { border: @focus solid @accent; }
+        QSpinBox::up-arrow, QDoubleSpinBox::up-arrow { image: url(:/montage/theme/up.png); width: 8px; height: 8px; }
+        QSpinBox::down-arrow, QDoubleSpinBox::down-arrow { image: url(:/montage/theme/down.png); width: 8px; height: 8px; }
+        QSpinBox::up-arrow:disabled, QSpinBox::up-arrow:off, QDoubleSpinBox::up-arrow:disabled, QDoubleSpinBox::up-arrow:off {
+            image: url(:/montage/theme/up-off.png); }
+        QSpinBox::down-arrow:disabled, QSpinBox::down-arrow:off, QDoubleSpinBox::down-arrow:disabled, QDoubleSpinBox::down-arrow:off {
+            image: url(:/montage/theme/down-off.png); }
         QSlider::groove:horizontal { height: 4px; background: @border; border-radius: 2px; }
         QSlider::handle:horizontal { width: 10px; margin: -5px 0; background: @text; border-radius: 5px; }
         QMenu { background: @panel; border: 1px solid @border; }
