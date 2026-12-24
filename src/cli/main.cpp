@@ -242,6 +242,9 @@ int usage() {
                  "                     (on this computer, with Opus-MT; LANG is de, fr, es, ja... see `models`)\n"
                  "  montage-cli draft-interface <translations/montage_LANG.ts> [--to LANG] [--limit N] [-o out.ts]\n"
                  "                     (first drafts of Montage's own interface, for a translator to check in Qt Linguist)\n"
+                 "  montage-cli apply-main-words <translations/main-words.csv> <translations/montage_LANG.ts>... [--check]\n"
+                 "                     (the table's words for menus, panels and tools put into the translations, before\n"
+                 "                      draft-interface fills the rest; --check only says what differs, and fails)\n"
                  "  montage-cli check-interface <translations/montage_LANG.ts>... [--fix]\n"
                  "                     (Qt Linguist's checks of each translated text; --fix puts the drafts right where it can)\n"
                  "  montage-cli interface-review <translations/montage_LANG.ts> [--all] [-o sheet.csv]\n"
@@ -2310,6 +2313,40 @@ static bool readText(const std::string& path, std::string& text) {
     return true;
 }
 
+// The table of the interface's main words (translations/main-words.csv) put into .ts files, or with --check only
+// compared with them. Fails when a row cannot be used and, with --check, when a file differs from the table.
+int cmdApplyMainWords(const std::vector<std::string>& args) {
+    std::vector<std::string> files;
+    bool check = false;
+    for (const std::string& a : args)
+        if (a == "--check") check = true;
+        else files.push_back(a);
+    if (files.size() < 2) return usage();
+    std::string table;
+    if (!readText(files[0], table)) return 1;
+    size_t failing = 0;
+    for (size_t i = 1; i < files.size(); ++i) {
+        const char* file = files[i].c_str();
+        std::string ts, result, err;
+        if (!readText(files[i], ts)) return 1;
+        MainWordsStats st;
+        if (!applyMainWords(ts, table, result, &st, &err)) {
+            std::fprintf(stderr, "error: %s: %s\n", file, err.c_str());
+            return 1;
+        }
+        if (!st.language) {
+            std::printf("%s: the table has no column for this language\n", file);
+            continue;
+        }
+        for (const std::string& p : st.problems) std::printf("%s: not used: %s\n", file, p.c_str());
+        for (const std::string& c : st.checked) std::printf("%s: a speaker chose otherwise: %s\n", file, c.c_str());
+        std::printf("%s: %d rows for %d texts, %d %s\n", file, st.rows, st.texts, st.written, check ? "differ from the table" : "written");
+        failing += st.problems.size() + (check ? size_t(st.written) : 0);
+        if (!check && result != ts && !writeFile(files[i], result)) return 1;
+    }
+    return failing ? 1 : 0;
+}
+
 // Qt Linguist's checks of each translated text in .ts files; --fix puts the drafts right where it can (and takes out
 // those it cannot). Fails while a text fails a check.
 int cmdCheckInterface(const std::vector<std::string>& args) {
@@ -2977,6 +3014,7 @@ int main(int argc, char** argv) {
     if (cmd == "translate") return cmdTranslate(args);
     if (cmd == "draft-interface") return cmdDraftInterface(args);
     if (cmd == "interface-texts") return cmdInterfaceTexts(args);
+    if (cmd == "apply-main-words") return cmdApplyMainWords(args);
     if (cmd == "check-interface") return cmdCheckInterface(args);
     if (cmd == "interface-review") return cmdInterfaceReview(args);
     if (cmd == "apply-interface-review") return cmdApplyInterfaceReview(args);

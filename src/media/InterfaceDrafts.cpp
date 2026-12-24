@@ -16,6 +16,7 @@
 #include <cstdlib>
 #include <map>
 #include <set>
+#include <string_view>
 #include <tuple>
 
 namespace montage {
@@ -103,7 +104,9 @@ bool parse(const std::string& ts, std::vector<Message>& out, std::string* error)
             return false;
         }
         msg.source = unescape(ts.substr(s0 + 8, s1 - s0 - 8));
-        if (const size_t c0 = ts.find("<translatorcomment>", s1); c0 < t0) {
+        // (looked for in this message alone: most have none, and the file is long)
+        if (const size_t at = std::string_view(ts).substr(s1, t0 - s1).find("<translatorcomment>"); at != std::string_view::npos) {
+            const size_t c0 = s1 + at;
             const size_t c1 = ts.find("</translatorcomment>", c0);
             if (c1 < t0) {
                 msg.comment = unescape(ts.substr(c0 + 19, c1 - c0 - 19));
@@ -219,9 +222,15 @@ QString trailingSpace(const QString& s) {
 }
 
 // Chinese, Japanese and Korean give a menu's accelerator after the text, in brackets ("打开项目…(&O)"): the Latin
-// letter the source has it on, as the keyboard types it.
+// letter the source has it on, as the keyboard types it. So does the Arabic script, after a space ("ملف (&F)"): its
+// letters join, and the line drawn under one of them breaks the word apart around it.
+bool joinedScript(const QString& language) {
+    return language.startsWith(QStringLiteral("ar")) || language.startsWith(QStringLiteral("fa")) || language.startsWith(QStringLiteral("ur"));
+}
+
 bool acceleratorAfter(const QString& language) {
-    return language.startsWith(QStringLiteral("zh")) || language.startsWith(QStringLiteral("ja")) || language.startsWith(QStringLiteral("ko"));
+    return language.startsWith(QStringLiteral("zh")) || language.startsWith(QStringLiteral("ja")) || language.startsWith(QStringLiteral("ko")) ||
+           joinedScript(language);
 }
 
 qsizetype acceleratorSuffix(const QString& s) {
@@ -255,7 +264,7 @@ QString endingIn(const QString& source, const QString& language) {
                                                      {QStringLiteral("!"), QStringLiteral("！")}, {QStringLiteral(":"), QStringLiteral("：")}};
         return wide.value(e, e);
     }
-    if (language.startsWith(QStringLiteral("ar")) || language.startsWith(QStringLiteral("fa")) || language.startsWith(QStringLiteral("ur"))) {
+    if (joinedScript(language)) {
         return e == QStringLiteral("?") ? QStringLiteral("؟") : e;
     }
     return e;
@@ -311,21 +320,30 @@ QStringList problems(const QString& source, const QString& translation) {
     return out;
 }
 
-// What of those can be put right mechanically: the accelerator, the ending punctuation, the surrounding whitespace.
-// False when the text still fails (its place markers).
-// The source's accelerator put on a translation without one: on its first letter, or after it in brackets.
+// Whether a text in a script whose letters join has its accelerator on one of them.
+bool acceleratorBreaksWord(const QString& text, const QString& language) {
+    const qsizetype at = acceleratorAt(text);
+    return at >= 0 && joinedScript(language) && text[at + 1].unicode() >= 128;
+}
+
+// The source's accelerator put on a translation without one: on its first letter, or after it in brackets (where one
+// that breaks a word goes too).
 void putAccelerator(const QString& source, QString& core, const QString& language) {
     const qsizetype at = acceleratorAt(source);
-    if (at < 0 || acceleratorAt(core) >= 0) return;
+    if (at < 0) return;
+    if (acceleratorBreaksWord(core, language)) core.remove(acceleratorAt(core), 1);
+    if (acceleratorAt(core) >= 0) return;
     const QChar key = source[at + 1];
     if (acceleratorAfter(language) && key.unicode() < 128 && key.isLetterOrNumber()) {
-        core += QStringLiteral("(&") + key.toUpper() + ')';
+        core += (joinedScript(language) ? QStringLiteral(" (&") : QStringLiteral("(&")) + key.toUpper() + ')';
     } else {
         const auto letter = std::find_if(core.begin(), core.end(), [](QChar c) { return c.isLetterOrNumber(); });
         if (letter != core.end()) core.insert(letter - core.begin(), '&');
     }
 }
 
+// What of those can be put right mechanically: the accelerator, the ending punctuation, the surrounding whitespace.
+// False when the text still fails (its place markers).
 bool repaired(const QString& source, QString& translation, const QString& language) {
     QString core = translation.trimmed();
     if (core.isEmpty()) return false;
@@ -747,7 +765,7 @@ bool repairInterfaceDrafts(const std::string& ts, std::string& out, InterfaceRep
             }
             if (!t.empty() && garbledDraft(m.source, f.toStdString())) {
                 failed = changed = true;
-            } else if (!t.empty() && !problems(source, f).isEmpty()) {
+            } else if (!t.empty() && (!problems(source, f).isEmpty() || acceleratorBreaksWord(f, language))) {
                 failed = failed || !repaired(source, f, language);
                 changed = true;
             }
@@ -956,6 +974,84 @@ bool applyInterfaceReview(const std::string& ts, const std::string& sheet, std::
     });
     out = ts;
     for (const auto& [from, to, text] : edits) out.replace(from, to - from, text);
+    if (stats) *stats = st;
+    return true;
+}
+
+bool applyMainWords(const std::string& ts, const std::string& table, std::string& out, MainWordsStats* stats, std::string* error) {
+    std::vector<Message> msgs;
+    if (!parse(ts, msgs, error)) return false;
+    const auto rows = csvRows(table);
+    std::map<std::string, size_t> column;
+    if (!rows.empty())
+        for (size_t c = 0; c < rows[0].size(); ++c) column[QString::fromStdString(rows[0][c]).trimmed().toStdString()] = c;
+    if (!column.count("Context") || !column.count("English")) {
+        if (error) *error = "the table has no Context and English columns";
+        return false;
+    }
+    MainWordsStats st;
+    st.rows = int(rows.size()) - 1;
+    out = ts;
+    const std::string code = languageOf(ts);
+    const QString language = QString::fromStdString(code);
+    st.language = column.count(code) > 0;
+    if (!st.language) {
+        if (stats) *stats = st;
+        return true;
+    }
+    auto cell = [&](const std::vector<std::string>& row, const std::string& name) {
+        const size_t c = column.at(name);
+        return c < row.size() ? row[c] : std::string();
+    };
+    std::map<std::pair<std::string, std::string>, size_t> byText;  // (context, English) -> row
+    std::vector<int> uses(rows.size(), 0);
+    auto problem = [&](size_t r, const std::string& why) {
+        const std::string context = cell(rows[r], "Context");
+        st.problems.push_back((context.empty() ? std::string() : context + " | ") + cell(rows[r], "English") + ": " + why);
+    };
+    for (size_t r = 1; r < rows.size(); ++r)
+        if (!byText.emplace(std::make_pair(cell(rows[r], "Context"), cell(rows[r], "English")), r).second) {
+            problem(r, "the table has this row twice");
+            uses[r] = -1;
+        }
+    std::vector<std::pair<size_t, std::string>> edits;  // (message, its new element)
+    std::set<size_t> unusable;
+    for (size_t i = 0; i < msgs.size(); ++i) {
+        const Message& m = msgs[i];
+        if (m.vanished) continue;
+        auto it = byText.find({m.context, m.source});
+        if (it == byText.end()) it = byText.find({std::string(), m.source});
+        if (it == byText.end()) continue;
+        const size_t r = it->second;
+        ++uses[r];
+        const QString source = QString::fromStdString(m.source);
+        QString text = QString::fromStdString(cell(rows[r], code)).trimmed();
+        if (text.isEmpty() || unusable.count(r)) continue;
+        putAccelerator(source, text, language);
+        text = leadingSpace(source) + text + trailingSpace(source);
+        QStringList wrong = problems(source, text);
+        if (m.numerus) wrong = {QStringLiteral("A plural has more than one form: the table holds none.")};
+        else if (wrong.isEmpty() && garbledDraft(m.source, text.toStdString())) wrong = {QStringLiteral("The translation is garbled.")};
+        if (!wrong.isEmpty()) {
+            problem(r, wrong.join(' ').toStdString());
+            unusable.insert(r);
+            continue;
+        }
+        ++st.texts;
+        if (unescape(m.translation) == text.toStdString()) continue;
+        if (!m.unfinished) {
+            st.checked.push_back(m.context + " | " + m.source + ": " + unescape(m.translation) + " (the table: " + text.toStdString() + ")");
+            continue;
+        }
+        edits.push_back({i, translationElement(m, {text}, false, indentAt(ts, m.elementStart))});
+        ++st.written;
+    }
+    for (size_t r = 1; r < rows.size(); ++r)
+        if (uses[r] == 0) problem(r, "no such text in the interface");
+    for (auto it = edits.rbegin(); it != edits.rend(); ++it) {
+        const Message& m = msgs[it->first];
+        out.replace(m.elementStart, m.elementEnd - m.elementStart, it->second);
+    }
     if (stats) *stats = st;
     return true;
 }

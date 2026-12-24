@@ -48709,7 +48709,8 @@ private slots:
         QVERIFY(repairInterfaceDrafts(fixed, again, &rs));
         QCOMPARE(again, fixed);
         QCOMPARE(rs.repaired + rs.cleared, 0);
-        // In Arabic, a question ends with its own question mark; elsewhere the accelerator goes on the first letter.
+        // In Arabic, a question ends with its own question mark, and the accelerator goes after the text (its letters
+        // join, and an underlined one breaks the word); one inside the text is moved there.
         const std::string arabic = R"(<TS version="2.1" language="ar"><context><name>X</name>
     <message>
         <source>Save &amp;them?</source>
@@ -48717,7 +48718,12 @@ private slots:
     </message>
 </context></TS>)";
         QVERIFY(repairInterfaceDrafts(arabic, again));
-        QVERIFY2(again.find("<translation type=\"unfinished\">&amp;احفظها؟</translation>") != std::string::npos, again.c_str());
+        QVERIFY2(again.find("<translation type=\"unfinished\">احفظها؟ (&amp;T)</translation>") != std::string::npos, again.c_str());
+        std::string inside = again;
+        inside.replace(inside.find("احفظها؟ (&amp;T)"), std::string_view("احفظها؟ (&amp;T)").size(), "احفظ&amp;ها؟");
+        QVERIFY(checkInterfaceTranslation(inside).empty());
+        QVERIFY(repairInterfaceDrafts(inside, inside));
+        QCOMPARE(inside, again);
         // A text without words is not the model's to translate: what it made up goes back to the source, and the
         // language's own way of writing the signs stays. An untranslated one is its own draft, never asked for.
         auto signs = [](const char* source, const char* draft) {
@@ -48796,6 +48802,116 @@ private slots:
                 first += QString::fromStdString("\n" + found[i].context + " | " + found[i].source + " -> " + found[i].translation + ": " + found[i].problem);
             QVERIFY2(found.empty(), qPrintable(name + first));
         }
+    }
+
+    void interfaceMainWords() {
+        // The table of main words goes into a translation in place of a draft: a row without a context wherever its text
+        // stands, a row with one only there. The texts stay unfinished, and a speaker's own words are kept.
+        const std::string ts = R"(<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE TS>
+<TS version="2.1" language="zh_CN">
+<context>
+    <name>montage::MainWindow</name>
+    <message>
+        <source>&amp;Open Project…</source>
+        <translation type="unfinished">公开项目…(&amp;O)</translation>
+    </message>
+    <message>
+        <source>Cut</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Slip</source>
+        <translation>滑移</translation>
+    </message>
+    <message>
+        <source>Level (dB): </source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message numerus="yes">
+        <source>%n clip(s)</source>
+        <translation type="unfinished">
+            <numerusform>%n 个剪辑</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Gone</source>
+        <translation type="vanished">旧</translation>
+    </message>
+</context>
+<context>
+    <name>Engine</name>
+    <message>
+        <source>Cut</source>
+        <translation type="unfinished">砍</translation>
+    </message>
+    <message>
+        <source>Remove %1</source>
+        <translation type="unfinished">移除 %1</translation>
+    </message>
+    <message>
+        <source>Bezier</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+</TS>
+)";
+        const std::string table =
+            "\xEF\xBB\xBF" "Context,English,Place,de,zh_CN\n"
+            ",&Open Project…,File menu,Projekt ö&ffnen…,打开项目…\n"  // (its accelerator left off)
+            ",Cut,Transitions,Schnitt,切\n"
+            "montage::MainWindow,Cut,Edit menu,Ausschneiden,剪切\n"
+            ",Slip,Tools,Slip,外滑\n"
+            ",Level (dB): ,Mixer,Pegel (dB):,电平 (dB)：\n"  // (and a space at the end)
+            ",Bezier,Keyframes,Bézier,\n";                      // (left to the drafts)
+        std::string out, err;
+        MainWordsStats st;
+        QVERIFY2(applyMainWords(ts, table, out, &st, &err), err.c_str());
+        QVERIFY(st.language);
+        QCOMPARE(st.rows, 6);
+        QCOMPARE(st.texts, 5);
+        QCOMPARE(st.written, 4);
+        QVERIFY2(st.problems.empty(), st.problems.empty() ? "" : st.problems[0].c_str());
+        QCOMPARE(st.checked.size(), size_t(1));
+        QVERIFY2(st.checked[0].find("Slip: 滑移") != std::string::npos, st.checked[0].c_str());
+        for (const char* expected : {"<translation type=\"unfinished\">打开项目…(&amp;O)</translation>",
+                                     "<source>Cut</source>\n        <translation type=\"unfinished\">剪切</translation>",
+                                     "<source>Cut</source>\n        <translation type=\"unfinished\">切</translation>", "<translation>滑移</translation>",
+                                     "<translation type=\"unfinished\">电平 (dB)： </translation>", "<numerusform>%n 个剪辑</numerusform>",
+                                     "<source>Bezier</source>\n        <translation type=\"unfinished\"></translation>",
+                                     "<translation type=\"vanished\">旧</translation>"})
+            QVERIFY2(out.find(expected) != std::string::npos, expected);
+        // Again it changes nothing, and neither the drafts nor what puts drafts right touch the table's words.
+        std::string again;
+        QVERIFY(applyMainWords(out, table, again, &st));
+        QCOMPARE(st.written, 0);
+        QCOMPARE(again, out);
+        std::vector<std::string> asked;
+        QVERIFY(draftInterfaceTranslation(out, [&](const std::vector<std::string>& in, std::vector<std::string>& drafts) {
+            asked = in;
+            drafts.assign(in.size(), "贝塞尔");
+            return true;
+        }, again));
+        QCOMPARE(asked, std::vector<std::string>{"Bezier"});
+        QVERIFY(repairInterfaceDrafts(again, out));
+        QVERIFY(applyMainWords(out, table, again, &st));
+        QCOMPARE(st.written, 0);
+        // Rows that cannot be used are named, and the others are still used.
+        const std::string wrong = "Context,English,Place,zh_CN\n,Cut,,切\n,Cut,,剪\n,Gone,,旧\n,Remove %1,,移除\n,%n clip(s),,%n 个片段\nEngine,Slip,,外滑\n";
+        QVERIFY(applyMainWords(ts, wrong, again, &st));
+        QCOMPARE(st.written, 2);
+        QCOMPARE(st.problems.size(), size_t(5));
+        auto named = [&](const char* text) {
+            return std::any_of(st.problems.begin(), st.problems.end(), [&](const std::string& p) { return p.find(text) != std::string::npos; });
+        };
+        for (const char* text : {"Cut: the table has this row twice", "Gone: no such text in the interface", "Remove %1: Translation does not refer to the same place markers",
+                                 "%n clip(s): A plural has more than one form", "Engine | Slip: no such text in the interface"})
+            QVERIFY2(named(text), text);
+        // A language the table has no column for is left as it is; a file that is no such table is refused.
+        QVERIFY(applyMainWords(ts, "Context,English,de\n,Cut,Schnitt\n", again, &st));
+        QVERIFY(!st.language);
+        QCOMPARE(again, ts);
+        QVERIFY(!applyMainWords(ts, "Text,Other\n", again, &st, &err));
     }
 
     void translation() {

@@ -75,6 +75,23 @@ struct InterfaceReviewStats {
 bool applyInterfaceReview(const std::string& ts, const std::string& sheet, std::string& out, InterfaceReviewStats* stats = nullptr,
                           std::string* error = nullptr);
 
+// Puts the main words of the interface (translations/main-words.csv: menus, panels, tools, transport, common buttons
+// and effects, chosen as film and television crews say them in each language) into a .ts file, so a draft from a model
+// never stands where the table has the word. The table is a CSV with the columns Context, English, Place (where the
+// text is seen, for the reader only) and one a language ("de", "zh_CN"). A row without a context is for that text
+// wherever it stands, except where a row of its own names the context. The texts stay unfinished until a speaker checks
+// them, and one a speaker has finished is left as it is. A cell left empty leaves the text to the drafts. The source's
+// whitespace and accelerator are put back when a cell lacks them, as with a review sheet.
+struct MainWordsStats {
+    int rows = 0;                       // rows of words in the table
+    int texts = 0;                      // texts of the file they are for
+    int written = 0;                    // texts given the table's words now
+    bool language = true;               // the table has a column for the file's language (else nothing is done)
+    std::vector<std::string> checked;   // texts a speaker finished in other words than the table's
+    std::vector<std::string> problems;  // rows that name no text of the file, or cannot be used, and why
+};
+bool applyMainWords(const std::string& ts, const std::string& table, std::string& out, MainWordsStats* stats = nullptr, std::string* error = nullptr);
+
 // Whether a model's draft of `source` is garbled, so it is not kept: an "<unk>" for a word it had no piece for,
 // backslashes or plus signs the source has not (written for words it could not place), or, in a language not written in
 // Latin letters, an English word kept with its first letter lost ("Render Queue" as "+ ueue").
