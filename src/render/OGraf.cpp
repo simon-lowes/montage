@@ -4,6 +4,7 @@
 #include "audio/PluginHost.h"
 #include "core/Preferences.h"
 #include "core/Folders.h"
+#include "core/Numbers.h"
 
 #include <QByteArray>
 #include <QCryptographicHash>
@@ -517,7 +518,7 @@ OGrafDataKeys ografDataKeys(const Effect& g) {
             const QJsonObject k = v.toObject();
             if (!k.contains("frame")) continue;
             OGrafDataKey key;
-            key.frame = FrameTime(std::llround(k.value("frame").toDouble()));
+            key.frame = roundedNumber(k.value("frame").toDouble());
             key.value = compact(k.value("value")).toStdString();
             key.hold = k.value("hold").toBool(false);
             keys.push_back(key);

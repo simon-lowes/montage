@@ -21,6 +21,7 @@
 #include "History.h"
 #include "ImportBuilder.h"
 #include "Interchange.h"
+#include "Numbers.h"
 #include "ProjectIO.h"
 #include "TrackGroups.h"
 #include "render/ColorSpace.h"
@@ -194,8 +195,8 @@ double rtValue(const QJsonValue& v, double rate) {
 Marker otioMarker(const QJsonObject& m, double rate) {
     const QJsonObject r = m.value("marked_range").toObject();
     Marker mk;
-    mk.t = FrameTime(std::llround(rtValue(r.value("start_time"), rate)));
-    mk.duration = FrameTime(std::llround(rtValue(r.value("duration"), rate)));
+    mk.t = FrameTime(roundedNumber(rtValue(r.value("start_time"), rate)));
+    mk.duration = FrameTime(roundedNumber(rtValue(r.value("duration"), rate)));
     mk.name = m.value("name").toString().toStdString();
     mk.comment = m.value("comment").toString().toStdString();
     const QJsonObject own = m.value("metadata").toObject().value("montage").toObject();
@@ -380,7 +381,7 @@ struct OtioReader {
                 for (const auto& ev : item.value("effects").toArray())
                     if (ev.toObject().value("OTIO_SCHEMA").toString().startsWith("LinearTimeWarp"))
                         scalar = ev.toObject().value("time_scalar").toDouble(1);
-                const FrameTime start = FrameTime(std::llround(cursor)), len = FrameTime(std::llround(dur));
+                const FrameTime start = FrameTime(roundedNumber(cursor)), len = FrameTime(roundedNumber(dur));
                 // OTIO's source start is where the clip begins in the media; reversed clips start at the far end.
                 const double sourceIn = scalar < 0 ? srcStart - dur * std::fabs(scalar) : srcStart;
                 Clip* clip = nullptr;
@@ -389,7 +390,7 @@ struct OtioReader {
                     if (const Id mid = nestedMedia(keyOf(item), b, depth)) {
                         FrameTime length = len;
                         if (length <= 0)
-                            if (const MediaItem* m = p.findMedia(mid)) length = FrameTime(std::llround(m->duration * rate));
+                            if (const MediaItem* m = p.findMedia(mid)) length = FrameTime(roundedNumber(m->duration * rate));
                         clip = b.addClip(kind, index, mid, start, length, sourceIn, name);
                         if (len <= 0 && clip) cursorAdvance = double(length);
                         if (clip) {
@@ -465,7 +466,7 @@ struct OtioReader {
                     const QJsonObject mm = item.value("metadata").toObject().value("montage").toObject();
                     if (mm.contains("blend_mode")) clip->blendMode = mm.value("blend_mode").toString().toStdString();
                     if (pendingTr && prev) {
-                        b.addTransition(kind, index, prev, clip->id, FrameTime(std::llround(pendingTr->in + pendingTr->out)), pendingTr->type);
+                        b.addTransition(kind, index, prev, clip->id, FrameTime(roundedNumber(pendingTr->in + pendingTr->out)), pendingTr->type);
                     }
                     prev = clip->id;
                 } else {

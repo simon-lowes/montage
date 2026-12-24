@@ -22,6 +22,7 @@
 #include "CompositeGraph.h"
 #include "Effects.h"
 #include "GradeGraph.h"
+#include "Numbers.h"
 #include "TrackGroups.h"
 #include "render/Ofx.h"
 
@@ -164,7 +165,7 @@ void shiftKeyframes(Clip& c, FrameTime delta) {
             QJsonArray list = f.value().toArray();
             for (qsizetype i = 0; i < list.size(); ++i) {
                 QJsonObject key = list[i].toObject();
-                key["frame"] = double(FrameTime(std::llround(key.value("frame").toDouble())) + delta);
+                key["frame"] = double(roundedNumber(key.value("frame").toDouble()) + delta);
                 list[i] = key;
             }
             f.value() = list;

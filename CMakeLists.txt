@@ -266,6 +266,8 @@ if(MONTAGE_WITH_BMX)
     "    mFrameMetadataReader = 0;  // Montage: made last, below\n    mReadStartPosition = 0;\n")
   montage_mend_bmx(${MONTAGE_BMX_MENDS} "    // set read limits\n    mReadStartPosition = 0;\n"
     "    mFrameMetadataReader = new FrameMetadataReader(file_reader);  // Montage: made last, as nothing after it throws\n\n    // set read limits\n    mReadStartPosition = 0;\n")
+  montage_mend_bmx(src/common/Utils.cpp "    if (in_position == 0 || factor_top == factor_bottom)\n        return in_position;\n"
+    "    if (in_position == 0 || factor_top == factor_bottom)\n        return in_position;\n\n    // Montage: a damaged file's rate, and its lowest position, which has no positive (it called itself without end)\n    if (factor_bottom <= 0)\n        throw BMXException(\"Invalid edit rate\");\n    if (in_position == INT64_MIN)\n        in_position++;\n")
   if(MINGW)
     # libMXF's Windows memory-mapped file guards its copies with MSVC's __try / __except, which GCC lacks.
     target_compile_options(MXF PRIVATE -include ${CMAKE_SOURCE_DIR}/third_party/bmx/mingw-seh.h)

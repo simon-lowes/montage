@@ -18,6 +18,7 @@
 #include <sstream>
 #include <unordered_map>
 
+#include "core/Numbers.h"
 #include "core/Zip.h"
 
 namespace montage::usd {
@@ -1678,7 +1679,7 @@ private:
                     Value v;
                     if (!unpack(rep, v)) return false;
                     if (name == "specifier") {
-                        const int sp = int(v.number());
+                        const int sp = wholeInt(v.number());
                         p.specifier = sp == 0 ? Prim::Specifier::Def : sp == 1 ? Prim::Specifier::Over : Prim::Specifier::Class;
                     } else if (name == "typeName") {
                         p.typeName = v.text();

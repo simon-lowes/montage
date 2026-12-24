@@ -21,6 +21,7 @@
 #include "EditOps.h"
 #include "Effects.h"
 #include "ImportBuilder.h"
+#include "Numbers.h"
 
 namespace montage {
 
@@ -687,7 +688,7 @@ ImportResult importAaf(Project& p, const std::string& path, const MediaProber& p
                 for (const Obj& e : events) {
                     if (!e.has(0x0601)) continue;
                     Marker m;
-                    m.t = FrameTime(std::llround(double(e.i64(0x0601)) * f / rateOf(s.rate)));
+                    m.t = FrameTime(roundedNumber(double(e.i64(0x0601)) * f / rateOf(s.rate)));
                     m.name = e.text(0x0602);
                     b.sequence().markers.push_back(m);
                     any = true;
@@ -743,8 +744,8 @@ ImportResult importAaf(Project& p, const std::string& path, const MediaProber& p
             std::vector<Placed> placed;
             for (const Piece& pc : pieces) {
                 if (pc.kind != Piece::Clip || pc.len <= 0) continue;
-                const FrameTime start = FrameTime(std::llround(pc.pos * toFrames));
-                const FrameTime end = FrameTime(std::llround((pc.pos + pc.len) * toFrames));
+                const FrameTime start = FrameTime(roundedNumber(pc.pos * toFrames));
+                const FrameTime end = FrameTime(roundedNumber((pc.pos + pc.len) * toFrames));
                 if (end <= start) continue;
                 Id media = 0;
                 double sourceIn = 0;
@@ -822,7 +823,7 @@ ImportResult importAaf(Project& p, const std::string& path, const MediaProber& p
                 if (snd && channel >= 0)
                     if (const MediaItem* mi = p.findMedia(media); mi && mi->channels > 1 && channel < mi->channels) c->channels = {channel};
                 const Id id = c->id;
-                const FrameTime fadeIn = FrameTime(std::llround(pc.fadeIn * toFrames)), fadeOut = FrameTime(std::llround(pc.fadeOut * toFrames));
+                const FrameTime fadeIn = FrameTime(roundedNumber(pc.fadeIn * toFrames)), fadeOut = FrameTime(roundedNumber(pc.fadeOut * toFrames));
                 if (fadeIn > 0) b.addTransition(kind, index, 0, id, fadeIn, pc.linearIn ? "crossfade_linear" : "crossfade");
                 if (fadeOut > 0) b.addTransition(kind, index, id, 0, fadeOut, pc.linearOut ? "crossfade_linear" : "crossfade");
                 placed.push_back({id, pc.pos, pc.len});
@@ -836,7 +837,7 @@ ImportResult importAaf(Project& p, const std::string& path, const MediaProber& p
                     if (std::fabs(x.pos + x.len - (pc.pos + pc.len)) < 0.5) a = &x;
                     if (std::fabs(x.pos - pc.pos) < 0.5) bb = &x;
                 }
-                const FrameTime length = FrameTime(std::llround(pc.len * toFrames));
+                const FrameTime length = FrameTime(roundedNumber(pc.len * toFrames));
                 // Beside a gap (filler): a fade in from nothing or out to nothing, inside the clip.
                 if (!a && bb) {
                     b.addTransition(kind, index, 0, bb->id, length, {});
@@ -851,7 +852,7 @@ ImportResult importAaf(Project& p, const std::string& path, const MediaProber& p
                 Clip* ca = edit::clipById(b.sequence(), a->id);
                 Clip* cb = edit::clipById(b.sequence(), bb->id);
                 if (!ca || !cb) continue;
-                const FrameTime cut = FrameTime(std::llround((pc.pos + pc.cutPoint) * toFrames));
+                const FrameTime cut = FrameTime(roundedNumber((pc.pos + pc.cutPoint) * toFrames));
                 const FrameTime trimB = cut - cb->start;
                 if (cut <= ca->start || trimB >= cb->duration) continue;
                 ca->duration = cut - ca->start;

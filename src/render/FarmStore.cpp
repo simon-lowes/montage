@@ -16,6 +16,7 @@
 #include <map>
 #include <thread>
 
+#include "core/Numbers.h"
 #include "render/FarmWire.h"
 
 namespace montage {
@@ -184,7 +185,7 @@ public:
         QJsonObject r;
         QByteArray p;
         if (!call({{"op", "modified"}, {"key", key}}, {}, &r, &p)) return 0;
-        return int64_t(r.value("modified").toDouble());
+        return wholeNumber(r.value("modified").toDouble());
     }
     std::vector<FarmEntry> tree(const QString& folder, int64_t limit, const QStringList& leaveOut = {}) override {
         std::vector<FarmEntry> out;
@@ -202,10 +203,10 @@ public:
                 FarmEntry e;
                 e.path = o.value("path").toString();
                 e.folder = o.value("folder").toBool();
-                e.modified = int64_t(o.value("modified").toDouble());
-                e.size = int64_t(o.value("size").toDouble());
+                e.modified = wholeNumber(o.value("modified").toDouble());
+                e.size = wholeNumber(o.value("size").toDouble());
                 e.whole = o.value("whole").toBool(true);
-                const qint64 at = qint64(o.value("at").toDouble());
+                const qint64 at = wholeNumber(o.value("at").toDouble());
                 if (!e.folder && e.whole && at >= 0 && at + e.size <= p.size()) e.data = p.mid(at, e.size);
                 out.push_back(std::move(e));
             }
@@ -220,8 +221,8 @@ public:
         QByteArray p;
         if (started) *started = 0;
         if (!call({{"op", "time"}}, {}, &r, &p)) return 0;
-        if (started) *started = int64_t(r.value("started").toDouble());
-        return int64_t(r.value("time").toDouble());
+        if (started) *started = wholeNumber(r.value("started").toDouble());
+        return wholeNumber(r.value("time").toDouble());
     }
     bool lost() const override {
         const auto it = tLinks.find(e_.id());

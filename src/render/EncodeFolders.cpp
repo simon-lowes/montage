@@ -13,6 +13,7 @@
 #include <set>
 
 #include "core/EditOps.h"
+#include "core/Numbers.h"
 #include "media/Decoder.h"
 #include "render/Exporter.h"
 
@@ -180,13 +181,13 @@ void EncodeFolderScan::reload() {
     const QJsonObject files = all.value("files").toObject();
     for (auto it = files.begin(); it != files.end(); ++it) {
         const QJsonObject o = it.value().toObject();
-        ledger_[it.key()] = {qint64(o.value("size").toDouble()), qint64(o.value("modified").toDouble()), o.value("output").toString(), {}, {}};
+        ledger_[it.key()] = {wholeNumber(o.value("size").toDouble()), wholeNumber(o.value("modified").toDouble()), o.value("output").toString(), {}, {}};
     }
     for (const QJsonValue& v : all.value("encodes").toArray()) {
         const QJsonObject o = v.toObject();
         const QString input = o.value("input").toString(), preset = o.value("preset").toString();
         if (input.isEmpty()) continue;
-        ledger_[entryKey(input, preset)] = {qint64(o.value("size").toDouble()), qint64(o.value("modified").toDouble()), o.value("output").toString(), input, preset};
+        ledger_[entryKey(input, preset)] = {wholeNumber(o.value("size").toDouble()), wholeNumber(o.value("modified").toDouble()), o.value("output").toString(), input, preset};
     }
     keyOutputs();
 }

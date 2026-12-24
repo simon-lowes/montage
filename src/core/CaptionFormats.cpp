@@ -17,6 +17,7 @@
 #include "Captions.h"
 #include "Cea708.h"
 #include "Model.h"
+#include "Numbers.h"
 
 namespace montage {
 
@@ -74,7 +75,7 @@ QStringList captionLines(const std::string& text) {
     return lines;
 }
 
-FrameTime toFrames(double seconds, double f) { return FrameTime(std::llround(seconds * f)); }
+FrameTime toFrames(double seconds, double f) { return FrameTime(roundedNumber(seconds * f)); }
 
 }  // namespace
 
@@ -83,7 +84,7 @@ FrameTime toFrames(double seconds, double f) { return FrameTime(std::llround(sec
 namespace {
 
 std::string ttmlClock(double seconds) {
-    const int64_t ms = std::max<int64_t>(0, std::llround(seconds * 1000));
+    const int64_t ms = std::max<int64_t>(0, roundedNumber(seconds * 1000));
     char buf[32];
     std::snprintf(buf, sizeof buf, "%02lld:%02lld:%02lld.%03lld", static_cast<long long>(ms / 3600000),
                   static_cast<long long>(ms / 60000 % 60), static_cast<long long>(ms / 1000 % 60), static_cast<long long>(ms % 1000));
@@ -613,7 +614,7 @@ void putTimecode(std::string& block, size_t at, int64_t frames, int rate) {
 std::string captionsToStl(const std::vector<Caption>& captions, Rational fps, const std::string& language, const std::string& title) {
     const double f = frameRate(fps, 25);
     const int rate = (std::fabs(f - 25) < 0.5 || std::fabs(f - 50) < 0.5) ? 25 : 30;
-    auto stlFrames = [&](FrameTime t) { return int64_t(std::llround(double(t) / f * rate)); };
+    auto stlFrames = [&](FrameTime t) { return int64_t(roundedNumber(double(t) / f * rate)); };
     // The subtitles' text fields: centred double-height teletext lines, up to three of 35 characters.
     struct Sub {
         int64_t in, out;
@@ -785,7 +786,7 @@ bool parseStl(const std::string& data, Rational fps, std::vector<Caption>& out, 
 namespace {
 
 std::string assTime(double seconds) {
-    const int64_t cs = std::max<int64_t>(0, std::llround(seconds * 100));
+    const int64_t cs = std::max<int64_t>(0, roundedNumber(seconds * 100));
     char buf[32];
     std::snprintf(buf, sizeof buf, "%lld:%02lld:%02lld.%02lld", static_cast<long long>(cs / 360000), static_cast<long long>(cs / 6000 % 60),
                   static_cast<long long>(cs / 100 % 60), static_cast<long long>(cs % 100));
@@ -987,7 +988,7 @@ std::string dcstSubtitles(const std::vector<Caption>& captions, const CaptionSty
     // Interop's times: HH:MM:SS:TTT in ticks of 4 ms, a frame's start to the nearest tick.
     auto time = [&](int64_t frames) {
         if (!interop) return dcstTime(frames, rate);
-        const int64_t ticks = std::llround(double(std::max<int64_t>(0, frames)) * 250.0 / rate);
+        const int64_t ticks = roundedNumber(double(std::max<int64_t>(0, frames)) * 250.0 / rate);
         char buf[32];
         std::snprintf(buf, sizeof buf, "%02lld:%02lld:%02lld:%03lld", (long long)(ticks / 900000), (long long)(ticks / 15000 % 60),
                       (long long)(ticks / 250 % 60), (long long)(ticks % 250));

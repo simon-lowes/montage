@@ -2166,16 +2166,22 @@ void cgltf_node_transform_world(const cgltf_node* node, cgltf_float* out_matrix)
 	}
 }
 
+/* Montage: each read of more than a byte copies it, as a model's data may lie at any address. */
+static int16_t cgltf_read_i16(const void* in) { int16_t v; memcpy(&v, in, sizeof(v)); return v; }
+static uint16_t cgltf_read_u16(const void* in) { uint16_t v; memcpy(&v, in, sizeof(v)); return v; }
+static uint32_t cgltf_read_u32(const void* in) { uint32_t v; memcpy(&v, in, sizeof(v)); return v; }
+static float cgltf_read_f32(const void* in) { float v; memcpy(&v, in, sizeof(v)); return v; }
+
 static cgltf_ssize cgltf_component_read_integer(const void* in, cgltf_component_type component_type)
 {
 	switch (component_type)
 	{
 		case cgltf_component_type_r_16:
-			return *((const int16_t*) in);
+			return cgltf_read_i16(in);
 		case cgltf_component_type_r_16u:
-			return *((const uint16_t*) in);
+			return cgltf_read_u16(in);
 		case cgltf_component_type_r_32u:
-			return *((const uint32_t*) in);
+			return cgltf_read_u32(in);
 		case cgltf_component_type_r_8:
 			return *((const int8_t*) in);
 		case cgltf_component_type_r_8u:
@@ -2190,9 +2196,9 @@ static cgltf_size cgltf_component_read_index(const void* in, cgltf_component_typ
 	switch (component_type)
 	{
 		case cgltf_component_type_r_16u:
-			return *((const uint16_t*) in);
+			return cgltf_read_u16(in);
 		case cgltf_component_type_r_32u:
-			return *((const uint32_t*) in);
+			return cgltf_read_u32(in);
 		case cgltf_component_type_r_8u:
 			return *((const uint8_t*) in);
 		default:
@@ -2204,7 +2210,7 @@ static cgltf_float cgltf_component_read_float(const void* in, cgltf_component_ty
 {
 	if (component_type == cgltf_component_type_r_32f)
 	{
-		return *((const float*) in);
+		return cgltf_read_f32(in);
 	}
 
 	if (normalized)
@@ -2213,9 +2219,9 @@ static cgltf_float cgltf_component_read_float(const void* in, cgltf_component_ty
 		{
 			// note: glTF spec doesn't currently define normalized conversions for 32-bit integers
 			case cgltf_component_type_r_16:
-				return *((const int16_t*) in) / (cgltf_float)32767;
+				return cgltf_read_i16(in) / (cgltf_float)32767;
 			case cgltf_component_type_r_16u:
-				return *((const uint16_t*) in) / (cgltf_float)65535;
+				return cgltf_read_u16(in) / (cgltf_float)65535;
 			case cgltf_component_type_r_8:
 				return *((const int8_t*) in) / (cgltf_float)127;
 			case cgltf_component_type_r_8u:
@@ -2404,13 +2410,13 @@ static cgltf_uint cgltf_component_read_uint(const void* in, cgltf_component_type
 			return *((const uint8_t*) in);
 
 		case cgltf_component_type_r_16:
-			return *((const int16_t*) in);
+			return cgltf_read_i16(in);
 
 		case cgltf_component_type_r_16u:
-			return *((const uint16_t*) in);
+			return cgltf_read_u16(in);
 
 		case cgltf_component_type_r_32u:
-			return *((const uint32_t*) in);
+			return cgltf_read_u32(in);
 
 		default:
 			return 0;

@@ -26,6 +26,7 @@
 #include "Interchange.h"
 #include "InterchangeCurves.h"
 #include "Multicam.h"
+#include "Numbers.h"
 #include "core/Expression.h"
 
 namespace montage {
@@ -117,7 +118,7 @@ struct Fcp7Writer {
         url.replace("file:///", "file://localhost/");
         w.writeTextElement("pathurl", url);
         rate();
-        w.writeTextElement("duration", QString::number(std::llround(m.duration * cur->fpsValue())));
+        w.writeTextElement("duration", QString::number(roundedNumber(m.duration * cur->fpsValue())));
         w.writeStartElement("media");
         if (m.hasVideo) {
             w.writeStartElement("video");
@@ -221,8 +222,8 @@ struct Fcp7Writer {
         }
         w.writeTextElement("start", startHidden ? "-1" : QString::number(start));
         w.writeTextElement("end", endHidden ? "-1" : QString::number(end));
-        w.writeTextElement("in", QString::number(std::llround(in)));
-        w.writeTextElement("out", QString::number(std::llround(out)));
+        w.writeTextElement("in", QString::number(roundedNumber(in)));
+        w.writeTextElement("out", QString::number(roundedNumber(out)));
     }
     void clipitem(const Clip& c, const Track& t, bool audio) {
         if (c.isGenerator()) {
@@ -236,7 +237,7 @@ struct Fcp7Writer {
         w.writeTextElement("masterclipid", QString("masterclip-%1").arg(c.mediaId));
         w.writeTextElement("name", q(c.name));
         w.writeTextElement("enabled", c.enabled ? "TRUE" : "FALSE");
-        w.writeTextElement("duration", QString::number(std::llround(m->duration * cur->fpsValue())));
+        w.writeTextElement("duration", QString::number(roundedNumber(m->duration * cur->fpsValue())));
         rate();
         times(c, t);
         const Sequence* nested = m->kind == MediaKind::Sequence ? p.findSequence(m->sequenceId) : nullptr;
@@ -434,8 +435,8 @@ struct Fcp7Reader {
         TimelineBuilder b(p, text(seqEl, "name").toStdString(), fps, probe);
         const QDomElement media = child(seqEl, "media");
         if (QDomElement sc = child(child(child(media, "video"), "format"), "samplecharacteristics"); !sc.isNull()) {
-            b.sequence().width = std::max(16, int(num(sc, "width", 1920)));
-            b.sequence().height = std::max(16, int(num(sc, "height", 1080)));
+            b.sequence().width = std::max(16, wholeInt(num(sc, "width", 1920)));
+            b.sequence().height = std::max(16, wholeInt(num(sc, "height", 1080)));
         }
         std::map<QString, Id> clipIds;                // clipitem id -> clip
         std::vector<std::pair<QString, QStringList>> linkSets;
@@ -464,7 +465,7 @@ struct Fcp7Reader {
                 for (size_t k = 0; k < items.size(); ++k) {
                     const QDomElement& it = items[k];
                     if (it.tagName() == "transitionitem") {
-                        Dissolve d{FrameTime(num(it, "start")), FrameTime(num(it, "end")), {}};
+                        Dissolve d{wholeNumber(num(it, "start")), wholeNumber(num(it, "end")), {}};
                         const QString name = text(child(it, "effect"), "name");
                         if (audio) d.type = name.contains("0dB") ? "crossfade_linear" : "crossfade";
                         dissolves.push_back(d);
@@ -472,13 +473,13 @@ struct Fcp7Reader {
                         continue;
                     }
                     if (it.tagName() != "clipitem" && it.tagName() != "generatoritem") continue;
-                    FrameTime start = FrameTime(num(it, "start", -1)), end = FrameTime(num(it, "end", -1));
+                    FrameTime start = wholeNumber(num(it, "start", -1)), end = wholeNumber(num(it, "end", -1));
                     double in = num(it, "in"), out = num(it, "out");
                     if (start < 0) start = lastTr ? lastTr->from : 0;
                     if (end < 0)
                         for (size_t n = k + 1; n < items.size(); ++n)
                             if (items[n].tagName() == "transitionitem") {
-                                end = FrameTime(num(items[n], "end"));
+                                end = wholeNumber(num(items[n], "end"));
                                 break;
                             }
                     lastTr.reset();
@@ -586,7 +587,7 @@ struct Fcp7Reader {
         }
         for (QDomElement m = seqEl.firstChildElement("marker"); !m.isNull(); m = m.nextSiblingElement("marker")) {
             Marker mk;
-            mk.t = FrameTime(num(m, "in"));
+            mk.t = wholeNumber(num(m, "in"));
             const double out = num(m, "out", -1);
             mk.duration = out > mk.t ? FrameTime(out) - mk.t : 0;
             mk.name = text(m, "name").toStdString();
@@ -643,7 +644,7 @@ namespace {
 
 // Rational seconds for a number of sequence frames, e.g. "1001/30000s".
 QString fcpTime(double frames, Rational fps) {
-    const long long n = std::llround(frames * fps.den), d = fps.num;
+    const long long n = roundedNumber(frames * fps.den), d = fps.num;
     if (n == 0) return "0s";
     const long long g = std::gcd(std::llabs(n), d);
     if (d / g == 1) return QString("%1s").arg(n / g);
@@ -1419,7 +1420,7 @@ struct FcpxWriter {
                 const long long g = std::gcd(u, unit);
                 return unit / g == 1 ? QString("%1s").arg(u / g) : QString("%1/%2s").arg(u / g).arg(unit / g);
             };
-            auto sampleUnits = [&](double frames) { return std::llround(frames * double(rate) * mc.fps.den / mc.fps.num) * perSample; };
+            auto sampleUnits = [&](double frames) { return roundedNumber(frames * double(rate) * mc.fps.den / mc.fps.num) * perSample; };
             long long cursor = 0;
             for (const Clip& c : tr.clips) {
                 // (As clip() places it: retimed sound keeps whole frames, and so does sound with no head or tail.)
@@ -1653,7 +1654,7 @@ struct FcpxReader {
     int elementsProcessed = 0;
 
     FcpxReader(Project& pr, TimelineBuilder& bu, double rate, const MediaProber& pb) : p(pr), b(&bu), fps(rate), probe(pb) {}
-    FrameTime frames(double seconds) const { return FrameTime(std::llround(seconds * fps)); }
+    FrameTime frames(double seconds) const { return FrameTime(roundedNumber(seconds * fps)); }
 
     void readResources(const QDomElement& res) {
         for (QDomElement e = res.firstChildElement(); !e.isNull(); e = e.nextSiblingElement()) {

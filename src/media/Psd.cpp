@@ -12,6 +12,7 @@
 
 #include "core/EditOps.h"
 #include "core/Effects.h"
+#include "core/Numbers.h"
 #include "core/Zip.h"
 #include "media/Decoder.h"
 #include "media/VectorLayers.h"
@@ -512,7 +513,7 @@ std::vector<Id> importPsd(Project& p, const std::string& path, PsdImport mode, d
     Rational fps{25, 1};
     if (const Sequence* active = p.active()) fps = active->fps;
     Sequence s = makeSequence(p, base, info.width, info.height, fps, 0, 1);
-    const FrameTime length = std::max<FrameTime>(1, FrameTime(std::llround(seconds * fps.toDouble())));
+    const FrameTime length = std::max<FrameTime>(1, FrameTime(roundedNumber(seconds * fps.toDouble())));
     auto groupOf = [&](int index) -> const PsdLayer* { return index >= 0 && index < int(info.layers.size()) ? &info.layers[size_t(index)] : nullptr; };
     std::map<int, int> trackOf;  // layer index -> video track
     for (const PsdLayer& l : info.layers) {

@@ -11,6 +11,7 @@
 
 #include "core/EditOps.h"
 #include "core/Effects.h"
+#include "core/Numbers.h"
 #include "media/Decoder.h"
 #include "media/Pdf.h"
 #include "render/ShapeLayers.h"
@@ -194,7 +195,7 @@ std::vector<Id> importVectorLayers(Project& p, const std::string& file, double s
     Rational fps{25, 1};
     if (const Sequence* active = p.active()) fps = active->fps;
     Sequence s = makeSequence(p, base, whole.width, whole.height, fps, 0, 1);
-    const FrameTime length = std::max<FrameTime>(1, FrameTime(std::llround(seconds * fps.toDouble())));
+    const FrameTime length = std::max<FrameTime>(1, FrameTime(roundedNumber(seconds * fps.toDouble())));
     QTemporaryDir scratch;
     for (const VectorArtLayer& l : layers) {
         MediaItem m;

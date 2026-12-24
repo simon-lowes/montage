@@ -18,6 +18,7 @@
 #include "ImportBuilder.h"
 #include "InterchangeCurves.h"
 #include "Interpretation.h"
+#include "Numbers.h"
 #include "Zip.h"
 #include "core/Expression.h"
 
@@ -917,8 +918,8 @@ TrackPlan planTrack(const DawSession& session, std::vector<size_t> idx, double F
         if (overlap <= 1e-6) continue;
         if (a.fadeOut > 0 || b.fadeIn > 0) {
             // A crossfade: Montage's clips meet at the middle of the overlap (as its transitions are centred on the cut).
-            const FrameTime length = std::max<FrameTime>(1, FrameTime(std::llround(overlap)));
-            const FrameTime from = FrameTime(std::llround(x0[i + 1]));
+            const FrameTime length = std::max<FrameTime>(1, FrameTime(roundedNumber(overlap)));
+            const FrameTime from = FrameTime(roundedNumber(x0[i + 1]));
             cutOut[i] = cutIn[i + 1] = from + length / 2;
             plan.fades.push_back({long(i), long(i + 1), length});
         } else {
@@ -947,9 +948,9 @@ TrackPlan planTrack(const DawSession& session, std::vector<size_t> idx, double F
         plan.place.push_back(pl);
         // Fades of its own (not crossfades), each over the clip's edge frame and the part of it that sounds.
         if (cutIn[i] < 0 && d.fadeIn > 0)
-            if (const FrameTime len = FrameTime(std::llround(d.fadeIn * F + pl.head)); len >= 1) plan.fades.push_back({-1, long(i), len});
+            if (const FrameTime len = FrameTime(roundedNumber(d.fadeIn * F + pl.head)); len >= 1) plan.fades.push_back({-1, long(i), len});
         if (cutOut[i] < 0 && d.fadeOut > 0)
-            if (const FrameTime len = FrameTime(std::llround(d.fadeOut * F + pl.tail)); len >= 1) plan.fades.push_back({long(i), -1, len});
+            if (const FrameTime len = FrameTime(roundedNumber(d.fadeOut * F + pl.tail)); len >= 1) plan.fades.push_back({long(i), -1, len});
     }
     return plan;
 }

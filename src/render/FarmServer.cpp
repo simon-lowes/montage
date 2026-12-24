@@ -21,6 +21,7 @@
 #include <map>
 #include <sqlite3.h>
 
+#include "core/Numbers.h"
 #include "render/FarmService.h"
 #include "render/FarmWire.h"
 #include "render/RenderFarm.h"
@@ -360,7 +361,7 @@ private:
                 continue;
             }
             // A change asked again (its answer lost with a connection) is answered as it was, not made again.
-            const qint64 seq = qint64(header.value("seq").toDouble());
+            const qint64 seq = wholeNumber(header.value("seq").toDouble());
             Last& last = last_[c.id];
             last.used = clockMs();
             if (seq == last.seq && !last.answer.isEmpty()) {
@@ -523,7 +524,7 @@ private:
             return answer(true, {{"names", names}});
         }
         if (op == QLatin1String("tree")) {
-            const int64_t limit = std::clamp<int64_t>(int64_t(r.value("limit").toDouble()), 0, kTreeData);
+            const int64_t limit = std::clamp<int64_t>(wholeNumber(r.value("limit").toDouble()), 0, kTreeData);
             // Files named in "leave" are listed without their data (a job's project, which a queue never reads). A client
             // that pages (asking "page", then "after" the last path) gets the tree in answers of bounded size, each well
             // within a frame's limits however large the farm.

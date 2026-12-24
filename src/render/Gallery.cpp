@@ -25,6 +25,7 @@
 #include "core/GradeGraph.h"
 #include "core/GradeVersions.h"
 #include "core/History.h"
+#include "core/Numbers.h"
 #include "core/ProjectIO.h"
 
 namespace montage {
@@ -111,7 +112,7 @@ bool readStill(const QString& json, const std::string& album, GalleryStill& out)
     for (const QJsonValue& v : o.value("shared_nodes").toArray()) {
         const QJsonObject n = v.toObject();
         SharedNode node;
-        node.id = Id(n.value("id").toDouble());
+        node.id = wholeNumber(n.value("id").toDouble());
         node.name = n.value("name").toString().toStdString();
         for (const QJsonValue& e : n.value("effects").toArray()) {
             Effect effect;

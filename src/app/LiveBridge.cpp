@@ -1,4 +1,5 @@
 #include "LiveBridge.h"
+#include "../core/Numbers.h"
 
 #include <QDir>
 #include <QFile>
@@ -119,7 +120,7 @@ bool readLiveConnection(LiveConnection& out, QString* error) {
     out.host = o.value("host").toString(QStringLiteral("127.0.0.1"));
     out.port = quint16(o.value("port").toInt());
     out.token = o.value("token").toString();
-    out.pid = qint64(o.value("pid").toDouble());
+    out.pid = wholeNumber(o.value("pid").toDouble());
     out.project = o.value("project").toString();
     if (!out.port || out.token.isEmpty()) {
         if (error) *error = QStringLiteral("The agent link file %1 is not readable").arg(f.fileName());

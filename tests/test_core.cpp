@@ -79,6 +79,7 @@
 #include "core/MaskPath.h"
 #include "core/MediaLog.h"
 #include "core/Multicam.h"
+#include "core/Numbers.h"
 #include "core/TimelineCompare.h"
 #include "core/ProjectMerge.h"
 #include "core/Reconform.h"
@@ -19842,6 +19843,31 @@ private slots:
         QCOMPARE(listed, targets);
         QCOMPARE(int(QSet<QString>(targets.begin(), targets.end()).size()), int(targets.size()));
         QVERIFY(!fuzz::target("nothing"));
+    }
+
+    void numbersFromFilesAsWholeOnes() {
+        // What a cast gives, for every number one can hold.
+        QCOMPARE(wholeNumber(0), int64_t(0));
+        QCOMPARE(wholeNumber(1234.9), int64_t(1234));
+        QCOMPARE(wholeNumber(-1234.9), int64_t(-1234));
+        QCOMPARE(wholeNumber(9007199254740991.0), int64_t(9007199254740991));
+        QCOMPARE(roundedNumber(2.5), int64_t(std::llround(2.5)));
+        QCOMPARE(roundedNumber(-2.5), int64_t(std::llround(-2.5)));
+        QCOMPARE(roundedNumber(0.49999999999999994), int64_t(0));
+        QCOMPARE(wholeInt(-7.5), -7);
+        // Kept within bounds past them, and 0 for what is no number.
+        const double inf = std::numeric_limits<double>::infinity(), none = std::numeric_limits<double>::quiet_NaN();
+        const int64_t most = int64_t(1) << 53;
+        for (double v : {4.4e122, 9.3e18, inf}) {
+            QCOMPARE(wholeNumber(v), most);
+            QCOMPARE(wholeNumber(-v), -most);
+            QCOMPARE(roundedNumber(v), most);
+            QCOMPARE(wholeInt(v), std::numeric_limits<int>::max());
+            QCOMPARE(wholeInt(-v), std::numeric_limits<int>::min());
+        }
+        QCOMPARE(wholeNumber(none), int64_t(0));
+        QCOMPARE(roundedNumber(none), int64_t(0));
+        QCOMPARE(wholeInt(none), 0);
     }
 
     void fuzzRegressionsReadSafely() {

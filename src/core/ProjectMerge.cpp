@@ -10,6 +10,7 @@
 
 #include "Effects.h"
 #include "GradeGraph.h"
+#include "Numbers.h"
 #include "ProjectIO.h"
 
 namespace montage {
@@ -365,7 +366,7 @@ private:
             child.sub += (child.sub.empty() ? "" : " › ") + key.toStdString();
         }
         if (e.isObject()) {
-            const Id id = Id(e.toObject().value("id").toDouble());
+            const Id id = wholeNumber(e.toObject().value("id").toDouble());
             if (field == "sequences") child.sequence = id, child.clip = 0;
             else if (field == "clips") child.clip = id;
             else if (field == "media" && w.path == "/media") child.media = id;

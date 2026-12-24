@@ -23,6 +23,7 @@
 #include <set>
 #include <thread>
 
+#include "core/Numbers.h"
 #include "core/ProjectIO.h"
 #include "render/BroadcastMxf.h"
 #include "render/Dcp.h"
@@ -91,7 +92,7 @@ struct FromJson {
         if (has(k, &QJsonValue::isDouble)) v = o.value(k).toInt();
     }
     void operator()(const char* k, int64_t& v) {
-        if (has(k, &QJsonValue::isDouble)) v = int64_t(o.value(k).toDouble());
+        if (has(k, &QJsonValue::isDouble)) v = wholeNumber(o.value(k).toDouble());
     }
     void operator()(const char* k, double& v) {
         if (has(k, &QJsonValue::isDouble)) v = o.value(k).toDouble();
@@ -369,7 +370,7 @@ bool imfFromJson(const QJsonObject& o, ImfSettings& s, std::string* error) {
         s.texts.push_back(std::move(text));
     }
     s.targetFrames.clear();
-    for (const QJsonValue& v : o.value("targetFrames").toArray()) s.targetFrames.push_back(FrameTime(v.toDouble()));
+    for (const QJsonValue& v : o.value("targetFrames").toArray()) s.targetFrames.push_back(wholeNumber(v.toDouble()));
     s.segments.clear();
     for (const QJsonValue& v : o.value("segments").toArray()) {
         const QJsonObject x = v.toObject();
@@ -618,7 +619,7 @@ FarmJob readJob(const JobFiles& f, const std::string& id) {
     job.encoder = ss(st.value("encoder").toString());
     job.started = ss(st.value("started").toString());
     job.finished = ss(st.value("finished").toString());
-    job.beat = int64_t(st.value("beat").toDouble());
+    job.beat = wholeNumber(st.value("beat").toDouble());
     if (job.state == FarmState::Cancelled && job.error.empty()) job.error = "Cancelled";
     return job;
 }
@@ -1102,7 +1103,7 @@ std::vector<FarmNodeInfo> farmNodes(const std::string& farm) {
         n.state = ss(o.value("state").toString());
         n.job = ss(o.value("job").toString());
         n.updated = ss(o.value("updated").toString());
-        n.beat = int64_t(o.value("beat").toDouble());
+        n.beat = wholeNumber(o.value("beat").toDouble());
         const QJsonObject enc = o.value("encoders").toObject();
         for (auto it = enc.begin(); it != enc.end(); ++it) n.encoders[ss(it.key())] = ss(it.value().toString());
         n.signer = ss(o.value("signer").toString());
@@ -2022,9 +2023,9 @@ struct Node {
                 x.path = mapFarmPath(x.path, o.maps);
                 segSettings.push_back(x);
                 const QJsonObject c = readJson(fs, in(sd, "segment.json"));
-                recorded.push_back({int64_t(c.value("frames").toDouble()), int64_t(c.value("bytes").toDouble()), ss(c.value("sha256").toString())});
+                recorded.push_back({wholeNumber(c.value("frames").toDouble()), wholeNumber(c.value("bytes").toDouble()), ss(c.value("sha256").toString())});
                 const QJsonArray r = ranges.at(qsizetype(k)).toArray();
-                parts.push_back({FrameTime(r.at(0).toDouble()), FrameTime(r.at(1).toDouble())});
+                parts.push_back({wholeNumber(r.at(0).toDouble()), wholeNumber(r.at(1).toDouble())});
             }
         }
         // A second pass: its share of the bits, by what every segment's first pass measured.
@@ -2041,9 +2042,9 @@ struct Node {
                 if (!jobExists(fs, first)) return failJob(which + " was removed");
                 const FarmJob fj = readJob(fs, first);
                 if (fj.state != FarmState::Done) return failJob(which + (fj.state == FarmState::Cancelled ? " was cancelled" : " failed: " + fj.error));
-                measured.push_back(int64_t(readJson(fs, in(jobDir(first), "pass.json")).value("bytes").toDouble()));
+                measured.push_back(wholeNumber(readJson(fs, in(jobDir(first), "pass.json")).value("bytes").toDouble()));
                 const QJsonArray r = ranges.at(k).toArray();
-                all.push_back({FrameTime(r.at(0).toDouble()), FrameTime(r.at(1).toDouble())});
+                all.push_back({wholeNumber(r.at(0).toDouble()), wholeNumber(r.at(1).toDouble())});
             }
             st.videoBitrate = twoPassBitrates(st.videoBitrate, all, measured)[size_t(segment - 1)];
         }
