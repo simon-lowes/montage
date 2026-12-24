@@ -627,10 +627,16 @@ private:
 
     // Commands.
     bool maybeSave();
+    void waitForSaves();  // (those being written: app/ProjectWriter.h)
     void newProject();
     void openDialog();
     bool save();
     bool saveAs();
+    // File › Save and Save As: written in the background, the status bar saying when it is done and a message why it
+    // was not. False when refused, or no file was picked. (save() and saveAs() wait: whether everything is saved.)
+    bool startSave();
+    bool startSaveAs();
+    bool startSaveTo(const QString& path, std::function<void()> then);
     void addRecent(const QString& path);
     void rebuildRecentMenu();
     void exportMedia();

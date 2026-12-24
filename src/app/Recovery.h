@@ -18,6 +18,10 @@
 // made or written (a read-only volume, a name taken by a file), and for an untitled project, they go to the recovery
 // folder's snapshots/<project>/ instead, as the auto-saves of unsaved work always do. Each folder's versions.json says
 // what each file is (a file it does not name is an auto-save); the history lists both folders together.
+//
+// The recovery copy, the auto-saves and the versions are written on another thread (EditorState::writer), each from a
+// copy of the project taken when it was asked for, in the order asked; of recovery copies still waiting only the
+// newest is written. What asks for the versions waits for those being written.
 #pragma once
 
 #include <QDateTime>
@@ -26,12 +30,15 @@
 #include <QObject>
 #include <QStringList>
 #include <QTimer>
+#include <functional>
 #include <memory>
 #include <vector>
 
 namespace montage {
 
 class EditorState;
+class ProjectWriter;
+struct Project;
 
 class RecoveryManager : public QObject {
     Q_OBJECT
@@ -69,8 +76,10 @@ public:
     void setMaxSnapshots(int n) { maxSnapshots_ = n; }
     QString snapshotDir(const QString& projectName) const;
     QStringList snapshots(const QString& projectName) const;  // newest first
-    // Writes the live recovery copy now (and a snapshot if one is due).
+    // Writes the live recovery copy now (and a snapshot if one is due), and waits for it.
     void saveNow();
+    // The same in the background, as the session does by itself a second after an edit.
+    void saveSoon();
 
     // ---- Project history ----
     struct Version {
@@ -95,6 +104,9 @@ public:
     // Keeps the open project as it is now as a version; its file, or "" when it is the same as the newest version
     // (nothing is written) or writing failed (`error`).
     QString saveVersion(const QString& kind, const QString& name = QString(), QString* error = nullptr);
+    // The same in the background, its file (or "") and why not told when it is kept.
+    using VersionKept = std::function<void(const QString& file, const QString& error)>;
+    void saveVersionSoon(const QString& kind, const QString& name = QString(), VersionKept kept = {});
     // Brings `file` back as the open project in one undo step ("Restore Version of …"), the project as it was kept as
     // a version first, the playhead, marks and the sequence in view as they are.
     bool restoreVersion(const QString& file, QString* error = nullptr);
@@ -102,18 +114,29 @@ public:
     void setVersionOnSave(bool on) { versionOnSave_ = on; }
 
 private:
-    void writeSessionInfo();
-    void takeSnapshot();
-    QString writeVersion(const QString& kind, const QString& name, QString* error);
+    QJsonObject sessionInfo() const;
+    // Whose versions are meant: a project's file, or while it has none its own key.
+    struct Owner {
+        QString path, untitled;
+        // Whether a version (its index entry, null when the index names none) is this project's.
+        bool owns(const QJsonObject* entry) const;
+    };
+    // A version to be kept: what it is, of which project, and where; all the writer needs of this session.
+    struct Keep;
+    std::shared_ptr<Keep> keepOf(const QString& kind, const QString& name, std::shared_ptr<const Project> project) const;
+    void keepSoon(const std::shared_ptr<Keep>& keep, VersionKept kept);
+    // Writes it (on the writer's thread): the file kept as it, or why not.
+    static void write(Keep& keep);
+    static QList<Version> list(const QString& besideDir, const QString& recoveryDir, const Owner& owner);
+    static bool rename(const QString& file, const QString& name, const Owner& owner);
     // `own`: the folder beside the project, every version in it the project's.
-    void prune(const QString& dir, bool own);
+    static void prune(const QString& dir, bool own, const Owner& owner, int max);
     // The open project's own key while it is open, for versions kept while it is untitled (an untitled project's are
     // its own only).
     QString untitledKey() const;
-    // Whether a version (its index entry, null when the index names none) is the open project's (at `projectPath`).
-    bool ownsVersion(const QJsonObject* entry, const QString& projectPath) const;
 
     EditorState* state_;
+    std::shared_ptr<ProjectWriter> writer_;  // (the state's, which may go before this does)
     QString base_;
     QString sessionDir_;
     std::unique_ptr<QLockFile> lock_;
@@ -123,7 +146,6 @@ private:
     QDateTime lastSnapshot_;
     bool dirtySinceSnapshot_ = false;
     bool versionOnSave_ = true;
-    uint64_t generation_ = 0;  // the project open when the file state last changed (EditorState::projectGeneration)
     QString fallbackPath_, fallback_;  // the project file whose versions last could not be kept beside it, and why
     mutable QString untitledKey_;
     mutable uint64_t untitledGeneration_ = 0;

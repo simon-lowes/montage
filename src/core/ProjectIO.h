@@ -1,6 +1,7 @@
 // Montage — project file (.montage, JSON) reading and writing.
 #pragma once
 
+#include <functional>
 #include <string>
 
 #include "Model.h"
@@ -34,7 +35,9 @@ bool effectFromJsonString(const std::string& json, Effect& out);
 bool projectFromJson(const std::string& json, Project& out, std::string* error = nullptr,
                      const std::string& projectPath = {});
 
-bool saveProject(const Project& p, const std::string& path, std::string* error = nullptr);
+// Written beside the file and put in its place once it is all on the disk: a full disk, or a crash part-way, leaves the
+// file as it was. `replace` is asked just before that, when given: false leaves the file as it was too (and no error).
+bool saveProject(const Project& p, const std::string& path, std::string* error = nullptr, const std::function<bool()>& replace = {});
 bool loadProject(const std::string& path, Project& out, std::string* error = nullptr);
 
 }  // namespace montage

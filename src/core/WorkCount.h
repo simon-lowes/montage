@@ -15,7 +15,8 @@ enum class Kind {
     TimelinePaint,    // the timeline painted
     ClipsLookedAt,    // clips the timeline looked at while painting (drawn or passed over)
     ClipsDrawn,       // clips the timeline drew
-    ProjectCopies,    // the whole project copied (an undo step's snapshot, a gesture's origin)
+    ProjectCopies,    // the whole project copied (an undo step's snapshot, a gesture's origin, what a save writes)
+    RecoveryCopies,   // and those the recovery copy is written from (one, a second after the last of some edits)
     ProjectCompares,  // the whole project compared with another state of it
     ClipListsBuilt,   // a list of every clip of the sequence (the Sequence Index) made again whole
     ClipListRowsChanged,  // its rows changed in place, put in or taken out instead

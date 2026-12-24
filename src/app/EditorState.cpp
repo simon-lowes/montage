@@ -42,6 +42,7 @@
 #include "media/Relink.h"
 #include "media/VectorLayers.h"
 #include "render/VfxShots.h"
+#include "ProjectWriter.h"
 #include "Settings.h"
 #include "ThumbnailCache.h"
 #include "core/Preferences.h"
@@ -66,7 +67,7 @@ void dropUnusedAraSessions() {
 }
 }  // namespace
 
-EditorState::EditorState(QObject* parent) : QObject(parent), project_(makeDefaultProject()) {
+EditorState::EditorState(QObject* parent) : QObject(parent), writer_(std::make_shared<ProjectWriter>()), project_(makeDefaultProject()) {
     // Clips playing chosen channels of a file need those decoded too (the whole file is decoded on import).
     connect(this, &EditorState::projectChanged, this, &EditorState::startClipAudioDecodes);
     // ARA documents of effects no longer in the project (a clip deleted, an undo) close (audio/AraHost.h).
@@ -148,6 +149,11 @@ EditorState::EditorState(QObject* parent) : QObject(parent), project_(makeDefaul
 }
 
 EditorState::~EditorState() {
+    // A save under way: its file is written, and its lock settled, before the lock is let go. (Nobody is told: the
+    // window may be going too.)
+    closing_ = true;
+    blockSignals(true);
+    writer_->finish();
     std::erase(liveStates(), this);
     if (liveStates().empty()) {
         MediaPool::instance().setReadyCallback(nullptr);
@@ -1412,6 +1418,7 @@ bool EditorState::sourceEdit(SourceEdit mode) {
 // Sequences
 
 void EditorState::followProject(Project p) {
+    if (saving()) finishSaving();
     if (gesture_) gesture_.reset();
     // The first one, also for an untitled project: another project from here on (what was offered for this one, by
     // its ids, is withdrawn).
@@ -1488,47 +1495,107 @@ Id EditorState::newSequence(const QString& name, int w, int h, Rational fps) {
 // ---------------------------------------------------------------------------
 // Files
 
-bool EditorState::save(const QString& path, QString* error) {
+struct EditorState::Save {
+    QString path;
+    std::shared_ptr<Project> project;  // (the writer's until it is written)
+    std::string nameWas;               // the project's name when it was asked for
+    uint64_t revision = 0;             // and its revision
+    bool newLock = false;              // the file's lock was taken for it
+    bool locked = false;               // it holds the file's lock: written only while it still does
+    // What became of it.
+    bool saved = false, lost = false;
+    QString error;
+    std::map<std::string, std::string> networks;
+    QDateTime diskTime;
+};
+
+std::shared_ptr<EditorState::Save> EditorState::beginSave(const QString& path, SaveTold told, QString* error) {
     if (gesture_) endGesture(true);
     const bool sameFile = samePath(path, path_);
     if (sameFile && readOnly_) {
         if (error)
             *error = lockHolder_.isEmpty() ? tr("The project is open read-only: use Edit Project, or Save As to keep a copy of your own")
                                            : tr("%1 is editing this project: Save As to keep a copy of your own").arg(lockHolder_);
-        return false;
+        return nullptr;
     }
-    if (sameFile && holdsLock_ && !refreshProjectLock(path.toStdString())) {
-        // Taken over while this machine slept or lost the drive: the other editor's work is not overwritten.
-        holdsLock_ = false;
-        readOnly_ = true;
-        lockHolder_ = QString::fromStdString(projectLockStatus(path.toStdString()).owner.describe());
-        emit lockStateChanged();
-        if (error) *error = tr("%1 took over this project: Save As to keep your changes").arg(lockHolder_);
-        return false;
-    }
-    bool newLock = false;
+    auto save = std::make_shared<Save>();
+    save->path = path;
+    save->locked = sameFile && holdsLock_;
     if (!sameFile) {
         LockOwner holder;
         const LockResult r = acquireProjectLock(path.toStdString(), &holder);
         if (r == LockResult::HeldByOther) {
             if (error) *error = tr("%1 is editing %2").arg(QString::fromStdString(holder.describe()), QFileInfo(path).fileName());
-            return false;
+            return nullptr;
         }
-        newLock = r == LockResult::Acquired;
+        save->newLock = save->locked = r == LockResult::Acquired;
     }
-    Project p = project_;
-    if (p.name.empty() || p.name == "Untitled") p.name = QFileInfo(path).completeBaseName().toStdString();
-    // (Learned networks trained before the project had a file are kept beside it, not left in the temporary folder.)
-    const std::map<std::string, std::string> networks = keepLearnedNetworks(p, path.toStdString());
-    std::string err;
-    if (!saveProject(p, path.toStdString(), &err)) {
-        if (newLock) releaseProjectLock(path.toStdString());
-        if (error) *error = QString::fromStdString(err);
-        return false;
+    save->project = std::make_shared<Project>(project_);
+    work::add(work::Kind::ProjectCopies);
+    save->nameWas = project_.name;
+    save->revision = history_.revision();
+    if (save->nameWas.empty() || save->nameWas == "Untitled") save->project->name = QFileInfo(path).completeBaseName().toStdString();
+    saves_.push_back(save);
+    writer_->add(
+        QStringLiteral("save"),
+        [save] {
+            // (Learned networks trained before the project had a file are kept beside it, not left in the temporary
+            // folder.)
+            const std::string file = save->path.toStdString();
+            save->networks = keepLearnedNetworks(*save->project, file);
+            std::string err;
+            // Taken over while this machine slept or lost the drive: the other editor's work is not overwritten. Asked
+            // when the file is about to be replaced, however long writing it took.
+            const auto ours = [&] {
+                save->lost = save->locked && refreshProjectLockState(file) == RefreshResult::Lost;
+                return !save->lost;
+            };
+            save->saved = saveProject(*save->project, file, &err, ours);
+            save->error = QString::fromStdString(err);
+            if (!save->saved) return;
+            save->diskTime = QFileInfo(save->path).lastModified();
+            QFile::remove(save->path + ".autosave");
+        },
+        [state = QPointer<EditorState>(this), save, told = std::move(told)] {
+            if (state) state->settleSave(save, told);
+        });
+    return save;
+}
+
+bool EditorState::startSave(const QString& path, SaveTold told, QString* error) { return beginSave(path, std::move(told), error) != nullptr; }
+
+bool EditorState::save(const QString& path, QString* error) {
+    const std::shared_ptr<Save> save = beginSave(path, {}, error);
+    if (!save) return false;
+    finishSaving();
+    if (!save->saved && error) *error = save->error;
+    return save->saved;
+}
+
+void EditorState::settleSave(const std::shared_ptr<Save>& save, const SaveTold& told) {
+    std::erase(saves_, save);
+    // (saved again since, to the same file: that one says how it went)
+    const bool again = std::any_of(saves_.begin(), saves_.end(), [&](const auto& s) { return samePath(s->path, save->path); });
+    const bool sameFile = samePath(save->path, path_);
+    if (!save->saved) {
+        if (save->lost) {
+            const QString holder = QString::fromStdString(projectLockStatus(save->path.toStdString()).owner.describe());
+            save->error = tr("%1 took over this project: Save As to keep your changes").arg(holder);
+            if (sameFile && holdsLock_) {
+                holdsLock_ = false;
+                readOnly_ = true;
+                lockHolder_ = holder;
+                emit lockStateChanged();
+            }
+        } else if (save->newLock && !sameFile && !again) {
+            releaseProjectLock(save->path.toStdString());
+        }
+        if (told && !again && !closing_) told(false, save->error);
+        return;
     }
     if (!sameFile) {
         releaseLock();
-        holdsLock_ = newLock;
+        holdsLock_ = save->newLock;
         newer_ = false;
         newerLosses_.clear();
         if (readOnly_ || !lockHolder_.isEmpty()) {
@@ -1537,16 +1604,23 @@ bool EditorState::save(const QString& path, QString* error) {
             emit lockStateChanged();
         }
     }
-    project_.name = p.name;
-    repointLearnedNetworks(project_, networks);
-    path_ = path;
-    savedRevision_ = history_.revision();
-    diskTime_ = QFileInfo(path).lastModified();
+    if (project_.name == save->nameWas) project_.name = save->project->name;  // (unless it was named meanwhile)
+    if (!save->networks.empty()) repointLearnedNetworks(project_, save->networks);
+    path_ = save->path;
+    savedRevision_ = save->revision;
+    diskTime_ = save->diskTime;
     lastRefresh_ = QDateTime::currentDateTimeUtc();
-    QFile::remove(path + ".autosave");
+    const QPointer<EditorState> alive(this);
     emit fileStateChanged();
-    return true;
+    if (alive) emit projectSaved(save->project);
+    if (told && !again && !closing_ && alive) told(true, {});
 }
+
+QString EditorState::savingTo() const { return saves_.empty() ? path_ : saves_.back()->path; }
+
+bool EditorState::savingAsItIs() const { return !saves_.empty() && saves_.back()->revision == history_.revision(); }
+
+void EditorState::finishSaving() { writer_->finish(); }
 
 void EditorState::releaseLock() {
     if (holdsLock_ && !path_.isEmpty()) releaseProjectLock(path_.toStdString());
@@ -1554,6 +1628,7 @@ void EditorState::releaseLock() {
 }
 
 bool EditorState::open(const QString& path, QString* error, Access access) {
+    if (saving()) finishSaving();  // (this project's, perhaps to the file opened)
     Project p;
     std::string err;
     if (!loadProject(path.toStdString(), p, &err)) {
@@ -1636,6 +1711,7 @@ bool EditorState::canTakeEdit() const {
 }
 
 bool EditorState::takeEdit(QString* error, bool discardChanges) {
+    if (saving()) finishSaving();
     if (!readOnly_) return true;
     if (path_.isEmpty()) return false;
     if (newer_) {
@@ -1709,6 +1785,7 @@ bool EditorState::reloadFromDisk() {
 void EditorState::checkSharedState(bool renewNow) {
     if (path_.isEmpty()) return;
     const std::string path = path_.toStdString();
+    if (saving() && !renewNow) return;  // (a save renews the lock itself)
     if (holdsLock_) {
         if (!renewNow && lastRefresh_.isValid() && lastRefresh_.secsTo(QDateTime::currentDateTimeUtc()) < 30) return;
         lastRefresh_ = QDateTime::currentDateTimeUtc();
@@ -1742,6 +1819,7 @@ void EditorState::checkSharedState(bool renewNow) {
 void EditorState::newProject() { newProject(makeDefaultProject()); }
 
 void EditorState::newProject(Project start) {
+    if (saving()) finishSaving();
     releaseLock();
     if (readOnly_ || !lockHolder_.isEmpty()) {
         readOnly_ = false;

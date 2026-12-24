@@ -180,6 +180,7 @@ extern "C" {
 #include "core/ProjectLock.h"
 #include "core/ProjectIO.h"
 #include "ProjectHistoryDialog.h"
+#include "ProjectWriter.h"
 #include "ProjectManagerDialog.h"
 #include "ProposalBar.h"
 #include "LinkMediaDialog.h"
@@ -1567,8 +1568,8 @@ void MainWindow::buildMenus() {
     add(file, QT_TR_NOOP("&Open Project…"), QKeySequence::Open, [this] { openDialog(); });
     recentMenu_ = menuIn(file, QT_TR_NOOP("Open &Recent"));
     rebuildRecentMenu();
-    add(file, QT_TR_NOOP("&Save"), QKeySequence::Save, [this] { save(); });
-    add(file, QT_TR_NOOP("Save &As…"), QKeySequence("Ctrl+Shift+S"), [this] { saveAs(); });
+    add(file, QT_TR_NOOP("&Save"), QKeySequence::Save, [this] { startSave(); });
+    add(file, QT_TR_NOOP("Save &As…"), QKeySequence("Ctrl+Shift+S"), [this] { startSaveAs(); });
     add(file, QT_TR_NOOP("Save Project as Template…"), QKeySequence(), [this] { saveAsTemplateDialog(false); })
         ->setObjectName(QStringLiteral("saveProjectAsTemplate"));
     add(file, QT_TR_NOOP("Open the Sample Project"), QKeySequence(), [this] { openSampleProject(); })
@@ -4017,7 +4018,20 @@ Id MainWindow::makeSubclip() {
 // ---------------------------------------------------------------------------
 // File commands
 
+void MainWindow::waitForSaves() {
+    if (!state_->saving()) return;
+    // (what is being written is waited for, a second or two for the largest project: said, as the window holds still)
+    statusBar()->showMessage(tr("Finishing saving %1…").arg(QFileInfo(state_->savingTo()).fileName()));
+    statusBar()->repaint();
+    QGuiApplication::setOverrideCursor(Qt::WaitCursor);
+    state_->writer()->wait();
+    QGuiApplication::restoreOverrideCursor();
+    statusBar()->clearMessage();
+    state_->finishSaving();  // (which says how it went)
+}
+
 bool MainWindow::maybeSave() {
+    waitForSaves();  // (whether there is anything unsaved is known once they are done)
     if (!state_->isModified()) return true;
     if (state_->readOnly()) {
         // Changes made before someone else took the project over: only a copy can keep them.
@@ -4129,17 +4143,47 @@ LinkMediaDialog* MainWindow::showLinkMedia() {
 }
 
 bool MainWindow::save() {
-    if (state_->filePath().isEmpty()) return saveAs();
-    QString err;
-    if (!state_->save(state_->filePath(), &err)) {
-        QMessageBox::warning(this, tr("Save"), err);
-        return false;
-    }
-    statusBar()->showMessage(tr("Saved %1").arg(state_->filePath()), 3000);
-    return true;
+    if (!startSave()) return false;
+    waitForSaves();
+    return !state_->isModified();
 }
 
 bool MainWindow::saveAs() {
+    if (!startSaveAs()) return false;
+    waitForSaves();
+    return !state_->isModified();
+}
+
+bool MainWindow::startSave() {
+    // (a Save As still being written: to its file, which is this project's now)
+    const QString path = state_->savingTo();
+    return path.isEmpty() ? startSaveAs() : startSaveTo(path, {});
+}
+
+bool MainWindow::startSaveTo(const QString& path, std::function<void()> then) {
+    QString err;
+    const bool started = state_->startSave(
+        path,
+        [self = QPointer<MainWindow>(this), path, then = std::move(then)](bool saved, const QString& why) {
+            if (!self) return;
+            if (!saved) {
+                self->statusBar()->clearMessage();
+                QMessageBox::warning(self, MainWindow::tr("Save"), why);
+                return;
+            }
+            self->statusBar()->showMessage(MainWindow::tr("Saved %1").arg(path), 3000);
+            if (then) then();
+        },
+        &err);
+    if (!started) {
+        QMessageBox::warning(this, tr("Save"), err);
+        return false;
+    }
+    statusBar()->showMessage(tr("Saving %1…").arg(path));
+    return true;
+}
+
+bool MainWindow::startSaveAs() {
     QSettings s = appSettings();
     QString folder = s.value("lastProjectDir").toString();
     if (folder.isEmpty()) {  // (the first project saved: the projects folder, made for it)
@@ -4149,14 +4193,10 @@ bool MainWindow::saveAs() {
     QString path = QFileDialog::getSaveFileName(this, tr("Save Project"), folder + "/Untitled.montage", tr("Montage projects (*.montage)"));
     if (path.isEmpty()) return false;
     if (!path.endsWith(".montage")) path += ".montage";
-    QString err;
-    if (!state_->save(path, &err)) {
-        QMessageBox::warning(this, tr("Save"), err);
-        return false;
-    }
-    addRecent(path);
-    s.setValue("lastProjectDir", QFileInfo(path).absolutePath());
-    return true;
+    return startSaveTo(path, [this, path] {
+        addRecent(path);
+        appSettings().setValue("lastProjectDir", QFileInfo(path).absolutePath());
+    });
 }
 
 bool MainWindow::takeEditInteractive() {

@@ -8,6 +8,7 @@
 #include <QStringList>
 #include <functional>
 #include <map>
+#include <memory>
 #include <set>
 #include <optional>
 #include <vector>
@@ -22,6 +23,8 @@ class QFileSystemWatcher;
 class QTimer;
 
 namespace montage {
+
+class ProjectWriter;
 
 class EditorState : public QObject {
     Q_OBJECT
@@ -238,10 +241,28 @@ public:
 
     // ---- File -----------------------------------------------------------------
     QString filePath() const { return path_; }
+    // Whether it has changes the file does not hold: also while a save of them is being written, until it has been.
     bool isModified() const { return history_.revision() != savedRevision_; }
     // Saving to the project's own path needs it not to be read-only (and the lock still to be this editor's); saving
-    // to another path (Save As) takes that file's lock, so the copy is this editor's to edit.
+    // to another path (Save As) takes that file's lock, so the copy is this editor's to edit. save() returns once the
+    // file is written (and its version kept).
     bool save(const QString& path, QString* error = nullptr);
+    // The same written on another thread (app/ProjectWriter.h) from the project as it is now, while editing goes on:
+    // changes made meanwhile stay unsaved. The path, the modified mark and the read-only state change once the file
+    // is written, and only if it was; then `told` is given whether it was, and why not (once for several saves of a
+    // path asked for in a row: the last's). False, with `error`, when it is refused at once (nothing is told).
+    using SaveTold = std::function<void(bool saved, const QString& error)>;
+    bool startSave(const QString& path, SaveTold told = {}, QString* error = nullptr);
+    // Whether a save is being written, and the file the last one asked for goes to (the project's own when none is).
+    bool saving() const { return !saves_.empty(); }
+    QString savingTo() const;
+    // Whether what is being written is the project as it is now (nothing changed since the last save was asked for).
+    bool savingAsItIs() const;
+    // Waits for the saves being written (and recovery copies and versions) and tells what became of them. Opening or
+    // making another project does by itself.
+    void finishSaving();
+    // Writes this project's files, one at a time (app/Recovery.h writes its copies through it too).
+    const std::shared_ptr<ProjectWriter>& writer() const { return writer_; }
     // Shared projects (core/ProjectLock.h): Auto takes the project's lock, or opens it read-only when someone else is
     // editing it; Edit refuses then (a stale lock is taken over either way); ReadOnly opens it without the lock.
     enum class Access { Auto, Edit, ReadOnly };
@@ -333,6 +354,8 @@ signals:
     void growingRefreshed(bool changed);       // lengths read again (refreshGrowingMedia, or a growing file's turn)
     void statusMessage(const QString& text, int timeoutMs);
     void fileStateChanged();          // path or modified flag changed
+    // Its file written: the project as it was saved (changed since, perhaps).
+    void projectSaved(const std::shared_ptr<const montage::Project>& project);
     void lockStateChanged();          // read-only, who holds the lock, or whether it is free changed
     void auditionChanged(const std::function<void(montage::Sequence&)>& apply);  // (setAudition)
     void heardAnalysis(montage::AudioAnalysisPtr analysis);                      // (noteHeardAnalysis)
@@ -352,6 +375,13 @@ private:
     bool refuseReadOnly();     // true, with a message, when the project cannot be changed
     void releaseLock();        // lets go of the current project's lock, if held
     bool reloadFromDisk();     // a read-only project, read again (keeping what is shown)
+    // A save being written, or waiting to be.
+    struct Save;
+    std::shared_ptr<Save> beginSave(const QString& path, SaveTold told, QString* error);
+    void settleSave(const std::shared_ptr<Save>& save, const SaveTold& told);  // (what became of it, on this thread)
+    std::shared_ptr<ProjectWriter> writer_;
+    std::vector<std::shared_ptr<Save>> saves_;
+    bool closing_ = false;  // (being destroyed)
     bool readOnly_ = false;
     bool newer_ = false;
     QStringList newerLosses_;

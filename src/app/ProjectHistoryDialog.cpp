@@ -3,6 +3,7 @@
 #include <QDialogButtonBox>
 #include <QDir>
 #include <QFileInfo>
+#include <QPointer>
 #include <QHeaderView>
 #include <QInputDialog>
 #include <QLabel>
@@ -129,8 +130,13 @@ ProjectHistoryDialog::ProjectHistoryDialog(EditorState* state, RecoveryManager* 
         bool ok = false;
         const QString name = QInputDialog::getText(this, tr("Keep Version"), tr("Name:"), QLineEdit::Normal, QString(), &ok).trimmed();
         if (!ok || name.isEmpty()) return;
-        QString err;
-        if (keepVersion(name, &err).isEmpty()) QMessageBox::warning(this, tr("Keep Version"), err);
+        keep_->setEnabled(false);  // (until it is kept, in the background)
+        recovery_->saveVersionSoon(QStringLiteral("named"), name, [self = QPointer<ProjectHistoryDialog>(this)](const QString& file, const QString& why) {
+            if (!self) return;
+            self->keep_->setEnabled(true);
+            self->reload();
+            if (file.isEmpty()) QMessageBox::warning(self, tr("Keep Version"), why);
+        });
     });
     connect(table_, &QTableWidget::cellDoubleClicked, this, [this](int row, int) { goTo(row); });
     reload();

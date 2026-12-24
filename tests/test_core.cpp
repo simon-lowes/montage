@@ -1211,6 +1211,51 @@ private slots:
         QCOMPARE(q.active()->captionTracks, p.active()->captionTracks);
     }
 
+    void largeProjectsTextIsTheSame() {
+        // Phase 27 #7. From a thousand clips on, a project's text is made a track at a time on several threads and put
+        // together: it must be the text the whole makes at once (four spaces a level, keys in order), hold every track
+        // in its own place, and read back as the same project, with files named from the project's folder; also when
+        // something in the project happens to read as the mark a track's place is kept by.
+        Project p = makeDefaultProject();
+        MediaItem sound;
+        sound.id = p.newId();
+        sound.kind = MediaKind::Audio;
+        sound.name = "door \"slam\"\n.wav";
+        sound.path = "/films/reel/sounds/door.wav";
+        sound.hasAudio = true;
+        sound.duration = 10;
+        p.media.push_back(sound);
+        Sequence& s = *p.active();
+        while (s.audioTracks.size() < 5) s.audioTracks.push_back(s.audioTracks.front()), s.audioTracks.back().id = p.newId(), s.audioTracks.back().clips.clear();
+        SamplerSlot pad;
+        pad.sounds.push_back({"/films/reel/sounds/pad.wav"});
+        s.audioTracks[2].sampler.pads.push_back(pad);
+        for (int k = 0; k < 1500; ++k) {
+            Clip c = k % 3 ? makeClip(p, sound, TrackKind::Audio, s) : makeGeneratorClip(p, "color", 24);
+            c.start = k * 30;
+            c.duration = 24;
+            c.name = "Ünïcode " + std::to_string(k) + "\n\\\"";
+            c.effects.push_back(makeEffect(p, k % 3 ? "limiter" : "color_correct"));
+            c.effects.back().params.begin()->second.keys = {Keyframe{0, 0.1}, Keyframe{12, 1.0 / 3.0}};
+            (k % 3 ? s.audioTracks[size_t(k) % 4] : s.videoTracks[0]).clips.push_back(c);  // (the last left empty)
+        }
+        for (const char* name : {"Reel", "\x01track 0\x01"}) {
+            p.name = name;
+            const std::string text = projectToJson(p, "/films/reel/reel.montage");
+            const QByteArray bytes = QByteArray::fromStdString(text);
+            QCOMPARE(QJsonDocument::fromJson(bytes).toJson(QJsonDocument::Indented), bytes);
+            QCOMPARE(bytes.count("\\u0001track"), qsizetype(p.name == "Reel" ? 0 : 1));
+            QVERIFY(bytes.contains("\"relPath\": \"sounds/door.wav\"") && bytes.contains("\"relPath\": \"sounds/pad.wav\""));
+            Project back;
+            QVERIFY(projectFromJson(text, back, nullptr, "/films/reel/reel.montage"));
+            QCOMPARE(back.active()->videoTracks.size(), s.videoTracks.size());
+            QCOMPARE(back.active()->audioTracks.size(), s.audioTracks.size());
+            for (size_t t = 0; t < s.videoTracks.size(); ++t) QVERIFY(back.active()->videoTracks[t] == s.videoTracks[t]);
+            for (size_t t = 0; t < s.audioTracks.size(); ++t) QVERIFY(back.active()->audioTracks[t] == s.audioTracks[t]);
+            QCOMPARE(projectToJson(back, "/films/reel/reel.montage"), text);
+        }
+    }
+
     void captionsWithControlCharacters() {
         // Captions holding control characters (a bell, a form feed, a NUL from pasted text) export as well-formed XML
         // in TTML, IMSC 1.3, EBU-TT-D and DCDM subtitles, the characters left out and the words kept.

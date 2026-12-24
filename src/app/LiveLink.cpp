@@ -700,6 +700,10 @@ void LiveLink::pump() {
     QJsonObject params = msg.value("params").toObject();
     const QString tool = params.value("name").toString();
     QJsonObject args = params.value("arguments").toObject();
+    // A project named by the file a Save As is still writing is waited for: it is the open one then.
+    if (const QString named = args.value("project").toString(); state_->saving() && !named.isEmpty() && !targetsOpenProject(args) &&
+                                                               canonical(named) == canonical(state_->savingTo()))
+        state_->finishSaving();
     const auto info = tools_.find(tool);
     const bool live = info != tools_.end() && info->second.takesProject && targetsOpenProject(args);
     if (live && job.generation != state_->projectGeneration()) {
@@ -709,23 +713,17 @@ void LiveLink::pump() {
                                      {"result", toolResult(QStringLiteral("The project %1 was asked of was closed before it ran").arg(tool), {}, true)}}));
         return pump();
     }
-    Project before;
-    QByteArray snapshot;
+    // The open project as the tool is given it: saved where it will read it by the thread that runs it.
+    struct Given {
+        Project before;
+        QByteArray snapshot;
+        std::string error;  // (it could not be saved: the tool is not run)
+    };
+    const auto given = std::make_shared<Given>();
     QString path;
     if (live) {
-        // The open project, saved where the tool will read it.
-        before = state_->project();
+        given->before = state_->project();
         path = snapshotPath();
-        std::string err;
-        if (!saveProject(before, path.toStdString(), &err)) {
-            busy_ = false;
-            const QJsonObject reply{{"jsonrpc", "2.0"}, {"id", msg.value("id")},
-                                    {"error", QJsonObject{{"code", -32000}, {"message", QStringLiteral("Cannot save a copy of the open project: %1").arg(QString::fromStdString(err))}}}};
-            job.done(compact(reply));
-            return pump();
-        }
-        QFile f(path);
-        if (f.open(QIODevice::ReadOnly)) snapshot = f.readAll();
         args["project"] = path;
         params["arguments"] = args;
         msg["params"] = params;
@@ -751,7 +749,7 @@ void LiveLink::pump() {
         if (a.cancel) *cancel = true;  // (cancelled as it was about to start)
     }
     const std::string line = compact(msg).toStdString();
-    connect(watcher, &QFutureWatcher<std::string>::finished, this, [this, watcher, job, tool, live, before, snapshot, path, cancel] {
+    connect(watcher, &QFutureWatcher<std::string>::finished, this, [this, watcher, job, tool, live, given, path, cancel] {
         std::string answer = watcher->result();
         watcher->deleteLater();
         copy_.reset();
@@ -771,7 +769,10 @@ void LiveLink::pump() {
                                              {}, true);
             job.done(compact(QJsonObject{{"jsonrpc", "2.0"}, {"id", job.message.value("id")}, {"result", r}}));
         } else if (live) {
-            finish(job, tool, before, snapshot, path, answer);
+            if (given->error.empty()) finish(job, tool, given->before, given->snapshot, path, answer);
+            else
+                job.done(compact(QJsonObject{{"jsonrpc", "2.0"}, {"id", job.message.value("id")},
+                                             {"error", QJsonObject{{"code", -32000}, {"message", QStringLiteral("Cannot save a copy of the open project: %1").arg(QString::fromStdString(given->error))}}}}));
         } else {
             job.done(QByteArray::fromStdString(answer));
         }
@@ -781,8 +782,17 @@ void LiveLink::pump() {
     auto copy = std::make_shared<RunningCopy>();
     copy->path = live ? path : QString();
     copy_ = copy;
-    watcher->setFuture(QtConcurrent::run([worker, line, cancel, copy] {
-        const std::vector<std::string> lines = worker->handle(line);
+    watcher->setFuture(QtConcurrent::run([worker, line, cancel, copy, given, live, file = path] {
+        std::vector<std::string> lines;
+        bool ready = true;
+        if (live) {
+            std::string err;
+            ready = saveProject(given->before, file.toStdString(), &err);
+            if (!ready) given->error = err.empty() ? std::string("it could not be written") : err;
+            QFile f(file);
+            if (ready && f.open(QIODevice::ReadOnly)) given->snapshot = f.readAll();
+        }
+        if (ready) lines = worker->handle(line);
         // (stopped before it returned; else whoever gets its answer removes the copy: the link, or its destructor)
         std::lock_guard l(copy->m);
         copy->returned = true;
