@@ -5610,10 +5610,13 @@ private slots:
                     std::this_thread::sleep_for(std::chrono::milliseconds(5));
                 }
             });
-            QThread::msleep(2000);
+            // Two seconds, and ten holds at least however late this computer's sleeps wake (macOS's by 80 ms).
+            QElapsedTimer held;
+            held.start();
+            while (held.elapsed() < 2000 || (holds.load() < 10 && held.elapsed() < 20000)) QThread::msleep(10);
             stop = true;
             holder.join();
-            QVERIFY(holds.load() >= 10);
+            QVERIFY2(holds.load() >= 10, qPrintable(QString::number(holds.load())));
             const std::vector<float> got = heard.take();
             const audiodev::EngineStatus st = e.status();
             e.removeInput(in);
