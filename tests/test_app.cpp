@@ -37251,7 +37251,9 @@ print("added " + ui["name"])
         auto second = run(QStringLiteral("look"), secondFile);
         QJsonObject found;
         QVERIFY2(answer(secondFile, *second, found), second->readAll().constData());
-        QVERIFY(second->waitForFinished(60000));
+        // (it may have quit already, in the wait that saw its answer: waitForFinished would call that a failure)
+        QTRY_COMPARE_WITH_TIMEOUT(second->state(), QProcess::NotRunning, 60000);
+        QVERIFY2(second->exitStatus() == QProcess::NormalExit && second->exitCode() == 0, second->readAll().constData());
         QCOMPARE(found.value("crashed").toInt(-1), 0);
         QVERIFY(found.value("recovery").toString() != itsRecovery);
         // The killed run did leave its unsaved work, in its own folder (which is cleared away here).
