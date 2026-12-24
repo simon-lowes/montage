@@ -650,8 +650,17 @@ int jobCount(FarmStore& fs, const QString& d, const char* name) {
 }
 void setJobCount(FarmStore& fs, const QString& d, const char* name, int n) { fs.write(in(d, name), QByteArray::number(n)); }
 
+// (Jobs are taken in the order of their ids. Two sent within one tick of the clock, some 15 ms on Windows, would come
+// in the order of their random ends: each id made here is a millisecond on from the one before it at least. A clock set
+// back by a minute or more is followed.)
 std::string newJobId() {
-    return ss(QDateTime::currentDateTimeUtc().toString(QStringLiteral("yyyyMMdd-HHmmsszzz-")) +
+    static std::atomic<qint64> last{0};
+    qint64 before = last.load(), at = 0;
+    do {
+        const qint64 now = QDateTime::currentMSecsSinceEpoch();
+        at = now <= before && before - now < 60000 ? before + 1 : now;
+    } while (!last.compare_exchange_weak(before, at));
+    return ss(QDateTime::fromMSecsSinceEpoch(at).toUTC().toString(QStringLiteral("yyyyMMdd-HHmmsszzz-")) +
               QString::number(QRandomGenerator::global()->bounded(0x1000000u), 16).rightJustified(6, '0'));
 }
 

@@ -256,8 +256,11 @@ void RenderQueuePanel::setFarmFolder(const QString& folder) {
     // file only this user may read, made so from the start.)
     if (FarmStore::isServer(folder.toStdString())) {
         const QString key = QUrl(folder).userInfo();
-        QFile kept(farmServerKeyFile());
-        const bool same = kept.open(QIODevice::ReadOnly) && kept.read(4096).trimmed() == key.toLatin1();
+        // (Read and closed: Windows does not replace a file that is open.)
+        const bool same = [&] {
+            QFile kept(farmServerKeyFile());
+            return kept.open(QIODevice::ReadOnly) && kept.read(4096).trimmed() == key.toLatin1();
+        }();
         if (!key.isEmpty() && !same && !writePrivateFile(farmServerKeyFile().toStdString(), key.toLatin1() + '\n', true, true))
             farmWarning(tr("The farm server's key could not be kept for next time: %1").arg(QDir::toNativeSeparators(farmServerKeyFile())));
         appSettings().setValue(QStringLiteral("renderFarm/folder"), QString::fromStdString(FarmStore::shown(folder.toStdString())));

@@ -12356,6 +12356,10 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
         <source>Deck activity</source>
         <translation type="unfinished">Activité de pont</translation>
     </message>
+    <message>
+        <source>Frame rate</source>
+        <translation type="unfinished">Taux de référence</translation>
+    </message>
 </context>
 <context>
     <name>montage::DialogJobs</name>
@@ -28756,7 +28760,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Partly downloaded: %1 of %2</source>
-        <translation type="unfinished">Partiellement téléchargé : %1 de %2</translation>
+        <translation type="unfinished">Partiellement téléchargé&#xa0;: %1 de %2</translation>
     </message>
     <message>
         <source>Not downloaded (this build cannot run it)</source>
@@ -33626,7 +33630,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Could not be kept: %1</source>
-        <translation type="unfinished">Impossible de conserver : %1</translation>
+        <translation type="unfinished">Impossible de conserver&#xa0;: %1</translation>
     </message>
 </context>
 <context>
@@ -33793,7 +33797,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Waiting for viewers at %1: %2</source>
-        <translation type="unfinished">Attendre les téléspectateurs à %1 : %2</translation>
+        <translation type="unfinished">Attendre les téléspectateurs à %1&#xa0;: %2</translation>
     </message>
 </context>
 <context>

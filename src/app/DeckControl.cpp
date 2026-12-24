@@ -781,6 +781,7 @@ DeckDialog::DeckDialog(DeckController* deck, EditorState* state, QWidget* parent
     rate_ = new QComboBox(this);
     rate_->addItems({QStringLiteral("23.976"), QStringLiteral("24"), QStringLiteral("25"), QStringLiteral("29.97"), QStringLiteral("30")});
     rate_->setCurrentText(settings.value(QStringLiteral("deck/rate"), QStringLiteral("25")).toString());
+    rate_->setAccessibleName(tr("Frame rate"));
     connect_ = new QPushButton(tr("Connect"), this);
     connect_->setObjectName(QStringLiteral("deckConnect"));
     connect(connect_, &QPushButton::clicked, this, &DeckDialog::connectDeck);

@@ -688,7 +688,11 @@ static void walkControls(QWidget* root, const QString& where, QStringList& probl
         QAccessibleInterface* iface = QAccessible::queryAccessibleInterface(c);
         const QString name = iface ? iface->text(QAccessible::Name).trimmed() : QString();
         const QAccessible::Role role = iface ? iface->role() : QAccessible::NoRole;
-        if (name.isEmpty() || role == QAccessible::NoRole || role == QAccessible::Client)
+        // (a drop-down list's name must say what it chooses: on Linux and macOS Qt gives one without a name its present
+        // choice, on Windows none)
+        const auto* box = qobject_cast<QComboBox*>(c);
+        const bool labelled = !box || !box->accessibleName().isEmpty();
+        if (name.isEmpty() || !labelled || role == QAccessible::NoRole || role == QAccessible::Client)
             problems << QStringLiteral("%1: no name for a screen reader: %2").arg(where, describeWidget(c, root));
     }
 }

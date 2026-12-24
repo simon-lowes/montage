@@ -19,6 +19,9 @@
 #include <unistd.h>
 #endif
 
+#include <map>
+#include <string>
+
 namespace montage {
 
 #if defined(_WIN32)
@@ -157,6 +160,38 @@ void handBackFreeMemory() {
     for (size_t i = 0; i + 1 < pieces; ++i) std::free(held[i]);
     malloc_trim(0);
     std::free(held[pieces - 1]);
+#endif
+}
+
+std::string openFileKinds() {
+#if defined(_WIN32)
+    // (NtQueryObject's type of each handle there is, looked up: winternl.h declares it only in part)
+    using AskFn = LONG(WINAPI*)(HANDLE, int, void*, ULONG, ULONG*);
+    static AskFn ask = reinterpret_cast<AskFn>(reinterpret_cast<void*>(GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "NtQueryObject")));
+    struct Name {
+        USHORT length, room;
+        PWSTR text;
+    };
+    std::map<std::string, int> kinds;
+    DWORD total = 0;
+    if (!ask || !GetProcessHandleCount(GetCurrentProcess(), &total)) return {};
+    // (Handles are multiples of four, given out from the lowest free one.)
+    DWORD seen = 0;
+    for (uintptr_t h = 4; seen < total && h < (uintptr_t(1) << 20); h += 4) {
+        alignas(8) char type[2048];
+        ULONG got = 0;
+        if (ask(reinterpret_cast<HANDLE>(h), 2, type, sizeof type, &got) < 0) continue;
+        ++seen;
+        const Name* n = reinterpret_cast<const Name*>(type);
+        std::string kind;
+        for (USHORT i = 0; n->text && i < n->length / sizeof(wchar_t); ++i) kind += char(n->text[i]);
+        ++kinds[kind];
+    }
+    std::string out;
+    for (const auto& [kind, count] : kinds) out += (out.empty() ? "" : ", ") + kind + " " + std::to_string(count);
+    return out;
+#else
+    return {};
 #endif
 }
 

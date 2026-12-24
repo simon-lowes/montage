@@ -7936,7 +7936,7 @@ Download it now?</source>
     </message>
     <message>
         <source>?</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">?</translation>
     </message>
     <message>
         <source>SubRip captions (*.srt)</source>
@@ -11181,7 +11181,7 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>#</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">#</translation>
     </message>
     <message>
         <source>Shot</source>
@@ -12355,6 +12355,10 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     <message>
         <source>Deck activity</source>
         <translation type="unfinished">Deckaktivität</translation>
+    </message>
+    <message>
+        <source>Frame rate</source>
+        <translation type="unfinished">Bildrate</translation>
     </message>
 </context>
 <context>

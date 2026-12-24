@@ -25,6 +25,7 @@
 #include <QScrollBar>
 #include <QDialogButtonBox>
 #include <QTabBar>
+#include <QTableWidget>
 #include <QToolBar>
 #include <QStatusBar>
 #include <QTextEdit>
@@ -658,6 +659,21 @@ QString inferredName(const QWidget* w) {
         };
         if (QString found = search(parent->layout()); !found.isEmpty()) return found;
     }
+    // In a table's cell, its column's heading and what its row is of ("Kind, en").
+    if (const QWidget* viewport = w->parentWidget())
+        if (const auto* table = qobject_cast<const QTableWidget*>(viewport->parentWidget()); table && table->viewport() == viewport)
+            for (int row = 0; row < table->rowCount(); ++row)
+                for (int column = 0; column < table->columnCount(); ++column) {
+                    if (table->cellWidget(row, column) != w) continue;
+                    QStringList parts;
+                    if (const QTableWidgetItem* h = table->horizontalHeaderItem(column); h && !h->text().trimmed().isEmpty()) parts << h->text().trimmed();
+                    for (int c = 0; c < table->columnCount(); ++c)
+                        if (const QTableWidgetItem* item = table->item(row, c); c != column && item && !item->text().trimmed().isEmpty()) {
+                            parts << item->text().trimmed();
+                            break;
+                        }
+                    if (!parts.isEmpty()) return parts.join(QStringLiteral(", "));
+                }
     // Its tool tip (without the shortcut in brackets), placeholder, or object name ("sequenceTabs": "Sequence tabs").
     QString tip = w->toolTip();
     tip.remove(QRegularExpression(QStringLiteral("<[^>]*>")));

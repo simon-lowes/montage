@@ -383,7 +383,7 @@ FarmServiceFiles farmServiceFiles(const FarmService& s) {
     }
     cmd += L" --service";
     f.definition = QString::fromStdWString(cmd).toStdString();
-    f.where = "the service manager (" + s.name + ")";
+    f.where = "the service manager (" + s.name + (s.user.empty() ? "" : ", run as " + s.user) + ")";
 #else
     const QString config = qEnvironmentVariableIsEmpty("XDG_CONFIG_HOME") ? QDir::homePath() + QStringLiteral("/.config") : qEnvironmentVariable("XDG_CONFIG_HOME");
     f.where = s.system ? "/etc/systemd/system/" + s.name + ".service" : (config + QStringLiteral("/systemd/user/")).toStdString() + s.name + ".service";

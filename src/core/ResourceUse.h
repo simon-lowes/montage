@@ -25,5 +25,8 @@ ResourceUse resourceUse();
 void handBackFreeMemory();
 // For messages: "heap 12.3 MB, resident 80.1 MB, 14 open files, 9 threads".
 std::string describe(const ResourceUse& r);
+// What the open files counted are, by kind ("Event 812, File 40, ..."): Windows counts every handle among them. ""
+// elsewhere, where they are files, sockets and pipes.
+std::string openFileKinds();
 
 }  // namespace montage

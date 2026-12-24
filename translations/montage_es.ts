@@ -12356,6 +12356,10 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
         <source>Deck activity</source>
         <translation type="unfinished">Actividades de cubierta</translation>
     </message>
+    <message>
+        <source>Frame rate</source>
+        <translation type="unfinished">Tasa de marcos</translation>
+    </message>
 </context>
 <context>
     <name>montage::DialogJobs</name>

@@ -29947,12 +29947,20 @@ colorspaces:
                 beforeViewers = now;
                 if (same) break;
             }
-            for (int k = 0; k < 8; ++k) {
-                QVERIFY2(viewer(), err.c_str());
-                QVERIFY(playUntil([&] { return stream->receivers() == 0; }));
+            // (What each viewer took and kept would be kept by every one after it. A lock the system makes the first time
+            // two threads meet at it, or a block its allocator sets aside for a size, comes once, whenever that is: so
+            // when eight viewers did not leave everything as it was, eight more are asked, three times at most.)
+            bool back = false;
+            for (int round = 0; round < 4 && !back; ++round) {
+                if (round) beforeViewers = settled(beforeViewers);
+                for (int k = 0; k < 8; ++k) {
+                    QVERIFY2(viewer(), err.c_str());
+                    QVERIFY(playUntil([&] { return stream->receivers() == 0; }));
+                }
+                back = backAsItWas("review viewers", beforeViewers, 512 * 1024, why);
+                if (const std::string kinds = openFileKinds(); !kinds.empty()) qInfo("open files after round %d: %s", round + 1, kinds.c_str());
             }
-            QVERIFY(playUntil([&] { return stream->receivers() == 0; }));
-            QVERIFY2(backAsItWas("review viewers", beforeViewers, 512 * 1024, why), qPrintable(why));
+            QVERIFY2(back, qPrintable(why));
 #if defined(__GLIBC__)
             // And what their threads freed handed back to the system (as a receiver's thread ends): glibc keeps it, resident,
             // in the arenas of the threads that freed it, 17 to 33 MB more with each viewer here before it was asked for it.
