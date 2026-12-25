@@ -40279,7 +40279,16 @@ colorspaces:
         };
         const std::string alone = exportOn(1, "one.mkv");
         const gpu::Stats beforeTwo = gpu::stats();
+        // (its stages timed, the GPU's part made 0.2 s a frame: nightly 20 Dec, waiting for a frame made on a device's
+        // thread was counted as compositing, over the time that thread had counted for making it)
+        stages::setDelayForTesting("gpu", 0.2);
+        stages::start();
         const std::string both = exportOn(2, "two.mkv");
+        stages::Totals timed = stages::stop();
+        stages::setDelayForTesting("gpu", 0);
+        QCOMPARE(timed.calls["composite"], 12L);
+        QVERIFY2(timed.seconds["gpu"] >= 2.4 && timed.seconds["composite"] < timed.seconds["gpu"] / 4,
+                 qPrintable(QString("composite %1 s, GPU %2 s").arg(timed.seconds["composite"]).arg(timed.seconds["gpu"])));
         QVERIFY(!alone.empty() && !both.empty());
         QVERIFY(drawnOn(gpu::stats(), 1) > drawnOn(beforeTwo, 1));
         for (int f = 0; f < 12; ++f) {

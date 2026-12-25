@@ -2714,7 +2714,10 @@ bool exportImpl(const Project& p, const Sequence& seq, const ExportSettings& s, 
     // time as before.
     std::unique_ptr<FrameSpread> spread;
     if (const int devices = exportDevices(ro.gpu); devices > 1 && wantVideo && !conv.active() && !longGop && !smart)
-        spread = std::make_unique<FrameSpread>(din, dout, devices, [&](FrameTime f) { return programmeFrame(f); });
+        spread = std::make_unique<FrameSpread>(din, dout, devices, [&](FrameTime f) {
+            const stages::Scope stage("composite");  // (as below: counted where the frame is made, not where it is waited for)
+            return programmeFrame(f);
+        });
     // Pulldown's second fields: the frame they come from, in the encoder's format.
     AVFrame* secondField = nullptr;
     struct FreeFrame {
@@ -2744,9 +2747,11 @@ bool exportImpl(const Project& p, const Sequence& seq, const ExportSettings& s, 
             o.writtenSeconds = double(f - din + 1) / dseq.fpsValue();
         } else if (wantVideo) {
             Image img;
-            {
+            if (spread) {
+                img = spread->take(f);
+            } else {
                 const stages::Scope stage("composite");  // (core/StageTimes.h: what the frame's render costs, beyond its own stages)
-                img = spread ? spread->take(f) : deliveredFrame(f);
+                img = deliveredFrame(f);
             }
             if (issues.incomplete) return fail(cancel && cancel->load() ? std::string("Export cancelled") : issues.reason());
             if (measure) meter.add(img, f, measured);
