@@ -533,6 +533,10 @@ private:
                 if (const QString n = v.toString(); !n.isEmpty() && !n.contains('/') && leave.size() < 16) leave << n;
             const bool page = r.value("page").toBool();
             const QString after = r.value("after").toString();
+            // (A client from before pages gets the tree in one answer, which has a most: the projects, by far the largest
+            // files, which no client reads from a tree, are left out of it. Past the most it is refused: what it cannot
+            // carry would be taken for empty files, and a job that seems to have no state for one to render again.)
+            if (!page && !leave.contains(QStringLiteral("project.json"))) leave << QStringLiteral("project.json");
             QString sql = QStringLiteral("SELECT path, folder, modified, length(data), CASE WHEN folder=0 AND length(data) <= ?1");
             for (qsizetype i = 0; i < leave.size(); ++i)
                 sql += QStringLiteral(" AND substr(path, -?%1) <> ?%2").arg(5 + 2 * i).arg(6 + 2 * i);
@@ -549,6 +553,11 @@ private:
                 const QString tail = '/' + leave[i];
                 q.integer(int(5 + 2 * i), int64_t(tail.toUcs4().size())).text(int(6 + 2 * i), tail);  // (SQLite counts characters)
             }
+            auto tooLong = [&] {
+                if (now - tooLongSaid_ > 3600000) log("Refused a client from an older Montage the farm's jobs: there are too many for it to list. Update it, or remove jobs that are done");
+                tooLongSaid_ = now;
+                return refuse("the farm has too many jobs for this version of Montage to list: update it");
+            };
             QJsonArray entries;
             QByteArray data;
             QString last;
@@ -563,6 +572,7 @@ private:
                 }
                 last = q.str(0);
                 QJsonObject e{{"path", last.mid(skip)}, {"folder", q.num(1) != 0}, {"modified", double(q.num(2))}, {"size", double(q.num(3))}};
+                if (!page && carried && data.size() + q.num(3) > o_.wholeTreeData) return tooLong();
                 if (!q.num(1)) {
                     if (!carried || data.size() + q.num(3) > kTreeData) {  // (read on its own)
                         e["whole"] = false;
@@ -573,6 +583,7 @@ private:
                 }
                 entries.append(e);
             }
+            if (!page && QJsonDocument(entries).toJson(QJsonDocument::Compact).size() > farmwire::kMaxHeader - 1024) return tooLong();
             QJsonObject extra{{"entries", entries}};
             if (more) extra["more"] = true, extra["next"] = last;
             return answer(true, extra, data);
@@ -588,6 +599,7 @@ private:
     std::map<QByteArray, Last> last_;
     uint64_t arrivals_ = 0;
     int64_t busySaid_ = 0;  // when turning a client away was last said in the log
+    int64_t tooLongSaid_ = 0;  // when a tree too long for an older client was
     bool light_ = false;    // the change being made is not waited onto the disk
     const int64_t started_ = clockMs();  // (nothing was written while the server was down)
     std::map<QString, AuthFailures> authFailures_;

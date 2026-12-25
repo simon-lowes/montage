@@ -1085,7 +1085,10 @@ std::vector<FarmJob> farmJobs(const std::string& farm) {
             if (slash < 0 || e.folder) continue;
             const QString name = e.path.mid(slash + 1);
             if (name.contains('/')) continue;
-            files[e.path.left(slash)][name] = e.whole ? e.data : QByteArray();
+            // (One too large to come with the rest is read on its own; one that cannot be is left out, not taken for empty.)
+            QByteArray data = e.data;
+            if (!e.whole && name != QLatin1String("project.json") && !fs->read(in(QStringLiteral("jobs"), e.path), &data)) continue;
+            files[e.path.left(slash)][name] = data;
         }
         for (const auto& [id, f] : files) {
             if (id.startsWith('.') || !validId(ss(id)) || !f.count(QStringLiteral("job.json"))) continue;

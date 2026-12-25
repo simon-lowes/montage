@@ -45,6 +45,8 @@ struct FarmServerOptions {
     // A tree asked for in pages comes in answers of at most this many entries and (about) this many bytes of files' data.
     int treeEntries = 20000;
     int64_t treeData = 64 << 20;
+    // One asked for whole (by a client from before pages) with more than this of files' data is refused.
+    int64_t wholeTreeData = 64 << 20;
     std::function<void(const std::string&)> log;
 };
 

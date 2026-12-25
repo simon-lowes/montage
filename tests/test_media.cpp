@@ -37841,6 +37841,58 @@ private slots:
         QVERIFY(fs->rename(QStringLiteral("nodes/plain"), clef));
         QVERIFY(fs->read(clef + "/inner/file", &got));
         QCOMPARE(fs->list(clef + "/inner", FarmStore::Kind::Files), QStringList{"file"});
+
+        // Nightly 25 Dec: a job's file too large to come with the queue's listing is read on its own (it was taken for an
+        // empty one, so the job seemed to have no name, output or state).
+        const QString large = "jobs/" + QString::fromStdString(sent[1]) + "/job.json";
+        QByteArray jobText;
+        QVERIFY(fs->read(large, &jobText));
+        QVERIFY(fs->write(large, jobText + QByteArray((1 << 20) + 1, ' ')));
+        const std::vector<FarmJob> all = farmJobs(farm);
+        QCOMPARE(all.size(), size_t(6));
+        QCOMPARE(all[1].name, std::string("Job 1"));
+        QVERIFY(fs->write(large, jobText));
+
+        // A client from before pages, whose whole answer has a most: the projects never fill it (their data is left out),
+        // and jobs past it are refused, never listed as if their files were empty.
+        const auto wholeTree = [&](int64_t most, QJsonObject* header, QByteArray* payload) {
+            server.stop();
+            so.wholeTreeData = most;
+            if (!server.start(so, &err)) return false;
+            QTcpSocket raw;
+            raw.connectToHost(QHostAddress::LocalHost, quint16(server.port()));
+            QByteArray buffer;
+            auto next = [&] {
+                bool bad = false;
+                while (!farmwire::takeFrame(buffer, header, payload, &bad))
+                    if (bad || !raw.waitForReadyRead(5000)) return false;
+                    else buffer += raw.readAll();
+                return true;
+            };
+            if (!raw.waitForConnected(5000) || !next()) return false;
+            const QByteArray nonce = header->value("nonce").toString().toLatin1();
+            raw.write(farmwire::frame({{"op", "auth"}, {"version", 1}, {"client", "older"},
+                                       {"proof", QString::fromLatin1(farmwire::proof(QByteArray::fromStdString(server.key()), nonce, "older"))}}));
+            if (!next() || !header->value("ok").toBool()) return false;
+            raw.write(farmwire::frame({{"op", "tree"}, {"key", "jobs"}, {"limit", 1 << 20}, {"client", "older"}, {"seq", 1}}));
+            return next();
+        };
+        int64_t small = 0, projectData = 0;  // the bytes of the jobs' files, and of their projects
+        const std::vector<FarmEntry> then = fs->tree(QStringLiteral("jobs"), 1 << 20);
+        for (const FarmEntry& e : then) (e.path.endsWith(QLatin1String("/project.json")) ? projectData : small) += e.size;
+        QVERIFY(projectData > 1024);
+        QJsonObject listed;
+        QByteArray carried;
+        QVERIFY(wholeTree(small + 1024, &listed, &carried));
+        QVERIFY2(listed.value("ok").toBool(), qPrintable(listed.value("error").toString()));
+        QCOMPARE(qsizetype(listed.value("entries").toArray().size()), qsizetype(then.size()));
+        for (const QJsonValue& v : listed.value("entries").toArray()) {
+            const QJsonObject e = v.toObject();
+            if (!e.value("folder").toBool()) QCOMPARE(e.value("whole").toBool(true), !e.value("path").toString().endsWith(QLatin1String("/project.json")));
+        }
+        QVERIFY(wholeTree(small / 2, &listed, &carried));
+        QVERIFY(!listed.value("ok").toBool() && listed.value("entries").toArray().isEmpty());
+        QVERIFY2(listed.value("error").toString().contains("update"), qPrintable(listed.value("error").toString()));
         server.stop();
     }
 
