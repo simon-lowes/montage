@@ -223,6 +223,7 @@
 #include "render/Av1GrainExport.h"
 #include "render/Av1Headers.h"
 #include "Av1Streams.h"
+#include "Scheduling.h"
 #include "render/LutToGrade.h"
 #include "render/MonitorSection.h"
 #include "render/LightLevel.h"
@@ -1449,9 +1450,16 @@ bool placedWithItsSound(const Project& before, const proposal::EditPlan& plan) {
 class TestRender : public QObject {
     Q_OBJECT
     QTemporaryDir keys_;
+    QString schedulingAtStart_;  // (this thread's, before the first test)
 
 private slots:
+    void cleanup() {
+        // A test leaves this thread as it was: every thread started later would inherit a change.
+        QCOMPARE(scheduling::now(), schedulingAtStart_);
+    }
+
     void initTestCase() {
+        schedulingAtStart_ = scheduling::now();
         // DCPs signed with a chain of the tests' own, their DKDMs kept with it (not in the user's data folder).
         qputenv("MONTAGE_DCP_CERTIFICATES", keys_.filePath(QStringLiteral("dcp-certificates")).toUtf8());
         qputenv("MONTAGE_DCP_DKDMS", keys_.filePath(QStringLiteral("dkdm")).toUtf8());

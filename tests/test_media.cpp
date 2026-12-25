@@ -58,6 +58,7 @@
 #include <thread>
 #include <cstdio>
 
+#include "Scheduling.h"
 #include "core/GradeGraph.h"
 #include "media/CodecSupport.h"
 #include "core/AudioChannels.h"
@@ -2007,10 +2008,17 @@ bool av2Frames(const std::string& file, QByteArray& raw, int64_t& frames, std::s
 class TestMedia : public QObject {
     Q_OBJECT
     QTemporaryDir dir_;
+    QString schedulingAtStart_;  // (this thread's, before the first test)
     std::string path(const char* name) { return (dir_.path() + "/" + name).toStdString(); }
 
 private slots:
+    void cleanup() {
+        // A test leaves this thread as it was: every thread started later would inherit a change.
+        QCOMPARE(scheduling::now(), schedulingAtStart_);
+    }
+
     void initTestCase() {
+        schedulingAtStart_ = scheduling::now();
         // MCP's background calls kept in a job store of the tests' own.
         qputenv("MONTAGE_JOBS_DIR", QByteArray::fromStdString(path("jobs")));
         // And beat grids kept on disk in a folder of their own.

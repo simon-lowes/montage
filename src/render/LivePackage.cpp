@@ -50,6 +50,7 @@
 #include "core/Cea708.h"
 #include "core/Surround.h"
 #include "media/Loudness.h"
+#include "media/ThreadScheduling.h"
 #include "render/Ac3.h"
 #include "render/ImageSubtitles.h"
 #include "render/LiveShots.h"
@@ -633,7 +634,9 @@ struct LivePackager::State {
             }
             av_dict_set(&opts, r.rung.codec == "libx264" ? "x264-params" : "x265-params", params.c_str(), 0);
         }
+        KeepThreadScheduling keep;  // (SVT-AV1 would leave this thread real-time)
         const int rc = avcodec_open2(e, codec, &opts);
+        keep.restore();
         av_dict_free(&opts);
         if (rc < 0) return fail("Cannot open the " + r.rung.codec + " encoder: " + averr(rc));
         return true;

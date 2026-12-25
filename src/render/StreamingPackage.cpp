@@ -23,6 +23,7 @@
 #include "core/Chapters.h"
 #include "core/EditOps.h"
 #include "media/Analysis.h"
+#include "media/ThreadScheduling.h"
 #include "render/Ac3.h"
 #include "render/Av1GrainExport.h"
 #include "render/Av1Headers.h"
@@ -1276,7 +1277,9 @@ bool exportStreamingPackage(const Project& p, const Sequence& seq, const Streami
             av_dict_set(&opts, "svtav1-params", "scd=0", 0);
             e->flags |= AV_CODEC_FLAG_CLOSED_GOP;
         }
+        KeepThreadScheduling keep;  // (SVT-AV1 would leave this thread real-time)
         const int rc = avcodec_open2(e, codec, &opts);
+        keep.restore();
         av_dict_free(&opts);
         if (rc < 0) return *why = "Cannot open the " + r.codec + " encoder: " + averr(rc), false;
         return true;

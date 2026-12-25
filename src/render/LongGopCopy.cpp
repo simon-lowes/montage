@@ -13,6 +13,7 @@
 
 #include "core/Interpretation.h"
 #include "media/Decoder.h"
+#include "media/ThreadScheduling.h"
 #include "render/ColorSpace.h"
 #include "render/NalBits.h"
 
@@ -1817,7 +1818,9 @@ AVCodecContext* LongGopCopier::openEncoder(int64_t bitrate, std::string* error) 
         av_dict_set(&opts, "intra_vlc", "1", 0);
         av_dict_set(&opts, "non_linear_quant", "1", 0);
     }
+    KeepThreadScheduling keep;  // (SVT-AV1 would leave this thread real-time)
     const int rc = avcodec_open2(c, codec, &opts);
+    keep.restore();
     av_dict_free(&opts);
     if (rc < 0) {
         avcodec_free_context(&c);

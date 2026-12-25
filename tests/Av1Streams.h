@@ -16,6 +16,7 @@ extern "C" {
 #include <libavutil/pixdesc.h>
 }
 
+#include "media/ThreadScheduling.h"
 #include "render/Av1FilmGrain.h"
 
 namespace av1streams {
@@ -44,7 +45,9 @@ inline bool encode(const char* encoder, const std::vector<std::pair<std::string,
     c->flags |= AV_CODEC_FLAG_GLOBAL_HEADER;
     AVDictionary* opts = nullptr;
     for (const auto& o : options) av_dict_set(&opts, o.first.c_str(), o.second.c_str(), 0);
+    montage::KeepThreadScheduling keep;  // (SVT-AV1 would leave this thread real-time)
     const int opened = avcodec_open2(c, codec, &opts);
+    keep.restore();
     av_dict_free(&opts);
     if (opened < 0) {
         avcodec_free_context(&c);
