@@ -12261,6 +12261,53 @@ private slots:
             dl.reset();
             QVERIFY(QFileInfo::exists(part));
         }
+#ifdef __linux__
+        // Stopped by what hears that the check is about to begin (a click while the progress is drawn): nothing is read.
+        // (64 GB with nothing in them, which take no room and most of a minute to read.)
+        {
+            ModelPack large = pack;
+            large.files[0].name = "large.bin";
+            large.files[0].bytes = int64_t(64) << 30;
+            const QString there = folder.path() + "/large.bin.part";
+            QFile f(there);
+            QVERIFY(f.open(QIODevice::WriteOnly) && f.resize(large.files[0].bytes));
+            f.close();
+            ModelPackDownload dl(large);
+            QSignalSpy done(&dl, &ModelPackDownload::finished);
+            connect(&dl, &ModelPackDownload::progress, &dl, &ModelPackDownload::abort);
+            dl.start();
+            QVERIFY(done.wait(10000));
+            QVERIFY(!done.at(0).at(0).toBool() && done.at(0).at(1).toString().isEmpty());
+            QVERIFY(QFile::remove(there));
+        }
+#endif
+        // With every thread the rest of Montage shares taken (by renders, for hours) the check goes on all the same. (Not
+        // on this thread, which must not answer events meanwhile: drawing a picture waits for the shared threads too.)
+        {
+            QThreadPool* shared = QThreadPool::globalInstance();
+            QSemaphore ended;
+            const int taken = shared->maxThreadCount();
+            for (int i = 0; i < taken; ++i) shared->start([&ended] { ended.acquire(); });
+            bool whole = false;
+            const std::unique_ptr<QThread> window(QThread::create([&] {
+                ModelPackDownload dl(pack);
+                QEventLoop loop;
+                connect(&dl, &ModelPackDownload::finished, &loop, [&](bool ok) {
+                    whole = ok;
+                    loop.quit();
+                });
+                dl.start();
+                loop.exec();
+            }));
+            window->start();
+            const bool inTime = window->wait(60000);
+            ended.release(taken);
+            window->wait();
+            shared->waitForDone();
+            QVERIFY(inTime);
+            QVERIFY(whole);
+            QVERIFY(QFile::remove(file) && put());
+        }
         // Left to end: events are answered all the while.
         {
             ModelPackDownload dl(pack);

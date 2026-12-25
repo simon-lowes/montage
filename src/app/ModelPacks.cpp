@@ -15,6 +15,7 @@
 #include <QPointer>
 #include <QProgressDialog>
 #include <QStorageInfo>
+#include <QThreadPool>
 #include <QTimer>
 #include <QtConcurrent>
 #include <algorithm>
@@ -224,6 +225,21 @@ void ModelPackDownload::next() {
     });
 }
 
+namespace {
+
+// The threads models are checked on: a pool of their own, as the shared one may be full of renders for hours. Never
+// deleted: a check still reading as Montage closes is not waited for.
+QThreadPool* checkThreads() {
+    static QThreadPool* pool = [] {
+        auto* p = new QThreadPool;
+        p->setMaxThreadCount(4);
+        return p;
+    }();
+    return pool;
+}
+
+}  // namespace
+
 void ModelPackDownload::fileDone() {
     done_ += pack_.files[index_].bytes;
     ++index_;
@@ -239,9 +255,17 @@ void ModelPackDownload::check(const QString& path, std::function<void(bool)> the
         then(false);
         return;
     }
-    emit progress(done_ + f.bytes, pack_.bytes());
-    emit checking();
     cancelCheck_ = std::make_shared<std::atomic<bool>>(false);
+    // (what hears of it may answer events: Cancel may be clicked, or the dialog this belongs to closed, before the check)
+    const QPointer<ModelPackDownload> alive(this);
+    emit progress(done_ + f.bytes, pack_.bytes());
+    if (alive) emit checking();
+    if (!alive) return;
+    if (aborted_) {
+        cancelCheck_.reset();
+        fail({});
+        return;
+    }
     auto* watcher = new QFutureWatcher<bool>(this);
     connect(watcher, &QFutureWatcher<bool>::finished, this, [this, watcher, then = std::move(then)] {
         const bool ok = watcher->result();
@@ -250,7 +274,7 @@ void ModelPackDownload::check(const QString& path, std::function<void(bool)> the
         if (aborted_) fail({});
         else then(ok);
     });
-    watcher->setFuture(QtConcurrent::run([path = path.toStdString(), f, cancel = cancelCheck_] { return modelFileVerified(path, f, cancel.get()); }));
+    watcher->setFuture(QtConcurrent::run(checkThreads(), [path = path.toStdString(), f, cancel = cancelCheck_] { return modelFileVerified(path, f, cancel.get()); }));
 }
 
 void ModelPackDownload::fetch() {
