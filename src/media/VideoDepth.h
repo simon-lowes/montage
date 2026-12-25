@@ -48,8 +48,9 @@ bool estimateVideoDepth(std::shared_ptr<VideoDepthStages> onGpu, const std::func
                         int count, const std::function<bool(int, Image&)>& frameAt, const std::function<bool(int, const DepthMap&)>& sink,
                         float& lo, float& hi, int size = 518, const std::function<bool(double)>& progress = {}, std::string* error = nullptr);
 
-// How many frames the network's encoder and decoder take at once (8, fewer where the frames are large): each batch
-// one run of each, a dispatch a layer for them all. For tests, another (1: each frame on its own; 0: the default).
+// How many frames the network's encoder and decoder take at once (8, fewer where the frames are large, or where the
+// graphics device lets a shader read less of a buffer than 8 need): each batch one run of each, a dispatch a layer for
+// them all. For tests, another (1: each frame on its own; 0: the default).
 int videoDepthBatch();
 void setVideoDepthBatchForTesting(int frames);
 

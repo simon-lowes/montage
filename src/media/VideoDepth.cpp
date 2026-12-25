@@ -582,8 +582,9 @@ bool estimateVideoDepth(std::shared_ptr<VideoDepthStages> onGpu, const std::func
         if (onGpu) {
             std::string why;
             if (stage(*onGpu, &why)) return true;
-            if (logGpu()) std::fprintf(stderr, "montage gpu: video depth on ONNX Runtime from here: %s\n", why.c_str());
-            onGpu.reset();
+            const bool part = onGpu->tooLarge();
+            if (logGpu()) std::fprintf(stderr, "montage gpu: %s: %s\n", part ? "a part of video depth on ONNX Runtime" : "video depth on ONNX Runtime from here", why.c_str());
+            if (!part) onGpu.reset();
         }
         if (!onnx && !(onnx = makeOnnx(error))) return false;
         return stage(*onnx, error);
