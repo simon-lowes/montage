@@ -1323,7 +1323,7 @@ int CaptionsPanel::lookForShotChanges(bool wait) {
             look->watcher = new QFutureWatcher<std::pair<std::vector<double>, std::string>>(this);
             connect(look->watcher, &QFutureWatcherBase::finished, this, [this, id, look] { shotLookFinished(id, look); });
             looking_[id] = look;
-            const std::string source = look->source;
+            const FramesOf source(*m, look->source);
             const auto cancel = look->cancel;
             const auto done = look->done;
             look->watcher->setFuture(QtConcurrent::run([source, cancel, done] {

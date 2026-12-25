@@ -9,6 +9,7 @@
 #include <string>
 #include <vector>
 
+#include "FrameTiming.h"
 #include "Image.h"
 
 namespace montage {
@@ -70,7 +71,7 @@ using TrackProgress = std::function<void(double fraction)>;
 // Follows `start` (the region at media time `from`) frame by frame to `to`
 // (seconds; earlier than `from` tracks backwards). One region per frame,
 // the first being `start`. Stops early (shorter result) if the region is lost.
-std::vector<TrackRegion> trackRegion(const std::string& path, double from, double to, const TrackRegion& start,
+std::vector<TrackRegion> trackRegion(const FramesOf& media, double from, double to, const TrackRegion& start,
                                      MotionModel model, const TrackProgress& progress = {},
                                      const std::atomic<bool>* cancel = nullptr, std::string* error = nullptr);
 
@@ -85,7 +86,7 @@ struct SphereRegion {
 // view of the sphere centred on where the region was, as a camera there would see it, so the region keeps its shape
 // across the picture's left and right edges and near the poles, where the equirectangular picture stretches. The region
 // keeps its size (its direction is what is followed). One a frame, the first `start`; shorter where it was lost.
-std::vector<SphereRegion> trackSphereRegion(const std::string& path, double from, double to, const SphereRegion& start,
+std::vector<SphereRegion> trackSphereRegion(const FramesOf& media, double from, double to, const SphereRegion& start,
                                             double span = 360, const TrackProgress& progress = {},
                                             const std::atomic<bool>* cancel = nullptr, std::string* error = nullptr);
 // Where a direction (degrees right of the centre, degrees up) is in an equirectangular picture covering `span` degrees
@@ -116,7 +117,7 @@ struct TrackQuad {
 // frame to `to`, as trackRegion does: features in and just around the quad
 // (so a blank screen is held by its bezel), a homography per frame. One quad
 // per frame, the first being `start`; shorter if the surface is lost.
-std::vector<TrackQuad> trackQuad(const std::string& path, double from, double to, const TrackQuad& start,
+std::vector<TrackQuad> trackQuad(const FramesOf& media, double from, double to, const TrackQuad& start,
                                  const TrackProgress& progress = {}, const std::atomic<bool>* cancel = nullptr,
                                  std::string* error = nullptr);
 
@@ -132,7 +133,7 @@ bool cameraMotionFromString(const std::string& s, CameraMotion& m);
 
 // `resume`: the motion an earlier run over the same stretch measured before it was cut short (its start and rate the
 // same), taken on from its last frame; `keep` is given the motion measured so far every 50 frames, to be kept for that.
-CameraMotion analyzeCameraMotion(const std::string& path, double from, double to, const TrackProgress& progress = {},
+CameraMotion analyzeCameraMotion(const FramesOf& media, double from, double to, const TrackProgress& progress = {},
                                  const std::atomic<bool>* cancel = nullptr, std::string* error = nullptr, const CameraMotion* resume = nullptr,
                                  const std::function<void(const CameraMotion&)>& keep = {});
 // Frames analyzeCameraMotion has measured in this process (each step between two frames), for tests.

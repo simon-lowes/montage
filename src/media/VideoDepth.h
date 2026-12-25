@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "DepthMap.h"
+#include "FrameTiming.h"
 #include "ModelFiles.h"
 
 namespace montage {
@@ -82,13 +83,13 @@ bool makeVideoDepthStandIn(const std::string& folder, unsigned seed, std::string
 // in the cache folder (beside the render cache), where analysedDepth finds it. A file has one analysis: analysed
 // again, the new one covers what the old did too (so other clips of it keep theirs), stretched over the whole of it.
 // False if cancelled (`progress` returning false) or on failure.
-bool analyzeVideoDepth(const std::string& path, double start, double end, int size = 518,
+bool analyzeVideoDepth(const FramesOf& media, double start, double end, int size = 518,
                        const std::function<bool(double)>& progress = {}, std::string* error = nullptr);
 // The same with the depth worked out by `estimate` (as estimateVideoDepth does it, given the frames' count, the frames at
 // the size the model would run at and where each frame's depth goes) in place of the model: depth made some other way.
 using VideoDepthEstimate = std::function<bool(int count, const std::function<bool(int, Image&)>& frameAt,
                                               const std::function<bool(int, const DepthMap&)>& sink, float& lo, float& hi)>;
-bool analyzeVideoDepth(const std::string& path, double start, double end, const VideoDepthEstimate& estimate, int size = 518,
+bool analyzeVideoDepth(const FramesOf& media, double start, double end, const VideoDepthEstimate& estimate, int size = 518,
                        std::string* error = nullptr);
 // The analyses of several files that show one scene (a stereo clip's eyes) stretched over one range, the widest of
 // theirs, so that one distance is one depth in each (each analysed on its own is stretched over its own). False where

@@ -6207,11 +6207,11 @@ void MainWindow::detectScenes(bool markOnly) {
         return;
     }
     const Id clipId = c->id;
-    const std::string path = analysisSource(*m);  // (a proxy reads quicker, and is there when the file is not)
+    const FramesOf frames(*m, analysisSource(*m));  // (a proxy reads quicker, and is there when the file is not)
     // A background job (DialogJobs.h): watched behind its progress dialog or left to run, its cuts are applied as one
     // undo step when it ends (DialogTasks.cpp), unless the clip has moved meanwhile.
     const QJsonObject input{{"sequence", QString::number(s->id)}, {"clips", QJsonArray{QString::number(clipId)}},
-                            {"path", QString::fromStdString(path)}, {"markOnly", markOnly}};
+                            {"path", QString::fromStdString(frames.path)}, {"fps", frames.fps}, {"lead", frames.lead}, {"markOnly", markOnly}};
     const TaskOutcome r = dialogJobs_->run(state_, QStringLiteral("scene-detect"),
                                            tr("Detecting scene cuts in %1...").arg(QString::fromStdString(m->name)), input, this);
     if (r.how == TaskOutcome::Failed && !r.error.isEmpty()) state_->message(r.error, 6000);

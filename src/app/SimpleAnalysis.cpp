@@ -80,7 +80,7 @@ bool analyseOne(AnalysisKind k, const Project& p, const MediaItem& m, const QJso
     case AnalysisKind::SceneCuts:
         return analyseShared("simple-cuts\n" + m.path, cancel, paused, [&](const std::function<void(double)>& said, QJsonValue* v, std::string* e) {
             std::string err;
-            const std::vector<double> cuts = detectSceneCuts(m.path, 0.5, said, cancel, &err);
+            const std::vector<double> cuts = detectSceneCuts(m, 0.5, said, cancel, &err);
             if (cancel && cancel->load()) return false;
             if (cuts.empty() && err.empty()) {
                 // (none found, or none could be looked for: a file that cannot be opened is not one without a cut)

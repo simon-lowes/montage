@@ -123,12 +123,12 @@ bool frameDamageFromName(const std::string& name, FrameDamage& out) {
     return false;
 }
 
-std::vector<DamagedFrame> findDamagedFrames(const std::string& path, int64_t first, int64_t last, const std::function<void(double)>& progress,
+std::vector<DamagedFrame> findDamagedFrames(const FramesOf& media, int64_t first, int64_t last, const std::function<void(double)>& progress,
                                             const std::atomic<bool>* cancel, std::string* error) {
     std::vector<DamagedFrame> found;
     VideoDecoder dec;
-    if (!dec.open(path, error)) return found;
-    const double fps = dec.fps();
+    if (!dec.open(media.path, error)) return found;
+    const double fps = media.fps > 0 ? media.fps : dec.fps();
     if (dec.isStill() || fps <= 0) {
         if (error) *error = "Not a moving picture";
         return found;
@@ -140,7 +140,7 @@ std::vector<DamagedFrame> findDamagedFrames(const std::string& path, int64_t fir
     const int ah = std::max(16, int(std::lround(double(aw) * dec.displayHeight() / std::max(1, dec.displayWidth()))));
     double lastPts = -1;
     auto read = [&](int64_t i, Analysed& a) {
-        const Frame16Ptr f = dec.frameAt((double(i) + 0.25) / fps, aw, ah);
+        const Frame16Ptr f = dec.frameAt(media.frame(double(i), fps), aw, ah);
         if (!f) return false;
         a.index = i;
         a.img = toImage(*f);
@@ -377,7 +377,7 @@ bool damagedFramesInClip(const Project& p, const Sequence& s, const Clip& c, std
     }
     const int64_t first = std::max<int64_t>(0, int64_t(std::floor(lo * mf)) - 1), last = int64_t(std::ceil(hi * mf)) + 2;
     std::string err;
-    out = findDamagedFrames(m->path, first, last, progress, cancel, &err);
+    out = findDamagedFrames(*m, first, last, progress, cancel, &err);
     if (!err.empty()) {
         if (error) *error = err;
         return false;

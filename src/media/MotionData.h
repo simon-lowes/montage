@@ -112,7 +112,7 @@ bool syncMotionData(const MotionData& d, const CameraMotion& tracked, GyroSync& 
 // turned furthest, the turn between them from the data. The movement the tracker measures is a mean over the picture,
 // which overstates the focal length by an amount that depends on where the points are; this is exact for a camera that
 // only turns. False when too few points could be followed.
-bool refineGyroLens(const std::string& videoPath, const MotionData& d, GyroSync& sync, double fps, double from, double to,
+bool refineGyroLens(const FramesOf& media, const MotionData& d, GyroSync& sync, double fps, double from, double to,
                     std::string* error = nullptr, const std::atomic<bool>* cancel = nullptr);
 
 // The camera's orientation over a stretch of the picture, from synced readings: what a Stabilize effect keeps.

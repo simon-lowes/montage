@@ -147,7 +147,7 @@ bool analyzeClipDepth(const Project& p, const Sequence& seq, const Clip& c, int 
         const double share = 1.0 / double(paths.size()), at = double(i) * share;
         const std::function<bool(double)> part = progress ? std::function<bool(double)>([&](double f) { return progress(at + f * share); })
                                                           : std::function<bool(double)>();
-        if (!analyzeVideoDepth(paths[i], from, to, size, part, error)) return false;
+        if (!analyzeVideoDepth(FramesOf(*p.findMedia(c.mediaId), paths[i]), from, to, size, part, error)) return false;
     }
     // (a stereo clip's eyes stretched alike: one distance one depth in both, not each eye's own stretch)
     return paths.size() < 2 || shareAnalysedDepthRange(paths, error);
@@ -227,8 +227,8 @@ bool followFocus(const Project& p, const Sequence& seq, const Clip& c, const Eff
     if (s.target == FocusTarget::Point && view) {
         // Tracked on the sphere from its frame to either end (across the footage's edges and near its poles alike).
         const std::vector<SphereRegion> ahead =
-            trackSphereRegion(m->path, at, last, picked, span, stage(0.6, 0.75), &cancelled, error);
-        const std::vector<SphereRegion> behind = at > first ? trackSphereRegion(m->path, at, first, picked, span, stage(0.75, 0.9), &cancelled, error)
+            trackSphereRegion(*m, at, last, picked, span, stage(0.6, 0.75), &cancelled, error);
+        const std::vector<SphereRegion> behind = at > first ? trackSphereRegion(*m, at, first, picked, span, stage(0.75, 0.9), &cancelled, error)
                                                             : std::vector<SphereRegion>{picked};
         if (cancelled) return fail("Cancelled");
         if (ahead.empty() && behind.empty()) return fail("The point could not be tracked");
@@ -245,8 +245,8 @@ bool followFocus(const Project& p, const Sequence& seq, const Clip& c, const Eff
         const double aspect = m->height > 0 ? double(m->width) / m->height : 16.0 / 9;
         TrackRegion start;
         start.x = s.x, start.y = s.y, start.w = 0.06, start.h = 0.06 * aspect;
-        const std::vector<TrackRegion> ahead = trackRegion(m->path, at, last, start, MotionModel::TranslationScale, stage(0.6, 0.75), &cancelled, error);
-        const std::vector<TrackRegion> behind = at > first ? trackRegion(m->path, at, first, start, MotionModel::TranslationScale, stage(0.75, 0.9), &cancelled, error)
+        const std::vector<TrackRegion> ahead = trackRegion(*m, at, last, start, MotionModel::TranslationScale, stage(0.6, 0.75), &cancelled, error);
+        const std::vector<TrackRegion> behind = at > first ? trackRegion(*m, at, first, start, MotionModel::TranslationScale, stage(0.75, 0.9), &cancelled, error)
                                                            : std::vector<TrackRegion>{start};
         if (cancelled) return fail("Cancelled");
         if (ahead.empty() && behind.empty()) return fail("The point could not be tracked");
@@ -261,7 +261,7 @@ bool followFocus(const Project& p, const Sequence& seq, const Clip& c, const Eff
         }
     } else if (s.target == FocusTarget::Face) {
         FaceTracks tracks;
-        if (!trackFaces(m->path, first, last, tracks, stage(0.6, 0.9), error)) return false;
+        if (!trackFaces(*m, first, last, tracks, stage(0.6, 0.9), error)) return false;
         // The face nearest the point on its frame (or, with none there, the nearest to it where each face is first seen).
         int chosen = -1;
         double best = 1e9;

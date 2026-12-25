@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "Faces.h"
+#include "FrameTiming.h"
 
 namespace montage {
 
@@ -59,7 +60,7 @@ std::vector<FaceTrack> linkFaceTracks(const std::vector<std::vector<FaceSighting
 
 // Analyses media seconds `start`..`end` of a video (every frame up to 30 per second) or a still. `progress` (0..1)
 // may return false to stop.
-bool trackFaces(const std::string& path, double start, double end, FaceTracks& out, const std::function<bool(double)>& progress = {},
+bool trackFaces(const FramesOf& media, double start, double end, FaceTracks& out, const std::function<bool(double)>& progress = {},
                 std::string* error = nullptr);
 
 // The faces at media time `t`: each track's box there (moved between its sightings when they are at most

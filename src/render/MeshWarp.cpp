@@ -994,9 +994,9 @@ bool trackMeshPins(const Project& p, const Sequence& seq, const Clip& c, const E
         std::string lost;  // (why a region was lost: said only if no size holds the pin)
         for (double size : {0.1, 0.2, 0.3}) {
             start.w = size, start.h = size * aspect;
-            std::vector<TrackRegion> a = last > from ? trackRegion(path, from, last, start, MotionModel::TranslationScale, stage(0, 0.5), &cancelled, &lost)
+            std::vector<TrackRegion> a = last > from ? trackRegion(*m, from, last, start, MotionModel::TranslationScale, stage(0, 0.5), &cancelled, &lost)
                                                      : std::vector<TrackRegion>{start};
-            std::vector<TrackRegion> b = first < from ? trackRegion(path, from, first, start, MotionModel::TranslationScale, stage(0.5, 1), &cancelled, &lost)
+            std::vector<TrackRegion> b = first < from ? trackRegion(*m, from, first, start, MotionModel::TranslationScale, stage(0.5, 1), &cancelled, &lost)
                                                       : std::vector<TrackRegion>{start};
             if (cancelled) return fail("Cancelled");
             if (a.size() + b.size() > ahead.size() + behind.size()) ahead = std::move(a), behind = std::move(b);

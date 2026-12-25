@@ -989,10 +989,10 @@ std::shared_ptr<const DepthMap> frameDepth(const Image& img, const std::string& 
     return nullptr;
 }
 
-bool analyzeVideoDepth(const std::string& path, double start, double end, int size, const std::function<bool(double)>& progress,
+bool analyzeVideoDepth(const FramesOf& media, double start, double end, int size, const std::function<bool(double)>& progress,
                        std::string* error) {
     return analyzeVideoDepth(
-        path, start, end,
+        media, start, end,
         [&](int count, const std::function<bool(int, Image&)>& frameAt, const std::function<bool(int, const DepthMap&)>& sink, float& lo,
             float& hi) { return estimateVideoDepth(count, frameAt, sink, lo, hi, size, progress, error); },
         size, error);
@@ -1033,7 +1033,8 @@ bool shareAnalysedDepthRange(const std::vector<std::string>& paths, std::string*
     return true;
 }
 
-bool analyzeVideoDepth(const std::string& path, double start, double end, const VideoDepthEstimate& estimate, int size, std::string* error) {
+bool analyzeVideoDepth(const FramesOf& media, double start, double end, const VideoDepthEstimate& estimate, int size, std::string* error) {
+    const std::string& path = media.path;
     int64_t mediaSize, modified;
     if (!mediaStamp(path, mediaSize, modified)) {
         if (error) *error = "The file is not there";
@@ -1045,7 +1046,7 @@ bool analyzeVideoDepth(const std::string& path, double start, double end, const 
         if (error) *error = "Steady depth is for video; a still's depth is worked out as it is shown";
         return false;
     }
-    const double fps = dec.fps() > 0 ? dec.fps() : 25;
+    const double fps = media.rate(dec.fps());
     const int stride = std::max(1, int(std::lround(fps / 30)));
     const double last = std::max(0.0, dec.duration() - 0.5 / fps);
     double a = std::clamp(std::min(start, end), 0.0, last), z = std::clamp(std::max(start, end), a, last);
@@ -1066,7 +1067,7 @@ bool analyzeVideoDepth(const std::string& path, double start, double end, const 
     inferenceSize(dw, dh, size, iw, ih);
     Image previous;
     auto frameAt = [&](int i, Image& img) {
-        Frame16Ptr f = dec.frameAt((double(first + long(i) * stride) + 0.25) / fps, iw, ih, true);
+        Frame16Ptr f = dec.frameAt(media.frame(double(first + long(i) * stride), fps), iw, ih, true);
         if (f) previous = toImage(*f);
         img = previous;  // (a frame that will not decode keeps the one before)
         return !img.empty();

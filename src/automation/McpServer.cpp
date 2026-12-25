@@ -10487,7 +10487,7 @@ void McpServer::Impl::addTools() {
                 if (!faceSearchAvailable() || !faceModel().installed())
                     return fail("Redact Faces needs the face models: run `scripts/fetch-models.sh` or add them once in the app");
                 std::string err;
-                if (!trackFaces(m->path, start, end, tracks, {}, &err)) return fail(QString::fromStdString("Could not look for faces: " + err));
+                if (!trackFaces(*m, start, end, tracks, {}, &err)) return fail(QString::fromStdString("Could not look for faces: " + err));
                 analysed = true;
             }
             std::vector<FaceGroup> groups = groupFaceTracks(tracks);
@@ -11378,7 +11378,7 @@ void McpServer::Impl::addTools() {
                     progress(double(k) / double(wanting.size()), what);
                     std::string error;
                     const std::vector<double> found = detectSceneCuts(
-                        analysisSource(*m), 0.5, [&](double f) { progress((double(k) + std::clamp(f, 0.0, 1.0)) / double(wanting.size()), what); }, cancel,
+                        FramesOf(*m, analysisSource(*m)), 0.5, [&](double f) { progress((double(k) + std::clamp(f, 0.0, 1.0)) / double(wanting.size()), what); }, cancel,
                         &error);
                     if (cancel && cancel->load()) {
                         if (marked) save(l);

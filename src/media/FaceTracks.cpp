@@ -233,14 +233,14 @@ std::vector<FaceTrack> linkFaceTracks(const std::vector<std::vector<FaceSighting
     return out;
 }
 
-bool trackFaces(const std::string& path, double start, double end, FaceTracks& out, const std::function<bool(double)>& progress,
+bool trackFaces(const FramesOf& media, double start, double end, FaceTracks& out, const std::function<bool(double)>& progress,
                 std::string* error) {
     std::shared_ptr<FaceModel> model = FaceModel::load(error);
     if (!model) return false;
     VideoDecoder dec;
-    if (!dec.open(path, error)) return false;
+    if (!dec.open(media.path, error)) return false;
     const bool still = dec.isStill() || dec.duration() <= 0;
-    const double fps = dec.fps() > 0 ? dec.fps() : 25;
+    const double fps = media.rate(dec.fps());
     // Decoded with the long side at most 1280, as for People search.
     const int dw = std::max(1, dec.displayWidth()), dh = std::max(1, dec.displayHeight());
     const double k = std::min(1.0, 1280.0 / std::max(dw, dh));
@@ -267,11 +267,12 @@ bool trackFaces(const std::string& path, double start, double end, FaceTracks& o
             if (error) *error = "Cancelled";
             return false;
         }
-        Frame16Ptr f = dec.frameAt(still ? 0.0 : (double(frame) + 0.25) / fps, w, h, true);
+        Frame16Ptr f = dec.frameAt(still ? 0.0 : media.frame(double(frame), fps), w, h, true);
         if (!f) continue;
-        const double time = still ? 0.0 : f->pts;
-        if (!still && previousPts >= 0 && std::fabs(time - previousPts) < 0.25 / fps) continue;  // the same frame again
-        previousPts = time;
+        if (!still && previousPts >= 0 && std::fabs(f->pts - previousPts) < 0.25 / fps) continue;  // the same frame again
+        previousPts = f->pts;
+        // (when the picture shows it: a varying clip's frame is shown nearest its own time, not at it)
+        const double time = still ? 0.0 : media.lead != 0 ? double(frame) / fps : f->pts;
         std::vector<FaceSighting> sightings;
         for (const DetectedFace& d : model->detect(*f, 0.7f)) {
             FaceSighting s;

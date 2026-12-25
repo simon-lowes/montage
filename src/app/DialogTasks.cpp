@@ -167,7 +167,9 @@ QJsonObject applyDuck(EditorState* state, const QJsonObject& input, const QJsonO
 // --- Detect Scene Cuts ---
 
 bool runSceneCuts(TaskRun& t) {
-    const std::vector<double> cuts = detectSceneCuts(t.input.value("path").toString().toStdString(), 0.5, t.progress, t.cancel, &t.error);
+    FramesOf media(t.input.value("path").toString().toStdString());
+    media.fps = t.input.value("fps").toDouble(), media.lead = t.input.value("lead").toDouble();
+    const std::vector<double> cuts = detectSceneCuts(media, 0.5, t.progress, t.cancel, &t.error);
     if (t.cancelled() || !t.error.empty()) return false;
     QJsonArray a;
     for (double c : cuts) a.append(c);

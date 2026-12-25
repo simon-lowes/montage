@@ -22,7 +22,7 @@ bool measureEndMotion(const Project& p, const Sequence& s, const Clip& c, EndMot
     const double end = c.sourceFrameAt(c.end() - 1) / fps;  // media seconds of the last frame shown
     const double from = std::max(0.0, end - 1.0);
     if (end - from < 2 / fps) return true;  // too short to tell: a plain hold
-    const CameraMotion cam = analyzeCameraMotion(m->path, from, end, progress, cancel, error);
+    const CameraMotion cam = analyzeCameraMotion(*m, from, end, progress, cancel, error);
     if (cam.steps.size() < 3) return true;  // nothing to follow (no texture): a plain hold
     // The centre of the picture, frame to frame, over the last half second (steps[0] is the identity).
     const double aspect = m->width > 0 ? double(m->height) / m->width : 9.0 / 16.0;

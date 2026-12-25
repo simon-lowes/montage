@@ -54,7 +54,7 @@ bool analyzeClipStabilization(const Project& p, const Sequence& s, const Clip& c
     const bool resumes = resume && cameraMotionFromString(*resume, before);
     std::function<void(const CameraMotion&)> kept;
     if (keep) kept = [&keep](const CameraMotion& so) { keep(cameraMotionToString(so)); };
-    CameraMotion cm = analyzeCameraMotion(m->path, from, to, progress, cancel, error, resumes ? &before : nullptr, kept);
+    CameraMotion cm = analyzeCameraMotion(*m, from, to, progress, cancel, error, resumes ? &before : nullptr, kept);
     if (cm.steps.empty()) return false;
     motion = cameraMotionToString(cm);
     if (gyro && !m->projection.empty()) {
@@ -66,7 +66,7 @@ bool analyzeClipStabilization(const Project& p, const Sequence& s, const Clip& c
         std::string why;
         if (readMotionData(m->path, d, &why) && syncMotionData(d, cm, sync, &why, 2.0, cancel)) {
             const double end = cm.start + double(cm.steps.size() - 1) / cm.fps;
-            refineGyroLens(m->path, d, sync, cm.fps, cm.start, end, nullptr, cancel);  // (else the tracker's measure stands)
+            refineGyroLens(*m, d, sync, cm.fps, cm.start, end, nullptr, cancel);  // (else the tracker's measure stands)
             if (cancel && cancel->load()) return false;
             *gyro = gyroPathToString(gyroPath(d, sync, cm.fps, cm.start, end));
         } else if (cancel && cancel->load()) {
@@ -95,7 +95,7 @@ bool trackClipMask(const Project& p, const Sequence& s, const Clip& c, const Eff
     TrackRegion start{e.p("mask.x", fromLocal, 0.5), e.p("mask.y", fromLocal, 0.5), e.p("mask.w", fromLocal, 0.4),
                       e.p("mask.h", fromLocal, 0.4), e.p("mask.rotation", fromLocal, 0)};
     const double fromSec = sourceSeconds(s, c, fromLocal), toSec = sourceSeconds(s, c, toLocal);
-    const auto regions = trackRegion(m->path, fromSec, toSec, start, model, progress, cancel, error);
+    const auto regions = trackRegion(*m, fromSec, toSec, start, model, progress, cancel, error);
     if (regions.size() < 2) {
         if (error && error->empty()) *error = "Nothing to track in the mask: draw it around something with detail";
         return false;
@@ -206,7 +206,7 @@ bool trackClipCorners(const Project& p, const Sequence& s, const Clip& c, const 
         return false;
     }
     const double fromSec = sourceSeconds(s, *src, from - src->start), toSec = sourceSeconds(s, *src, to - src->start);
-    const auto quads = trackQuad(m->path, fromSec, toSec, start, progress, cancel, error);
+    const auto quads = trackQuad(*m, fromSec, toSec, start, progress, cancel, error);
     if (quads.size() < 2) {
         if (error && error->empty()) *error = "The surface was lost straight away";
         return false;
@@ -269,7 +269,7 @@ bool solveClipCamera(const Project& p, const Sequence& s, const Clip& c, const C
     const double a = sourceSeconds(s, c, 0), b = sourceSeconds(s, c, c.duration - 1);
     const double frame = 1 / (m->fps.valid() ? m->fps.toDouble() : s.fpsValue());
     const double from = std::max(0.0, std::min(a, b)), to = std::max(a, b) + frame;
-    if (!solveMediaCamera(m->path, from, to, options, out, progress, cancel, error)) return false;
+    if (!solveMediaCamera(*m, from, to, options, out, progress, cancel, error)) return false;
     orientScene(out);
     return true;
 }
@@ -493,7 +493,7 @@ bool trackClipFollow(const Project& p, const Sequence& s, const Clip& c, FrameTi
     }
     const TrackRegion start{u, v, 2 * std::hypot(ux - u, vx - v), 2 * std::hypot(uy - u, vy - v), 0};
     const double fromSec = sourceSeconds(s, *src, from - src->start), toSec = sourceSeconds(s, *src, to - src->start);
-    const auto regions = trackRegion(m->path, fromSec, toSec, start, model, progress, cancel, error);
+    const auto regions = trackRegion(*m, fromSec, toSec, start, model, progress, cancel, error);
     if (regions.size() < 2) {
         if (error && error->empty()) *error = "Lost straight away: put the clip's position on something with detail";
         return false;
@@ -625,7 +625,7 @@ bool trackPanFollow(const Project& p, const Sequence& s, const Clip& a, FrameTim
         TrackProgress part;
         if (progress) part = [&](double f) { progress(offset + f * share); };
         std::string said;
-        const auto regions = trackRegion(m->path, fromSec, toSec, start, MotionModel::Translation, part, cancel, &said);
+        const auto regions = trackRegion(*m, fromSec, toSec, start, MotionModel::Translation, part, cancel, &said);
         if (cancel && cancel->load()) {
             if (error) *error = said.empty() ? "Stopped" : said;
             return false;
@@ -884,8 +884,9 @@ void clipFrameRange(const Sequence& s, const Clip& c, const ObjectMask& o, const
 }
 
 // Decodes media frame n at the model's input size.
-Frame16Ptr modelFrame(VideoDecoder& dec, const ObjectMask& o, int64_t n) {
-    return dec.frameAt((double(n) + 0.5) / o.fps, kSegmenterInput, kSegmenterInput, true);
+Frame16Ptr modelFrame(VideoDecoder& dec, const MediaItem& m, const ObjectMask& o, int64_t n) {
+    const FramesOf media(m);
+    return dec.frameAt(media.lead != 0 ? media.frame(double(n), o.fps) : (double(n) + 0.5) / o.fps, kSegmenterInput, kSegmenterInput, true);
 }
 
 }  // namespace
@@ -985,7 +986,7 @@ std::shared_ptr<const ObjectMask> segmentClipObjectFrame(const Project& p, const
     }
     VideoDecoder dec;
     if (!dec.open(m->path, error)) return nullptr;
-    Frame16Ptr f = modelFrame(dec, *o, n);
+    Frame16Ptr f = modelFrame(dec, *m, *o, n);
     if (!f) {
         if (error) *error = "Cannot decode the frame";
         return nullptr;
@@ -1037,7 +1038,7 @@ std::shared_ptr<const ObjectMask> trackClipObject(const Project& p, const Sequen
             if (error) error->clear();
             return nullptr;
         }
-        Frame16Ptr f = modelFrame(dec, *o, n);
+        Frame16Ptr f = modelFrame(dec, *m, *o, n);
         if (!f) break;  // past the media's last frame
         static const std::vector<ObjectPoint> none;
         auto it = t.prompts.find(n);

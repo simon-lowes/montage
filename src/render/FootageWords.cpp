@@ -95,7 +95,7 @@ std::vector<ShotDescription> describeShots(const MediaItem& m, const DescribeSho
     } else {
         std::string err;
         const std::vector<double> cuts = detectSceneCuts(
-            path, o.sensitivity, [&](double f) { if (progress) progress(0.2 * f); }, cancel, &err);
+            FramesOf(m, path), o.sensitivity, [&](double f) { if (progress) progress(0.2 * f); }, cancel, &err);
         if (stopped(cancel)) return fail("Cancelled");
         if (cuts.empty() && !err.empty()) return fail(err);
         double from = 0;

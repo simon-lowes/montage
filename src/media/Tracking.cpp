@@ -90,18 +90,20 @@ bool lkPoint(const std::vector<GrayImage>& A, const std::vector<GrayImage>& B, P
 // Frames for analysis: decoded small, as luma.
 struct FrameSource {
     VideoDecoder dec;
-    double fps = 25;
+    double fps = 25, lead = 0;
     int w = 0, h = 0;
-    bool open(const std::string& path, std::string* error) {
-        if (!dec.open(path, error)) return false;
-        fps = dec.fps() > 0 ? dec.fps() : 25;
+    bool open(const FramesOf& media, std::string* error) {
+        if (!dec.open(media.path, error)) return false;
+        fps = media.rate(dec.fps());
+        lead = media.lead;
         const int mw = std::max(1, dec.displayWidth()), mh = std::max(1, dec.displayHeight());
         w = std::min(kAnalysisWidth, mw);
         h = std::max(16, int(std::lround(double(w) * mh / mw)));
         return true;
     }
+    // (as the picture shows it `t` seconds in)
     bool frame(double t, GrayImage& out) {
-        Frame16Ptr f = dec.frameAt(t, w, h);
+        Frame16Ptr f = dec.frameAt(t + lead, w, h);
         if (!f) return false;
         out = toGray(*f);
         return true;
@@ -410,11 +412,11 @@ bool fitMotion(const std::vector<Point2>& from, const std::vector<Point2>& to, M
     return std::isfinite(out.tx) && std::isfinite(out.ty) && std::isfinite(out.angle) && out.scale > 0.2 && out.scale < 5;
 }
 
-std::vector<TrackRegion> trackRegion(const std::string& path, double from, double to, const TrackRegion& start,
+std::vector<TrackRegion> trackRegion(const FramesOf& media, double from, double to, const TrackRegion& start,
                                      MotionModel model, const TrackProgress& progress, const std::atomic<bool>* cancel,
                                      std::string* error) {
     FrameSource src;
-    if (!src.open(path, error)) return {};
+    if (!src.open(media, error)) return {};
     std::vector<TrackRegion> out{start};
     const double dir = to >= from ? 1 : -1;
     const int frames = int(std::floor(std::fabs(to - from) * src.fps + 1e-6));
@@ -517,16 +519,16 @@ GrayImage sphereView(const GrayImage& eq, double span, double yaw, double pitch,
 
 }  // namespace
 
-std::vector<SphereRegion> trackSphereRegion(const std::string& path, double from, double to, const SphereRegion& start, double span,
+std::vector<SphereRegion> trackSphereRegion(const FramesOf& media, double from, double to, const SphereRegion& start, double span,
                                             const TrackProgress& progress, const std::atomic<bool>* cancel, std::string* error) {
     VideoDecoder dec;
-    if (!dec.open(path, error)) return {};
-    const double fps = dec.fps() > 0 ? dec.fps() : 25;
+    if (!dec.open(media.path, error)) return {};
+    const double fps = media.rate(dec.fps());
     // The whole picture, finer than the flat tracker's (a region is a small part of the sphere).
     const int mw = std::max(1, dec.displayWidth()), mh = std::max(1, dec.displayHeight());
     const int w = std::min(1920, mw), h = std::max(16, int(std::lround(double(w) * mh / mw)));
     auto frame = [&](double t, GrayImage& out) {
-        Frame16Ptr f = dec.frameAt(t, w, h);
+        Frame16Ptr f = dec.frameAt(media.at(t), w, h);
         if (!f) return false;
         out = toGray(*f);
         return true;
@@ -716,10 +718,10 @@ bool fitHomography(const std::vector<Point2>& from, const std::vector<Point2>& t
     return true;
 }
 
-std::vector<TrackQuad> trackQuad(const std::string& path, double from, double to, const TrackQuad& start,
+std::vector<TrackQuad> trackQuad(const FramesOf& media, double from, double to, const TrackQuad& start,
                                  const TrackProgress& progress, const std::atomic<bool>* cancel, std::string* error) {
     FrameSource src;
-    if (!src.open(path, error)) return {};
+    if (!src.open(media, error)) return {};
     std::vector<TrackQuad> out{start};
     const double dir = to >= from ? 1 : -1;
     const int frames = int(std::floor(std::fabs(to - from) * src.fps + 1e-6));
@@ -873,12 +875,12 @@ std::atomic<long> gCameraMotionFrames{0};
 
 long cameraMotionFramesMeasured() { return gCameraMotionFrames.load(); }
 
-CameraMotion analyzeCameraMotion(const std::string& path, double from, double to, const TrackProgress& progress,
+CameraMotion analyzeCameraMotion(const FramesOf& media, double from, double to, const TrackProgress& progress,
                                  const std::atomic<bool>* cancel, std::string* error, const CameraMotion* resume,
                                  const std::function<void(const CameraMotion&)>& keep) {
     CameraMotion m;
     FrameSource src;
-    if (!src.open(path, error)) return m;
+    if (!src.open(media, error)) return m;
     m.fps = src.fps;
     m.start = from;
     const int frames = std::max(1, int(std::floor((to - from) * src.fps + 1e-6)));
