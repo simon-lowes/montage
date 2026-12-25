@@ -14572,6 +14572,174 @@ rather than by the scaler&apos;s faster fixed-point arithmetic (planar Y′CbCr 
         <source>VVC&apos;s quantiser (QP): lower values give higher quality and larger files</source>
         <translation type="unfinished">Квантовый код VVC (QP): более низкие значения обеспечивают более высокое качество и более крупные файлы</translation>
     </message>
+    <message>
+        <source>File size:</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Format and quality</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Colour and HDR</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Sound</source>
+        <translation type="unfinished">Звук</translation>
+    </message>
+    <message>
+        <source>Captions and chapters</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Burn-ins and watermark</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Broadcast</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Picture files</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Stereo 3D</source>
+        <translation type="unfinished">Стерео 3D</translation>
+    </message>
+    <message>
+        <source>Content Credentials</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>What the export is for</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Share it (H.264, plays everywhere)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>For the web, a phone or a television: H.264 in good quality, tone mapped to Rec.709</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>For the web, a phone or a television: H.264 in good quality</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Share it, smaller (H.265, about half the size)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>As good a picture in about half the bytes; most devices of the last years play it</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Share it in HDR (H.265, 10-bit)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The sequence&apos;s HDR colour as it is, for HDR screens</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Hand it over for more work (ProRes 422 HQ)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>A large file that loses next to nothing, for another editor, a colourist or an archive</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Hand it over for more work (DNxHR HQX)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>A large 10-bit file that loses next to nothing, for programs that work with DNxHR</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Sound only (WAV, 24-bit)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The mix without the picture</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Something else</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Every other preset, under Format and quality</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Export to:</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Something else: %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 long</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>About %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>About %1 (%2 to %3, by how much is in the pictures)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>About %1 (%2 to %3, by how much is in the sound)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>, and its stems</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>There is no room for it there: %1 is free.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>There may not be room for it there: %1 is free.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>quality %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>As the sequence</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Loudness report</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Chapters</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Teletext %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>  ·  %1 so far</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>, about %1 in all</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>montage::FootageNotesDialog</name>
@@ -18137,6 +18305,10 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     <message>
         <source>Video made from 23.976 or 24 frame pictures: 29.97 or 30 frame video through 2:3, 2:3:3:2 or 2:2:2:4 pulldown, or 25 frame video through Euro pulldown (a field repeated twice a second). Its fields are woven back into those frames, so it plays at 23.976 or 24 with no combed or repeated frames. Finding the cadence reads the whole file, and starts again wherever an edit made after the pulldown broke it</source>
         <translation type="unfinished">Видео с 23.976 или 24 кадра: 29,97 или 30 кадра видео до 2:3, 2:3:3:3 или 2:2:2:4 отслоение, или 25 кадр видео с помощью откачки Евро (поле повторяется дважды в секунду). Его поля встроены обратно в эти кадра, поэтому он играет на 23,976 или 24 без комбинирования или повторения. Поиск каденции читает весь файл и начинается снова, когда редактирование сделано после отталкивания сломал его</translation>
+    </message>
+    <message>
+        <source>Use frame rate from file: %1 fps (variable, %2 to %3)</source>
+        <translation type="unfinished"></translation>
     </message>
 </context>
 <context>
@@ -27055,6 +27227,14 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
             <numerusform>Перевод: %n</numerusform>
             <numerusform>Перевод: %n</numerusform>
         </translation>
+    </message>
+    <message>
+        <source>Variable frame rate: %1 to %2 fps</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 (variable)</source>
+        <translation type="unfinished"></translation>
     </message>
 </context>
 <context>

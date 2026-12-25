@@ -14452,6 +14452,174 @@ rather than by the scaler&apos;s faster fixed-point arithmetic (planar Y′CbCr 
         <source>VVC&apos;s quantiser (QP): lower values give higher quality and larger files</source>
         <translation type="unfinished">VVC 的量化符 (&apos;P): 低值提供更高质量和更大的文件</translation>
     </message>
+    <message>
+        <source>File size:</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Format and quality</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Colour and HDR</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Sound</source>
+        <translation type="unfinished">声音</translation>
+    </message>
+    <message>
+        <source>Captions and chapters</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Burn-ins and watermark</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Broadcast</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Picture files</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Stereo 3D</source>
+        <translation type="unfinished">立体 3D</translation>
+    </message>
+    <message>
+        <source>Content Credentials</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>What the export is for</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Share it (H.264, plays everywhere)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>For the web, a phone or a television: H.264 in good quality, tone mapped to Rec.709</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>For the web, a phone or a television: H.264 in good quality</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Share it, smaller (H.265, about half the size)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>As good a picture in about half the bytes; most devices of the last years play it</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Share it in HDR (H.265, 10-bit)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The sequence&apos;s HDR colour as it is, for HDR screens</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Hand it over for more work (ProRes 422 HQ)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>A large file that loses next to nothing, for another editor, a colourist or an archive</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Hand it over for more work (DNxHR HQX)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>A large 10-bit file that loses next to nothing, for programs that work with DNxHR</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Sound only (WAV, 24-bit)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The mix without the picture</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Something else</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Every other preset, under Format and quality</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Export to:</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Something else: %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 long</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>About %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>About %1 (%2 to %3, by how much is in the pictures)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>About %1 (%2 to %3, by how much is in the sound)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>, and its stems</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>There is no room for it there: %1 is free.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>There may not be room for it there: %1 is free.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>quality %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>As the sequence</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Loudness report</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Chapters</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Teletext %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>  ·  %1 so far</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>, about %1 in all</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>montage::FootageNotesDialog</name>
@@ -17949,6 +18117,10 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     <message>
         <source>Video made from 23.976 or 24 frame pictures: 29.97 or 30 frame video through 2:3, 2:3:3:2 or 2:2:2:4 pulldown, or 25 frame video through Euro pulldown (a field repeated twice a second). Its fields are woven back into those frames, so it plays at 23.976 or 24 with no combed or repeated frames. Finding the cadence reads the whole file, and starts again wherever an edit made after the pulldown broke it</source>
         <translation type="unfinished">视频来自23.976 或 24 框架图片 : 29.97 或 30 框架视频 , 时间为 2 、 3 3: 3 或 2 : 2 : 2 : 4 下拉, 或 25 框架视频 , 时间为 Euro 下拉( 字段每秒重复两次) 。 其字段被组合回到这些框中, 因此它可以在 23.976 或 24 下播放, 没有梳洗或重复框。 找到 时间可以读取整个文件, 并在拉下 断后 编辑的任何地方重新开始</translation>
+    </message>
+    <message>
+        <source>Use frame rate from file: %1 fps (variable, %2 to %3)</source>
+        <translation type="unfinished"></translation>
     </message>
 </context>
 <context>
@@ -26663,6 +26835,14 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
         <translation type="unfinished">
             <numerusform>转录文本：%n 个词</numerusform>
         </translation>
+    </message>
+    <message>
+        <source>Variable frame rate: %1 to %2 fps</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 (variable)</source>
+        <translation type="unfinished"></translation>
     </message>
 </context>
 <context>
