@@ -1110,6 +1110,21 @@ private slots:
             std::string part;
             QVERIFY(!inflateRaw(reinterpret_cast<const uint8_t*>(raw.constData()), size_t(raw.size() / 2), part));
         }
+        // Runs that repeat what they write, at every short distance and some long ones, ending anywhere; and never more than
+        // the limit, wherever in a run it falls.
+        for (int distance = 1; distance < 700; distance += distance < 270 ? 1 : 61) {
+            QByteArray data = noise.left(distance);
+            while (data.size() < 1500 + distance) data += data.at(data.size() - distance);
+            const QByteArray raw = deflate(data, 9);
+            auto unpack = [&raw](std::string& out, size_t limit) {
+                return inflateRaw(reinterpret_cast<const uint8_t*>(raw.constData()), size_t(raw.size()), out, 0, limit);
+            };
+            std::string out = "before", cut;
+            QVERIFY(unpack(out, size_t(data.size())));
+            QCOMPARE(QByteArray::fromStdString(out), "before" + data);
+            QVERIFY(!unpack(cut, size_t(data.size() - 1)));
+            QVERIFY(cut.size() < size_t(data.size()) && data.startsWith(QByteArray::fromStdString(cut)));
+        }
         QCOMPARE(crc32("123456789", 9), 0xCBF43926u);
 
         // A zip with a stored and a deflated entry, laid out by hand.

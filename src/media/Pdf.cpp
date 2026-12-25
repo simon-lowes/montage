@@ -75,10 +75,7 @@ public:
         skip();
         PObj o;
         if (p_ >= s_.size()) return o;
-        if (values_ && --*values_ < 0) {
-            p_ = s_.size();
-            return o;
-        }
+        if (spent()) return o;
         if (depth > 64) {
             ++p_;  // (damage, nothing itself: always one byte on, or the list or dictionary it is in would never end)
             return o;
@@ -140,6 +137,11 @@ public:
                     ++p_;
                     break;
                 }
+                // (a number read here: most of a long list is numbers, and next() costs far more for each)
+                if (depth < 64 && startsNumber(s_[p_])) {
+                    o.a->push_back(spent() ? PObj() : number());
+                    continue;
+                }
                 PObj v = next(depth + 1);
                 if (v.is(PObj::Op) && v.s == "R" && o.a->size() >= 2 && o.a->back().is(PObj::Num) && (*o.a)[o.a->size() - 2].is(PObj::Num)) {
                     // "N G R": a reference.
@@ -150,7 +152,7 @@ public:
                     o.a->back() = r;
                     continue;
                 }
-                o.a->push_back(v);
+                o.a->push_back(std::move(v));
             }
             return o;
         }
@@ -160,34 +162,7 @@ public:
             o.s = std::string(1, c);
             return o;
         }
-        if (std::isdigit(uint8_t(c)) || c == '+' || c == '-' || c == '.') {
-            const size_t start = p_;
-            while (p_ < s_.size() && (std::isdigit(uint8_t(s_[p_])) || s_[p_] == '+' || s_[p_] == '-' || s_[p_] == '.')) ++p_;
-            o.t = PObj::Num;
-            // (Held within the integers a PDF can have, as its limits say, so that every count, size and number read
-            // from one is an int: a larger number, or too many digits for a double, is damage, not a value to cast.)
-            o.n = std::clamp(std::atof(s_.substr(start, p_ - start).c_str()), -2147483647.0, 2147483647.0);
-            // "N G R" (outside an array): a reference.
-            const bool integer = s_.substr(start, p_ - start).find('.') == std::string::npos;
-            if (integer) {
-                const size_t keep = p_;
-                skip();
-                size_t q = p_;
-                while (q < s_.size() && std::isdigit(uint8_t(s_[q]))) ++q;
-                if (q > p_) {
-                    size_t r = q;
-                    while (r < s_.size() && isWs(s_[r])) ++r;
-                    if (r < s_.size() && s_[r] == 'R' && (r + 1 >= s_.size() || isWs(s_[r + 1]) || isDelim(s_[r + 1]))) {
-                        o.t = PObj::Ref;
-                        o.num = int(o.n);
-                        p_ = r + 1;
-                        return o;
-                    }
-                }
-                p_ = keep;
-            }
-            return o;
-        }
+        if (startsNumber(c)) return number();
         // A keyword: true, false, null or an operator.
         const size_t start = p_;
         while (p_ < s_.size() && !isWs(s_[p_]) && !isDelim(s_[p_])) ++p_;
@@ -207,6 +182,48 @@ public:
     }
 
 private:
+    static bool startsNumber(char c) { return std::isdigit(uint8_t(c)) || c == '+' || c == '-' || c == '.'; }
+    // One value more: whether that is more than may be read (nothing more is, then).
+    bool spent() {
+        if (!values_ || --*values_ >= 0) return false;
+        p_ = s_.size();
+        return true;
+    }
+    // A number, or the reference it begins.
+    PObj number() {
+        PObj o;
+        const size_t start = p_;
+        // (digits alone, as most are, are added up here: a long list of them is read many times sooner than as text)
+        int64_t whole = 0;
+        while (p_ < s_.size() && p_ - start < 15 && s_[p_] >= '0' && s_[p_] <= '9') whole = whole * 10 + (s_[p_++] - '0');
+        const size_t digits = p_;
+        while (p_ < s_.size() && (std::isdigit(uint8_t(s_[p_])) || s_[p_] == '+' || s_[p_] == '-' || s_[p_] == '.')) ++p_;
+        const bool plain = p_ == digits;
+        o.t = PObj::Num;
+        // (Held within the integers a PDF can have, as its limits say, so that every count, size and number read
+        // from one is an int: a larger number, or too many digits for a double, is damage, not a value to cast.)
+        o.n = std::clamp(plain ? double(whole) : std::atof(s_.substr(start, p_ - start).c_str()), -2147483647.0, 2147483647.0);
+        // "N G R" (outside an array): a reference.
+        const bool integer = plain || s_.substr(start, p_ - start).find('.') == std::string::npos;
+        if (integer) {
+            const size_t keep = p_;
+            skip();
+            size_t q = p_;
+            while (q < s_.size() && std::isdigit(uint8_t(s_[q]))) ++q;
+            if (q > p_) {
+                size_t r = q;
+                while (r < s_.size() && isWs(s_[r])) ++r;
+                if (r < s_.size() && s_[r] == 'R' && (r + 1 >= s_.size() || isWs(s_[r + 1]) || isDelim(s_[r + 1]))) {
+                    o.t = PObj::Ref;
+                    o.num = int(o.n);
+                    p_ = r + 1;
+                    return o;
+                }
+            }
+            p_ = keep;
+        }
+        return o;
+    }
     PObj literal() {
         PObj o;
         o.t = PObj::Str;
