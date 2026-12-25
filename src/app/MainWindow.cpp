@@ -12587,7 +12587,8 @@ void MainWindow::newSequence() {
 }
 
 void MainWindow::offerRecovery(const std::vector<RecoveryManager::Session>& crashed) {
-    const bool pluginsUsed = std::any_of(crashed.begin(), crashed.end(), [](const auto& s) { return s.pluginsUsed; });
+    // (Not a newer Montage's: its session stays, and would have the plugins disabled at every start until it is recovered.)
+    const bool pluginsUsed = std::any_of(crashed.begin(), crashed.end(), [](const auto& s) { return s.pluginsUsed && !s.newer; });
     // A newer Montage's stays when it has been recovered (as a copy without what this version does not know), and is offered
     // again: this version's own come first, or it would hide them.
     auto unsaved = std::find_if(crashed.begin(), crashed.end(), [](const auto& s) { return !s.recoveryFile.isEmpty() && !s.newer; });

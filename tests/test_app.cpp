@@ -43075,7 +43075,15 @@ print("added " + ui["name"])
         root[QStringLiteral("level")] = kProjectLevel + 1;
         root[QStringLiteral("futureLibrary")] = QJsonArray{1, 2};
         said[QStringLiteral("saved")] = QDateTime::currentDateTimeUtc().addSecs(60).toString(Qt::ISODate);  // (the newest)
-        QVERIFY(write(file, root) && write(info, said));
+        // Review of the same: audio plugins it had in use turned them off here at every start for as long as it stayed.
+        said[QStringLiteral("pluginsUsed")] = true;
+        QJsonObject plain = json(ours + QStringLiteral("/session.json"));
+        plain[QStringLiteral("pluginsUsed")] = false;
+        QVERIFY(write(file, root) && write(info, said) && write(ours + QStringLiteral("/session.json"), plain));
+        plugins::Registry& registry = plugins::Registry::instance();
+        const bool enabled = registry.enabled();
+        const auto asBefore = qScopeGuard([&] { registry.setEnabled(enabled); });
+        registry.setEnabled(true);
         QFile was(file);
         QVERIFY(was.open(QIODevice::ReadOnly));
         const QByteArray before = was.readAll();
@@ -43128,6 +43136,7 @@ print("added " + ui["name"])
         // Left for later it stays too; only Discard, which says so, deletes it.
         offer(QMessageBox::RejectRole);
         QVERIFY(!asked.isEmpty() && unchanged());
+        QVERIFY(registry.enabled());
         offer(QMessageBox::DestructiveRole);
         QVERIFY(!QFileInfo::exists(theirs));
         QVERIFY(rm.crashedSessions().empty());
