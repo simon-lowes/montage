@@ -16,6 +16,7 @@
 #include <QToolButton>
 #include <QUdpSocket>
 #include <algorithm>
+#include <ctime>
 #include <cmath>
 
 #include "EditorState.h"
@@ -41,10 +42,11 @@ bool sameKey(const QByteArray& a, const QByteArray& b) {
     return d == 0;
 }
 
-// How long a sender on another computer may be quiet and still be let in: longer than from one evening to the next
-// morning, however late, and about as long as a network keeps an address for a computer that has gone before giving it
-// to another (a day is what routers usually give).
-constexpr qint64 kQuietMs = qint64(24) * 3600 * 1000;
+// How long a sender on another computer may be quiet and still be let in: longer than from Friday evening to Tuesday
+// morning (87 hours), as a panel used every working day is over a long weekend. A panel let go does nothing until
+// it sends the key, and with no feedback port it cannot be told why, so this is on its side. The price: a router can
+// give the address of a computer that has gone to another after a day, and that one is then let in for what is left.
+constexpr qint64 kQuietMs = qint64(96) * 3600 * 1000;
 // So many computers let in at a time (a room's panels, tablets and desks many times over): beyond it the longest quiet
 // is let go.
 constexpr size_t kMaxAdmitted = 64;
@@ -164,9 +166,19 @@ void OscControl::sendError(const QString& why, const QHostAddress& to) {
     send({"/montage/error", {osc::string(why.toStdString())}}, to);
 }
 
-qint64 OscControl::now() const {
-    if (clock_) return clock_();
-    QElapsedTimer t;
+qint64 OscControl::now() const { return clock_ ? clock_() : uptimeMs(); }
+
+qint64 OscControl::uptimeMs() {
+#if defined(__linux__) || defined(__APPLE__)
+#ifdef __linux__
+    constexpr clockid_t id = CLOCK_BOOTTIME;
+#else
+    constexpr clockid_t id = CLOCK_MONOTONIC_RAW;
+#endif
+    timespec at{};
+    if (::clock_gettime(id, &at) == 0) return qint64(at.tv_sec) * 1000 + at.tv_nsec / 1000000;
+#endif
+    QElapsedTimer t;  // (Windows' counts sleep as it is)
     t.start();
     return t.msecsSinceReference();
 }
@@ -356,7 +368,7 @@ bool OscControl::handle(const osc::Message& m, const QHostAddress& source, QStri
             const qint64 t = now();
             if (before != admitted_.end() && t - before->toldMs >= kTellEveryMs) {
                 before->toldMs = t;
-                sendError(tr("Send /montage/key with this computer's OSC key again (nothing came from this address for a day)"), from);
+                sendError(tr("Send /montage/key with this computer's OSC key again (nothing came from this address for four days)"), from);
             }
             if (t - refusedMs_ >= 1000 || t < refusedMs_) {
                 refusedMs_ = t;

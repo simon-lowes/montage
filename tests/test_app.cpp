@@ -43,6 +43,10 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #endif
+#ifdef __linux__
+#include <sched.h>
+#include <sys/wait.h>
+#endif
 #include <sstream>
 #include <QElapsedTimer>
 #include <QTcpServer>
@@ -3692,7 +3696,7 @@ private slots:
 
     // OSC from other computers: a datagram's source is whatever its sender wrote, so one not let in is answered nothing
     // (the settings say what was refused), a let-in one's errors are few whatever it is sent, and it stays let in while
-    // it is used (from one day to the next) and not for ever.
+    // it is used (from one day to the next, or over a long weekend) and not for ever.
     void oscAnswersNoStranger() {
         loadDemo();
         QHostAddress here;  // (this computer's own network address: a message from it is another computer's to Montage)
@@ -3775,17 +3779,18 @@ private slots:
         QTest::qWait(300);
         read();
         QVERIFY2(errors >= 10 && errors <= 20, qPrintable(QString::number(errors)));
-        // Twenty-three hours quiet, twice: still let in, with no key sent again.
-        for (int k = 0; k < 2; ++k) {
-            clock += 23LL * 3600 * 1000;
+        // A day and five minutes quiet, as a daily show's panel is; from Friday evening to Tuesday morning; and all but a
+        // minute of the four days: still let in, with no key sent again.
+        for (const qint64 minutes : {24 * 60 + 5, 87 * 60, 96 * 60 - 1}) {
+            clock += minutes * 60 * 1000;
             QTest::qWait(150);  // (the feedback's own look at the time)
             QVERIFY2(osc->handle({"/montage/start", {}}, here, &err), qPrintable(err));
         }
-        // Twenty-five: let go. It is told once, not once a message, and gets no more of the state; the key lets it in again.
+        // Four days and a minute: let go. It is told once, not once a message, and gets no more of the state; the key lets it in again.
         QTest::qWait(150);
         read();
         errors = 0;
-        clock += 25LL * 3600 * 1000;
+        clock += (96LL * 60 + 1) * 60 * 1000;
         QTest::qWait(250);
         QVERIFY(osc->handle({"/montage/end", {}}));  // (this computer's own message takes the feedback to itself)
         QVERIFY(!osc->handle({"/montage/start", {}}, here, &err) && err.contains("/montage/key"));
@@ -3800,6 +3805,50 @@ private slots:
         QVERIFY2(osc->handle({"/montage/start", {}}, here, &err), qPrintable(err));
         QTRY_COMPARE(state()->playhead(), FrameTime(0));
     }
+
+#ifdef __linux__
+    // How long a sender was quiet counts the time this computer slept: seen in a process of its own whose clocks say that
+    // it slept for five days (a time namespace, where the clock that stops while asleep has not moved).
+    void oscCountsTheTimeAsleep() {
+#ifdef CLONE_NEWTIME
+        constexpr qint64 slept = 5LL * 24 * 3600 * 1000;
+        int out[2];
+        QCOMPARE(::pipe(out), 0);
+        const qint64 before = OscControl::uptimeMs();
+        const pid_t child = ::fork();
+        QVERIFY(child >= 0);
+        if (child == 0) {
+            // (only system calls here: other threads of the program are not in this process. The clocks are its child's)
+            qint64 said = -1;
+            const char offset[] = "boottime 432000 0\n";
+            const bool own = ::unshare(CLONE_NEWTIME) == 0 || ::unshare(CLONE_NEWUSER | CLONE_NEWTIME) == 0;
+            const int f = own ? ::open("/proc/self/timens_offsets", O_WRONLY) : -1;
+            if (f >= 0 && ::write(f, offset, sizeof offset - 1) == ssize_t(sizeof offset - 1)) {
+                const pid_t inside = ::fork();
+                if (inside == 0) {
+                    said = OscControl::uptimeMs();
+                    (void)!::write(out[1], &said, sizeof said);
+                    ::_exit(0);
+                }
+                if (inside > 0) ::waitpid(inside, nullptr, 0);
+            } else {
+                (void)!::write(out[1], &said, sizeof said);
+            }
+            ::_exit(0);
+        }
+        ::close(out[1]);
+        qint64 said = 0;
+        const ssize_t n = ::read(out[0], &said, sizeof said);
+        ::close(out[0]);
+        ::waitpid(child, nullptr, 0);
+        QCOMPARE(n, ssize_t(sizeof said));
+        if (said == -1) QSKIP("This system gives no process clocks of its own");
+        QVERIFY2(said >= before + slept, qPrintable(QString::number(said - before)));
+#else
+        QSKIP("This system's C library knows no time namespaces");
+#endif
+    }
+#endif
 
     // ADM-OSC (control/AdmOsc.h): an object-based audio tool's position messages move the matching objects' panners
     // (object n, the n-th track made an audio object), as a drag would: one undo step, and written by a Touch pass.

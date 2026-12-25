@@ -23,7 +23,7 @@
 // first (the key Montage's settings show), and only then is anything else it sends done. Until it has, nothing it sends
 // is answered either: a datagram's source address is whatever its sender wrote there, so an answer to a stranger is one
 // anybody can have sent to anybody else. The OSC settings here say what was refused instead. A sender let in is let go
-// when it has been quiet for a day (its address may be another computer's by then); its next message is answered
+// when it has been quiet for four days (its address may be another computer's by then); its next message is answered
 // that the key is wanted again. Senders on this computer need no key.
 // OSC over UDP has no more protection than this: the key crosses the network as it is, and on a network where others can
 // send with a let-in computer's address, they can send as it. It is for a studio's own network.
@@ -91,6 +91,9 @@ public:
     QList<std::pair<QString, QString>> commandAddresses() const;
     // The milliseconds that how long a sender was quiet is counted in (null: this computer's; tests give their own).
     void setClock(std::function<qint64()> ms) { clock_ = std::move(ms); }
+    // This computer's: milliseconds that only go forward and count the time it slept (while a laptop is closed for a
+    // weekend, addresses change hands all the same). Not the time of day, which can be set forward.
+    static qint64 uptimeMs();
 
 signals:
     // A sender on another computer not let in sent something: said at most once a second.
