@@ -5,7 +5,9 @@
 // does not know would be left out; saveProject refuses to replace one, and the editor opens it read-only, saying what
 // would be lost.
 //
-// Raise kProjectLevel in a phase whose projects hold something an earlier build would drop.
+// Raise kProjectLevel in a phase whose projects hold something an earlier build would drop: a key of the file, a key of a
+// media path's interpretation, an effect or a setting of one. tests/data/project-keys.txt lists them all with the level
+// each came with, and test_core's projectKeysHaveTheirLevel fails on one that is not in it.
 #pragma once
 
 #include <string>
@@ -13,7 +15,7 @@
 
 namespace montage {
 
-constexpr int kProjectLevel = 26;
+constexpr int kProjectLevel = 27;
 // Whether a project of this format version and level comes from a newer Montage than this build.
 bool projectLevelIsNewer(int version, int level);
 // What a reader that refuses one says (core/ProjectIO.h, NewerProject).

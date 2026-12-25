@@ -4226,6 +4226,64 @@ private slots:
         }
     }
 
+    void projectKeysHaveTheirLevel() {
+        // Everything a project file may hold (the keys its writers name, those of a media path's interpretation, and the
+        // effects with their settings) is in tests/data/project-keys.txt with the level its first builds had, none past
+        // this build's: a project holding something an earlier build would drop then says it is newer than that build.
+        // (Phase 27 wrote six things a level-26 build dropped, and its projects still said 26.) The writers' names are
+        // taken from the sources, so a key counts before any project here uses it.
+        //
+        // For a new one: raise kProjectLevel (core/ProjectCompat.h) unless this phase already has, then run this test with
+        // MONTAGE_WRITE_PROJECT_KEYS=<that level>, which adds what is missing.
+        std::set<QString> now;
+        // The same name may be a new key in another place, so each is under the function that writes it.
+        const QRegularExpression function(QStringLiteral("^(?:static |inline )?[A-Za-z_][\\w:<>*& ]*?[ *&](\\w+)\\(")),
+            name(QStringLiteral("\"([A-Za-z_]\\w*)(?:=[^\"]*)?\"")), comment(QStringLiteral("//.*$"));
+        for (const char* file : {"ProjectIO.cpp", "Interpretation.cpp", "StoredAnalysis.cpp", "Transcript.cpp", "VisualIndex.cpp"}) {
+            QFile f(QStringLiteral(MONTAGE_TEST_DATA_DIR "/../../src/core/") + file);
+            QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), file);
+            QString in;
+            for (QString line : QString::fromUtf8(f.readAll()).split('\n')) {
+                if (line.startsWith('#')) continue;
+                line.remove(comment);
+                if (const auto m = function.match(line); m.hasMatch()) in = m.captured(1);
+                // (what reads a project names what it reads; only what is written counts)
+                if (in.contains(QLatin1String("From")) || in.startsWith(QLatin1String("parse")) || in.startsWith(QLatin1String("load"))) continue;
+                for (auto it = name.globalMatch(line); it.hasNext();) now.insert(in + '.' + it.next().captured(1));
+            }
+        }
+        for (const char* key : {"projectToObject.footageReading", "sequenceToJson.colorSpaceChosen", "interpretedPath.orient", "clipToJson.effects"})
+            QVERIFY2(now.count(key), key);
+        for (const EffectInfo& e : effectCatalog()) {
+            if (e.type.find(':') != std::string::npos) continue;  // (an installed plug-in's)
+            const QString type = "effect " + QString::fromStdString(e.type);
+            now.insert(type);
+            for (const ParamInfo& q : e.params) now.insert(type + '.' + QString::fromStdString(q.name));
+            for (const StringParamInfo& q : e.strings) now.insert(type + '.' + QString::fromStdString(q.name));
+        }
+        QFile list(QStringLiteral(MONTAGE_TEST_DATA_DIR "/project-keys.txt"));
+        std::map<QString, int> known;
+        if (list.open(QIODevice::ReadOnly | QIODevice::Text))
+            for (const QString& line : QString::fromUtf8(list.readAll()).split('\n', Qt::SkipEmptyParts))
+                if (!line.startsWith('#')) known[line.section(' ', 1)] = line.section(' ', 0, 0).toInt();
+        list.close();
+        if (const int level = qEnvironmentVariableIntValue("MONTAGE_WRITE_PROJECT_KEYS"); level > 0) {
+            for (const QString& key : now) known.try_emplace(key, level);
+            QVERIFY(list.open(QIODevice::WriteOnly | QIODevice::Text));
+            list.write("# What a project file may hold and the level it came with (test_core projectKeysHaveTheirLevel; core/ProjectCompat.h).\n");
+            for (const auto& [key, at] : known) list.write(QStringLiteral("%1 %2\n").arg(at).arg(key).toUtf8());
+            list.close();
+        }
+        QStringList missing;
+        for (const QString& key : now)
+            if (!known.count(key)) missing << key;
+        QVERIFY2(missing.isEmpty(), qPrintable("New in project files, and no level given for: " + missing.join(", ") +
+                                               ". An earlier build would drop it: raise kProjectLevel, and see this test's comment"));
+        int most = 0;
+        for (const auto& [key, at] : known) most = std::max(most, at);
+        QVERIFY2(most <= kProjectLevel, qPrintable(QStringLiteral("project-keys.txt has keys of level %1, and kProjectLevel is %2").arg(most).arg(kProjectLevel)));
+    }
+
     void newerProjectOpensReadOnly() {
         // A project this build writes says its level, and is not taken for a newer one.
         QTemporaryDir dir;
