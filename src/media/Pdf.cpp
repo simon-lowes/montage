@@ -53,7 +53,8 @@ bool isDelim(char c) { return c == '(' || c == ')' || c == '<' || c == '>' || c 
 
 class Lexer {
 public:
-    Lexer(const std::string& data, size_t pos = 0) : s_(data), p_(pos) {}
+    // `values`: how many values it may still make, counted down (none left: the data ends there).
+    Lexer(const std::string& data, size_t pos = 0, int64_t* values = nullptr) : s_(data), p_(pos), values_(values) {}
     size_t pos() const { return p_; }
     void seek(size_t p) { p_ = p; }
     bool atEnd() {
@@ -73,6 +74,10 @@ public:
         skip();
         PObj o;
         if (p_ >= s_.size()) return o;
+        if (values_ && --*values_ < 0) {
+            p_ = s_.size();
+            return o;
+        }
         if (depth > 64) {
             ++p_;  // (damage, nothing itself: always one byte on, or the list or dictionary it is in would never end)
             return o;
@@ -239,13 +244,15 @@ private:
     }
     const std::string& s_;
     size_t p_;
+    int64_t* values_;
 };
 
 // ---- Streams ----------------------------------------------------------------------------------------------------
 
-bool inflateZlib(const std::string& in, std::string& out) {
+// What is not whole (cut short, damaged, or longer than `limit`) is kept as far as it goes.
+bool inflateZlib(const std::string& in, std::string& out, size_t limit) {
     if (in.size() < 2) return false;
-    return inflateRaw(reinterpret_cast<const uint8_t*>(in.data()) + 2, in.size() - 2, out, 0, size_t(512) << 20) || !out.empty();
+    return inflateRaw(reinterpret_cast<const uint8_t*>(in.data()) + 2, in.size() - 2, out, 0, limit) || !out.empty();
 }
 
 std::string unpredict(const std::string& in, const PObj& parms) {
@@ -404,9 +411,13 @@ public:
                 if (seen.insert(*it).second) once.push_back(*it);
             objStreams.assign(once.rbegin(), once.rend());
         }
+        const int64_t all = unpackLeft_;
+        unpackLeft_ = kMaxObjectBytes;
+        int64_t values = kMaxPackedValues;
         for (size_t s : objStreams) {
             const PObj stm = objects_[int(s)];
             const std::string body = decoded(stm);
+            if (tooMuch_) break;
             const int n = stm["N"].is(PObj::Num) ? int(stm["N"].n) : 0;
             const size_t first = stm["First"].is(PObj::Num) ? size_t(std::max(0.0, stm["First"].n)) : 0;
             Lexer head(body);
@@ -427,11 +438,18 @@ public:
                 const size_t end = i + 1 < taken.size() ? first + taken[i + 1].second : body.size();
                 if (objects_.count(num) && !inStreams_.count(num)) continue;
                 const std::string own = body.substr(first + off, end - (first + off));
-                Lexer lx(own);
+                Lexer lx(own, 0, &values);
                 objects_[num] = lx.next();
                 inStreams_.insert(num);
             }
+            if (values < 0) tooMuch_ = true;
+            if (tooMuch_) break;
         }
+        if (tooMuch_) {
+            if (error) *error = tooMuchError();
+            return false;
+        }
+        unpackLeft_ = all - (kMaxObjectBytes - unpackLeft_);
         if (!rootRef_.is(PObj::Ref))
             for (const auto& [num, o] : objects_)
                 if (o["Type"].s == "Catalog") {
@@ -453,9 +471,15 @@ public:
     }
     PObj get(const PObj& o, const std::string& key) const { return resolve(resolve(o)[key]); }
 
+    // Whether the file's streams came to more than one file may unpack (nothing more is decoded then), and what to say.
+    bool tooMuch() const { return tooMuch_; }
+    static std::string tooMuchError() { return "The PDF unpacks to far more data than any artwork holds, so it is not read"; }
+
     // A stream's data with its filters undone (all but the image ones, DCTDecode and the like, which stay as they are).
+    // Everything taken from a stream or made by a filter counts against what the whole document may unpack: streams
+    // each within its own limit could otherwise be thousands, or one of them drawn or filtered thousands of times.
     std::string decoded(const PObj& s, std::string* imageFilter = nullptr) const {
-        if (!s.stream) return {};
+        if (!s.stream || !spend(s.stream->size())) return {};
         std::string out = *s.stream;
         PObj filters = resolve(s["Filter"]), parms = resolve(s["DecodeParms"]);
         std::vector<PObj> fs, ps;
@@ -465,7 +489,13 @@ public:
             const std::string& f = fs[i].s;
             if (f == "FlateDecode" || f == "Fl") {
                 std::string x;
-                if (!inflateZlib(out, x)) return {};
+                const size_t limit = size_t(std::min(kMaxStreamBytes, unpackLeft_));
+                if (limit == 0) tooMuch_ = true;
+                if (tooMuch_ || !inflateZlib(out, x, limit)) return {};
+                // (stopped by what the document has left, not by the stream's own limit: a stored block of up to 64 KB
+                // that would go past it is not begun)
+                if (int64_t(limit) < kMaxStreamBytes && x.size() + 65536 > limit) tooMuch_ = true;
+                if (!spend(x.size())) return {};
                 out = unpredict(x, ps[i]);
             } else if (f == "ASCIIHexDecode" || f == "AHx") {
                 std::string x, hex;
@@ -476,8 +506,10 @@ public:
                 if (hex.size() % 2) hex += '0';
                 for (size_t k = 0; k < hex.size(); k += 2) x += char(std::stoi(hex.substr(k, 2), nullptr, 16));
                 out = x;
+                if (!spend(out.size())) return {};
             } else if (f == "ASCII85Decode" || f == "A85") {
                 out = ascii85(out);
+                if (!spend(out.size())) return {};
             } else {
                 if (imageFilter) *imageFilter = f;
                 break;
@@ -487,6 +519,21 @@ public:
     }
 
 private:
+    // One stream's data; the object streams' together, and the values read from them (each takes some hundred bytes of
+    // memory); and everything the document unpacks: all the pixels a page's pictures may have (kMaxPagePixels) in colour,
+    // and as much again as its forms may hold.
+    static constexpr int64_t kMaxStreamBytes = int64_t(512) << 20;
+    static constexpr int64_t kMaxObjectBytes = int64_t(512) << 20;
+    static constexpr int64_t kMaxPackedValues = int64_t(1) << 25;
+    static constexpr int64_t kMaxDocumentBytes = int64_t(4) << 30;
+    bool spend(size_t bytes) const {
+        if (int64_t(bytes) > unpackLeft_) tooMuch_ = true;
+        if (tooMuch_) return false;
+        unpackLeft_ -= int64_t(bytes);
+        return true;
+    }
+    mutable int64_t unpackLeft_ = kMaxDocumentBytes;
+    mutable bool tooMuch_ = false;
     std::map<int, PObj> objects_;
     std::set<int> inStreams_;
     PObj rootRef_;
@@ -1162,13 +1209,15 @@ private:
     std::string stencilUri(const PObj& x) {
         const Color c = gs_.fill;
         auto it = stencilPngs_.find(x.stream.get());
-        if (it == stencilPngs_.end()) {
-            it = stencilPngs_.emplace(x.stream.get(), stencilPng(x, c)).first;
-            return it->second.isEmpty() ? std::string() : "data:image/png;base64," + it->second.toBase64().toStdString();
-        }
+        if (it == stencilPngs_.end()) it = stencilPngs_.emplace(x.stream.get(), stencilPng(x, c)).first;
+        // (Its size known before anything is copied: one the page has no room left for is not made only to be thrown
+        // away, in colour after colour.)
+        const std::string head = "data:image/png;base64,";
+        const size_t size = head.size() + (size_t(it->second.size()) + 2) / 3 * 4;
+        if (it->second.isEmpty() || size > kMaxImageUriBytes - imageUriBytes_) return {};
         QByteArray png = it->second;
-        if (png.isEmpty() || !recolour(png, c)) return {};
-        return "data:image/png;base64," + png.toBase64().toStdString();
+        if (!recolour(png, c)) return {};
+        return head + png.toBase64().toStdString();
     }
     void image(const PObj& x) {
         if (!x.stream) return;  // (an image is a stream)
@@ -1179,7 +1228,7 @@ private:
             std::string made;
             if (imageUriBytes_ < kMaxImageUriBytes)
                 made = stencil && !doc_.resolve(x["SMask"]).is(PObj::Dict) ? stencilUri(x) : imageUri(x);
-            if (made.size() > kMaxImageUriBytes - imageUriBytes_) made.clear();  // (never drawn now: not kept)
+            if (made.size() > kMaxImageUriBytes - imageUriBytes_) made = std::string();  // (never drawn now: not kept, nor its memory)
             it = imageUris_.emplace(key, std::move(made)).first;
         }
         const std::string& uri = it->second;
@@ -1432,6 +1481,9 @@ bool firstPage(const Document& doc, const PObj& node, PObj& page, PObj& resource
 
 }  // namespace
 
+// A page's content streams together (one stream is held to as much): all its drawing is limited far below it.
+constexpr size_t kMaxContentBytes = size_t(512) << 20;
+
 bool isPdfFile(const std::string& path) { return QFileInfo(QString::fromStdString(path)).suffix().toLower() == "pdf"; }
 
 bool pdfToSvg(const std::string& file, std::string& svg, std::string* error) {
@@ -1478,8 +1530,13 @@ bool pdfToSvg(const std::string& file, std::string& svg, std::string* error) {
     std::string content;
     const PObj contents = doc.resolve(page["Contents"]);
     if (contents.stream) content = doc.decoded(contents);
-    for (size_t i = 0; i < contents.size(); ++i) content += doc.decoded(doc.resolve(contents.at(i))) + "\n";
-    painter.run(content, resources);
+    for (size_t i = 0; i < contents.size() && !doc.tooMuch() && content.size() < kMaxContentBytes; ++i)
+        content += doc.decoded(doc.resolve(contents.at(i))) + "\n";
+    if (!doc.tooMuch()) painter.run(content, resources);
+    if (doc.tooMuch()) {
+        if (error) *error = Document::tooMuchError();
+        return false;
+    }
     std::string out = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<svg xmlns=\"http://www.w3.org/2000/svg\" "
                       "xmlns:xlink=\"http://www.w3.org/1999/xlink\" xmlns:inkscape=\"http://www.inkscape.org/namespaces/inkscape\" width=\"" +
                       num(width) + "\" height=\"" + num(height) + "\" viewBox=\"0 0 " + num(width) + " " + num(height) + "\">\n";

@@ -14,6 +14,7 @@
 #include <QUdpSocket>
 #include <QTcpServer>
 #include <QTcpSocket>
+#include <QRandomGenerator>
 #include <QRegularExpression>
 #include <QStandardPaths>
 #include <QJsonObject>
@@ -46501,6 +46502,109 @@ private slots:
                      qPrintable(QString("colour %1: %2").arg(i).arg(on, 8, 16)));
             QCOMPARE(qAlpha(off), 0);
         }
+    }
+
+    void pdfUnpackedDataBounded() {
+        // Nightly 25 Dec #9 and #10. What a PDF unpacks is limited for the whole file, not stream by stream: 4,000 object
+        // streams with numbers of their own, each a few hundred bytes that two filters turn into 64 MB of zeros (256 GB
+        // from 1 MB of file), are refused in seconds with a message, and so are 4,000 one-pixel pictures made the same
+        // way and an object stream of a hundred million numbers. 300 object streams of ordinary size still read. An 8 MB
+        // stencil drawn in 3,000 colours, more than a page can hold, is not copied, recoloured and thrown away for each
+        // colour past what fits (33 GB of memory before): drawn in as many as fit, the file in seconds.
+        auto flate = [](const QByteArray& data) { return qCompress(data, 9).mid(4); };
+        auto streamOf = [](const std::string& dict, const std::string& data) {
+            return "<< " + dict + " /Length " + std::to_string(data.size()) + " >>\nstream\n" + data + "\nendstream";
+        };
+        auto pdfOf = [](const std::vector<std::pair<int, std::string>>& objects) {
+            std::string pdf = "%PDF-1.7\n";
+            for (const auto& [n, text] : objects) pdf += std::to_string(n) + " 0 obj\n" + text + "\nendobj\n";
+            return pdf + "trailer\n<< /Root 1 0 R >>\n%%EOF\n";
+        };
+        auto pageWith = [&](const std::string& content, const std::string& resources) {
+            return std::vector<std::pair<int, std::string>>{
+                {1, "<< /Type /Catalog /Pages 2 0 R >>"},
+                {2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>"},
+                {3, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] /Contents 4 0 R /Resources << " + resources + " >> >>"},
+                {4, streamOf("", content)}};
+        };
+        const std::string blue = "0 0 1 rg 10 10 50 50 re f\n";
+        std::string svg, err;
+        QElapsedTimer t;
+        auto refused = [&](const char* name, const std::vector<std::pair<int, std::string>>& objects) {
+            writeBytes(path(name), pdfOf(objects));
+            err.clear();
+            t.start();
+            const bool read = pdfToSvg(path(name), svg, &err);
+            const qint64 ms = t.elapsed();
+            qInfo("%s: %lld ms", name, static_cast<long long>(ms));
+            return !read && err.find("unpacks to far more") != std::string::npos && ms < 60000;
+        };
+        const std::string zeros = flate(flate(QByteArray(64 << 20, '\0'))).toStdString();
+        QVERIFY2(zeros.size() < 1000, qPrintable(QString::number(zeros.size())));
+        auto packed = pageWith(blue, "");
+        for (int i = 0; i < 4000; ++i)
+            packed.push_back({100 + i, streamOf("/Type /ObjStm /N 1 /First 8 /Filter [/FlateDecode /Fl]", zeros)});
+        QVERIFY2(refused("packed-bomb.pdf", packed), err.c_str());
+
+        std::string draws, names;
+        for (int i = 0; i < 4000; ++i) {
+            draws += "/I" + std::to_string(i) + " Do\n";
+            names += "/I" + std::to_string(i) + " " + std::to_string(100 + i) + " 0 R ";
+        }
+        auto pictures = pageWith(blue + draws, "/XObject << " + names + ">>");
+        for (int i = 0; i < 4000; ++i)
+            pictures.push_back({100 + i, streamOf("/Type /XObject /Subtype /Image /Width 1 /Height 1 /ColorSpace /DeviceGray /BitsPerComponent 8 "
+                                                  "/Filter [/Fl /Fl]",
+                                                  zeros)});
+        QVERIFY2(refused("picture-bomb.pdf", pictures), err.c_str());
+
+        QByteArray numbers = "50 0 [";
+        numbers += QByteArray("0 ").repeated(100000000);
+        numbers += "]";
+        auto counted = pageWith(blue, "");
+        counted.push_back({6, streamOf("/Type /ObjStm /N 1 /First 5 /Filter /FlateDecode", flate(numbers).toStdString())});
+        numbers = QByteArray();
+        QVERIFY2(refused("number-bomb.pdf", counted), err.c_str());
+
+        // Three hundred object streams as a long document has them; the page's own content named from the last of them.
+        auto usual = pageWith(blue, "");
+        usual.erase(usual.begin() + 2);
+        for (int i = 0; i < 300; ++i) {
+            const int number = i == 299 ? 3 : 1000 + i;
+            const std::string head = std::to_string(number) + " 0 ";
+            const std::string body = i == 299 ? "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] /Contents 4 0 R >>"
+                                              : "[" + QByteArray("1 2 3 4 5 ").repeated(2000).toStdString() + "]";
+            usual.push_back({100 + i, streamOf("/Type /ObjStm /N 1 /First " + std::to_string(head.size()) + " /Filter /FlateDecode",
+                                               flate(QByteArray::fromStdString(head + body)).toStdString())});
+        }
+        writeBytes(path("many-objstm.pdf"), pdfOf(usual));
+        QVERIFY2(pdfToSvg(path("many-objstm.pdf"), svg, &err), err.c_str());
+        QVERIFY(svg.find("#0000ff") != std::string::npos);
+
+        // The stencil: noise, so that its picture is as large as its bits.
+        const int side = 8000, colours = 3000;
+        std::string bits(size_t(side / 8) * size_t(side), '\0');
+        QRandomGenerator noise(27);
+        for (char& c : bits) c = char(noise.bounded(256));
+        draws.clear();
+        for (int i = 0; i < colours; ++i)
+            draws += std::to_string((i % 256) / 255.0) + " " + std::to_string((i / 256) / 255.0) + " 0.5 rg q 10 0 0 10 " + std::to_string(i % 190) +
+                     " 0 cm /S Do Q\n";
+        auto stencil = pageWith(draws + blue, "/XObject << /S 5 0 R >>");
+        stencil.push_back({5, streamOf("/Type /XObject /Subtype /Image /Width " + std::to_string(side) + " /Height " + std::to_string(side) +
+                                           " /ImageMask true /BitsPerComponent 1",
+                                       bits)});
+        writeBytes(path("stencil-full.pdf"), pdfOf(stencil));
+        t.start();
+        QVERIFY2(pdfToSvg(path("stencil-full.pdf"), svg, &err), err.c_str());
+        qInfo("stencil-full.pdf: %lld ms", static_cast<long long>(t.elapsed()));
+        QVERIFY2(t.elapsed() < 60000, qPrintable(QString::number(t.elapsed())));
+        size_t drawn = 0;
+        for (size_t at = svg.find("<image"); at != std::string::npos; at = svg.find("<image", at + 1)) ++drawn;
+        // (each some 10.7 MB as text, of the 256 MB a page may hold)
+        QVERIFY2(drawn >= 20 && drawn <= 25, qPrintable(QString::number(drawn)));
+        QVERIFY(svg.size() < (size_t(260) << 20));
+        QVERIFY(svg.find("#0000ff") != std::string::npos);  // (what comes after them is drawn)
     }
 
     void layeredVectorImport() {
