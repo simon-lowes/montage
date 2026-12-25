@@ -4,7 +4,6 @@
 #include <QtTest>
 #include <QCryptographicHash>
 #include <QFile>
-#include <QSslCertificate>
 #include <QTemporaryDir>
 
 #include <algorithm>
@@ -26,6 +25,7 @@
 using namespace montage;
 
 #ifdef MONTAGE_TEST_MOQ
+#include <QSslCertificate>  // (QtNetwork is linked only for this)
 #include <picoquic.h>
 #include <picoquic_internal.h>
 #include <picoquic_packet_loop.h>
