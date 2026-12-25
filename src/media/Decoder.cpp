@@ -3575,9 +3575,14 @@ bool audioStreamChannels(const std::string& path, std::vector<int>& streams, std
 
 bool decodeSourceChannels(const std::string& path, int sampleRate, double seconds,
                           const std::function<void(int channel, int count, const float* samples, size_t frames)>& sink,
-                          int* channels, std::string* error, const std::atomic<bool>* cancel) {
+                          int* channels, std::string* error, const std::atomic<bool>* cancel, bool* unread) {
+    if (unread) *unread = false;
+    auto gone = [&] { return !QFileInfo::exists(QString::fromStdString(mediaFileOnDisk(path))); };
     std::vector<int> streams;
-    if (!audioStreamChannels(path, streams, error)) return false;
+    if (!audioStreamChannels(path, streams, error)) {
+        if (unread) *unread = gone();
+        return false;
+    }
     if (channels) *channels = std::accumulate(streams.begin(), streams.end(), 0);
     const size_t want = size_t(std::max(0.0, seconds) * sampleRate);
     int first = 0;
@@ -3593,12 +3598,14 @@ bool decodeSourceChannels(const std::string& path, int sampleRate, double second
             return given < want;
         };
         bool cutShort = false;
-        if (!decodeAudioStream(path, sampleRate, s, samples, count, nullptr, cancel, nullptr, &drain, 0, &cutShort) && cancel && cancel->load()) {
+        const bool decoded = decodeAudioStream(path, sampleRate, s, samples, count, nullptr, cancel, nullptr, &drain, 0, &cutShort);
+        if (!decoded && cancel && cancel->load()) {
             if (error) *error = "Cancelled";
             return false;
         }
-        if (cutShort) {
+        if (cutShort || (!decoded && gone())) {
             if (error) *error = averr(AVERROR(EIO));
+            if (unread) *unread = true;
             return false;
         }
     }

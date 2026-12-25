@@ -1,5 +1,6 @@
 #include "Exporter.h"
 #include "TrimPasses.h"
+#include "audio/SpeechCleanup.h"
 #include "core/StageTimes.h"
 #include "render/FrameSpread.h"
 #include "media/SpatialAudio.h"
@@ -3710,7 +3711,10 @@ bool exportSequence(const Project& p, const Sequence& seq, const ExportSettings&
     static thread_local int depth = 0;
     int copied = 0;
     ++depth;
-    if (depth == 1) MediaPool::instance().retryShortAudio();
+    if (depth == 1) {
+        MediaPool::instance().retryShortAudio();
+        retryUnreadCleanups();
+    }
     const UnreadFootage unread;
     bool ok = exportSequenceOnce(p, seq, s, progress, cancel, error, encoderUsed, &copied, light, keptUnsigned);
     --depth;

@@ -241,10 +241,12 @@ int openMediaInput(struct AVFormatContext** fmt, const std::string& path);
 // handed to `sink` as it is decoded: `channel` is the stream's first channel (numbered across the streams as
 // Clip::channels numbers them), `count` its channels, `samples` `frames` interleaved frames. A stream that cannot be
 // decoded is passed over, its channels keeping their numbers. `channels` (if given) gets how many there are in all.
-// False with `error` if the file cannot be read (or not all that was asked of it), or when cancelled.
+// False with `error` if the file cannot be read (or not all that was asked of it), or when cancelled; `unread` (if given)
+// then says whether a read failed, or the file is gone, so that it may be read whole another time.
 bool decodeSourceChannels(const std::string& path, int sampleRate, double seconds,
                           const std::function<void(int channel, int count, const float* samples, size_t frames)>& sink,
-                          int* channels = nullptr, std::string* error = nullptr, const std::atomic<bool>* cancel = nullptr);
+                          int* channels = nullptr, std::string* error = nullptr, const std::atomic<bool>* cancel = nullptr,
+                          bool* unread = nullptr);
 
 // Decodes the whole first audio stream to stereo float at `sampleRate`,
 // aligned so that sample 0 is media time 0 (same origin as VideoDecoder).

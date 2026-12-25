@@ -22,6 +22,8 @@
 #include <tuple>
 
 #include "Footage.h"
+#include "audio/ElasticAudio.h"
+#include "audio/SpeechCleanup.h"
 #include "automation/McpServer.h"
 #include "core/EditOps.h"
 #include "core/Effects.h"
@@ -1186,6 +1188,184 @@ private slots:
         failReadsForTesting(third, 1 << 30, file, true);
         QVERIFY(pool.refreshAudio(file));
         QCOMPARE(pool.audio(file, 48000)->frames(), whole->frames());
+    }
+
+    // Cleaned sound that needs other files than its own (the other sounds of a group warped together, a file's own tracks):
+    // made while one of those could not be read whole, it is heard, but an export makes it again, and says so when it
+    // still cannot be; what plays is made again after a while.
+    void cleanedSoundWaitsForWhatItNeeds() {
+        struct Reset {
+            ~Reset() { failReadsForTesting(0, 0), MediaPool::instance().clear(); }
+        } reset;
+        std::string err;
+        constexpr int kRate = 48000;
+        auto write = [&](const std::string& file, int channels, const std::vector<float>& samples) {
+            QByteArray data;
+            for (float v : samples) {
+                const auto q = uint16_t(int16_t(std::lround(std::clamp(v, -1.0f, 1.0f) * 32767)));
+                data.append(char(q & 255)).append(char(q >> 8));
+            }
+            auto number = [](uint32_t v, int bytes) {
+                QByteArray b;
+                for (int i = 0; i < bytes; ++i) b.append(char((v >> (8 * i)) & 255));
+                return b;
+            };
+            const uint32_t each = uint32_t(channels) * 2;
+            const QByteArray chunks = "WAVEfmt " + number(16, 4) + number(1, 2) + number(uint32_t(channels), 2) + number(kRate, 4) + number(kRate * each, 4) +
+                                      number(each, 2) + number(16, 2) + "data" + number(uint32_t(data.size()), 4) + data;
+            QFile f(QString::fromStdString(file));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("RIFF" + number(uint32_t(chunks.size()), 4) + chunks);
+        };
+        MediaPool& pool = MediaPool::instance();
+        // What the background makes of it, asked for as playback does until it is there.
+        auto played = [&](const std::string& key, const AudioBufferPtr& sound, const std::vector<const Effect*>& fx) {
+            AudioBufferPtr got;
+            for (int i = 0; i < 3000 && !(got = cleanedAudio(key, sound, fx, false)); ++i) QTest::qWait(10);
+            return got;
+        };
+
+        // Two microphones warped together: where each is cut is found in both, and the second is loud where the first is
+        // quiet. Only the first is heard.
+        std::mt19937 rng(5);
+        std::vector<float> near(kRate * 6), far(kRate * 6);
+        for (size_t i = 0; i < near.size(); ++i) {
+            const double t = double(i) / kRate;
+            const double noise = double(rng() % 2001) / 1000 - 1;
+            near[i] = float(0.05 * std::sin(2 * M_PI * 180 * t) + 0.02 * noise);
+            far[i] = float((std::fmod(t, 0.31) < 0.12 ? 0.6 : 0.01) * std::sin(2 * M_PI * (200 + 37 * std::floor(t / 0.31)) * t));
+        }
+        struct Pair {
+            Project project;
+            std::string near, far;
+            Id first = 0;
+        };
+        auto pair = [&](const std::string& name, Pair& out) {
+            out.near = path(name + "-near.wav"), out.far = path(name + "-far.wav");
+            write(out.near, 1, near), write(out.far, 1, far);
+            Project& p = out.project = makeDefaultProject();
+            Sequence& s = *p.active();
+            s.fps = {25, 1}, s.sampleRate = kRate;
+            while (s.audioTracks.size() < 2) edit::addTrack(p, s, TrackKind::Audio);
+            std::vector<Id> clips;
+            for (int track = 0; track < 2; ++track) {
+                MediaItem m;
+                QVERIFY2(probeMedia(track ? out.far : out.near, m, &err), err.c_str());
+                m.id = p.newId();
+                p.media.push_back(m);
+                Clip c = makeClip(p, p.media.back(), TrackKind::Audio, s);
+                c.start = 0;
+                const edit::Result r = edit::overwrite(p, s, {TrackKind::Audio, track}, c);
+                QCOMPARE(r.created.size(), size_t(1));
+                clips.push_back(r.created[0]);
+            }
+            QVERIFY(edit::enableElasticAudio(p, s, clips).ok);
+            QVERIFY(edit::moveWarpMarker(p, s, clips[0], 4.0, 4.6).ok);
+            s.audioTracks[1].muted = true;
+            out.first = clips[0];
+        };
+        auto exported = [&](const Pair& of, const char* name) {
+            ExportSettings e;
+            e.path = path(name), e.videoCodec = "none", e.audioCodec = "pcm_s24le";
+            err.clear();
+            if (!exportSequence(of.project, *of.project.active(), e, {}, nullptr, &err)) return AudioBufferPtr();
+            return decodeAudio(e.path, kRate, &err);
+        };
+        Pair whole, part;
+        pair("group-whole", whole);
+        if (QTest::currentTestFailed()) return;
+        pair("group-part", part);
+        if (QTest::currentTestFailed()) return;
+        const AudioBufferPtr reference = exported(whole, "group-whole.wav");
+        QVERIFY2(reference, err.c_str());
+        const AudioBufferPtr sound = pool.audio(part.near, kRate);
+        QVERIFY(sound && !sound->cutShort);
+        std::vector<const Effect*> fx{elasticEffectOf(*edit::clipById(*part.project.active(), part.first))};
+        QVERIFY(fx[0]);
+        std::deque<Effect> resolved;
+        resolveElasticMembers(part.project, fx, resolved);
+        failReadsForTesting(8, 1 << 30, part.far, true);
+        const AudioBufferPtr shortOf = played(part.near, sound, fx);
+        QVERIFY(shortOf);
+        QVERIFY(pool.audio(part.far, kRate)->cutShort);
+        // (nor is it made again for every block that plays)
+        QCOMPARE(cleanedAudio(part.near, sound, fx, false), shortOf);
+        // An export while it is away is not whole; back again, it is as if it had never been.
+        QVERIFY(!exported(part, "group-away.wav"));
+        QVERIFY2(err.find(part.far) != std::string::npos, err.c_str());
+        failReadsForTesting(0, 0);
+        const AudioBufferPtr again = exported(part, "group-part.wav");
+        QVERIFY2(again, err.c_str());
+        QCOMPARE(again->frames(), reference->frames());
+        QVERIFY(again->samples == reference->samples);
+        QVERIFY(cleanedAudio(part.near, sound, fx, false)->samples != shortOf->samples);
+        // One that was made in the background only, for an export with nothing in its way.
+        Pair later;
+        pair("group-later", later);
+        if (QTest::currentTestFailed()) return;
+        const AudioBufferPtr laterSound = pool.audio(later.near, kRate);
+        fx = {elasticEffectOf(*edit::clipById(*later.project.active(), later.first))};
+        resolveElasticMembers(later.project, fx, resolved);
+        failReadsForTesting(8, 1 << 30, later.far, true);
+        QVERIFY(played(later.near, laterSound, fx));
+        failReadsForTesting(0, 0);
+        const AudioBufferPtr fresh = exported(later, "group-later.wav");
+        QVERIFY2(fresh, err.c_str());
+        QVERIFY(fresh->samples == reference->samples);
+
+        // A tape's four tracks, each with its own noise and one of them late, lined up before they are mixed.
+        std::vector<float> tape(size_t(kRate) * 6 * 4);
+        double low = 0, was = 0;
+        for (size_t i = 0; i < tape.size() / 4; ++i) {
+            const double v = (low += 0.3 * ((double(rng() % 2001) / 1000 - 1) * 0.8 - low));
+            for (size_t c = 0; c < 4; ++c) tape[i * 4 + c] = float((c == 2 ? was : v) + 0.002 * (double(rng() % 2001) / 1000 - 1));
+            was = v;
+        }
+        const std::string good = path("tape-whole.wav"), bad = path("tape-part.wav");
+        write(good, 4, tape), write(bad, 4, tape);
+        if (QTest::currentTestFailed()) return;
+        const Effect azimuth = makeEffect("azimuth", 1);
+        const AudioBufferPtr goodMix = pool.audio(good, kRate), badMix = pool.audio(bad, kRate);
+        QVERIFY(goodMix && badMix && goodMix->samples == badMix->samples);
+        const AudioBufferPtr lined = cleanedAudio(good, goodMix, {&azimuth}, true);
+        failReadsForTesting(8, 1 << 30, bad, true);
+        const AudioBufferPtr onMix = played(bad, badMix, {&azimuth});
+        QVERIFY(onMix && onMix->samples != lined->samples);
+        {
+            const UnreadFootage watch;
+            QVERIFY(cleanedAudio(bad, badMix, {&azimuth}, true));
+            QCOMPARE(watch.file(), bad);
+        }
+        {
+            // (given again as it is, still said to be so)
+            const UnreadFootage watch;
+            QVERIFY(cleanedAudio(bad, badMix, {&azimuth}, true));
+            QCOMPARE(watch.file(), bad);
+        }
+        failReadsForTesting(0, 0);
+        // Made in the background, where nobody was told: made again at once for one that waits for it, an export or not.
+        const std::string soon = path("tape-soon.wav");
+        write(soon, 4, tape);
+        const AudioBufferPtr soonMix = pool.audio(soon, kRate);
+        failReadsForTesting(8, 1 << 30, soon, true);
+        const AudioBufferPtr inPart = played(soon, soonMix, {&azimuth});
+        QVERIFY(inPart && inPart->samples != lined->samples);
+        failReadsForTesting(0, 0);
+        QVERIFY(cleanedAudio(soon, soonMix, {&azimuth}, true)->samples == lined->samples);
+        // What plays: something at every moment, and the tracks lined up once that is due.
+        QElapsedTimer waited;
+        waited.start();
+        AudioBufferPtr now;
+        do {
+            now = cleanedAudio(bad, badMix, {&azimuth}, false);
+            QVERIFY(now);
+            if (now->samples == lined->samples) break;
+            QTest::qWait(20);
+        } while (waited.elapsed() < 60000);
+        QVERIFY(now->samples == lined->samples);
+        const UnreadFootage watch;
+        QVERIFY(cleanedAudio(bad, badMix, {&azimuth}, true)->samples == lined->samples);
+        QVERIFY(watch.file().empty());
     }
 
     // The Project Manager's copies of sound kept end to end hold it so, whether the used part is written on its own, into a
