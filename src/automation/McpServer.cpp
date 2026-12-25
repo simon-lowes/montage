@@ -2023,7 +2023,7 @@ McpServer::Impl::CloneVoice McpServer::Impl::cloneVoiceArg(const QJsonObject& a,
         const double x = c->sourceFrameAt(c->start) / fps, y = c->sourceFrameAt(c->end() - 1) / fps;
         from = std::min(x, y);
         to = std::min(std::max(x, y) + 1 / fps, from + 30);
-        v.from = (c->name.empty() ? m->name : c->name) + " (" + QFileInfo(QString::fromStdString(m->path)).fileName().toStdString() + ")";
+        v.from = (c->name.empty() ? m->name : c->name) + " (" + mediaFileName(m->path) + ")";
     }
     if (!voiceSampleFrom(path, from, to, v.sample, &err, channels, s.sampleRate > 0 ? s.sampleRate : 48000)) throw ArgError{QString::fromStdString(err)};
     v.note = QStringLiteral("Generated speech (%1) in a voice cloned from %2 with Chatterbox Multilingual in Montage, %3; the speaker's consent "

@@ -26,21 +26,26 @@
 #include "core/EditOps.h"
 #include "core/Effects.h"
 #include "core/GraphicsTemplate.h"
+#include "core/Interchange.h"
 #include "core/Interpretation.h"
 #include "core/Model.h"
 #include "core/ProjectIO.h"
 #include "core/ProjectMerge.h"
+#include "core/VersionCompare.h"
 #include "media/Decoder.h"
 #include "media/FrameTiming.h"
+#include "media/ImageSequence.h"
 #include "media/MediaPool.h"
 #include "media/Proxy.h"
 #include "media/Relink.h"
 #include "render/Compositor.h"
 #include "render/Exporter.h"
+#include "render/Fdl.h"
 #include "render/FrameRepair.h"
 #include "render/FrameSpread.h"
 #include "render/ProjectManager.h"
 #include "render/RenderFarm.h"
+#include "render/TimeLabels.h"
 
 using namespace montage;
 using footage::seconds;
@@ -1225,6 +1230,53 @@ private slots:
             for (const MediaItem& c : q.media) QVERIFY2(uninterpretedPath(c.path).find("joined-copies-") != std::string::npos, c.path.c_str());
         }
         MediaPool::instance().clear();
+    }
+
+    // What other programs are given names the file as it is on disk, whatever Interpret Footage says of it, and an FDL
+    // naming that file finds it again.
+    void otherProgramsAreGivenTheFilesName() {
+        std::string err;
+        Spec s;
+        s.path = path("named.v2.mov"), s.times = steady(30, {30, 1});
+        QVERIFY2(footage::make(s, &err), err.c_str());
+        Made made;
+        place(s.path, made);
+        if (QTest::currentTestFailed()) return;
+        MediaItem& m = made.project.media.back();
+        Interpretation in;
+        in.orientation = "turned", in.sound = "joined";
+        m.path = interpretedPath(s.path, in);
+        m.name = "Take one";
+        const auto labels = sequenceTimeLabels(made.project, made.seq(), 0, 1);
+        QCOMPARE(labels.size(), size_t(1));
+        QCOMPARE(labels[0].identifier, std::string("named.v2.mov"));
+        const std::string xml = exportFcpXml(made.project, made.seq());
+        QVERIFY(xml.find("named.v2.mov\"") != std::string::npos);
+        const std::string fdl = sequenceFdl(made.project, made.seq(), {}, &err);
+        FdlDocument doc;
+        QVERIFY2(parseFdl(fdl, doc, &err), (err + fdl).c_str());
+        QCOMPARE(doc.contexts.size(), size_t(1));
+        QCOMPARE(doc.contexts[0].clipFile, std::string("named.v2.mov"));
+        doc.contexts[0].clipName = "Another name";
+        QCOMPARE(fdlContextFor(doc, m, false), 0);
+        doc.contexts[0].clipFile = "named.v2.mxf";  // (the same recording in another wrapper)
+        QCOMPARE(fdlContextFor(doc, m, false), 0);
+        doc.contexts[0].clipFile = "named.mov";
+        QCOMPARE(fdlContextFor(doc, m, false), -1);
+        // Numbered frames.
+        ImageSequence frames;
+        frames.pattern = path("shot 100%%.%04d.png"), frames.first = 1001, frames.last = 1010;
+        m.path = interpretedPath(imageSequencePath(frames), in);
+        QCOMPARE(mediaFileName(m.path), std::string("shot 100%.####.png"));
+        const std::string numbered = sequenceFdl(made.project, made.seq(), {}, &err);
+        QVERIFY2(parseFdl(numbered, doc, &err), err.c_str());
+        const QJsonObject id = QJsonDocument::fromJson(QByteArray::fromStdString(numbered)).object().value("contexts").toArray()[0].toObject().value("clip_id").toObject();
+        QCOMPARE(id.value("sequence").toObject().value("value").toString(), QString("shot 100%.####.png"));
+        QCOMPARE(id.value("sequence").toObject().value("max").toInt(), 1010);
+        // And the history's comparison, of a version from before it was interpreted.
+        Project before = made.project;
+        before.media.back().path = imageSequencePath(frames);
+        for (const VersionDifference& d : compareProjectVersions(before, made.project)) QVERIFY2(d.details.find("relinked") == std::string::npos, d.details.c_str());
     }
 
     // Whatever way a project from an older Montage comes in, its footage is read as it was there: another copy merged in, a

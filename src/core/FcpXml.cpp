@@ -852,7 +852,7 @@ struct FcpxWriter {
                             }
                             w.writeEmptyElement("media-rep");
                             w.writeAttribute("kind", "original-media");
-                            w.writeAttribute("src", fileUrl(m->path));
+                            w.writeAttribute("src", fileUrl(uninterpretedPath(m->path)));
                             w.writeEndElement();
                         }
                     }

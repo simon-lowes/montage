@@ -27,6 +27,7 @@
 #include "ModelPacks.h"
 #include "core/Captions.h"
 #include "core/EditOps.h"
+#include "media/ImageSequence.h"
 #include "media/TextToSpeech.h"
 #include "media/VoiceClone.h"
 
@@ -64,7 +65,7 @@ bool clipVoice(const Project& p, const Sequence& s, Id clip, ClonedVoice& voice,
         if (error) *error = QString::fromStdString(err);
         return false;
     }
-    voice.from = (c->name.empty() ? m->name : c->name) + " (" + QFileInfo(QString::fromStdString(m->path)).fileName().toStdString() + ")";
+    voice.from = (c->name.empty() ? m->name : c->name) + " (" + mediaFileName(m->path) + ")";
     return true;
 }
 

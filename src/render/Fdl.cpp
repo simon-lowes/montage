@@ -22,6 +22,8 @@
 
 #include "Compositor.h"
 #include "core/EditOps.h"
+#include "core/Interpretation.h"
+#include "media/ImageSequence.h"
 
 #ifdef MONTAGE_WITH_FDL
 #include <fdl/fdl_core.h>
@@ -195,7 +197,7 @@ bool namesMedia(const std::string& name, const MediaItem& m) {
     if (name.empty()) return false;
     const QString n = QFileInfo(QString::fromStdString(name)).fileName().toLower();
     const QString nBase = QFileInfo(n).completeBaseName();
-    for (const std::string& s : {m.name, m.path}) {
+    for (const std::string& s : {m.name, mediaFileName(m.path)}) {
         if (s.empty()) continue;
         const QFileInfo fi(QString::fromStdString(s));
         const QString f = fi.fileName().toLower(), base = fi.completeBaseName().toLower();
@@ -895,7 +897,12 @@ bool clipContext(const Project& p, const Sequence& seq, const Clip& c, int width
     ctx["context_creator"] = kCreator;
     if (!ctx.contains("clip_id")) {
         QJsonObject cid{{"clip_name", QFileInfo(QString::fromStdString(m->name)).completeBaseName()}};
-        if (!m->path.empty()) cid["file"] = QFileInfo(QString::fromStdString(m->path)).fileName();
+        // (its file as it is on disk, nothing of how it is read; numbered frames as the format names them)
+        ImageSequence frames;
+        if (parseImageSequencePath(uninterpretedPath(m->path), frames))
+            cid["sequence"] = QJsonObject{{"value", QString::fromStdString(hashedFrameName(frames.pattern))}, {"idx", "#"},
+                                          {"min", std::max(0, frames.first)}, {"max", std::max(0, frames.last)}};
+        else if (!m->path.empty()) cid["file"] = QString::fromStdString(mediaFileName(m->path));
         ctx["clip_id"] = cid;
     }
     ctx["canvases"] = QJsonArray{canvas};

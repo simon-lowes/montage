@@ -227,6 +227,22 @@ std::string mediaFileOnDisk(const std::string& decorated) {
     return parsePsdLayerPath(path, file, layer) ? file : path;
 }
 
+std::string hashedFrameName(const std::string& pattern) {
+    const std::string file = QFileInfo(QString::fromStdString(pattern)).fileName().toStdString();
+    size_t at = 0, length = 0;
+    if (!findFrameNumberSpec(file, at, length)) return unescapeFramePattern(file);
+    // (the width as written, at most 18 digits' worth: a name "%2000000000d" asks for no 2 GB of '#')
+    int width = 0;
+    for (size_t i = at + 1; i + 1 < at + length; ++i) width = std::min(18, width * 10 + (file[i] - '0'));
+    return unescapeFramePattern(file.substr(0, at)) + std::string(size_t(std::max(1, width)), '#') + unescapeFramePattern(file.substr(at + length));
+}
+
+std::string mediaFileName(const std::string& path) {
+    ImageSequence s;
+    if (parseImageSequencePath(uninterpretedPath(path), s)) return hashedFrameName(s.pattern);
+    return QFileInfo(QString::fromStdString(mediaFileOnDisk(path))).fileName().toStdString();
+}
+
 bool detectImageSequence(const std::string& file, ImageSequence& out) {
     const QFileInfo fi(QString::fromStdString(file));
     QString prefix, digits, ext;
