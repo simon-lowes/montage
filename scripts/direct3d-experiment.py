@@ -171,7 +171,7 @@ class Device:
 
     def buffer(self, data, usage=0, bind=0x80, cpu=0, misc=0x20):
         desc = (U * 6)(len(data), usage, bind, cpu, misc, 0)
-        init = struct.pack("<PII", ctypes.addressof(keep := ctypes.create_string_buffer(data, len(data))), 0, 0)
+        init = struct.pack("PII", ctypes.addressof(keep := ctypes.create_string_buffer(data, len(data))), 0, 0)
         b = P()
         r = method(self.dev, 3, P, ctypes.c_char_p, ctypes.POINTER(P))(ctypes.addressof(desc), init, ctypes.byref(b))
         assert r >= 0, hex(r & 0xFFFFFFFF)
@@ -203,7 +203,7 @@ class Device:
         mapped = (ctypes.c_byte * 24)()
         r = method(self.ctx, 14, P, U, U, U, P)(staging, 0, 1, 0, ctypes.addressof(mapped))
         assert r >= 0, hex(r & 0xFFFFFFFF)
-        got = ctypes.string_at(struct.unpack_from("<P", bytes(mapped))[0], size)
+        got = ctypes.string_at(struct.unpack_from("P", bytes(mapped))[0], size)
         method(self.ctx, 15, P, U)(staging, 0)
         return array("f", got)
 
