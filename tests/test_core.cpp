@@ -4226,6 +4226,47 @@ private slots:
         }
     }
 
+    void exportsAskWhereToWriteInOneWay() {
+        // Review of 2754dae: exports added one by one asked, or did not, before a newer Montage's project went out without
+        // what this one does not know of it. Whatever writes something of the open project asks where through
+        // exportFileName or exportFolder (app/ExportPath.h), which put that question first; any other file dialog of the
+        // window that asks where to write is here, by its title, as writing nothing of the project or asking otherwise.
+        const std::set<QString> others{
+            // the application's own files, and where it keeps or finds things
+            "Export Keyboard Layout", "Save Settings", "Choose a Folder", "Save Script", "Save Self-Test Report", "Add Plugin Folder",
+            "Add a Folder of Sounds", "Render Farm Folder", "New Production: Choose or Make Its Folder (on the Shared Drive)", "Open Production",
+            // files made of other files, not of the project: recordings, copies of cards, converted folders, reports on a file
+            "Record Into", "Live Package Folder", "Folder to Encode From", "Folder to Encode Into", "Save Notes", "Card to Offload", "Copy To",
+            "Folder for the shots", "Repaired File", "Save Quality Report", "Save the Residual LUT", "Put the KDMs In", "Save SDP Files", "Media Drive",
+            "Export Picture",  // (a still of the gallery, as it was grabbed)
+            // read, not written
+            "Search Folder for Media", "Verify a Folder Against Its ASC MHL Hash List", "The Earlier IMF Package", "Watch Folder", "Import IMF Package",
+            "Attach Proxies From Folder", "Returns Folder",
+            "Save Project",    // (a copy of this version's own, which Save As says)
+            "Save the video",  // (Simple mode's, a dialog of its own: SimpleExportButton asks mayExport)
+        };
+        const QRegularExpression call(QStringLiteral("QFileDialog::(?:getSaveFileName|getSaveFileUrl|getExistingDirectory|getExistingDirectoryUrl)\\(|QFileDialog \\w+\\(|new QFileDialog\\(")),
+            title(QStringLiteral("tr\\(\"((?:[^\"\\\\]|\\\\.)*)\""));
+        const QDir app(QStringLiteral(MONTAGE_TEST_DATA_DIR "/../../src/app"));
+        QStringList round;
+        int seen = 0;
+        for (const QString& name : app.entryList({"*.cpp", "*.h"}, QDir::Files)) {
+            if (name == QLatin1String("ExportPath.h")) continue;
+            QFile f(app.filePath(name));
+            QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), qPrintable(name));
+            const QString text = QString::fromUtf8(f.readAll());
+            for (auto it = call.globalMatch(text); it.hasNext();) {
+                const qsizetype at = it.next().capturedEnd();
+                const QString asks = title.match(text.mid(at, 400)).captured(1);
+                ++seen;
+                if (!others.count(asks)) round << QStringLiteral("%1 line %2, \"%3\"").arg(name).arg(text.left(at).count('\n') + 1).arg(asks);
+            }
+        }
+        QVERIFY(seen > 10);
+        QVERIFY2(round.isEmpty(), qPrintable("Asks where to write without the question about a newer version's project: " + round.join("; ") +
+                                             ". Use exportFileName or exportFolder (app/ExportPath.h), or, when nothing of the project is written, add its title here"));
+    }
+
     void projectKeysHaveTheirLevel() {
         // Everything a project file may hold (the keys its writers name, those of a media path's interpretation, and the
         // effects with their settings) is in tests/data/project-keys.txt with the level its first builds had, none past

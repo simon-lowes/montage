@@ -40,6 +40,7 @@
 #include <set>
 
 #include "EditorState.h"
+#include "ExportPath.h"
 #include "render/Av1GrainExport.h"
 #include "render/CodingRegions.h"
 #include "RenderQueue.h"
@@ -1210,7 +1211,7 @@ void ExportDialog::browse() {
     QString start = path_->text().trimmed();
     if (start.isEmpty()) start = defaultOutputPath(ext);
 
-    QString chosen = QFileDialog::getSaveFileName(this, tr("Export To"), start, filter);
+    QString chosen = exportFileName(state_, this, tr("Export To"), start, filter);
     if (chosen.isEmpty()) return;
     if (QFileInfo(chosen).suffix().isEmpty() && !ext.isEmpty()) {
         chosen += '.' + ext;  // overwrite of the new name was not confirmed by the file dialog

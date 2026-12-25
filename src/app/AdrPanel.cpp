@@ -32,6 +32,7 @@
 
 #include "DialogJobs.h"
 #include "EditorState.h"
+#include "ExportPath.h"
 #include "MonitorPanel.h"
 #include "PlaybackController.h"
 #include "Settings.h"
@@ -88,7 +89,7 @@ AdrPanel::AdrPanel(EditorState* state, PlaybackController* program, ViewerWidget
     button(tr("Export…"), "adrExport", tr("The cue sheet, for the stage and the actor"), [this] {
         const Sequence* s = state_->sequence();
         const QString name = (s ? qs(s->name) : tr("Sequence")) + tr(" ADR.csv");
-        const QString path = QFileDialog::getSaveFileName(this, tr("Export Cue Sheet"), name, tr("Cue sheet (*.csv)"));
+        const QString path = exportFileName(state_, this, tr("Export Cue Sheet"), name, tr("Cue sheet (*.csv)"));
         QString err;
         if (!path.isEmpty() && !exportCueSheet(path, &err)) state_->message(err, 6000);
     });

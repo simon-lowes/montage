@@ -43,6 +43,7 @@
 
 #include "DialogJobs.h"
 #include "EditorState.h"
+#include "ExportPath.h"
 #include "Language.h"
 #include "core/ProjectIO.h"
 #include "ModelPacks.h"
@@ -1016,10 +1017,10 @@ void CaptionsPanel::exportDialog() {
     QStringList filters;
     for (const auto& f : formats) filters << f.first;
     QString filter = filters.front();
-    QString path = QFileDialog::getSaveFileName(this, tr("Export Captions"),
-                                                settings.value("captions/dir").toString() + "/" +
-                                                    QString::fromStdString(t->name) + ".srt",
-                                                filters.join(";;"), &filter);
+    QString path = exportFileName(state_, this, tr("Export Captions"),
+                                  settings.value("captions/dir").toString() + "/" +
+                                      QString::fromStdString(t->name) + ".srt",
+                                  filters.join(";;"), &filter);
     if (path.isEmpty()) return;
     if (QFileInfo(path).suffix().isEmpty())
         for (const auto& f : formats)

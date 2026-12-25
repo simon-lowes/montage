@@ -39,6 +39,6 @@ void startTranscription(EditorState* state, const std::vector<Id>& media, const 
                         QWidget* parent);
 
 // Asks for a file and writes the media's transcript as SRT, WebVTT, text or JSON.
-void exportTranscript(const MediaItem& media, QWidget* parent);
+void exportTranscript(const EditorState* state, const MediaItem& media, QWidget* parent);
 
 }  // namespace montage

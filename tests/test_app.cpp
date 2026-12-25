@@ -43321,10 +43321,19 @@ print("added " + ui["name"])
             };
             QVERIFY(anew());
             for (const char* name : {"exportDawSession", "exportAle", "exportFdl", "exportFilmLists", "exportPaperwork_cue_sheet", "exportMarkers",
-                                     "exportCdl", "exportLut"}) {
+                                     "exportCdl", "exportLut", "loudnessReport", "projectManager", "saveCopyForEditor"}) {
                 auto* a = win_->findChild<QAction*>(QString::fromLatin1(name));
                 QVERIFY2(a, name);
                 QVERIFY2(cancelled([a] { a->trigger(); }), name);
+                QVERIFY2(files.isEmpty(), name);
+            }
+            // Review of 2754dae: nor did the panels and dialogs with exports of their own ask.
+            VfxShotsDialog* shots = win_->showVfxShots();
+            const auto hidden = qScopeGuard([shots] { shots->close(); });
+            for (const char* name : {"adrExport", "exportLinedScript", "vfxExportList", "vfxWriteScripts"}) {
+                auto* b = win_->findChild<QAbstractButton*>(QString::fromLatin1(name));
+                QVERIFY2(b, name);
+                QVERIFY2(cancelled([b] { b->click(); }), name);
                 QVERIFY2(files.isEmpty(), name);
             }
             win_->simpleMode()->setSimple(true);

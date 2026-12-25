@@ -15,6 +15,7 @@
 #include <QVBoxLayout>
 
 #include "EditorState.h"
+#include "ExportPath.h"
 #include "Settings.h"
 #include "render/VfxShots.h"
 
@@ -169,8 +170,8 @@ VfxShotsDialog::VfxShotsDialog(EditorState* state, QWidget* parent) : QDialog(pa
     });
     connect(exportButton, &QPushButton::clicked, this, [this] {
         QString filter;
-        const QString path = QFileDialog::getSaveFileName(this, tr("Export Shot List"), appSettings().value("vfx/listFolder").toString(),
-                                                          tr("CSV (*.csv);;OpenTimelineIO (*.otio)"), &filter);
+        const QString path = exportFileName(state_, this, tr("Export Shot List"), appSettings().value("vfx/listFolder").toString(),
+                                            tr("CSV (*.csv);;OpenTimelineIO (*.otio)"), &filter);
         if (path.isEmpty()) return;
         appSettings().setValue("vfx/listFolder", QFileInfo(path).absolutePath());
         QString err;
@@ -178,7 +179,7 @@ VfxShotsDialog::VfxShotsDialog(EditorState* state, QWidget* parent) : QDialog(pa
     });
     connect(scripts, &QPushButton::clicked, this, [this] {
         QString err;
-        if (!writeScripts(&err)) message_->setText(err);
+        if (mayExport(state_) && !writeScripts(&err)) message_->setText(err);
     });
     connect(state_, &EditorState::projectChanged, this, &VfxShotsDialog::refresh);
     refresh();

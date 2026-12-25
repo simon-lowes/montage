@@ -559,7 +559,6 @@ void SimpleMode::setSimple(bool on) {
 void SimpleMode::build() {
     view_ = new SimpleView(state_, program_, restoreProgram_, command(window_, "Playback/Full Screen Program"), window_);
     view_->hide();
-    if (auto* button = view_->findChild<SimpleExportButton*>()) button->before = [this] { return !beforeExport || beforeExport(); };
     // Simple's three menus, made of the window's own commands (and Simple's Add).
     auto menu = [this](const QString& title, const char* name) {
         auto* m = new QMenu(title, window_->menuBar());

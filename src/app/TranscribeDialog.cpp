@@ -6,7 +6,6 @@
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QDir>
-#include <QFileDialog>
 #include <QFileInfo>
 #include <QFormLayout>
 #include <QFutureWatcher>
@@ -29,6 +28,7 @@
 
 #include "AnalysisTasks.h"
 #include "EditorState.h"
+#include "ExportPath.h"
 #include "ModelPacks.h"
 #include "media/Diarizer.h"
 
@@ -263,7 +263,7 @@ void startTranscription(EditorState* state, const std::vector<Id>& media, const 
     download->start();
 }
 
-void exportTranscript(const MediaItem& media, QWidget* parent) {
+void exportTranscript(const EditorState* state, const MediaItem& media, QWidget* parent) {
     if (!media.transcript) return;
     QSettings settings = appSettings();
     const QString dir = settings.value("transcribe/exportDir", QFileInfo(QString::fromStdString(media.path)).absolutePath())
@@ -271,8 +271,8 @@ void exportTranscript(const MediaItem& media, QWidget* parent) {
     const QString srt = QObject::tr("SubRip captions (*.srt)"), vtt = QObject::tr("WebVTT captions (*.vtt)"),
                   txt = QObject::tr("Plain text (*.txt)"), json = QObject::tr("Transcript with word timings (*.json)");
     QString filter = srt;
-    QString path = QFileDialog::getSaveFileName(
-        parent, QObject::tr("Export Transcript"),
+    QString path = exportFileName(
+        state, parent, QObject::tr("Export Transcript"),
         dir + "/" + QFileInfo(QString::fromStdString(media.name)).completeBaseName() + ".srt",
         QStringList{srt, vtt, txt, json}.join(";;"), &filter);
     if (path.isEmpty()) return;

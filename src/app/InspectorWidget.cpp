@@ -47,6 +47,7 @@
 #include "DialogJobs.h"
 #include "core/ProjectIO.h"
 #include "EditorState.h"
+#include "ExportPath.h"
 #include "EqPanel.h"
 #include "LensCorrectionDialog.h"
 #include "ModelPacks.h"
@@ -1372,7 +1373,7 @@ void InspectorWidget::buildEffectStack(Id owner, TrackKind kind, const std::vect
             exportMaps->setEnabled(bool(tracked));
             connect(exportMaps, &QPushButton::clicked, this, [this, tracked, owner, eid] {
                 if (!tracked) return;
-                const QString dir = QFileDialog::getExistingDirectory(window(), tr("Export ST Maps"));
+                const QString dir = exportFolder(state_, window(), tr("Export ST Maps"));
                 if (dir.isEmpty()) return;
                 // (a few frames at a time, as a background job)
                 runTask(QStringLiteral("stmaps"), tr("Writing ST maps..."), owner, eid, {{"base", QDir(dir).filePath(QStringLiteral("surface"))}});
@@ -1524,9 +1525,9 @@ void InspectorWidget::buildEffectStack(Id owner, TrackKind kind, const std::vect
             });
             connect(save, &QPushButton::clicked, this, [this, cs, owner] {
                 QString filter;
-                const QString chan = QFileDialog::getSaveFileName(window(), tr("Export Camera"), QStringLiteral("camera.chan"),
-                                                                  tr("Nuke camera (*.chan);;USD scene with the placed models (*.usda);;USD package with the placed models (*.usdz)"),
-                                                                  &filter);
+                const QString chan = exportFileName(state_, window(), tr("Export Camera"), QStringLiteral("camera.chan"),
+                                                    tr("Nuke camera (*.chan);;USD scene with the placed models (*.usda);;USD package with the placed models (*.usdz)"),
+                                                    &filter);
                 if (chan.isEmpty()) return;
                 std::string err;
                 const bool package = chan.endsWith(QLatin1String(".usdz"), Qt::CaseInsensitive) || filter.contains(QLatin1String("usdz"));

@@ -1491,7 +1491,7 @@ void MediaBinWidget::showContextMenu(QAbstractItemView* view, const QPoint& pos)
         if (files.size() == 1)
             if (const MediaItem* m = state_->project().findMedia(files.front()); m && m->transcript) {
                 menu.addAction(tr("Export Transcript..."), this, [this, id = files.front()] {
-                    if (const MediaItem* mi = state_->project().findMedia(id)) exportTranscript(*mi, this);
+                    if (const MediaItem* mi = state_->project().findMedia(id)) exportTranscript(state_, *mi, this);
                 });
             }
         bool anyTranscript = false;

@@ -5,7 +5,6 @@
 #include <QDialogButtonBox>
 #include <QDir>
 #include <QFile>
-#include <QFileDialog>
 #include <QFileInfo>
 #include <QFormLayout>
 #include <QHeaderView>
@@ -20,6 +19,7 @@
 #include <map>
 
 #include "EditorState.h"
+#include "ExportPath.h"
 #include "Language.h"
 #include "Theme.h"
 #include "core/EditOps.h"
@@ -259,7 +259,7 @@ bool CompareDialog::exportChangeList(const QString& path, int format) {
 
 void CompareDialog::exportChangeListDialog() {
     QString filter;
-    const QString path = QFileDialog::getSaveFileName(this, tr("Export Change List"), QString(), tr("Change EDL (*.edl);;Change list (*.csv)"), &filter);
+    const QString path = exportFileName(state_, this, tr("Export Change List"), QString(), tr("Change EDL (*.edl);;Change list (*.csv)"), &filter);
     if (path.isEmpty()) return;
     // The format the filter names, its extension added unless the name already ends with it.
     const bool edl = !filter.contains("*.csv");

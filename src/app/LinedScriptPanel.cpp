@@ -33,6 +33,7 @@
 #include <set>
 
 #include "EditorState.h"
+#include "ExportPath.h"
 #include "FlowLayout.h"
 #include "MonitorPanel.h"
 #include "PlaybackController.h"
@@ -385,7 +386,7 @@ LinedScriptPanel::LinedScriptPanel(EditorState* state, QWidget* parent) : QWidge
         else twoUp(selected_);
     });
     connect(pdf, &QPushButton::clicked, this, [this] {
-        const QString path = QFileDialog::getSaveFileName(this, tr("Export Lined Script"), tr("Lined Script.pdf"), tr("PDF (*.pdf)"));
+        const QString path = exportFileName(state_, this, tr("Export Lined Script"), tr("Lined Script.pdf"), tr("PDF (*.pdf)"));
         if (!path.isEmpty()) exportPdf(path);
     });
     connect(state_, &EditorState::projectChanged, this, &LinedScriptPanel::scheduleRefresh);

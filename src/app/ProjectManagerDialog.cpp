@@ -4,7 +4,6 @@
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QDoubleSpinBox>
-#include <QFileDialog>
 #include <QFileInfo>
 #include <QFormLayout>
 #include <QHBoxLayout>
@@ -17,6 +16,7 @@
 #include <QVBoxLayout>
 
 #include "EditorState.h"
+#include "ExportPath.h"
 #include "Language.h"
 #include "Settings.h"
 #include "render/ColorSpace.h"
@@ -43,7 +43,7 @@ ProjectManagerDialog::ProjectManagerDialog(EditorState* state, QWidget* parent) 
     folder_->setObjectName(QStringLiteral("pmFolder"));
     auto* browse = new QPushButton(tr("Browse…"), where);
     connect(browse, &QPushButton::clicked, this, [this] {
-        const QString dir = QFileDialog::getExistingDirectory(this, tr("Copy the Project To"), folder_->text());
+        const QString dir = exportFolder(state_, this, tr("Copy the Project To"), folder_->text());
         if (!dir.isEmpty()) folder_->setText(dir);
     });
     h->addWidget(folder_, 1);

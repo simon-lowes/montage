@@ -157,6 +157,7 @@ extern "C" {
 #include "EditorState.h"
 #include "EffectsBrowser.h"
 #include "ExportDialog.h"
+#include "ExportPath.h"
 #include "InspectorWidget.h"
 #include "AutoDuckDialog.h"
 #include "AutoMixDialog.h"
@@ -345,6 +346,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     access::install();
     dialogfit::install();
     state_ = new EditorState(this);
+    state_->askBeforeExport = [this] { return goOnWithNewer(); };  // (ExportPath.h)
     liveLink_ = new LiveLink(state_, this);
     program_ = new PlaybackController(this);
     program_->setObjectName(QStringLiteral("programPlayback"));
@@ -356,10 +358,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     timed("Panels", [this] { buildPanels(); });
     timed("Commands", [this] { buildActions(); });
     timed("Menus", [this] { buildMenus(); });
-    timed("Simple mode", [this] {
-        simple_ = new SimpleMode(this, state_, program_, [this] { syncProgram(); });
-        simple_->beforeExport = [this] { return goOnWithNewer(); };
-    });
+    timed("Simple mode", [this] { simple_ = new SimpleMode(this, state_, program_, [this] { syncProgram(); }); });
     applyHdrViewer();
     timed("Keyboard shortcuts", [this] { keymap::load(this); });
 
@@ -974,7 +973,7 @@ void MainWindow::buildPanels() {
         if (masterBeside_ && !playing) followMasterBeside();
     });
     connect(trims_, &TrimPanel::queueRequested, this, [this] {
-        const QString folder = QFileDialog::getExistingDirectory(this, tr("Render the Trim Passes Into"), QFileInfo(state_->filePath()).absolutePath());
+        const QString folder = exportFolder(state_, this, tr("Render the Trim Passes Into"), QFileInfo(state_->filePath()).absolutePath());
         if (!folder.isEmpty()) queueTrimPasses(folder);
     });
     queue_ = timed("RenderQueue", [this] { return new RenderQueue(this, jobs::storeFolder()); });  // (kept on disk: after a restart or a crash its jobs go on)
@@ -1656,14 +1655,15 @@ void MainWindow::buildMenus() {
         if (!path.isEmpty()) importMarkers(path);
     })->setObjectName(QStringLiteral("importReviewNotes"));
     add(file, QT_TR_NOOP("Project &Manager…"), QKeySequence(), [this] {
+        if (!goOnWithNewer()) return;
         ProjectManagerDialog dlg(state_, this);
         if (dlg.exec() == QDialog::Accepted) runProjectManager(dlg.options());
     })->setObjectName(QStringLiteral("projectManager"));
     add(file, QT_TR_NOOP("Save a Copy for Another Editor…"), QKeySequence(), [this] {
-        QString path = QFileDialog::getSaveFileName(this, tr("Save a Copy for Another Editor"),
-                                                    appSettings().value("lastProjectDir").toString() + "/" +
-                                                        QString::fromStdString(state_->project().name) + " copy.montage",
-                                                    tr("Montage projects (*.montage)"));
+        QString path = exportFileName(state_, this, tr("Save a Copy for Another Editor"),
+                                      appSettings().value("lastProjectDir").toString() + "/" +
+                                          QString::fromStdString(state_->project().name) + " copy.montage",
+                                      tr("Montage projects (*.montage)"));
         if (path.isEmpty()) return;
         if (!path.endsWith(".montage")) path += ".montage";
         saveCopyForAnotherEditor(path);
@@ -1765,8 +1765,7 @@ void MainWindow::buildMenus() {
         if (!path.isEmpty()) importAle(path);
     })->setObjectName(QStringLiteral("importAle"));
     add(file, QT_TR_NOOP("Export ALE…"), QKeySequence(), [this] {
-        if (!goOnWithNewer()) return;
-        const QString path = QFileDialog::getSaveFileName(this, tr("Export ALE"), QString(), tr("Avid Log Exchange (*.ale)"));
+        const QString path = exportFileName(state_, this, tr("Export ALE"), QString(), tr("Avid Log Exchange (*.ale)"));
         if (!path.isEmpty()) exportAle(path.endsWith(QLatin1String(".ale"), Qt::CaseInsensitive) ? path : path + QStringLiteral(".ale"));
     })->setObjectName(QStringLiteral("exportAle"));
     add(file, QT_TR_NOOP("Import FDL (Framing Decision List)…"), QKeySequence(), [this] {
@@ -1774,8 +1773,7 @@ void MainWindow::buildMenus() {
         if (!path.isEmpty()) importFdl(path);
     })->setObjectName(QStringLiteral("importFdl"));
     add(file, QT_TR_NOOP("Export FDL…"), QKeySequence(), [this] {
-        if (!goOnWithNewer()) return;
-        const QString path = QFileDialog::getSaveFileName(this, tr("Export FDL"), QString(), tr("ASC Framing Decision Lists (*.fdl)"));
+        const QString path = exportFileName(state_, this, tr("Export FDL"), QString(), tr("ASC Framing Decision Lists (*.fdl)"));
         if (!path.isEmpty()) exportFdl(path.endsWith(QLatin1String(".fdl"), Qt::CaseInsensitive) ? path : path + QStringLiteral(".fdl"));
     })->setObjectName(QStringLiteral("exportFdl"));
     add(file, QT_TR_NOOP("Export Final Cut Pro &7 XML…"), QKeySequence(), [this] { if (goOnWithNewer()) exportInterchange(Interchange::Fcp7Xml); });
@@ -1794,9 +1792,9 @@ void MainWindow::buildMenus() {
         if (!sq) return;
         if (!goOnWithNewer()) return;
         QSettings st = appSettings();
-        QString path = QFileDialog::getSaveFileName(this, tr("Export DAW Session"),
-                                                    st.value("lastExportDir").toString() + "/" + QString::fromStdString(sq->name) + ".dawproject",
-                                                    tr("DAW sessions (*.dawproject)"));
+        QString path = exportFileName(state_, this, tr("Export DAW Session"),
+                                      st.value("lastExportDir").toString() + "/" + QString::fromStdString(sq->name) + ".dawproject",
+                                      tr("DAW sessions (*.dawproject)"));
         if (path.isEmpty()) return;
         if (!path.endsWith(QLatin1String(".dawproject"), Qt::CaseInsensitive)) path += QStringLiteral(".dawproject");
         st.setValue("lastExportDir", QFileInfo(path).absolutePath());
@@ -1862,8 +1860,8 @@ void MainWindow::buildMenus() {
                                                                     names, 0, false, &ok);
         if (!ok) return;
         QString filter;
-        QString path = QFileDialog::getSaveFileName(this, tr("Export Film Lists"), QString::fromStdString(now->name),
-                                                    tr("Text (*.txt);;CSV (*.csv);;PDF (*.pdf)"), &filter);
+        QString path = exportFileName(state_, this, tr("Export Film Lists"), QString::fromStdString(now->name),
+                                      tr("Text (*.txt);;CSV (*.csv);;PDF (*.pdf)"), &filter);
         if (path.isEmpty()) return;
         const QString ext = filter.contains(QLatin1String("csv")) ? QStringLiteral("csv") : filter.contains(QLatin1String("pdf")) ? QStringLiteral("pdf") : QStringLiteral("txt");
         const QString suffix = QFileInfo(path).suffix().toLower();
@@ -2034,8 +2032,7 @@ void MainWindow::buildMenus() {
             statusBar()->showMessage(tr("Select a graded clip under the playhead to export its LUT"), 5000);
             return;
         }
-        if (!goOnWithNewer()) return;
-        const QString path = QFileDialog::getSaveFileName(this, tr("Export LUT"), QString(), tr("LUT files (*.cube)"));
+        const QString path = exportFileName(state_, this, tr("Export LUT"), QString(), tr("LUT files (*.cube)"));
         if (!path.isEmpty()) exportClipLut(path.endsWith(QLatin1String(".cube"), Qt::CaseInsensitive) ? path : path + QStringLiteral(".cube"));
     })->setObjectName(QStringLiteral("exportLut"));
     add(clipM, QT_TR_NOOP("Rebuild LUT as &Grade…"), QKeySequence(), [this] {
@@ -2055,10 +2052,9 @@ void MainWindow::buildMenus() {
         if (!path.isEmpty()) importCdl(path);
     })->setObjectName(QStringLiteral("importCdl"));
     add(clipM, QT_TR_NOOP("Export CDL…"), QKeySequence(), [this] {
-        if (!goOnWithNewer()) return;
         QString filter;
-        const QString path = QFileDialog::getSaveFileName(this, tr("Export CDL"), QString(),
-                                                          tr("Color Decision List (*.cdl);;Color Correction (*.cc);;Color Correction Collection (*.ccc)"), &filter);
+        const QString path = exportFileName(state_, this, tr("Export CDL"), QString(),
+                                            tr("Color Decision List (*.cdl);;Color Correction (*.cc);;Color Correction Collection (*.ccc)"), &filter);
         if (path.isEmpty()) return;
         const QString ext = QFileInfo(path).suffix().toLower();
         const QString want = filter.contains("*.ccc") ? "ccc" : filter.contains("*.cc") ? "cc" : "cdl";
@@ -2080,10 +2076,10 @@ void MainWindow::buildMenus() {
         if (!goOnWithNewer()) return;
         QString target;
         if (clips == 1) {
-            target = QFileDialog::getSaveFileName(this, tr("Export ACES Metadata"), QString(), tr("ACES Metadata File (*.amf)"));
+            target = exportFileName(state_, this, tr("Export ACES Metadata"), QString(), tr("ACES Metadata File (*.amf)"));
             if (!target.isEmpty() && !target.endsWith(QLatin1String(".amf"), Qt::CaseInsensitive)) target += QStringLiteral(".amf");
         } else {
-            target = QFileDialog::getExistingDirectory(this, tr("Folder for the ACES Metadata Files"));
+            target = exportFolder(state_, this, tr("Folder for the ACES Metadata Files"));
         }
         if (!target.isEmpty()) exportAmf(target);
     })->setObjectName(QStringLiteral("exportAmf"));
@@ -2514,7 +2510,7 @@ void MainWindow::buildMenus() {
             state_->message(tr("Select the clips whose sound to write out"));
             return;
         }
-        const QString folder = QFileDialog::getExistingDirectory(this, tr("Extract Sound to Files"));
+        const QString folder = exportFolder(state_, this, tr("Extract Sound to Files"));
         if (!folder.isEmpty()) extractSoundToFiles(folder);
     })->setObjectName(QStringLiteral("extractSound"));
     add(clipM, QT_TR_NOOP("Fit to Fill"), QKeySequence(), [this] { fitToFill(); })->setObjectName(QStringLiteral("fitToFill"));
@@ -2895,10 +2891,9 @@ void MainWindow::buildMenus() {
         dlg->show();
     })->setObjectName(QStringLiteral("conformCheck"));
     add(seqM, QT_TR_NOOP("Export Markers…"), QKeySequence(), [this] {
-        if (!goOnWithNewer()) return;
         QString filter;
-        const QString path = QFileDialog::getSaveFileName(this, tr("Export Markers"), QString(),
-                                                          tr("Marker list (*.csv);;Avid locators (*.txt);;Resolve marker EDL (*.edl);;PDF with pictures (*.pdf)"), &filter);
+        const QString path = exportFileName(state_, this, tr("Export Markers"), QString(),
+                                            tr("Marker list (*.csv);;Avid locators (*.txt);;Resolve marker EDL (*.edl);;PDF with pictures (*.pdf)"), &filter);
         if (path.isEmpty()) return;
         QString file = path;
         if (QFileInfo(file).suffix().isEmpty())
@@ -2929,7 +2924,7 @@ void MainWindow::buildMenus() {
             analyseIntelligibility(preset);
         })->setObjectName(QStringLiteral("analyseIntelligibility"));
     add(seqM, QT_TR_NOOP("Loudness &Report…"), QKeySequence(), [this] {
-            if (!state_->sequence()) return;
+            if (!state_->sequence() || !goOnWithNewer()) return;
             // (name, target, tolerance, dialogue, true peak ceiling, Leq(M) limit)
             struct Standard {
                 QString name;
@@ -2954,9 +2949,9 @@ void MainWindow::buildMenus() {
             if (!ok) return;
             const int i = int(names.indexOf(picked));
             appSettings().setValue("loudnessReport/standard", i);
-            QString path = QFileDialog::getSaveFileName(this, tr("Save Loudness Report"),
-                                                        QString::fromStdString(state_->sequence()->name) + ".loudness.pdf",
-                                                        tr("PDF (*.pdf)"));
+            QString path = exportFileName(state_, this, tr("Save Loudness Report"),
+                                          QString::fromStdString(state_->sequence()->name) + ".loudness.pdf",
+                                          tr("PDF (*.pdf)"));
             if (path.isEmpty()) return;
             if (path.endsWith(".pdf", Qt::CaseInsensitive)) path.chop(4);
             LoudnessReportSpec spec;
@@ -4485,8 +4480,8 @@ void MainWindow::exportFrame() {
                             : jxlAvailable() ? tr("Images (*.png *.jpg *.tif *.avif *.heic *.jxl)")
                                              : tr("Images (*.png *.jpg *.tif *.avif *.heic)");
     QString chosen;
-    QString path = QFileDialog::getSaveFileName(this, tr("Export Frame"), st.value("lastExportDir").toString() + "/frame.png", filters,
-                                                &chosen);
+    QString path = exportFileName(state_, this, tr("Export Frame"), st.value("lastExportDir").toString() + "/frame.png", filters,
+                                  &chosen);
     if (path.isEmpty()) return;
     // The file is what the filter chosen says (not every dialog changes the name's extension to it).
     if (const qsizetype open = chosen.lastIndexOf("(*."); hdr && open >= 0) {
@@ -5023,7 +5018,7 @@ void MainWindow::vfxPullDialog() {
     connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
     form->addRow(buttons);
     if (dlg.exec() != QDialog::Accepted) return;
-    const QString folder = QFileDialog::getExistingDirectory(this, tr("Folder for the Pulls"), appSettings().value("vfx/folder").toString());
+    const QString folder = exportFolder(state_, this, tr("Folder for the Pulls"), appSettings().value("vfx/folder").toString());
     if (folder.isEmpty()) return;
     appSettings().setValue("vfx/folder", folder);
     appSettings().setValue("vfx/handles", handles->value());
@@ -6700,8 +6695,8 @@ void MainWindow::exportPaperworkDialog(const QString& list) {
     const bool text = which == PaperworkList::DialogueList || which == PaperworkList::AsBroadcast;
     QString filter;
     const QString name = QStringLiteral("%1 %2").arg(QString::fromStdString(s->name), language::engine(paperworkListName(which)));
-    QString path = QFileDialog::getSaveFileName(
-        this, tr("Export %1").arg(language::engine(paperworkListName(which))),
+    QString path = exportFileName(
+        state_, this, tr("Export %1").arg(language::engine(paperworkListName(which))),
         QDir(appSettings().value(QStringLiteral("export/lastDirectory")).toString()).filePath(name),
         tr("Excel workbook (*.xlsx);;CSV (*.csv);;PDF (*.pdf)") + (text ? tr(";;Text (*.txt)") : QString()), &filter);
     if (path.isEmpty()) return;
@@ -8558,7 +8553,7 @@ void MainWindow::exportVersionsDialog() {
     folder->setText(start);
     auto* browse = new QPushButton(tr("Choose…"), &dlg);
     connect(browse, &QPushButton::clicked, &dlg, [&] {
-        const QString d = QFileDialog::getExistingDirectory(&dlg, tr("Export Versions To"), folder->text());
+        const QString d = exportFolder(state_, &dlg, tr("Export Versions To"), folder->text());
         if (!d.isEmpty()) folder->setText(d);
     });
     auto* row = new QHBoxLayout;
@@ -8776,7 +8771,7 @@ void MainWindow::exportForReviewDialog() {
     folder->setText(start);
     auto* browse = new QPushButton(tr("Choose…"), &dlg);
     connect(browse, &QPushButton::clicked, &dlg, [&] {
-        const QString d = QFileDialog::getExistingDirectory(&dlg, tr("Export for Review To"), folder->text());
+        const QString d = exportFolder(state_, &dlg, tr("Export for Review To"), folder->text());
         if (!d.isEmpty()) folder->setText(d);
     });
     auto* row = new QHBoxLayout;
@@ -9027,8 +9022,8 @@ void MainWindow::exportAdmDialog() {
                                  "objects (right-click their panners) to make an immersive master.\n\nExport the stereo bed anyway?")
                                   .arg(QString::fromStdString(s->name))) != QMessageBox::Yes)
         return;
-    const QString path = QFileDialog::getSaveFileName(this, tr("Export Immersive Master (ADM BWF)"),
-                                                      QString::fromStdString(s->name) + QStringLiteral(".wav"), tr("ADM BWF (*.wav)"));
+    const QString path = exportFileName(state_, this, tr("Export Immersive Master (ADM BWF)"),
+                                        QString::fromStdString(s->name) + QStringLiteral(".wav"), tr("ADM BWF (*.wav)"));
     if (path.isEmpty()) return;
     AdmSettings st;
     st.title = s->name;
@@ -9180,8 +9175,8 @@ void MainWindow::exportIamfDialog() {
         if (pr) st.video = pr->settings;
         st.video.videoCodec = videoCodec->currentData().toString().toStdString();
     }
-    const QString path = QFileDialog::getSaveFileName(this, tr("Export Immersive Audio (IAMF)"), QString::fromStdString(s->name) + QStringLiteral(".mp4"),
-                                                      st.picture ? tr("IAMF in MP4 (*.mp4)") : tr("IAMF in MP4 (*.mp4 *.m4a);;IAMF stream (*.iamf)"));
+    const QString path = exportFileName(state_, this, tr("Export Immersive Audio (IAMF)"), QString::fromStdString(s->name) + QStringLiteral(".mp4"),
+                                        st.picture ? tr("IAMF in MP4 (*.mp4)") : tr("IAMF in MP4 (*.mp4 *.m4a);;IAMF stream (*.iamf)"));
     if (path.isEmpty()) return;
     st.codec = codec->currentData().toString().toStdString();
     st.bitrate = bitrate->value() * 1000;
@@ -9331,7 +9326,7 @@ void MainWindow::exportStreamingDialog() {
         state_->message(tr("Choose at least one rung and HLS or DASH"));
         return;
     }
-    const QString folder = QFileDialog::getExistingDirectory(this, tr("Folder for the streaming package"));
+    const QString folder = exportFolder(state_, this, tr("Folder for the streaming package"));
     if (folder.isEmpty()) return;
     QString sub = QString::fromStdString(s->name).trimmed();
     sub.replace(QRegularExpression(QStringLiteral("[/\\\\:*?\"<>|]")), QStringLiteral("_"));
@@ -9742,7 +9737,7 @@ void MainWindow::exportImfDialog() {
     folder->setText(start);
     auto* browse = new QPushButton(tr("Choose…"), &dlg);
     connect(browse, &QPushButton::clicked, &dlg, [&] {
-        const QString d = QFileDialog::getExistingDirectory(&dlg, tr("Make the IMF Master In"), folder->text());
+        const QString d = exportFolder(state_, &dlg, tr("Make the IMF Master In"), folder->text());
         if (!d.isEmpty()) folder->setText(d);
     });
     auto* row = new QHBoxLayout;
@@ -9972,7 +9967,7 @@ void MainWindow::exportDcpDialog() {
     folder->setText(start);
     auto* browse = new QPushButton(tr("Choose…"), &dlg);
     connect(browse, &QPushButton::clicked, &dlg, [&] {
-        const QString d = QFileDialog::getExistingDirectory(&dlg, tr("Make the DCP In"), folder->text());
+        const QString d = exportFolder(state_, &dlg, tr("Make the DCP In"), folder->text());
         if (!d.isEmpty()) folder->setText(d);
     });
     auto* row = new QHBoxLayout;
@@ -12185,9 +12180,9 @@ void MainWindow::exportInterchange(Interchange format) {
                           {"fcpxml", tr("Export FCPXML"), tr("FCPXML 1.15 (*.fcpxml);;FCPXML 1.10 (*.fcpxml)")}};
     const Kind& k = kinds[int(format)];
     QString chosen;
-    QString path = QFileDialog::getSaveFileName(this, k.title,
-                                                st.value("lastExportDir").toString() + "/" + QString::fromStdString(s->name) + "." + k.ext,
-                                                k.filter, &chosen);
+    QString path = exportFileName(state_, this, k.title,
+                                  st.value("lastExportDir").toString() + "/" + QString::fromStdString(s->name) + "." + k.ext,
+                                  k.filter, &chosen);
     if (path.isEmpty()) return;
     // A copy with each compositing graph's clip rendered to a file beside the export.
     Project pr = state_->project();
@@ -12313,8 +12308,8 @@ void MainWindow::exportAafDialog(bool picture) {
     const Sequence* s = state_->sequence();
     if (!s) return;
     QSettings st = appSettings();
-    const QString path = QFileDialog::getSaveFileName(
-        this, tr("Export AAF"), st.value("lastExportDir").toString() + "/" + QString::fromStdString(s->name) + ".aaf",
+    const QString path = exportFileName(
+        state_, this, tr("Export AAF"), st.value("lastExportDir").toString() + "/" + QString::fromStdString(s->name) + ".aaf",
         tr("AAF (*.aaf)"));
     if (path.isEmpty()) return;
     st.setValue("lastExportDir", QFileInfo(path).absolutePath());
@@ -12392,8 +12387,8 @@ void MainWindow::exportAafWithMediaDialog() {
     st.setValue("avidHandles", handles->value());
     st.setValue("avidBake", bake->isChecked());
     st.setValue("avidDrive", drive->text().trimmed());
-    const QString path = QFileDialog::getSaveFileName(
-        this, tr("Export AAF with Media"), st.value("lastExportDir").toString() + "/" + QString::fromStdString(s->name) + ".aaf",
+    const QString path = exportFileName(
+        state_, this, tr("Export AAF with Media"), st.value("lastExportDir").toString() + "/" + QString::fromStdString(s->name) + ".aaf",
         tr("AAF (*.aaf)"));
     if (path.isEmpty()) return;
     st.setValue("lastExportDir", QFileInfo(path).absolutePath());

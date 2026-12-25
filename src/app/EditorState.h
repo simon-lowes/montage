@@ -293,6 +293,9 @@ public:
     // lose of it ("clips › depthLayers"), until Save As makes a copy of this version's own.
     bool fromNewerMontage() const { return newer_; }
     QStringList newerLosses() const { return newerLosses_; }
+    // Asked before anything of the project is exported (ExportPath.h): false, and it is not. The window's question about
+    // such a project; unset, exports go on.
+    std::function<bool()> askBeforeExport;
     bool holdsLock() const { return holdsLock_; }
     bool canTakeEdit() const;
     // Takes the lock of a read-only project whose editor has let it go, reloading it from disk first. Changes made

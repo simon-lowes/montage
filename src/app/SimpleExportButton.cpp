@@ -10,6 +10,7 @@
 #include <memory>
 
 #include "EditorState.h"
+#include "ExportPath.h"
 #include "Settings.h"
 #include "WorkProgress.h"
 
@@ -66,7 +67,7 @@ bool SimpleExportButton::exportShape(ExportShape shape) {
         state_->message(tr("There is nothing in the story to export yet"), 6000);
         return false;
     }
-    if (before && !before()) return false;
+    if (!mayExport(state_)) return false;
     const QString suggested = QString::fromStdString(simpleExportPath(lastFolder().toStdString(), *s, shape));
     // (no default suffix: Qt adds one to a platform dialog's answer after it closes, and a GTK or portal dialog has then
     // asked only about the name typed; whoever adds ".mp4" asks about the file it names)
