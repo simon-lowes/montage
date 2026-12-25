@@ -492,6 +492,8 @@ public:
     const VideoFormat& videoFormat() const { return video_; }
     const AudioFormat& audioFormat() const { return audio_; }
     int64_t framesSent() const { return frames_; }
+    // The number (PTP time over the frame period) of the frame last sent: its time began at that many periods.
+    int64_t lastFrameNumber() const { return nextFrame_ - 1; }
     // Frame slots passed over because `send` was called too late (over a fifth of a second behind): the frames after
     // go out from now, so their timestamps run that many frames ahead of their count.
     int64_t slotsSkipped() const { return skipped_; }

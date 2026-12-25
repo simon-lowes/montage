@@ -201,6 +201,18 @@ void put32(std::vector<uint8_t>& d, uint32_t v) {
     for (int s = 24; s >= 0; s -= 8) d.push_back(uint8_t(v >> s));
 }
 
+// How many slots before its own the earliest of a narrow sender's packets went, of the frame that began at `start`: 0
+// when none did. The slots are the sender's: from 43 lines of 1125 into the frame, one every TRS. A packet held up, the
+// first among them, is late and those after it catch up to their slots, never past them: whatever the machine does, only
+// a sender that paces its packets too fast sends one early.
+double slotsEarly(const std::vector<int64_t>& t, int64_t start, const st::VideoFormat& f) {
+    const double trs = st::measurePacing(t, f, true).trsUs * 1000, first = double(f.fps.den) / double(f.fps.num) * 1e9 * 43 / 1125;
+    double early = 0;
+    for (size_t k = 0; k < t.size(); ++k) early = std::max(early, (first + double(k) * trs - double(t[k] - start)) / trs);
+    return early;
+}
+constexpr double kSlotEarly = 0.1;  // (more than the clock's reading and rounding can make)
+
 #ifdef __linux__
 // st2110BypassOnAnInterfaceOfItsOwn's own process: "ok", "skip: why" or what went wrong.
 std::string bypassAlone() {
@@ -454,6 +466,40 @@ private slots:
         QVERIFY(adm::isAdmAddress("/adm/obj/1/x") && !adm::isAdmAddress("/montage/play"));
     }
 
+    // The rule the narrow sender's test holds its packets to: a frame paced too fast has packets before their slots, and
+    // one the machine held up, however late it began and however long it takes to catch up, has none.
+    void st2110EarlyPacketsAreTheSendersOwn() {
+        st::VideoFormat format;
+        format.width = 640, format.height = 360, format.fps = {50, 1};
+        const size_t n = 480;
+        const int64_t frame = 20000000, start = 1766640000000000000 / frame * frame, first = start + frame * 43 / 1125;
+        const double trs = st::measurePacing(std::vector<int64_t>(n, 0), format, true).trsUs * 1000, drain = double(frame) / double(n) / 1.1;
+        QVERIFY(trs > 30000 && trs < drain * 1.1);
+        // Packets a slot apart by `pace`, the first `held` late, and those behind their slots caught up as the sender
+        // does: no faster than a bucket of 4 drained every TFRAME / NPACKETS / 1.1 allows.
+        auto sent = [&](double pace, double held) {
+            std::vector<int64_t> t;
+            double level = 0, last = 0;
+            for (size_t k = 0; k < n; ++k) {
+                double at = std::max(double(k) * trs * pace, k ? last : held);
+                if (k > 0 && level - (at - last) / drain > 2) at = last + (level - 2) * drain;
+                level = (k ? std::max(0.0, level - (at - last) / drain) : 0.0) + 1;
+                last = at;
+                t.push_back(first + int64_t(at));
+            }
+            return t;
+        };
+        QVERIFY(slotsEarly(sent(1, 0), start, format) < kSlotEarly);
+        for (const double held : {1e6, 1.5e6, 5e6}) {
+            const std::vector<int64_t> t = sent(1, held);
+            // (ahead of the slots its own first packet would give it, as a frame paced too fast is)
+            QVERIFY(slotsEarly(t, start + (t[0] - first), format) > 2);
+            QVERIFY2(slotsEarly(t, start, format) < kSlotEarly, qPrintable(QString::number(held)));
+        }
+        QVERIFY(slotsEarly(sent(0.95, 0), start, format) > 20);
+        QVERIFY(slotsEarly(sent(0.98, 0), start, format) > 5);
+    }
+
     // A narrow sender over the loopback interface: each frame's packets one every TRS, so the frames measured where
     // they were sent (and, on Linux, where the kernel received them) fit the narrow type's models (every frame's
     // network model, and both models in every frame the machine did not hold up), as a wide sender's bursts do not;
@@ -478,6 +524,7 @@ private slots:
             // up (steady: no packet, the first among them, more than two slots behind its own), those of them that fit
             // the narrow models, and those whose bucket stayed within CMAX.
             int sentFrames = 0, sentSteady = 0, sentFit = 0, sentWithin = 0, recvFrames = 0, recvSteady = 0, recvFit = 0, recvWithin = 0;
+            int sentEarly = 0;  // (frames a packet of which went before its slot, by the sender's own clock)
             int exact = 0, received = 0;
             double sentCinst = 0;  // (the mean over frames of the most in the network model's bucket)
             int64_t slips = 0, udpSent = -1;
@@ -500,10 +547,13 @@ private slots:
             if (bypass) o.interfaceAddress = "127.0.0.1", o.bypassSource = source;
             std::vector<int64_t> sentAt;
             sentAt.reserve(size_t(perFrame) * frames);
+            std::vector<int64_t> sentPtp, began;  // (the same by the sender's clock, and when each frame's time began)
+            sentPtp.reserve(sentAt.capacity());
             o.drop = [&](int stream, int, uint64_t) {
                 if (stream == 0) {
                     if (heldFrame >= 0 && sentAt.size() == size_t(perFrame) * size_t(heldFrame)) std::this_thread::sleep_for(std::chrono::milliseconds(1));
                     sentAt.push_back(steadyNs());
+                    sentPtp.push_back(st::ptpNowNs());
                 }
                 return false;
             };
@@ -528,8 +578,10 @@ private slots:
                 r.note = snd.kernelBypassNote();
                 r.sdp = snd.sdpVideo();
                 const int64_t before = udpDatagramsSent();
-                for (int k = 0; k < frames; ++k)
+                for (int k = 0; k < frames; ++k) {
                     if (!snd.send(pic.data(), rowBytes(PixelFormat::V210, w), PixelFormat::V210, nullptr, 0, nullptr, {})) break;
+                    began.push_back(snd.lastFrameNumber() * (1000000000 / format.fps.num));  // (50 a second: a whole number of ns)
+                }
                 const int64_t after = udpDatagramsSent();
                 if (before >= 0 && after >= 0) r.udpSent = after - before;
                 r.slips = snd.pacingSlips();
@@ -560,6 +612,9 @@ private slots:
             for (size_t f = 0; f + 1 <= sentAt.size() / size_t(perFrame); ++f) {
                 const std::vector<int64_t> t(sentAt.begin() + ptrdiff_t(f * size_t(perFrame)), sentAt.begin() + ptrdiff_t((f + 1) * size_t(perFrame)));
                 r.sentCinst += measure(t, r.sentFrames, r.sentSteady, r.sentFit, r.sentWithin).cinstMax;
+                if (f < began.size())
+                    r.sentEarly += slotsEarly({sentPtp.begin() + ptrdiff_t(f * size_t(perFrame)), sentPtp.begin() + ptrdiff_t((f + 1) * size_t(perFrame))},
+                                              began[f], format) > kSlotEarly;
             }
             if (r.sentFrames) r.sentCinst /= r.sentFrames;
             for (const auto& [ts, t] : arrivals)
@@ -569,14 +624,15 @@ private slots:
             return r;
         };
         auto summary = [](const Run& r) {
-            return QString("sent: %1 frames, %2 steady (%3 of them fit), %4 within CMAX; received: %5 frames, %6 steady (%7 fit), %8 within CMAX; ")
-                       .arg(r.sentFrames).arg(r.sentSteady).arg(r.sentFit).arg(r.sentWithin).arg(r.recvFrames).arg(r.recvSteady).arg(r.recvFit).arg(r.recvWithin) +
+            return QString("sent: %1 frames, %2 steady (%3 of them fit), %4 within CMAX, %9 ahead of their slots; received: %5 frames, %6 steady (%7 fit), %8 within CMAX; ")
+                       .arg(r.sentFrames).arg(r.sentSteady).arg(r.sentFit).arg(r.sentWithin).arg(r.recvFrames).arg(r.recvSteady).arg(r.recvFit).arg(r.recvWithin).arg(r.sentEarly) +
                    QString("%1 pictures (%2 exact), %3 packets late, bucket %4, note '%5'")
                        .arg(r.received).arg(r.exact).arg(r.slips).arg(r.sentCinst).arg(QString::fromStdString(r.note));
         };
         // Narrow timing: every frame's bucket within CMAX (a packet held up by the machine, another process or a
         // virtual machine's host, is caught up no faster than that allows), and every frame the machine did not hold
-        // up fitting both narrow models; at least one such frame (a machine that holds up every frame cannot show it).
+        // up fitting both narrow models; at least one such frame (a machine that holds up every frame cannot show it). And, where
+        // they were sent, no packet before its slot, in any frame: one paced too fast is not taken for one held up.
         auto keepsNarrow = [](int all, int steady, int fit, int within) { return all > 0 && within == all && steady > 0 && fit == steady; };
 
         // (Sent again, up to eight times, while the machine held up every frame, as it was sent or as it arrived: there
@@ -584,7 +640,7 @@ private slots:
         auto runNarrow = [&](const std::string& dest, bool bypass, const std::string& source) {
             Run r = run(true, dest, bypass, source);
             auto unseen = [](int all, int steady, int within) { return all > 0 && steady == 0 && within == all; };
-            for (int again = 0; again < 7 && (unseen(r.sentFrames, r.sentSteady, r.sentWithin) ||
+            for (int again = 0; again < 7 && r.sentEarly == 0 && (unseen(r.sentFrames, r.sentSteady, r.sentWithin) ||
                                               (TimedSocket::kernelTimes && r.sentFit == r.sentSteady && unseen(r.recvFrames, r.recvSteady, r.recvWithin)));
                  ++again) {
                 qInfo("every frame held up by the machine: sent again");
@@ -594,6 +650,7 @@ private slots:
         };
 
         const Run narrow = runNarrow("127.0.0.1", false, {});
+        QVERIFY2(narrow.sentEarly == 0, qPrintable(summary(narrow)));
         QVERIFY2(narrow.sdp.find("TP=2110TPN") != std::string::npos, narrow.sdp.c_str());
         QVERIFY2(narrow.sentFrames == frames && keepsNarrow(narrow.sentFrames, narrow.sentSteady, narrow.sentFit, narrow.sentWithin), qPrintable(summary(narrow)));
         if (TimedSocket::kernelTimes)
@@ -602,6 +659,7 @@ private slots:
         // A frame whose first packet the machine held up is one it held up, as any other's is: the packets after it catch
         // up to their slots within CMAX, and nothing is lost.
         const Run held = run(true, "127.0.0.1", false, {}, 20);
+        QVERIFY2(held.sentEarly == 0, qPrintable(summary(held)));
         QVERIFY2(held.sentWithin == held.sentFrames && held.sentFit == held.sentSteady && held.sentSteady < held.sentFrames, qPrintable(summary(held)));
         QVERIFY2(held.received >= frames - 2 && held.exact == held.received, qPrintable(summary(held)));
         // The wide sender's bursts: more packets at once than a narrow receiver allows.
@@ -627,7 +685,7 @@ private slots:
             // interface there is none of): the sender says why and sends through its sockets, here to the loopback
             // address (Windows sends nothing from a socket on the loopback interface to another of its addresses).
             const Run fallback = runNarrow("127.0.0.1", true, dest.empty() ? "192.0.2.254" : "203.0.113.7");
-            QVERIFY2(!fallback.bypassing && !fallback.note.empty(), qPrintable(summary(fallback)));
+            QVERIFY2(!fallback.bypassing && !fallback.note.empty() && fallback.sentEarly == 0, qPrintable(summary(fallback)));
             QVERIFY2(fallback.received >= frames - 2 && fallback.exact == fallback.received, qPrintable(summary(fallback)));
             if (!allowed) {
                 QVERIFY2(fallback.note == why, qPrintable(summary(fallback)));
@@ -637,6 +695,7 @@ private slots:
         }
         const Run bypass = runNarrow(dest, true, "203.0.113.7");
         QVERIFY2(bypass.bypassing, bypass.note.c_str());
+        QVERIFY2(bypass.sentEarly == 0, qPrintable(summary(bypass)));
         QVERIFY2(bypass.note.empty(), bypass.note.c_str());
         // (the SDP's source filter names the address written into the packets)
         QVERIFY2(bypass.sdp.find("203.0.113.7") != std::string::npos, bypass.sdp.c_str());
