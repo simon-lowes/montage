@@ -975,7 +975,7 @@ bool takeFarmKeyFile(std::vector<std::string>& args, std::string* file, std::str
             *file = QFileInfo(QString::fromStdString(args[i + 1])).absoluteFilePath().toStdString();
             args.erase(args.begin() + long(i), args.begin() + long(i) + 2);
             QFile f(QString::fromStdString(*file));
-            const QByteArray key = f.open(QIODevice::ReadOnly) ? f.read(4096).trimmed() : QByteArray();
+            const QByteArray key = f.open(QIODevice::ReadOnly) ? farmKeyText(f.read(4096)) : QByteArray();
             if (key.isEmpty()) {
                 *error = "Cannot read the farm's key from " + *file;
                 return false;

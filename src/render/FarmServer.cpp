@@ -654,12 +654,17 @@ QString farmPeerAddress(const QHostAddress& address) {
     return v4 ? QHostAddress(ip4).toString() : address.toString();
 }
 
+QByteArray farmKeyText(QByteArray text) {
+    if (text.startsWith("\xEF\xBB\xBF")) text.remove(0, 3);
+    return text.trimmed();
+}
+
 bool farmServerKey(const std::string& file, std::string* key, std::string* error, bool* made) {
     if (made) *made = false;
     const QString path = QString::fromStdString(file);
     QFile f(path);
     if (f.open(QIODevice::ReadOnly)) {
-        const QByteArray k = f.readAll().trimmed();
+        const QByteArray k = farmKeyText(f.readAll());
         if (k.isEmpty()) {
             if (error) *error = "The farm's key file " + file + " is empty";
             return false;

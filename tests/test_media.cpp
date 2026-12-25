@@ -38732,6 +38732,12 @@ private slots:
         bool madeKey = false;
         QVERIFY2(farmServerKey((dir.path() + "/server/farm.db.key").toStdString(), &key, &err, &madeKey), err.c_str());
         QVERIFY(madeKey && key.size() == 43);
+        // Review of 7f80b0d: one saved with a byte order mark is the same key as without, as for the nodes that read it.
+        QFile marked(dir.path() + "/marked.key");
+        QVERIFY(marked.open(QIODevice::WriteOnly) && marked.write("\xEF\xBB\xBFsecret\n") > 0);
+        marked.close();
+        QVERIFY2(farmServerKey(marked.fileName().toStdString(), &key, &err, &madeKey), err.c_str());
+        QVERIFY(!madeKey && key == "secret");
 #ifdef Q_OS_UNIX
         QVERIFY(stat(QFile::encodeName(dir.path() + "/server/farm.db.key").constData(), &made) == 0);
         QCOMPARE(int(made.st_mode & 0777), 0600);

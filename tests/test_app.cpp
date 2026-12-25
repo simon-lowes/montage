@@ -36092,6 +36092,21 @@ print("added " + ui["name"])
         QCOMPARE(cli({"node", keyless, "--name", "Night 2", "--system", "--service-user", "nobody", "--key-file", namedKey, "--output-folder", out, "--print-service"}, &said), 0);
 #endif
         QVERIFY2(!said.contains("farm key.txt") && !said.contains("sEcReT") && said.contains("(readable by its owner only)"), qPrintable(said));
+        // Review of 7f80b0d: one saved with a byte order mark, as some editors do, was refused as not text; a file with
+        // nothing but the mark holds no key.
+        const QString markedKey = dir_.filePath("marked key.txt"), onlyMark = dir_.filePath("only a mark.txt");
+        for (const auto& [name, text] : {std::pair<QString, QByteArray>{markedKey, "\xEF\xBB\xBFsEcReT+K/y%2f\n"}, {onlyMark, "\xEF\xBB\xBF\n"}}) {
+            QFile f(name);
+            QVERIFY(f.open(QIODevice::WriteOnly) && f.write(text) == text.size());
+        }
+        QStringList marked{"node", keyless, "--name", "Night 2", "--key-file", markedKey, "--output-folder", out, "--print-service"};
+#if !defined(Q_OS_WIN)
+        marked << "--system" << "--service-user" << "nobody";
+#endif
+        QVERIFY2(cli(marked, &said) == 0, qPrintable(said));
+        marked[marked.indexOf(markedKey)] = onlyMark;
+        QVERIFY(cli(marked, &said) != 0);
+        QVERIFY2(said.contains("Cannot read the farm's key"), qPrintable(said));
 #if !defined(Q_OS_WIN)
         // (a key that is not text would be another one there: refused)
         const QString rawKey = dir_.filePath("raw key.bin");
