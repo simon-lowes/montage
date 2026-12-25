@@ -17631,6 +17631,41 @@ private slots:
             QVERIFY2(clock.elapsed() < 60000, qPrintable(QString::number(clock.elapsed())));
             QCOMPARE(p.findSequence(sid)->audioTracks[0].clips.size(), size_t(60001));
         }
+        // Nightly 25 Dec #11: the same with a million gain points and 100,000 pan points all at one time, a tenth of a
+        // second in. The points left were copied again at every split (15 billion copies), and all the pan points into
+        // every part; now each part takes its own once every split is made, and of points at one time before it the last
+        // two. Seconds, each part's gain the lane's where it plays, its pan the last of the points.
+        p = start;
+        {
+            DawSession d = session(p, 6100, 30000, 0.2, false);
+            for (DawClip& c : d.clips)
+                if (c.path == music.path) {
+                    c.gain.reserve(1000000), c.pan.reserve(100000);
+                    for (int j = 0; j < 1000000; ++j) c.gain.push_back({j * 6100.0 / 1000000, j * 6.0 / 1000000 - 3, false});
+                    for (int j = 0; j < 100000; ++j) c.pan.push_back({0.1, j == 99999 ? 0.5 : -0.5, false});
+                }
+            QElapsedTimer clock;
+            clock.start();
+            const DawUpdateResult r = updateFromDawSession(p, *p.findSequence(sid), d);
+            QVERIFY2(r.ok, r.error.c_str());
+            QVERIFY2(clock.elapsed() < 60000, qPrintable(QString::number(clock.elapsed())));
+            const Track& t = p.findSequence(sid)->audioTracks[0];
+            QCOMPARE(t.clips.size(), size_t(60001));
+            size_t keys = 0;
+            for (size_t i = 0; i < t.clips.size(); ++i) {
+                const Clip& c = t.clips[i];
+                if (p.findMedia(c.mediaId)->path == fx.path) continue;
+                const Param& gain = c.audio.params.at("gain_db");
+                const Param& pan = c.audio.params.at("pan");
+                keys += gain.keys.size() + pan.keys.size();
+                const FrameTime at = c.duration / 2;
+                const double want = (double(c.start + at) / 25) / 6100 * 6 - 3;  // (the lane's straight line; a key a frame)
+                QVERIFY2(std::fabs(c.audio.pAt("gain_db", double(at)) - want) < 1e-4,
+                         qPrintable(QString("part at %1: %2, not %3").arg(c.start).arg(c.audio.pAt("gain_db", double(at))).arg(want)));
+                if (c.start > 10) QVERIFY2(std::fabs(c.audio.pAt("pan", double(at)) - 0.5) < 1e-9, qPrintable(QString::number(c.start)));
+            }
+            QVERIFY2(keys < size_t(6100 * 25) + 10 * 30001, qPrintable(QString::number(keys)));
+        }
     }
 
     // Nightly 18 Dec #1 and #6: a crafted DAW session. Its embedded files are unpacked only inside the session's media
