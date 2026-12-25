@@ -35815,6 +35815,15 @@ print("added " + ui["name"])
 #endif
         QVERIFY2(!said.contains("farm key.txt") && !said.contains("sEcReT") && said.contains("(readable by its owner only)"), qPrintable(said));
 #if !defined(Q_OS_WIN)
+        // (a key that is not text would be another one there: refused)
+        const QString rawKey = dir_.filePath("raw key.bin");
+        QFile raw(rawKey);
+        QVERIFY(raw.open(QIODevice::WriteOnly) && raw.write("k\xff\xfey\n") > 0);
+        raw.close();
+        QCOMPARE(cli({"node", keyless, "--name", "Night 2", "--system", "--service-user", "nobody", "--key-file", rawKey, "--output-folder", out, "--print-service"}, &said), 2);
+        QVERIFY2(said.contains("not text"), qPrintable(said));
+#endif
+#if !defined(Q_OS_WIN)
         QCOMPARE(cli({"node", keyless, "--name", "Night 2", "--key-file", namedKey, "--output-folder", out, "--print-service"}, &said), 0);
         QVERIFY2(said.contains("farm key.txt") && said.contains("--key-file") && !said.contains("sEcReT"), qPrintable(said));
 #endif

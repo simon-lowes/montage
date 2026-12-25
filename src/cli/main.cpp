@@ -1069,7 +1069,12 @@ int cmdNode(std::vector<std::string> args) {
         if (!keyFile.empty()) {
             QUrl url(QString::fromStdString(serviceArgs[1]));
             if (account && FarmStore::isServer(serviceArgs[1])) {
-                if (url.userName().isEmpty()) url.setUserName(QString::fromUtf8(qgetenv("MONTAGE_FARM_KEY")), QUrl::DecodedMode);
+                const QByteArray key = qgetenv("MONTAGE_FARM_KEY");
+                if (url.userName().isEmpty() && QString::fromUtf8(key).toUtf8() != key) {
+                    std::fprintf(stderr, "error: the farm's key in %s is not text in UTF-8, and cannot be kept for the service's account\n", keyFile.c_str());
+                    return 2;
+                }
+                if (url.userName().isEmpty()) url.setUserName(QString::fromUtf8(key), QUrl::DecodedMode);
                 serviceArgs[1] = url.toString(QUrl::FullyEncoded).toStdString();
             } else {
                 serviceArgs.insert(serviceArgs.end(), {"--key-file", keyFile});

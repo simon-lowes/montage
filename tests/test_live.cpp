@@ -2276,6 +2276,17 @@ private slots:
         valid.arguments = {"node", "montage-farm://secretkey@127.0.0.1:7451"};
         const FarmServiceFiles okFiles = farmServiceFiles(valid);
         QVERIFY(!okFiles.where.empty() && !okFiles.definition.empty());
+#if defined(Q_OS_LINUX)
+        // Review of d332fdf: a key chosen by hand reached a systemd service changed (a backslash dropped, quotes round it
+        // taken away), and the farm refused the node for ever. It is written as systemd reads it back.
+        QCOMPARE(okFiles.environment, std::string("MONTAGE_FARM_KEY=\"secretkey\"\n"));
+        FarmService chosen = valid;
+        QUrl at(QStringLiteral("montage-farm://127.0.0.1:7451"));
+        at.setUserName(QStringLiteral("\"pa\\ss $w`rd%h\""), QUrl::DecodedMode);
+        chosen.arguments = {"node", at.toString(QUrl::FullyEncoded).toStdString()};
+        const std::string written = "MONTAGE_FARM_KEY=\"\\\"pa\\\\ss \\$w\\`rd%h\\\"\"\n";
+        QCOMPARE(farmServiceFiles(chosen).environment, written);
+#endif
 
         for (const char* badName : {"", "../evil", "a/b", "a\\b", "..", ".hidden", "-flag", "bad name", "line\nbreak"}) {
             FarmService s = valid;
