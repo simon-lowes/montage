@@ -305,6 +305,7 @@ SequenceSettingsDialog::SequenceSettingsDialog(QWidget* parent) : QDialog(parent
     connect(frameRate_, &QComboBox::currentIndexChanged, this, [this] { updateSummary(); });
     connect(sampleRate_, &QComboBox::currentIndexChanged, this, [this] { updateSummary(); });
     connect(colorSpace_, &QComboBox::currentIndexChanged, this, [this] { updateSummary(); });
+    connect(colorSpace_, &QComboBox::activated, this, [this] { colorSpaceChosen_ = true; });  // (Rec.709 picked again is chosen too)
     connect(workingSpace_, &QComboBox::currentIndexChanged, this, [this] { updateSummary(); });
 
     setSpec(NewSequenceSpec{tr("Sequence 1")});
@@ -321,6 +322,8 @@ void SequenceSettingsDialog::setSpec(const NewSequenceSpec& spec) {
     selectSampleRate(spec.sampleRate > 0 ? spec.sampleRate : 48000);
     const int cs = colorSpace_->findData(QString::fromStdString(spec.colorSpace));
     colorSpace_->setCurrentIndex(cs >= 0 ? cs : 0);
+    colorSpaceGiven_ = colorSpace_->currentData().toString().toStdString();
+    colorSpaceChosen_ = spec.colorSpaceChosen;
     hdrPeak_->setValue(int(std::lround(spec.hdrPeakNits)));
     const int ws = workingSpace_->findData(QString::fromStdString(spec.workingSpace));
     workingSpace_->setCurrentIndex(ws >= 0 ? ws : 0);
@@ -366,6 +369,7 @@ NewSequenceSpec SequenceSettingsDialog::spec() const {
     s.fps = Rational{r.x(), r.y()};
     s.sampleRate = sampleRate_->currentData().toInt();
     s.colorSpace = colorSpace_->currentData().toString().toStdString();
+    s.colorSpaceChosen = colorSpaceChosen_ || s.colorSpace != colorSpaceGiven_;
     s.hdrPeakNits = hdrPeak_->value();
     s.workingSpace = workingSpace_->currentData().toString().toStdString();
     s.outputTransform = outputTransform_->currentData().toString().toStdString();
@@ -454,7 +458,7 @@ bool SequenceSettingsDialog::editActive(EditorState* state, QWidget* parent) {
     if (!state || !state->sequence()) return false;
     const Sequence& seq = *state->sequence();
     NewSequenceSpec before{QString::fromStdString(seq.name), seq.width, seq.height, seq.fps, seq.sampleRate,
-                           seq.colorSpace, seq.hdrPeakNits, seq.audioLayout, seq.spherical, seq.vr180, seq.stereo3d,
+                           seq.colorSpace, seq.colorSpaceChosen, seq.hdrPeakNits, seq.audioLayout, seq.spherical, seq.vr180, seq.stereo3d,
                            seq.filmGauge, seq.workingSpace, seq.outputTransform};
     before.downmixCentreDb = seq.downmixCentreDb, before.downmixSurroundDb = seq.downmixSurroundDb;
     before.preferredDownmix = seq.preferredDownmix;
@@ -474,6 +478,7 @@ bool SequenceSettingsDialog::editActive(EditorState* state, QWidget* parent) {
     const NewSequenceSpec after = dlg.spec();
     if (after.name == before.name && after.width == before.width && after.height == before.height &&
         after.fps == before.fps && after.sampleRate == before.sampleRate && after.colorSpace == before.colorSpace &&
+        after.colorSpaceChosen == before.colorSpaceChosen &&
         after.hdrPeakNits == before.hdrPeakNits && after.audioLayout == before.audioLayout && after.spherical == before.spherical &&
         after.vr180 == before.vr180 && after.stereo3d == before.stereo3d && after.filmGauge == before.filmGauge &&
         after.workingSpace == before.workingSpace && after.outputTransform == before.outputTransform &&
@@ -490,6 +495,7 @@ bool SequenceSettingsDialog::editActive(EditorState* state, QWidget* parent) {
         s.fps = after.fps;
         s.sampleRate = after.sampleRate;
         s.colorSpace = after.colorSpace;
+        s.colorSpaceChosen = after.colorSpaceChosen;
         s.hdrPeakNits = after.hdrPeakNits;
         s.audioLayout = after.audioLayout;
         s.spherical = after.spherical;

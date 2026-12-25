@@ -396,7 +396,8 @@ FrameTime prevEdit(const Sequence& s, FrameTime frame);
 // share of them that is a standard rate (120 and 240 at 60, 119.88 at 59.94, 100 at 50), and stop motion and slow screen
 // recordings at the multiple of theirs that is one (12 at 24, 15 at 30), so titles and movement are smooth over them.
 Rational sequenceRateFor(Rational fps);
-// Adopts the media's frame size, rate (sequenceRateFor) and, for HDR footage, colour space if the sequence is still empty
+// Adopts the media's frame size, rate (sequenceRateFor) and, for HDR footage, colour space (in place of the Rec.709 a new
+// sequence has, not one chosen: Sequence::colorSpaceChosen) if the sequence is still empty
 // (like "match sequence settings to clip"); its playhead, In, Out and markers stay at the moments they were. Returns true
 // if anything changed.
 bool matchSequenceToMedia(Sequence& s, const MediaItem& m);

@@ -12534,6 +12534,7 @@ void MainWindow::newSequence() {
         state_->edit(tr("Sequence Settings"), [spec = *spec](Project&, Sequence& s) {
             s.sampleRate = spec.sampleRate;
             s.colorSpace = spec.colorSpace;
+            s.colorSpaceChosen = spec.colorSpaceChosen;
             s.hdrPeakNits = spec.hdrPeakNits;
             s.audioLayout = spec.audioLayout;
             s.downmixCentreDb = spec.downmixCentreDb, s.downmixSurroundDb = spec.downmixSurroundDb;

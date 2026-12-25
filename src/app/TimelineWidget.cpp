@@ -3341,6 +3341,7 @@ void TimelineWidget::dropMedia(const QMimeData* mime, const QPoint& pos, bool in
     int at = row && row->ref.kind == TrackKind::Audio ? row->ref.index : state_->targetAudioTrack();
     std::vector<Id> created;
     QString matched, nested;
+    std::string space;  // (the colour space it took from the first of them)
     state_->apply(insertMode ? tr("Insert") : tr("Overwrite"), [&](Project& p, Sequence& sq) {
         FrameTime f = start;
         edit::Result last = edit::Result::fail("Nothing to place");
@@ -3348,8 +3349,10 @@ void TimelineWidget::dropMedia(const QMimeData* mime, const QPoint& pos, bool in
         TrackRef a{TrackKind::Audio, std::min(at, int(sq.audioTracks.size()) - 1)};
         // (what was marked, and where it was dropped, are counted at the rate the sequence had)
         const double was = sq.fpsValue();
+        const std::string spaceWas = sq.colorSpace;
         if (const MediaItem* first = p.findMedia(refs.front().id); first && edit::matchSequenceToMedia(sq, *first))
             matched = QString::fromStdString(first->name);
+        if (sq.colorSpace != spaceWas) space = sq.colorSpace;
         const double rate = sq.fpsValue() / was;
         if (rate != 1) f = FrameTime(std::llround(double(f) * rate));
         for (const auto& r : refs) {
@@ -3388,7 +3391,7 @@ void TimelineWidget::dropMedia(const QMimeData* mime, const QPoint& pos, bool in
     });
     if (!created.empty()) state_->setSelection(created);
     if (!matched.isEmpty() && !created.empty())
-        state_->message(tr("Sequence settings changed to match %1").arg(matched), 6000);
+        state_->message(EditorState::matchedText(matched, space), 6000);
     else if (!nested.isEmpty() && !created.empty())
         state_->message(tr("%1 runs at another frame rate, so it went in nested").arg(nested), 6000);
 }

@@ -384,7 +384,7 @@ int cmdNew(const std::vector<std::string>& args) {
     s->width = w;
     s->height = h;
     s->fps = fps;
-    if (!colorSpace.empty()) s->colorSpace = colorSpace;
+    if (!colorSpace.empty()) s->colorSpace = colorSpace, s->colorSpaceChosen = true;
     s->hdrPeakNits = hdrPeak;
     FrameTime at = 0;
     for (Id id : ids) {

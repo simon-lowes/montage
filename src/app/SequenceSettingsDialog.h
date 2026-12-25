@@ -26,6 +26,7 @@ struct NewSequenceSpec {
     Rational fps{30, 1};
     int sampleRate = 48000;
     std::string colorSpace = "rec709";
+    bool colorSpaceChosen = false;       // the user's choice (Sequence::colorSpaceChosen)
     double hdrPeakNits = 1000;
     std::string audioLayout = "stereo";  // "stereo", "5.1" or "7.1"
     bool spherical = false;              // a 360° sequence (Sequence::spherical)
@@ -83,6 +84,8 @@ private:
     QComboBox* frameRate_ = nullptr;
     QComboBox* sampleRate_ = nullptr;
     QComboBox* colorSpace_ = nullptr;
+    std::string colorSpaceGiven_;    // what setSpec showed in it...
+    bool colorSpaceChosen_ = false;  // ... and whether that, or what it shows now, was the user's choice
     QSpinBox* hdrPeak_ = nullptr;
     QComboBox* workingSpace_ = nullptr;
     QComboBox* outputTransform_ = nullptr;

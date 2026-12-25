@@ -1110,6 +1110,7 @@ QJsonObject sequenceToJson(const Sequence& s, std::vector<const Track*>* apart =
         o["collapsedFolders"] = folders;
     }
     if (s.colorSpace != "rec709") o["colorSpace"] = qs(s.colorSpace);
+    if (s.colorSpaceChosen) o["colorSpaceChosen"] = true;
     if (!s.workingSpace.empty()) o["workingSpace"] = qs(s.workingSpace);
     if (!s.outputTransform.empty()) o["outputTransform"] = qs(s.outputTransform);
     if (s.hdrPeakNits != 1000) o["hdrPeakNits"] = s.hdrPeakNits;
@@ -1201,6 +1202,7 @@ Sequence sequenceFromJson(const QJsonObject& o) {
     }
     s.groupsSuspended = o.value("groupsSuspended").toBool(false);
     s.colorSpace = o.contains("colorSpace") ? ss(o.value("colorSpace")) : "rec709";
+    s.colorSpaceChosen = o.value("colorSpaceChosen").toBool();
     s.workingSpace = ss(o.value("workingSpace"));
     s.outputTransform = ss(o.value("outputTransform"));
     s.hdrPeakNits = std::clamp(o.value("hdrPeakNits").toDouble(1000), 100.0, 10000.0);
@@ -1963,6 +1965,9 @@ bool projectFromJson(const std::string& json, Project& out, std::string* error, 
     tSoundBase = projectPath.empty() ? nullptr : &base;
     for (const auto& sv : root.value("sequences").toArray()) p.sequences.push_back(sequenceFromJson(sv.toObject()));
     tSoundBase = nullptr;
+    // (saved before a sequence took its first clip's colour space, or said whether its own had been chosen)
+    if (!p.footageChecked)
+        for (Sequence& s : p.sequences) s.colorSpaceChosen = true;
     if (p.sequences.empty()) {
         if (error) *error = "Project has no sequences";
         return false;

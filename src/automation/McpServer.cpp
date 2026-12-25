@@ -782,6 +782,8 @@ QJsonObject interpretationJson(const MediaItem& m) {
     if (!i.alpha.empty()) o["alpha"] = QString::fromStdString(i.alpha);
     if (!i.fields.empty()) o["field_order"] = QString::fromStdString(i.fields);
     if (!i.chroma.empty()) o["chroma_siting"] = QString::fromStdString(i.chroma);
+    if (!i.orientation.empty()) o["orientation"] = QString::fromStdString(i.orientation);
+    if (!i.sound.empty()) o["sound_timing"] = QString::fromStdString(i.sound);
     if (std::vector<PulldownStretch> st; parsePulldown(i.pulldown, st) && !st.empty()) {
         // Pulldown removed: the cadence's stretches (a break where an edit after the pulldown changed it).
         QJsonArray stretches;
@@ -6233,6 +6235,7 @@ void McpServer::Impl::addTools() {
                     return fail(QStringLiteral("\"%1\" is not a display space a sequence delivers; for camera log or ACES use "
                                                "working_space").arg(id));
                 s.colorSpace = cs->id;
+                s.colorSpaceChosen = true;
             }
             if (a.contains("hdr_peak_nits")) s.hdrPeakNits = std::clamp(a.value("hdr_peak_nits").toDouble(), 100.0, 10000.0);
             if (a.contains("working_space")) {
@@ -12585,10 +12588,12 @@ void McpServer::Impl::addTools() {
             for (MediaItem* m : items) {
                 if (m->path.empty() || m->kind == MediaKind::Sequence || m->subclipOf) continue;
                 MediaItem fresh;
-                if (!probeMedia(m->path, fresh)) {
+                HeaderFacts header;
+                if (!probeMedia(m->path, fresh, nullptr, &header)) {
                     unreadable.append(QString::fromStdString(m->name));
                     continue;
                 }
+                keepReading(fresh, *m, header);  // (an older project's length and rate of a file that has not changed are kept)
                 if (std::fabs(fresh.duration - m->duration) < 1e-6 && fresh.hasVideo == m->hasVideo && fresh.hasAudio == m->hasAudio) continue;
                 changed.append(QJsonObject{{"media", double(m->id)}, {"name", QString::fromStdString(m->name)},
                                            {"was", m->duration}, {"now", fresh.duration}});
@@ -12789,6 +12794,8 @@ void McpServer::Impl::addTools() {
             "alpha":{"type":"string","enum":["file","straight","premultiplied","ignore","invert"]},
             "field_order":{"type":"string","enum":["file","progressive","upper","lower"]},
             "chroma_siting":{"type":"string","enum":["file","left","center","topleft"],"description":"Where a subsampled picture's colour samples sit: file (as the file says: untagged 4:2:2 as left, untagged 4:2:0 as center), left, center or topleft"},
+            "orientation":{"type":"string","enum":["file","turned"],"description":"A clip filmed mirrored (a selfie camera's): file mirrors it as the file asks, turned only turns it, as projects made before Montage mirrored such clips keep doing"},
+            "sound_timing":{"type":"string","enum":["file","joined"],"description":"Sound with gaps, overlaps or a clock of its own: file plays each part at the time the file gives, with the picture; joined plays it end to end from its start, as projects made before Montage read those times keep doing. Also for sound files"},
             "keep_pitch":{"type":"boolean","description":"A conformed sound keeps its pitch"},
             "remove_pulldown":{"type":"string","enum":["off","auto","A","B","C","D","2:3:3:2","2:2:2:4","euro"],"description":"29.97 or 30 frame video carrying 23.976 or 24 frame pictures with 2:3, 2:3:3:2 or 2:2:2:4 pulldown, or 25 frame video carrying 24 with Euro pulldown: woven back into those frames (it then plays at 23.976 or 24, with no combed or repeated frames). auto finds the cadence from the fields, stretch by stretch (an edit made after the pulldown breaks it); A to D say which frame of a 2:3 cadence the file starts on (A A, B B, B C, C D); 2:3:3:2, 2:2:2:4 and euro, that cadence starting on its first frame; the fields in field_order (or as the file says)"},
             "raw_exposure":{"type":"number","description":"Camera RAW, CinemaDNG, ProRes RAW and Magic Lantern Video: exposure in stops (-5 to 5)"},
@@ -12834,6 +12841,8 @@ void McpServer::Impl::addTools() {
                 if (a.contains("alpha")) i.alpha = str(a, "alpha") == "file" ? "" : str(a, "alpha").toStdString();
                 if (a.contains("field_order")) i.fields = str(a, "field_order") == "file" ? "" : str(a, "field_order").toStdString();
                 if (a.contains("chroma_siting")) i.chroma = str(a, "chroma_siting") == "file" ? "" : str(a, "chroma_siting").toStdString();
+                if (a.contains("orientation")) i.orientation = str(a, "orientation") == "file" ? "" : str(a, "orientation").toStdString();
+                if (a.contains("sound_timing")) i.sound = str(a, "sound_timing") == "file" ? "" : str(a, "sound_timing").toStdString();
                 if (a.contains("keep_pitch")) i.keepPitch = a.value("keep_pitch").toBool();
                 if (a.contains("remove_pulldown")) {
                     const QString pd = str(a, "remove_pulldown");

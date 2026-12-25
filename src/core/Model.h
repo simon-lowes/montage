@@ -885,6 +885,7 @@ struct Sequence {
     std::string vfxReturns;                // the folder their versions come back to, and how they are named
     std::string vfxPattern;                // ("" = "{shot}_comp_v###")
     std::string colorSpace = "rec709";  // delivery space (ColorSpace.h id), and the working space when workingSpace is ""
+    bool colorSpaceChosen = false;      // set by the user: its first clip does not change it (edit::matchSequenceToMedia)
     // Scene-referred grading: the space clips are graded and composited in (a scene-referred ColorSpace.h id: ACEScct,
     // ACEScg, a camera log), each viewer and deliverable reached through an output transform; "" = the delivery space.
     std::string workingSpace;

@@ -30,6 +30,7 @@
 #include "audio/AraHost.h"
 #include "core/Ambisonics.h"
 #include "core/FilmCount.h"
+#include "core/Interpretation.h"
 #include "core/MediaLog.h"
 #include "core/ProjectIO.h"
 #include "core/ProjectLock.h"
@@ -42,7 +43,9 @@
 #include "media/ImageSequence.h"
 #include "media/Relink.h"
 #include "media/VectorLayers.h"
+#include "render/ColorSpace.h"
 #include "render/VfxShots.h"
+#include "Language.h"
 #include "ProjectWriter.h"
 #include "Settings.h"
 #include "ThumbnailCache.h"
@@ -69,6 +72,9 @@ void dropUnusedAraSessions() {
 }  // namespace
 
 EditorState::EditorState(QObject* parent) : QObject(parent), writer_(std::make_shared<ProjectWriter>()), project_(makeDefaultProject()) {
+    // The Source monitor's marks, before anything else looks at them.
+    connect(this, &EditorState::sequenceSwitched, this, &EditorState::followSourceRate);
+    connect(this, &EditorState::projectChanged, this, &EditorState::followSourceRate);
     // Clips playing chosen channels of a file need those decoded too (the whole file is decoded on import).
     connect(this, &EditorState::projectChanged, this, &EditorState::startClipAudioDecodes);
     // ARA documents of effects no longer in the project (a clip deleted, an undo) close (audio/AraHost.h).
@@ -154,6 +160,7 @@ EditorState::~EditorState() {
     // window may be going too.)
     closing_ = true;
     blockSignals(true);
+    stopFootageScan();
     writer_->finish();
     std::erase(liveStates(), this);
     if (liveStates().empty()) {
@@ -632,8 +639,9 @@ void EditorState::reloadChangedMedia(const QStringList& paths) {
             MediaPool::instance().forget(p);
             ThumbnailCache::instance().forget(QString::fromStdString(p));
             MediaItem fresh;
-            if (!probeMedia(p, fresh)) continue;
-            applyProbedFacts(p, fresh);
+            HeaderFacts header;
+            if (!probeMedia(p, fresh, nullptr, &header)) continue;
+            applyProbedFacts(p, fresh, header);
             for (const MediaItem& m : project_.media) {
                 if (m.path != p) continue;
                 if (!m.subclipOf) names << QString::fromStdString(m.name);
@@ -670,14 +678,18 @@ void EditorState::setClock(std::function<qint64()> clock) {
     clock_ = clock ? std::move(clock) : std::function<qint64()>([] { return QDateTime::currentMSecsSinceEpoch(); });
 }
 
-bool EditorState::applyProbedFacts(const std::string& path, const MediaItem& fresh) {
+bool EditorState::applyProbedFacts(const std::string& path, const MediaItem& fresh, const HeaderFacts& header) {
     auto apply = [&](Project& p) {
         bool changed = false;
-        for (MediaItem& m : p.media)
-            if (m.path == path && !sameProbedFacts(m, fresh, !m.subclipOf)) {
-                copyProbedFacts(m, fresh, !m.subclipOf);  // (a subclip's range is its own)
+        for (MediaItem& m : p.media) {
+            if (m.path != path) continue;
+            MediaItem now = fresh;
+            keepReading(now, m, header);
+            if (!sameProbedFacts(m, now, !m.subclipOf)) {
+                copyProbedFacts(m, now, !m.subclipOf);  // (a subclip's range is its own)
                 changed = true;
             }
+        }
         return changed;
     };
     const bool changed = apply(project_);
@@ -748,10 +760,15 @@ void EditorState::refreshLengths(const QStringList& paths) {
     QPointer<EditorState> self(this);
     const uint64_t generation = projectGeneration_;
     (void)QtConcurrent::run([self, mediaPaths, files, reloads, generation] {
-        std::vector<std::pair<std::string, MediaItem>> read;
-        for (const std::string& p : mediaPaths) {
+        struct Read {
+            std::string path;
             MediaItem fresh;
-            if (probeMedia(p, fresh)) read.push_back({p, fresh});  // (unreadable mid-write: tried again next time)
+            HeaderFacts header;
+        };
+        std::vector<Read> read;
+        for (const std::string& p : mediaPaths) {
+            Read r{p, {}, {}};
+            if (probeMedia(p, r.fresh, nullptr, &r.header)) read.push_back(std::move(r));  // (unreadable mid-write: tried again next time)
         }
         QCoreApplication* app = QCoreApplication::instance();
         if (!app) return;
@@ -760,10 +777,10 @@ void EditorState::refreshLengths(const QStringList& paths) {
             for (const QString& f : files) self->probing_.erase(f);
             bool changed = false;
             if (generation == self->projectGeneration_) {
-                for (const auto& [p, fresh] : read) {
+                for (const auto& [p, fresh, header] : read) {
                     const QString file = QString::fromStdString(mediaFileOnDisk(p));
                     if (reloads.count(file) && self->reloads_[file] != reloads.at(file)) continue;  // (reloaded since: that read is newer)
-                    if (!self->applyProbedFacts(p, fresh)) continue;
+                    if (!self->applyProbedFacts(p, fresh, header)) continue;
                     changed = true;
                     // Pictures decoded again to see the new end; the sound read again on a worker, the last read
                     // playing until then.
@@ -1240,6 +1257,7 @@ void EditorState::setSourceMedia(Id id) {
         sourceIn_ = FrameTime(std::floor(m->subclipIn * fps + 1e-6));
         sourceOut_ = std::max(sourceIn_, FrameTime(std::ceil(m->subclipOut * fps - 1e-6)) - 1);
     }
+    sourceMarked();
     emit sourceChanged();
 }
 
@@ -1314,12 +1332,31 @@ std::vector<Id> EditorState::placeSound(const QString& path, int64_t first, int6
 void EditorState::setSourceIn(FrameTime t) {
     sourceIn_ = t;
     if (t >= 0 && sourceOut_ >= 0 && sourceOut_ <= t) sourceOut_ = -1;
+    sourceMarked();
     emit sourceChanged();
 }
 
 void EditorState::setSourceOut(FrameTime t) {
     sourceOut_ = t;
     if (t >= 0 && sourceIn_ >= 0 && sourceIn_ >= t) sourceIn_ = -1;
+    sourceMarked();
+    emit sourceChanged();
+}
+
+void EditorState::sourceMarked() {
+    markedIn_ = sourceIn_, markedOut_ = sourceOut_;
+    markedFps_ = sequence() ? sequence()->fpsValue() : 0;
+}
+
+void EditorState::followSourceRate() {
+    if (sourceIn_ < 0 && sourceOut_ < 0) return;
+    const double fps = sequence() ? sequence()->fpsValue() : 0;
+    if (fps <= 0 || markedFps_ <= 0) return;
+    const double rate = fps / markedFps_;
+    const FrameTime in = markedIn_ < 0 ? -1 : FrameTime(std::llround(double(markedIn_) * rate));
+    const FrameTime out = markedOut_ < 0 ? -1 : std::max(in, FrameTime(std::llround(double(markedOut_ + 1) * rate)) - 1);
+    if (in == sourceIn_ && out == sourceOut_) return;
+    sourceIn_ = in, sourceOut_ = out;
     emit sourceChanged();
 }
 
@@ -1335,6 +1372,12 @@ void EditorState::setSourceKinds(bool video, bool audio) {
     sourceVideo_ = video;
     sourceAudio_ = audio;
     emit sourceKindsChanged();
+}
+
+QString EditorState::matchedText(const QString& clip, const std::string& space) {
+    const ColorSpace* cs = space.empty() ? nullptr : findColorSpace(space);
+    return cs ? tr("Sequence settings changed to match %1, its colour space to %2").arg(clip, language::engine(cs->label))
+              : tr("Sequence settings changed to match %1").arg(clip);
 }
 
 bool EditorState::insertFromSource(bool overwriteMode) { return sourceEdit(overwriteMode ? SourceEdit::Overwrite : SourceEdit::Insert); }
@@ -1373,7 +1416,7 @@ bool EditorState::sourceEdit(SourceEdit mode) {
     }
     std::vector<Id> created;
     bool matched = false;
-    double rate = 1;  // (the sequence's new frame rate over the one it had)
+    std::string space;  // (the colour space the sequence took from the clip)
     const QString label = mode == SourceEdit::Overwrite         ? tr("Overwrite")
                           : mode == SourceEdit::Append          ? tr("Append at End")
                           : mode == SourceEdit::PlaceOnTop      ? tr("Place on Top")
@@ -1387,9 +1430,11 @@ bool EditorState::sourceEdit(SourceEdit mode) {
     FrameTime placedEnd = -1;  // where the sequence's clips end (the first created is not the last)
     bool ok = apply(label, [&](Project& p, Sequence& sq) {
         const double was = sq.fpsValue();
+        const std::string spaceWas = sq.colorSpace;
         matched = edit::matchSequenceToMedia(sq, *m);
+        if (sq.colorSpace != spaceWas) space = sq.colorSpace;
         // (what was marked, and where it goes, were counted at the rate the sequence had)
-        if (rate = sq.fpsValue() / was; rate != 1) {
+        if (const double rate = sq.fpsValue() / was; rate != 1) {
             in *= rate;
             if (out >= 0) out *= rate;
             at = FrameTime(std::llround(double(at) * rate));
@@ -1414,17 +1459,11 @@ bool EditorState::sourceEdit(SourceEdit mode) {
         return r;
     });
     if (ok && nestedInstead) message(tr("%1 runs at another frame rate, so it went in nested").arg(QString::fromStdString(m->name)), 6000);
-    if (ok && rate != 1) {
-        // The marks in the Source monitor stay on the same pictures.
-        if (sourceIn_ >= 0) sourceIn_ = FrameTime(std::llround(double(sourceIn_) * rate));
-        if (sourceOut_ >= 0) sourceOut_ = std::max(sourceIn_, FrameTime(std::llround(double(sourceOut_ + 1) * rate)) - 1);
-        emit sourceChanged();
-    }
     if (ok && !created.empty()) {
         if (placedEnd >= 0) setPlayhead(placedEnd);
         else if (const Clip* c = edit::clipById(*sequence(), created.front())) setPlayhead(c->end());
         setSelection(created);
-        if (matched) message(tr("Sequence settings changed to match %1").arg(QString::fromStdString(m->name)), 6000);
+        if (matched) message(matchedText(QString::fromStdString(m->name), space), 6000);
     }
     return ok;
 }
@@ -1448,6 +1487,7 @@ void EditorState::followProject(Project p) {
         lockFree_ = false;
         newer_ = false;
         ++projectGeneration_;
+        stopFootageScan();
         maskObjects_.clear();
         paintEffect_ = 0;
         emit lockStateChanged();
@@ -1659,6 +1699,7 @@ bool EditorState::open(const QString& path, QString* error, Access access) {
         if (error) *error = QString::fromStdString(err);
         return false;
     }
+    const bool older = !p.footageChecked;
     checkStereoMedia(p);
     // A newer Montage's project: read-only, its lock left alone (core/ProjectCompat.h).
     const bool newer = projectFileIsNewer(path.toStdString());
@@ -1693,6 +1734,7 @@ bool EditorState::open(const QString& path, QString* error, Access access) {
     lastRefresh_ = QDateTime::currentDateTimeUtc();
     if (gesture_) gesture_.reset();
     ++projectGeneration_;
+    stopFootageScan();
     followed_ = false;
     maskObjects_.clear();
     paintEffect_ = 0;
@@ -1725,7 +1767,92 @@ bool EditorState::open(const QString& path, QString* error, Access access) {
                          "version does not know (%1). Save As keeps a copy without it.")
                           .arg(newerLosses_.join(QStringLiteral(", "))),
                 15000);
+    if (older) lookAtOldFootage();
     return true;
+}
+
+namespace {
+// The first few of the names, and how many more there are.
+QString someNames(const QStringList& names) {
+    constexpr int kNamed = 3;
+    const QString named = names.mid(0, kNamed).join(QStringLiteral(", "));
+    return names.size() <= kNamed ? named : EditorState::tr("%1 and %n more", "", int(names.size()) - kNamed).arg(named);
+}
+}  // namespace
+
+void EditorState::stopFootageScan() {
+    if (footageScan_) *footageScan_ = true;
+    footageScan_.reset();
+}
+
+void EditorState::lookAtOldFootage() {
+    stopFootageScan();
+    QStringList turned;
+    std::vector<std::string> joined;
+    for (const MediaItem& m : project_.media) {
+        if (m.subclipOf || m.path.empty() || m.kind == MediaKind::Sequence || !QFileInfo::exists(QString::fromStdString(mediaFileOnDisk(m.path)))) continue;
+        const Interpretation in = interpretationOf(m);
+        if (!in.orientation.empty()) turned << QString::fromStdString(m.name);
+        if (!in.sound.empty()) joined.push_back(m.path);
+    }
+    if (!turned.isEmpty())
+        message(tr("Shown as this project had them, not mirrored as their files ask: %1. Interpret Footage changes it.").arg(someNames(turned)), 15000);
+    if (joined.empty()) return;
+    const auto cancel = footageScan_ = std::make_shared<std::atomic<bool>>(false);
+    QPointer<EditorState> self(this);
+    (void)QtConcurrent::run([self, joined, cancel] {
+        std::vector<std::pair<std::string, SoundPlacing>> found;
+        for (const std::string& path : joined) {
+            if (*cancel) return;
+            found.push_back({path, soundPlacing(path, false, cancel.get())});
+        }
+        QCoreApplication* app = QCoreApplication::instance();
+        if (!app) return;
+        QMetaObject::invokeMethod(app, [self, found, cancel] {
+            if (self && !*cancel) self->footageScanned(found);
+        }, Qt::QueuedConnection);
+    });
+}
+
+void EditorState::footageScanned(const std::vector<std::pair<std::string, SoundPlacing>>& found) {
+    footageScan_.reset();
+    QStringList names;
+    bool changed = false;
+    for (const auto& [path, placing] : found) {
+        if (placing != SoundPlacing::Same) {
+            if (placing == SoundPlacing::Differs)
+                for (const MediaItem& m : project_.media)
+                    if (m.path == path && !m.subclipOf) names << QString::fromStdString(m.name);
+            continue;
+        }
+        // (heard the same either way: read as any other file, in every state undo can bring back too; nothing to save)
+        const std::string was = path;
+        auto unmark = [&was](Project& p) {
+            bool any = false;
+            for (MediaItem& m : p.media) {
+                if (m.path != was) continue;
+                Interpretation in = interpretationOf(m);
+                in.sound.clear();
+                m.path = interpretedPath(m.path, in);
+                any = true;
+            }
+            return any;
+        };
+        const bool here = unmark(project_);
+        history_.forEachState(unmark);
+        if (gesture_) unmark(gesture_->origin);
+        if (!here) continue;
+        changed = true;
+        MediaPool::instance().forget(was);
+        for (const MediaItem& m : project_.media)
+            if (!m.subclipOf && uninterpretedPath(m.path) == uninterpretedPath(was)) startAudioDecode(m);
+    }
+    if (changed) emit projectChanged();
+    names.removeDuplicates();
+    if (!names.isEmpty())
+        message(tr("Heard as this project had them, their sound end to end and not at the times their files give: %1. Interpret Footage changes it.")
+                    .arg(someNames(names)),
+                15000);
 }
 
 bool EditorState::canTakeEdit() const {
@@ -1777,6 +1904,7 @@ bool EditorState::takeEdit(QString* error, bool discardChanges) {
 bool EditorState::reloadFromDisk() {
     Project p;
     if (!loadProject(path_.toStdString(), p)) return false;  // being written just now: tried again later
+    const bool older = !p.footageChecked;
     checkStereoMedia(p);
     std::map<Id, FrameTime> heads;
     for (const Sequence& s : project_.sequences) heads[s.id] = s.playhead;
@@ -1786,6 +1914,7 @@ bool EditorState::reloadFromDisk() {
     const bool switched = p.activeSequence != project_.activeSequence;
     if (gesture_) gesture_.reset();
     ++projectGeneration_;
+    stopFootageScan();
     followed_ = false;
     maskObjects_.clear();
     paintEffect_ = 0;
@@ -1803,6 +1932,7 @@ bool EditorState::reloadFromDisk() {
     emit projectChanged();
     emit historyChanged();
     emit fileStateChanged();
+    if (older) lookAtOldFootage();
     return true;
 }
 
@@ -1854,6 +1984,7 @@ void EditorState::newProject(Project start) {
     }
     if (gesture_) gesture_.reset();
     ++projectGeneration_;
+    stopFootageScan();
     followed_ = false;
     maskObjects_.clear();
     paintEffect_ = 0;

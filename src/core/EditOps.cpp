@@ -2795,7 +2795,7 @@ bool matchSequenceToMedia(Sequence& s, const MediaItem& m) {
     // HDR footage is cut in its own colour space, not squeezed into the Rec.709 a new sequence starts in (where that has
     // been chosen otherwise, or graded scene-referred, it stays); an export to share is tone mapped from it.
     const std::string& space = m.colorOverride.empty() ? m.colorSpace : m.colorOverride;
-    if ((space == "rec2100hlg" || space == "rec2100pq") && s.colorSpace == "rec709" && s.workingSpace.empty() && s.outputTransform.empty()) {
+    if ((space == "rec2100hlg" || space == "rec2100pq") && s.colorSpace == "rec709" && !s.colorSpaceChosen && s.workingSpace.empty() && s.outputTransform.empty()) {
         s.colorSpace = space;
         changed = true;
     }
@@ -2924,6 +2924,7 @@ Result nestClips(Project& p, Sequence& s, const std::vector<Id>& all, const std:
     nested.audioLayout = s.audioLayout;
     nested.downmixCentreDb = s.downmixCentreDb, nested.downmixSurroundDb = s.downmixSurroundDb;
     nested.colorSpace = s.colorSpace;  // same working space: the clips are not converted twice
+    nested.colorSpaceChosen = s.colorSpaceChosen;
     nested.hdrPeakNits = s.hdrPeakNits;
     // The same kind of picture: stereo clips keep their depth, 360° footage stays whole.
     nested.stereo3d = s.stereo3d;

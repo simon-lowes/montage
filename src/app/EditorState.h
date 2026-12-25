@@ -6,6 +6,7 @@
 #include <QObject>
 #include <QString>
 #include <QStringList>
+#include <atomic>
 #include <functional>
 #include <map>
 #include <memory>
@@ -15,6 +16,7 @@
 
 #include "core/EditOps.h"
 #include "core/History.h"
+#include "media/Decoder.h"
 #include "media/Psd.h"
 #include "media/StereoAnalysis.h"
 #include "core/Model.h"
@@ -204,8 +206,12 @@ public:
     bool sequencesAsClips() const { return sequencesAsClips_; }
     void setSequencesAsClips(bool on);
     FrameTime sourceOut() const { return sourceOut_; }
+    // (Whenever the active sequence's rate becomes another, by an edit, its undoing or another sequence shown, the marks
+    // follow: they stay on the same pictures.)
     void setSourceIn(FrameTime t);
     void setSourceOut(FrameTime t);
+    // What is said when an empty sequence took its first clip's settings; `space` is the colour space it took ("" none).
+    static QString matchedText(const QString& clip, const std::string& space);
     // Three-point edits from the source monitor into the timeline at the
     // playhead (or the sequence In point), on the targeted tracks.
     bool insertFromSource(bool overwriteMode);
@@ -417,12 +423,19 @@ private:
     // Reads their media's length and streams again on a worker (paths already being read are skipped), then applies
     // what changed (no reload) and emits growingRefreshed.
     void refreshLengths(const QStringList& paths);
+    // A project saved before Montage read footage as it does now (Project::footageChecked), its media just marked to be
+    // read as they were: says which are shown turned but not mirrored, and has their sound's times looked at on a worker;
+    // those it makes no difference to lose the mark, the rest are named.
+    void lookAtOldFootage();
+    std::shared_ptr<std::atomic<bool>> footageScan_;  // set to stop that
+    void stopFootageScan();
+    void footageScanned(const std::vector<std::pair<std::string, SoundPlacing>>& found);
     std::map<std::string, int> credentialReads_;  // per media path, credential reads begun (only the latest is applied)
     std::set<QString> probing_;
     std::map<QString, int> reloads_;  // per file, how often reloaded (a read begun before a reload is not applied)
     // Sets what probing `path` gave on its media, in the project and every state undo, redo or a gesture's start can
     // bring back, marking the project changed; whether the project changed.
-    bool applyProbedFacts(const std::string& path, const MediaItem& fresh);
+    bool applyProbedFacts(const std::string& path, const MediaItem& fresh, const HeaderFacts& header);
     mutable std::map<std::string, std::pair<bool, qint64>> offlineChecked_;  // path -> offline, when checked (ms)
     std::set<std::pair<std::string, int>> clipAudioRequested_;  // audio keys and rates already decoding
 
@@ -450,6 +463,11 @@ private:
     bool sourceVideo_ = true, sourceAudio_ = true;
     FrameTime sourceIn_ = -1;
     FrameTime sourceOut_ = -1;
+    // The marks as they were set, and the rate they were counted at then: those above are worked out from these.
+    FrameTime markedIn_ = -1, markedOut_ = -1;
+    double markedFps_ = 0;
+    void sourceMarked();       // the marks were set, at the active sequence's rate
+    void followSourceRate();   // that rate may have changed
     QString lastMergeKey_, undoGroup_;
     QDateTime lastMergeTime_;
 

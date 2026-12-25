@@ -15,6 +15,7 @@
 #include <cctype>
 #include <cmath>
 
+#include "media/Decoder.h"
 #include "media/FrameTiming.h"
 #include "media/ImageSequence.h"
 #include "media/Interpret.h"
@@ -225,6 +226,27 @@ InterpretFootageDialog::InterpretFootageDialog(const MediaItem& first, int count
                                   "titles and graphics made in Montage stay at reference white."));
         form->addRow(tr("SDR in HDR:"), sdrExpand_);
     }
+    // Filmed mirrored: a selfie camera's file asks for its picture to be mirrored again (older projects show it as it is).
+    if (first.kind != MediaKind::Audio && (!now.orientation.empty() || askedMirrored(first.path))) {
+        orientation_ = new QComboBox(this);
+        orientation_->setObjectName(QStringLiteral("interpretOrientation"));
+        orientation_->addItem(tr("As the file asks (mirrored)"), QString());
+        orientation_->addItem(tr("Turned, not mirrored"), QStringLiteral("turned"));
+        orientation_->setCurrentIndex(std::max(0, orientation_->findData(QString::fromStdString(now.orientation))));
+        orientation_->setToolTip(tr("The file asks for its picture to be mirrored. Projects made before Montage did that keep showing it as it was"));
+        form->addRow(tr("Orientation:"), orientation_);
+    }
+    // Sound with gaps, overlaps or a clock of its own.
+    if (first.hasAudio && !sequence && (!now.sound.empty() || soundPlacing(first.path, true) != SoundPlacing::Same)) {
+        soundTiming_ = new QComboBox(this);
+        soundTiming_->setObjectName(QStringLiteral("interpretSoundTiming"));
+        soundTiming_->addItem(tr("At the times the file gives"), QString());
+        soundTiming_->addItem(tr("End to end from its start"), QStringLiteral("joined"));
+        soundTiming_->setCurrentIndex(std::max(0, soundTiming_->findData(QString::fromStdString(now.sound))));
+        soundTiming_->setToolTip(tr("Where a recording has gaps, its sound stays with the picture at the file's times, or closes up when laid end to end. "
+                                    "Projects made before Montage read those times keep it end to end"));
+        form->addRow(tr("Sound timing:"), soundTiming_);
+    }
     lay->addLayout(form);
 
     // Camera RAW: how the sensor data is developed.
@@ -305,6 +327,13 @@ InterpretFootageDialog::InterpretFootageDialog(const MediaItem& first, int count
         rawForm->setRowVisible(highlights_, false);
     }
     lay->addWidget(rawBox);
+    if (first.kind == MediaKind::Audio) {
+        // (a sound file: only when it is heard)
+        rateBox->hide();
+        parBox->hide();
+        for (int row = 0; row < form->rowCount(); ++row)
+            if (QLayoutItem* it = form->itemAt(row, QFormLayout::FieldRole); it && it->widget() != soundTiming_) form->setRowVisible(row, false);
+    }
 
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
     connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
@@ -332,6 +361,8 @@ Interpretation InterpretFootageDialog::interpretation() const {
     i.fields = fields_->currentData().toString().toStdString();
     i.stereo = stereo_->currentData().toString().toStdString();
     i.swapEyes = swapEyes_->isChecked();
+    if (orientation_) i.orientation = orientation_->currentData().toString().toStdString();
+    if (soundTiming_) i.sound = soundTiming_->currentData().toString().toStdString();
     if (raw_) {
         i.rawExposure = exposure_->value();
         i.rawTemperature = whiteBalance_->currentData().toDouble() == 0 ? 0 : temperature_->value();
