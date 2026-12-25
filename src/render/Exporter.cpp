@@ -992,6 +992,8 @@ private:
                           (par->field_order == AV_FIELD_PROGRESSIVE || par->field_order == AV_FIELD_UNKNOWN) &&
                           (alpha_ || !(d && (d->flags & AV_PIX_FMT_FLAG_ALPHA))) && sameFlavour(*par);
         if (!same || seq_.width != par->width || seq_.height != par->height) return nullptr;
+        // Shown as coded: not turned or mirrored, its pixels square.
+        if (shownTurned(st) || (par->sample_aspect_ratio.num > 0 && par->sample_aspect_ratio.num != par->sample_aspect_ratio.den)) return nullptr;
         src.tb = st->time_base;
         src.start = st->start_time != AV_NOPTS_VALUE ? st->start_time : 0;
         src.ticksPerFrame = av_rescale_q(1, av_inv_q(rate), src.tb);

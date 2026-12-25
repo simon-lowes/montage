@@ -330,21 +330,31 @@ void stereoEyeSize(const std::string& layout, int& w, int& h) {
     else if (layout == "tb") h = std::max(1, h / 2);
 }
 
-int streamRotation(const AVStream* st) {
-    const uint8_t* matrix = nullptr;
+// How the file asks for its frames to be turned to stand upright (its display matrix): mirrored left to right first,
+// then turned clockwise.
+struct Turn {
+    int degrees = 0;  // 0, 90, 180, 270
+    bool mirrored = false;
+};
+Turn streamTurn(const AVStream* st) {
+    const uint8_t* data = nullptr;
 #if LIBAVCODEC_VERSION_INT >= AV_VERSION_INT(60, 29, 100)
     const AVPacketSideData* sd = av_packet_side_data_get(st->codecpar->coded_side_data,
                                                          st->codecpar->nb_coded_side_data, AV_PKT_DATA_DISPLAYMATRIX);
-    if (sd) matrix = sd->data;
+    if (sd) data = sd->data;
 #else
-    matrix = av_stream_get_side_data(st, AV_PKT_DATA_DISPLAYMATRIX, nullptr);
+    data = av_stream_get_side_data(st, AV_PKT_DATA_DISPLAYMATRIX, nullptr);
 #endif
-    if (!matrix) return 0;
-    double theta = -av_display_rotation_get(reinterpret_cast<const int32_t*>(matrix));
-    if (std::isnan(theta)) return 0;
-    theta -= 360.0 * std::floor(theta / 360.0 + 0.9 / 360.0);
-    int r = int(std::lround(theta / 90.0)) * 90 % 360;
-    return r < 0 ? r + 360 : r;
+    Turn t;
+    if (!data) return t;
+    int32_t m[9];
+    std::memcpy(m, data, sizeof m);
+    // A step right in the file is a step of (m[0], m[1]) as shown, a step down one of (m[3], m[4]).
+    t.mirrored = double(m[0]) * m[4] - double(m[1]) * m[3] < 0;
+    const double x = t.mirrored ? -double(m[0]) : double(m[0]), y = t.mirrored ? -double(m[1]) : double(m[1]);
+    if (x == 0 && y == 0) return {};
+    t.degrees = ((int(std::lround(std::atan2(y, x) * 180 / M_PI / 90.0)) % 4) + 4) % 4 * 90;
+    return t;
 }
 
 double fileOrigin(const AVFormatContext* fmt) {
@@ -986,7 +996,7 @@ bool probeMedia(const std::string& path, MediaItem& out, std::string* error) {
         AVRational sar = st->sample_aspect_ratio.num ? st->sample_aspect_ratio : st->codecpar->sample_aspect_ratio;
         if (in.par > 0) w = int(std::lround(double(w) * in.par));  // Interpret Footage's pixel aspect
         else if (sar.num > 0 && sar.den > 0 && sar.num != sar.den) w = int(std::lround(double(w) * sar.num / sar.den));
-        if (streamRotation(st) % 180 != 0) std::swap(w, h);
+        if (streamTurn(st).degrees % 180 != 0) std::swap(w, h);
         m.width = std::max(1, w);
         m.height = h;
         // (A gain map's HDR rendition is shown at its tone-mapped item's size: readHeifStill.)
@@ -1623,7 +1633,9 @@ bool VideoDecoder::open(const std::string& path, std::string* error) {
         pulldown_ = std::make_shared<const PulldownMap>(pulldownMap(stretches, std::max<int64_t>(1, frames)));
         pulldownFps_ = fps_ * pulldown_->ratio;
     }
-    rotation_ = streamRotation(st);
+    const Turn turn = streamTurn(st);
+    rotation_ = turn.degrees;
+    mirrored_ = turn.mirrored;
     int w = st->codecpar->width, h = st->codecpar->height;
     // (less its recommended crop, which the first frame says)
     if (ProResRawInfo info; proResRaw_ && probeProResRaw(uninterpretedPath(path), info)) w = info.width, h = info.height;
@@ -2175,7 +2187,7 @@ Frame16Ptr VideoDecoder::convert(const AVFrame* in, double pts, int w, int h, bo
     // its own size down to half, straight from Y′CbCr below that.)
     // (A hardware frame's kept in the device's memory while this decoder holds fewer than kMaxKeptHwFrames of them, the
     // frame cache's; past that, copied back and its planes taken from memory.)
-    const bool asPlanes = planes && !rotation_ && alpha_.empty() && !(hq && (sw != f->width || sh != f->height));
+    const bool asPlanes = planes && !rotation_ && !mirrored_ && alpha_.empty() && !(hq && (sw != f->width || sh != f->height));
     auto takePlanes = [&](std::shared_ptr<const YcbcrPlanes> yc) {
         if (!yc) return;
         out = std::make_shared<Frame16>();
@@ -2195,6 +2207,7 @@ Frame16Ptr VideoDecoder::convert(const AVFrame* in, double pts, int w, int h, bo
 #else
     out->damaged = in->decode_error_flags != 0;
 #endif
+    if (mirrored_) mirrorFrame(*out);
     if (rotation_) {
         auto rotated = std::make_shared<Frame16>(rotateFrame(*out, rotation_));
         rotated->pts = out->pts;
@@ -2745,6 +2758,20 @@ const AVFrame* VideoDecoder::decodedAt(double t, double* pts) {
         return next_;
     }
     return nullptr;
+}
+
+bool shownTurned(const AVStream* st) {
+    const Turn t = streamTurn(st);
+    return t.degrees != 0 || t.mirrored;
+}
+
+void mirrorFrame(Frame16& f) {
+    parallelRows(f.height, [&](int y0, int y1) {
+        for (int y = y0; y < y1; ++y) {
+            uint16_t* row = &f.px[size_t(y) * size_t(f.width) * 4];
+            for (int a = 0, b = f.width - 1; a < b; ++a, --b) std::swap_ranges(row + a * 4, row + a * 4 + 4, row + b * 4);
+        }
+    });
 }
 
 Frame16 rotateFrame(const Frame16& f, int degrees) {

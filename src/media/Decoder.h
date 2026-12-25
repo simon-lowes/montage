@@ -17,6 +17,7 @@ struct AVCodecContext;
 struct AVFrame;
 struct AVPacket;
 struct AVBufferRef;
+struct AVStream;
 struct SwsContext;
 
 namespace montage {
@@ -121,6 +122,7 @@ private:
     double fps_ = 25;
     double duration_ = 0;
     int rotation_ = 0;       // degrees clockwise to apply (0/90/180/270)
+    bool mirrored_ = false;  // ... mirrored left to right first
     int dispW_ = 0, dispH_ = 0;
     bool still_ = false;
     Frame16Ptr stillFrame_;
@@ -245,6 +247,10 @@ PeaksPtr computePeaks(const AudioBuffer& buf, int samplesPerBucket = 256);
 
 // Rotates an RGBA16 frame clockwise by 90/180/270 degrees.
 Frame16 rotateFrame(const Frame16& f, int degrees);
+// Whether a video stream is shown turned or mirrored (its display matrix), so its pictures are not shown as coded.
+bool shownTurned(const AVStream* st);
+// Turns a frame over left to right, as a mirror shows it.
+void mirrorFrame(Frame16& f);
 
 // Deinterlacing: a frame flagged as
 // interlaced keeps its first field, and each line of the other field is

@@ -599,22 +599,6 @@ uint8_t packetKind(int codec, const uint8_t* d, size_t n, int lengthSize) {
     return kind;
 }
 
-// Whether the stream is shown turned (a display matrix with a rotation): its pictures are then decoded turned, as
-// coded they are not.
-bool turned(const AVStream* st) {
-    const uint8_t* matrix = nullptr;
-#if LIBAVCODEC_VERSION_INT >= AV_VERSION_INT(60, 29, 100)
-    if (const AVPacketSideData* sd = av_packet_side_data_get(st->codecpar->coded_side_data, st->codecpar->nb_coded_side_data,
-                                                             AV_PKT_DATA_DISPLAYMATRIX))
-        matrix = sd->data;
-#else
-    matrix = av_stream_get_side_data(st, AV_PKT_DATA_DISPLAYMATRIX, nullptr);
-#endif
-    if (!matrix) return false;
-    const double theta = av_display_rotation_get(reinterpret_cast<const int32_t*>(matrix));
-    return !std::isnan(theta) && std::fabs(std::remainder(theta, 360.0)) > 0.5;
-}
-
 const char* x264Profile(int profile) {
     switch (profile & 0xff) {
     case 66: return "baseline";
@@ -1051,7 +1035,7 @@ std::unique_ptr<LongGopCopier> LongGopCopier::plan(const Project& p, const Seque
         // limited one is).
         const AVRational sar = par->sample_aspect_ratio.num > 0 ? par->sample_aspect_ratio : AVRational{1, 1};
         const AVRational msar = m->sample_aspect_ratio.num > 0 ? m->sample_aspect_ratio : AVRational{1, 1};
-        if (turned(st) || av_cmp_q(sar, msar) != 0) continue;
+        if (shownTurned(st) || av_cmp_q(sar, msar) != 0) continue;
         if (par->color_range == AVCOL_RANGE_JPEG ? m->color_range != AVCOL_RANGE_JPEG : m->color_range == AVCOL_RANGE_JPEG) continue;
         src.tb = st->time_base;
         // (frames counted from the file's start, as the decoder counts them: the earliest of its streams)
