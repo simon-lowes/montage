@@ -1408,14 +1408,15 @@ bool notifyFarmJob(const std::string& farm, const FarmJob& j, const std::string&
 
 FarmWatcher::FarmWatcher(const FarmWatchOptions& options) : o_(options), beats_(options.staleMs) {}
 
-void FarmWatcher::look(const std::function<int64_t(int64_t)>& ageOf) {
+int64_t FarmWatcher::look(const std::function<int64_t(int64_t)>& ageOf) {
     const Store fs = storeOf(o_.farm);
     int64_t started = 0;
     const int64_t serverNow = fs->server() ? fs->now(&started) : 0;
     // The farm out of reach: nothing judged now, and from the last whole look until it is back, nothing counts (no node
     // could write its heartbeat, nor anyone read it).
-    auto unreachable = [&] {
+    auto unreachable = [&]() -> int64_t {
         if (!lostAt_) lostAt_ = lastLook_ ? lastLook_ : nowMs();
+        return 0;
     };
     if (fs->server() ? serverNow <= 0 : fs->lost()) return unreachable();
     auto age = [&](const QString& key) -> int64_t {
@@ -1432,8 +1433,9 @@ void FarmWatcher::look(const std::function<int64_t(int64_t)>& ageOf) {
     const int64_t stallMs = int64_t(farmNotifySettings(o_.farm).stallSeconds) * 1000;
     const std::vector<FarmJob> jobs = farmJobs(o_.farm);
     if (fs->lost()) return unreachable();
+    int64_t gone = 0;
     if (lostAt_) {
-        const int64_t gone = nowMs() - lostAt_;
+        gone = nowMs() - lostAt_;
         beats_.pause(gone);
         for (auto& [key, st] : still_)
             if (st.since > 0) st.since += gone;
@@ -1473,6 +1475,12 @@ void FarmWatcher::look(const std::function<int64_t(int64_t)>& ageOf) {
         }
     }
     for (auto it = still_.begin(); it != still_.end();) it = seen.count(it->first) ? std::next(it) : still_.erase(it);
+    return gone;
+}
+
+void FarmHeartbeats::pause(int64_t ms) {
+    const int64_t now = nowMs();
+    for (auto& [key, s] : seen_) s.since = std::min(s.since + ms, now);
 }
 
 bool FarmHeartbeats::stale(const std::string& key, int64_t beat, int64_t age) {
@@ -1613,9 +1621,11 @@ struct Node {
     // first time is (FarmHeartbeats). 0 when either time cannot be read.
     // (A server's files are stamped by its own clock, which it says.)
     int64_t ageOf(int64_t written) const {
-        const int64_t own = fs.server() ? fs.now() : fs.modified(nodeFile());
+        int64_t started = 0;
+        const int64_t own = fs.server() ? fs.now(&started) : fs.modified(nodeFile());
         if (own <= 0 || written <= 0) return 0;
-        return std::max<int64_t>(0, own - written);
+        // (Never older than the server's last start: nothing could be written while it was down.)
+        return std::max<int64_t>(0, own - std::max(written, started));
     }
     int64_t ageOf(const QString& file) const {
         const int64_t at = fs.modified(file);
@@ -1852,7 +1862,10 @@ struct Node {
     }
 
     // Jobs whose node stopped answering wait again (and are told as stalled, once).
-    void takeBackStale() { watcher.look([this](int64_t written) { return ageOf(written); }); }
+    // (What this node watches itself, other nodes' heartbeats and encoder locks, is not aged by an outage either.)
+    void takeBackStale() {
+        if (const int64_t gone = watcher.look([this](int64_t written) { return ageOf(written); }); gone > 0) watched.pause(gone);
+    }
 
     // Jobs this node's last run left claimed (it ended without giving them back: stopped by force, its computer
     // restarted), handed back at once rather than once a watcher finds them silent. A claim is this node's when its

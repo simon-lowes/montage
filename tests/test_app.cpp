@@ -35666,6 +35666,23 @@ print("added " + ui["name"])
         QCOMPARE(cli({"node", served, "--name", "Night 2", "--system", "--service-user", "no-such-user-here", "--output-folder", out, "--print-service"}, &said), 2);
         QVERIFY2(said.contains("There is no user no-such-user-here"), qPrintable(said));
 #endif
+        // Nightly 25 Dec: a key file named for a node that runs as another account is read now and kept for that account
+        // in a file of the service's own (the account may not be let read the one named); a node of this user's reads it.
+        const QString namedKey = dir_.filePath("farm key.txt");
+        QFile key(namedKey);
+        QVERIFY(key.open(QIODevice::WriteOnly) && key.write("sEcReT+K/y%2f\n") > 0);
+        key.close();
+        const QString keyless = "montage-farm://farm.example:7451";
+#if defined(Q_OS_WIN)
+        QCOMPARE(cli({"node", keyless, "--name", "Night 2", "--key-file", namedKey, "--output-folder", out, "--print-service"}, &said), 0);
+#else
+        QCOMPARE(cli({"node", keyless, "--name", "Night 2", "--system", "--service-user", "nobody", "--key-file", namedKey, "--output-folder", out, "--print-service"}, &said), 0);
+#endif
+        QVERIFY2(!said.contains("farm key.txt") && !said.contains("sEcReT") && said.contains("(readable by its owner only)"), qPrintable(said));
+#if !defined(Q_OS_WIN)
+        QCOMPARE(cli({"node", keyless, "--name", "Night 2", "--key-file", namedKey, "--output-folder", out, "--print-service"}, &said), 0);
+        QVERIFY2(said.contains("farm key.txt") && said.contains("--key-file") && !said.contains("sEcReT"), qPrintable(said));
+#endif
         // Installed with no folder to write in: refused before anything is installed.
         QCOMPARE(cli({"node", served, "--name", "Night 2", "--install-service"}, &said), 2);
         QVERIFY2(said.contains("--output-folder FOLDER"), qPrintable(said));

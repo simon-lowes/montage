@@ -20,6 +20,7 @@
 #include <future>
 #include <map>
 #include <sqlite3.h>
+#include <tuple>
 
 #include "core/Numbers.h"
 #include "render/FarmService.h"
@@ -151,6 +152,7 @@ public:
                   "CREATE TABLE IF NOT EXISTS entries(path TEXT PRIMARY KEY, parent TEXT NOT NULL, folder INTEGER NOT NULL, "
                   "data BLOB, modified INTEGER NOT NULL);"
                   "CREATE INDEX IF NOT EXISTS entries_parent ON entries(parent);"
+                  "CREATE TABLE IF NOT EXISTS answers(client TEXT PRIMARY KEY, seq INTEGER NOT NULL, used INTEGER NOT NULL);"
                   "PRAGMA user_version=1;") ||
             !exec("BEGIN EXCLUSIVE; COMMIT;")) {
             const std::string why = sqlite3_errmsg(db_);
@@ -181,6 +183,9 @@ private:
     static constexpr size_t kMaxAuthRateEntries = 4096;
     static constexpr int kMaxAuthFailures = 10;
     static constexpr int64_t kAuthWindowMs = 60000;
+    // A key this long is not guessed (16 bytes in base64; the ones made here are 32).
+    static constexpr qsizetype kStrongKey = 22;
+    static constexpr int64_t kAnswersKeptMs = 24 * 3600000;  // (far longer than a client asks again for)
 
     struct Client {
         QByteArray buffer, nonce, id;
@@ -244,19 +249,21 @@ private:
             // (Clients not let in yet, and all clients, counted, so no one without the key holds more than a few kilobytes
             // of the server's memory for a few seconds each. When all the places for those not let in yet are taken, a
             // newcomer takes that of the one waiting longest in the network with the most waiting: proving a key takes a
-            // moment, so a computer holding idle connections keeps no node out. Past all clients' limit it is closed.)
-            std::map<QString, int> from;
+            // moment, so a computer holding idle connections keeps no node out. In that network the computer with the most
+            // of them gives one up first: one there holding many takes no place from a node beside it. Past all clients'
+            // limit it is closed.)
+            std::map<QString, int> from, each;
             qsizetype waiting = 0;
             for (const auto& [socket, c] : clients_)
-                if (!c.in) ++waiting, ++from[c.network];
+                if (!c.in) ++waiting, ++from[c.network], ++each[c.peer];
             if (waiting >= o_.maxWaiting && qsizetype(clients_.size()) - 1 < o_.maxClients) {
                 QTcpSocket* longest = nullptr;
-                std::pair<int, uint64_t> at;
+                std::tuple<int, int, uint64_t> at;
                 for (const auto& [socket, c] : clients_) {
-                    const std::pair<int, uint64_t> key{c.in ? 1 : -from[c.network], c.order};
+                    const std::tuple<int, int, uint64_t> key{c.in ? 1 : -from[c.network], c.in ? 0 : -each[c.peer], c.order};
                     if (!longest || key < at) longest = socket, at = key;
                 }
-                if (longest && at.first < 0) {
+                if (longest && std::get<0>(at) < 0) {
                     letGo(longest);
                     --waiting;
                 }
@@ -320,7 +327,16 @@ private:
                                    c.in ? farmwire::kMaxPayload : farmwire::kMaxPreAuthPayload)) {
             if (!c.in) {
                 const int64_t now = clockMs();
-                if (!o_.open && authBlocked(c.peer, now)) {
+                const QByteArray id = header.value("client").toString().toLatin1();
+                const QByteArray proof = header.value("proof").toString().toLatin1();
+                const QByteArray farmKey = QByteArray::fromStdString(key_);
+                const bool asks = header.value("op").toString() == QLatin1String("auth") && !id.isEmpty() && id.size() <= 256;
+                const bool right = asks && (o_.open || farmwire::sameProof(proof, farmwire::proof(farmKey, c.nonce, id)));
+                // (A Montage from before the proof's "|": it has the farm's key, and only updating it lets it in.)
+                const bool early = asks && !right && farmwire::sameProof(proof, farmwire::earlyProof(farmKey, c.nonce, id));
+                // Wrong keys from an address keep out the next ones, not a client there that proves the key: nodes behind
+                // one router share its address. (Only a key short enough to be guessed is not looked at meanwhile.)
+                if (!o_.open && !((right || early) && farmKey.size() >= kStrongKey) && authBlocked(c.peer, now)) {
                     log("Rate-limited a client at " + s->peerAddress().toString().toStdString() + ": too many failed key attempts");
                     c.closing = true;
                     c.buffer.clear();
@@ -329,13 +345,16 @@ private:
                     s->disconnectFromHost();
                     return;
                 }
-                const QByteArray id = header.value("client").toString().toLatin1();
-                const QByteArray proof = header.value("proof").toString().toLatin1();
-                const QByteArray want = farmwire::proof(QByteArray::fromStdString(key_), c.nonce, id);
-                bool same = proof.size() == want.size();
-                unsigned char diff = 0;
-                for (qsizetype i = 0; same && i < want.size(); ++i) diff |= static_cast<unsigned char>(proof[i] ^ want[i]);
-                if (header.value("op").toString() != QLatin1String("auth") || id.isEmpty() || id.size() > 256 || (!o_.open && (!same || diff))) {
+                if (early) {
+                    log("Refused a client at " + s->peerAddress().toString().toStdString() + ": its Montage is older than this farm server's. Update it there");
+                    c.closing = true;
+                    c.buffer.clear();
+                    s->write(farmwire::frame({{"ok", false}, {"error", "this computer's Montage is older than the farm server's: update it"}}));
+                    s->flush();
+                    s->disconnectFromHost();
+                    return;
+                }
+                if (!right) {
                     if (!o_.open) recordAuthFailure(c.peer, now);
                     log("Refused a client at " + s->peerAddress().toString().toStdString() + ": its key is not the farm's");
                     c.closing = true;
@@ -362,13 +381,20 @@ private:
             }
             // A change asked again (its answer lost with a connection) is answered as it was, not made again.
             const qint64 seq = wholeNumber(header.value("seq").toDouble());
-            Last& last = last_[c.id];
+            const auto [kept, first] = last_.try_emplace(c.id);
+            Last& last = kept->second;
+            if (first) {  // (not heard since this server started: what the one before it had answered)
+                Stmt q(db_, "SELECT seq FROM answers WHERE client=?");
+                q.text(1, QString::fromLatin1(c.id));
+                if (q.row()) last.seq = q.num(0), last.answer = farmwire::frame({{"ok", true}});
+            }
             last.used = clockMs();
             if (seq == last.seq && !last.answer.isEmpty()) {
                 s->write(last.answer);
                 continue;
             }
             bool change = false;
+            asking_ = {c.id, seq};
             const QByteArray answer = handle(header, payload, &change);
             last.seq = seq;
             last.answer = change ? answer : QByteArray();
@@ -421,11 +447,23 @@ private:
         const QString parent = parentOf(key);
         return parent.isEmpty() || kind(parent) == 1;
     }
-    // A change made whole or not at all.
+    // A change made whole or not at all, with who asked for it and its number: asked again of a server started since (the
+    // answer lost with the one before), it is known to have been made. Not a file written over, which can be written
+    // again: that is the same change.
     template <typename F>
-    bool transaction(F&& f) {
+    bool transaction(F&& f, bool again = false) {
         if (!exec("BEGIN IMMEDIATE")) return false;
-        const bool ok = f();
+        bool ok = f();
+        if (ok && !again) {
+            const int64_t now = clockMs();
+            if (now - answersPruned_ > 3600000) {
+                answersPruned_ = now;
+                Stmt old(db_, "DELETE FROM answers WHERE used < ?");
+                old.integer(1, now - kAnswersKeptMs).run();
+            }
+            Stmt in(db_, "INSERT OR REPLACE INTO answers(client, seq, used) VALUES(?, ?, ?)");
+            ok = in.text(1, QString::fromLatin1(asking_.first)).integer(2, asking_.second).integer(3, now).run();
+        }
         if (ok && exec("COMMIT")) {
             if (!light_) ++gSyncedChanges;
             return true;
@@ -470,14 +508,15 @@ private:
                 if (k == 1 || (create && k >= 0) || !inFolder(key)) return false;
                 Stmt in(db_, "INSERT OR REPLACE INTO entries(path, parent, folder, data, modified) VALUES(?, ?, 0, ?, ?)");
                 return in.text(1, key).text(2, parentOf(key)).blob(3, payload).integer(4, now).run();
-            });
+            }, !create);
             if (light_) exec("PRAGMA synchronous=FULL"), light_ = false;
             return answer(ok);
         }
         if (op == QLatin1String("remove")) {
-            Stmt q(db_, "DELETE FROM entries WHERE path=? AND folder=0");
-            const bool ok = q.text(1, key).run() && sqlite3_changes(db_) > 0;
-            if (ok) ++gSyncedChanges;
+            const bool ok = transaction([&] {
+                Stmt q(db_, "DELETE FROM entries WHERE path=? AND folder=0");
+                return q.text(1, key).run() && sqlite3_changes(db_) > 0;
+            });
             return answer(ok);
         }
         if (op == QLatin1String("exists")) return answer(key.isEmpty() || kind(key) >= 0);
@@ -597,6 +636,8 @@ private:
     std::string key_;
     std::map<QTcpSocket*, Client> clients_;
     std::map<QByteArray, Last> last_;
+    std::pair<QByteArray, qint64> asking_;  // the client whose request is being answered, and the request's number
+    int64_t answersPruned_ = 0;
     uint64_t arrivals_ = 0;
     int64_t busySaid_ = 0;  // when turning a client away was last said in the log
     int64_t tooLongSaid_ = 0;  // when a tree too long for an older client was

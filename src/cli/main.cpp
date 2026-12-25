@@ -1040,7 +1040,6 @@ int cmdNode(std::vector<std::string> args) {
         serviceArgs.push_back(args[i]);
         if ((args[i] == "--certificates" || args[i] == "--output-folder") && i + 1 < args.size()) serviceArgs.push_back(absolutePath(args[++i]));
     }
-    if (!keyFile.empty()) serviceArgs.insert(serviceArgs.end(), {"--key-file", keyFile});
     if (service.install || service.remove || service.print) {
         ServiceAsk ask = service;
         if (ask.name.empty()) ask.name = o.name.empty() ? "montage-node" : "montage-node-" + QString::fromStdString(o.name).toLower().replace(QRegularExpression(QStringLiteral("[^a-z0-9_.-]+")), QStringLiteral("-")).toStdString();
@@ -1061,6 +1060,17 @@ int cmdNode(std::vector<std::string> args) {
             if (ask.user.empty()) {
                 std::fprintf(stderr, "error: %s\n", why.c_str());
                 return 2;
+            }
+        }
+        // A key file is this user's: a node that runs as another account may not be let read it, and would be started
+        // again and again. That one gets the key in a file of its own, as with a key in the address (farmServiceFiles).
+        if (!keyFile.empty()) {
+            QUrl url(QString::fromStdString(serviceArgs[1]));
+            if (account && FarmStore::isServer(serviceArgs[1])) {
+                if (url.userName().isEmpty()) url.setUserName(QString::fromUtf8(qgetenv("MONTAGE_FARM_KEY")), QUrl::DecodedMode);
+                serviceArgs[1] = url.toString(QUrl::FullyEncoded).toStdString();
+            } else {
+                serviceArgs.insert(serviceArgs.end(), {"--key-file", keyFile});
             }
         }
         return serviceCommand(ask, "Montage render node on " + FarmStore::shown(o.farm), serviceArgs);

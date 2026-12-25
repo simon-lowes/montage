@@ -268,7 +268,8 @@ private:
             return false;
         }
         const QByteArray nonce = hello.value("nonce").toString().toLatin1();
-        l.socket->write(farmwire::frame({{"op", "auth"}, {"version", farmwire::kVersion}, {"client", QString::fromLatin1(l.client)},
+        const int version = std::clamp(hello.value("version").toInt(1), 1, farmwire::kVersion);  // (an older server's own)
+        l.socket->write(farmwire::frame({{"op", "auth"}, {"version", version}, {"client", QString::fromLatin1(l.client)},
                                          {"proof", QString::fromLatin1(farmwire::proof(e_.key, nonce, l.client))}}));
         QJsonObject answer;
         if (!l.socket->waitForBytesWritten(5000) || !receive(l, &answer, &none, 5000)) {
@@ -279,6 +280,7 @@ private:
         if (!answer.value("ok").toBool()) {
             *why = "The farm server " + shown_ + " refused this computer: " + answer.value("error").toString().toStdString();
             *refused = !answer.value("later").toBool();  // (asked to wait: tried again for the patience)
+            if (*refused && version < farmwire::kVersion) *why += " (its Montage is older than this computer's: if the key is right, update it there)";
             l.socket.reset();
             return false;
         }

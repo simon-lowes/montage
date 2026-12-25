@@ -37729,6 +37729,124 @@ private slots:
         full.stop();
     }
 
+    // Nightly 25 Dec: what goes wrong at one node of a farm server is not taken out on the others, nor on it for longer.
+    void farmServerFairToNodes() {
+        QTemporaryDir dir;
+        std::mutex logged;
+        QStringList serverLog;
+        FarmServerOptions so;
+        so.database = (dir.path() + "/farm.db").toStdString();
+        so.port = 0;
+        so.watch = false;
+        so.maxWaiting = 4;
+        so.log = [&](const std::string& l) {
+            std::lock_guard<std::mutex> lock(logged);
+            serverLog << QString::fromStdString(l);
+        };
+        FarmServerThread server;
+        std::string err;
+        QVERIFY2(server.start(so, &err), err.c_str());
+        const QByteArray key = QByteArray::fromStdString(server.key());
+        auto answer = [](QTcpSocket& s) {
+            QByteArray buffer, payload;
+            QJsonObject header;
+            bool bad = false;
+            while (!farmwire::takeFrame(buffer, &header, &payload, &bad) && !bad && s.waitForReadyRead(5000)) buffer += s.readAll();
+            return header;
+        };
+        // The server's answer to a client from `from`, with its key's proof made by `proof`.
+        auto enter = [&](QTcpSocket& s, const QByteArray& client, auto&& proof, int version) {
+            s.connectToHost(QHostAddress::LocalHost, quint16(server.port()));
+            if (!s.waitForConnected(5000)) return QJsonObject{};
+            const QByteArray nonce = answer(s).value("nonce").toString().toLatin1();
+            s.write(farmwire::frame({{"op", "auth"}, {"version", version}, {"client", QString::fromLatin1(client)}, {"proof", QString::fromLatin1(proof(nonce, client))}}));
+            return answer(s);
+        };
+        auto right = [&](const QByteArray& nonce, const QByteArray& client) { return farmwire::proof(key, nonce, client); };
+        auto early = [&](const QByteArray& nonce, const QByteArray& client) { return farmwire::earlyProof(key, nonce, client); };
+        auto wrong = [](const QByteArray&, const QByteArray&) { return QByteArray(64, '0'); };
+
+        // A node of an older Montage, whose proof was made another way: told to update, not that its key is wrong, and it
+        // counts as no wrong key however often it comes. One of this Montage's version 1 gets in; one newer than the server is told.
+        for (int i = 0; i < 12; ++i) {
+            QTcpSocket s;
+            const QJsonObject said = enter(s, "old", early, 1);
+            QVERIFY(!said.value("ok").toBool() && !said.value("later").toBool());
+            QVERIFY2(said.value("error").toString().contains("older than the farm server's: update it"), qPrintable(said.value("error").toString()));
+        }
+        {
+            QTcpSocket one, next;
+            QVERIFY(enter(one, "one", right, 1).value("ok").toBool());
+            QVERIFY(enter(next, "next", right, farmwire::kVersion + 1).value("error").toString().contains("older than the client"));
+        }
+        // An address where wrong keys are tried: the next of them is told to wait, a node there with the farm's key gets in.
+        for (int i = 0; i < 10; ++i) {
+            QTcpSocket s;
+            QVERIFY(enter(s, "bad", wrong, 1).value("error").toString().contains("not the farm's"));
+        }
+        {
+            QTcpSocket s, node;
+            QVERIFY(enter(s, "bad", wrong, 1).value("later").toBool());
+            QVERIFY(enter(node, "node", right, farmwire::kVersion).value("ok").toBool());
+        }
+
+        // A change whose answer was lost with the server, asked again of the one started since: known to have been made, so
+        // the node that took a job is not told that another did. A change not made before is made.
+        QTcpSocket before;
+        QVERIFY(enter(before, "taker", right, 1).value("ok").toBool());
+        auto ask = [&](QTcpSocket& s, const char* op, const char* key, int seq, const char* to = nullptr) {
+            QJsonObject r{{"op", op}, {"key", key}, {"client", "taker"}, {"seq", seq}};
+            if (to) r["to"] = to;
+            s.write(farmwire::frame(r, op == QByteArray("create") ? QByteArray("mine") : QByteArray()));
+            return answer(s).value("ok").toBool();
+        };
+        QVERIFY(ask(before, "mkdir", "jobs", 1));
+        QVERIFY(ask(before, "create", "jobs/claim", 2));
+        for (const auto& [op, key, seq, to] : {std::tuple{"create", "jobs/claim", 2, (const char*)nullptr}, std::tuple{"rename", "jobs/claim", 3, "jobs/aside"},
+                                               std::tuple{"remove", "jobs/aside", 4, (const char*)nullptr}}) {
+            if (seq > 2) {
+                QTcpSocket s;
+                QVERIFY(enter(s, "taker", right, 1).value("ok").toBool());
+                QVERIFY(ask(s, op, key, seq, to));
+            }
+            so.port = server.port();
+            server.stop();
+            QVERIFY2(server.start(so, &err), err.c_str());
+            QTcpSocket s;
+            QVERIFY(enter(s, "taker", right, 1).value("ok").toBool());
+            QVERIFY2(ask(s, op, key, seq, to), op);
+            QVERIFY2(!ask(s, op, key, seq + 100, to), op);  // (asked as another change: it cannot be made twice)
+        }
+
+        // An outage: a watcher says how long the farm was away, and what is watched does not age by it (a node's lock on a
+        // farm's encoder was taken for one left behind), nor is judged as if seen later than now.
+        struct Patience {
+            int was = farmServerPatience();
+            ~Patience() { setFarmServerPatience(was); }
+        } patience;
+        setFarmServerPatience(200);
+        FarmWatchOptions w;
+        w.farm = server.url();
+        w.staleMs = 60000;
+        FarmWatcher watcher(w);
+        QCOMPARE(watcher.look(), int64_t(0));
+        so.port = server.port();
+        server.stop();
+        QCOMPARE(watcher.look(), int64_t(0));
+        std::this_thread::sleep_for(std::chrono::milliseconds(1200));
+        QVERIFY2(server.start(so, &err), err.c_str());
+        QVERIFY(watcher.look() >= 1000);
+        QCOMPARE(watcher.look(), int64_t(0));
+        FarmHeartbeats beats(1000);
+        QVERIFY(!beats.stale("lock", 0));
+        std::this_thread::sleep_for(std::chrono::milliseconds(1100));
+        beats.pause(3600000);
+        QVERIFY(!beats.stale("lock", 0));
+        std::this_thread::sleep_for(std::chrono::milliseconds(1100));
+        QVERIFY(beats.stale("lock", 0));
+        server.stop();
+    }
+
     // Nightly 20 Dec: the Render Queue's look at a farm server's jobs leaves out every job's copy of its project (which it
     // never reads), and a server hands a tree over in pages of bounded size, so a queue of any size is shown (one whole
     // answer stopped at the frame's limit, and then no job showed). Nodes' heartbeats are not waited onto the disk (each

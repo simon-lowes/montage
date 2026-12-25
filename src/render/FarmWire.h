@@ -2,8 +2,8 @@
 // a frame: four bytes (big-endian) giving the length of a JSON header, the header, four bytes giving the length of a
 // payload (a file's bytes), the payload. The server speaks first, with a random nonce; the client answers with its own
 // id and HMAC-SHA256(key, nonce + "|" + id), so the key never crosses the network. Every request carries the client's id and
-// a number; a change asked again with the same number (after a lost connection) is answered from the server's memory
-// of its last answer to that client, never made twice.
+// a number; a change asked again with the same number (after a lost connection, or the server started again) is answered
+// from what the server keeps of its last answer to that client, never made twice.
 #pragma once
 
 #include <QByteArray>
@@ -16,7 +16,9 @@
 namespace montage::farmwire {
 
 constexpr quint16 kDefaultPort = 7451;
-constexpr int kVersion = 1;
+// 2: a client says no more than the server's version, so a newer one still reaches a server of version 1. (Before the
+// "|" of the proof, also version 1: such a client is told to update, its key being the farm's.)
+constexpr int kVersion = 2;
 constexpr qint64 kMaxHeader = 16 << 20;    // (a tree's listing of many jobs)
 constexpr qint64 kMaxPayload = 1ll << 30;  // (a job's project)
 // What a client may send before it has proved it holds the key: its answer to the server's hello, a few hundred bytes
@@ -63,6 +65,18 @@ inline bool takeFrame(QByteArray& buffer, QJsonObject* header, QByteArray* paylo
 
 inline QByteArray proof(const QByteArray& key, const QByteArray& nonce, const QByteArray& client) {
     return QMessageAuthenticationCode::hash(nonce + '|' + client, key, QCryptographicHash::Sha256).toHex();
+}
+
+// What a client from before the "|" answers.
+inline QByteArray earlyProof(const QByteArray& key, const QByteArray& nonce, const QByteArray& client) {
+    return QMessageAuthenticationCode::hash(nonce + client, key, QCryptographicHash::Sha256).toHex();
+}
+// Compared whole, whatever differs.
+inline bool sameProof(const QByteArray& a, const QByteArray& b) {
+    if (a.size() != b.size()) return false;
+    unsigned char diff = 0;
+    for (qsizetype i = 0; i < a.size(); ++i) diff |= static_cast<unsigned char>(a[i] ^ b[i]);
+    return diff == 0;
 }
 
 }  // namespace montage::farmwire
