@@ -34956,7 +34956,7 @@ print("added " .. ui.name)
         QVERIFY(!source->busy());
         hold = false;
         QVERIFY(waitFor([&] { return !panel->waiting(); }, 60000));
-        QThreadPool::globalInstance()->waitForDone(30000);
+        longWork()->waitForDone(30000);
         QCoreApplication::processEvents();
         QCOMPARE(panel->cardCount(), 0);
     }
@@ -35119,7 +35119,7 @@ print("added " .. ui.name)
         auto gone = qScopeGuard([&] {
             title->hold = false;
             delete source.data();
-            QThreadPool::globalInstance()->waitForDone(60000);
+            longWork()->waitForDone(60000);
         });
         source->setLanguageModelLookup([installed] { return installed->load(); },
                                        [loads] {
@@ -35156,7 +35156,7 @@ print("added " .. ui.name)
         auto askAndFinish = [&] {
             const int steps = title->steps;
             if (!askOne() || !waitFor([&] { return title->steps > steps; }, 20000)) return false;
-            QThreadPool::globalInstance()->waitForDone(60000);
+            longWork()->waitForDone(60000);
             return true;
         };
         // Not installed: nothing loaded.

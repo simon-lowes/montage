@@ -1828,7 +1828,7 @@ void EditorState::lookAtOldFootage() {
     if (look.empty()) return;
     const auto cancel = footageScan_ = std::make_shared<std::atomic<bool>>(false);
     QPointer<EditorState> self(this);
-    (void)QtConcurrent::run([self, look, cancel]() mutable {
+    (void)QtConcurrent::run(longWork(), [self, look, cancel]() mutable {
         auto say = [&](bool sound) {
             if (QCoreApplication* app = QCoreApplication::instance())
                 QMetaObject::invokeMethod(app, [self, look, cancel, sound] {

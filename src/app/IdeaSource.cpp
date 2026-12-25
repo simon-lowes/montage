@@ -9,6 +9,7 @@
 #include <mutex>
 
 #include "EditorState.h"
+#include "WorkThreads.h"
 #include "media/LanguageModel.h"
 #include "render/IdeaTitles.h"
 
@@ -110,7 +111,8 @@ IdeasPanel::Source IdeaSource::source() {
         std::shared_ptr<Shared> shared = self->shared_;
         const std::function<void()> hook = self->workHook;
         const std::function<void(const std::atomic<bool>&)> titleHook = self->titleHook;
-        QThreadPool::globalInstance()->start([self, stop, project, gen, shared, hook, titleHook, a, done]() {
+        // (its title is written by a language model, and one ask waits for another's: not on the threads drawing uses)
+        longWork()->start([self, stop, project, gen, shared, hook, titleHook, a, done]() {
             if (hook) hook();
             ideas::Material m = ideas::materialOf(*project);
             m.cancel = stop.get();
