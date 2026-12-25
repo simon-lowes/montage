@@ -47,6 +47,7 @@ MergeDialog::MergeDialog(EditorState* state, QWidget* parent) : QDialog(parent),
     });
     summary_ = new QLabel(this);
     summary_->setObjectName(QStringLiteral("mergeSummary"));
+    summary_->setWordWrap(true);
     layout->addWidget(summary_);
     table_ = new QTableWidget(0, Columns, this);
     table_->setObjectName(QStringLiteral("mergeTable"));
@@ -71,7 +72,7 @@ MergeDialog::MergeDialog(EditorState* state, QWidget* parent) : QDialog(parent),
 bool MergeDialog::setTheirs(const QString& path) {
     Project p;
     std::string err;
-    if (!loadProject(path.toStdString(), p, &err)) {
+    if (!loadProject(path.toStdString(), p, &err, NewerProject::Read)) {
         haveTheirs_ = false;
         result_ = {};
         result_.error = tr("Could not read %1: %2").arg(QFileInfo(path).fileName(), QString::fromStdString(err)).toStdString();
@@ -80,6 +81,7 @@ bool MergeDialog::setTheirs(const QString& path) {
     }
     theirs_ = std::move(p);
     theirsPath_ = path;
+    theirsNewer_ = newerProjectNote(path);
     haveTheirs_ = true;
     choices_.clear();
     if (basePath_.isEmpty()) haveBase_ = commonMergeBase(state_->project(), theirs_, base_);
@@ -90,7 +92,7 @@ bool MergeDialog::setTheirs(const QString& path) {
 bool MergeDialog::setBase(const QString& path) {
     Project p;
     std::string err;
-    if (!loadProject(path.toStdString(), p, &err)) {
+    if (!loadProject(path.toStdString(), p, &err, NewerProject::Read)) {
         result_ = {};
         result_.error = tr("Could not read %1: %2").arg(QFileInfo(path).fileName(), QString::fromStdString(err)).toStdString();
         fill();
@@ -201,7 +203,8 @@ void MergeDialog::fill() {
         summary_->setText(tr("%n change(s)", nullptr, int(result_.changes.size())) + QStringLiteral(", ") +
                           tr("%n conflict(s)", nullptr, int(result_.conflicts.size())) +
                           (result_.renumbered.empty() ? QString() : QStringLiteral(", ") + tr("%n of their id(s) renumbered", nullptr, int(result_.renumbered.size()))) +
-                          (result_.newTracks ? QStringLiteral(", ") + tr("%n new track(s) for their overlapping clips", nullptr, result_.newTracks) : QString()));
+                          (result_.newTracks ? QStringLiteral(", ") + tr("%n new track(s) for their overlapping clips", nullptr, result_.newTracks) : QString()) +
+                          (theirsNewer_.isEmpty() ? QString() : QStringLiteral("\n") + theirsNewer_));
     mergeButton_->setEnabled(result_.ok);
     table_->setRowCount(rowCount());
     for (int r = 0; r < rowCount(); ++r) {

@@ -42485,6 +42485,118 @@ print("added " + ui["name"])
         state()->newProject();
     }
 
+    void newerProjectIsNotUsedInSilence() {
+        // Nightly 25 Dec: a project a newer Montage saved was rendered, merged and imported without what this build does
+        // not know of it, and nothing said so. Every way of using one now refuses, or says what is left out first.
+        const QString path = dir_.filePath(QStringLiteral("tomorrow.montage"));
+        Project p = makeDefaultProject();
+        p.active()->width = 160;
+        p.active()->height = 90;
+        p.active()->name = "Tomorrow";
+        edit::overwrite(p, *p.active(), {TrackKind::Video, 0}, makeGeneratorClip(p, "color", 5));
+        QVERIFY(saveProject(p, path.toStdString()));
+        auto rewrite = [](const QString& file, int level) {
+            QFile f(file);
+            if (!f.open(QIODevice::ReadOnly)) return false;
+            QJsonObject root = QJsonDocument::fromJson(f.readAll()).object();
+            f.close();
+            root[QStringLiteral("level")] = level;
+            if (level > kProjectLevel) root[QStringLiteral("futureLibrary")] = QJsonArray{1, 2};
+            else root.remove(QStringLiteral("futureLibrary"));
+            return f.open(QIODevice::WriteOnly) && f.write(QJsonDocument(root).toJson()) > 0;
+        };
+        QVERIFY(rewrite(path, kProjectLevel + 1));
+
+        // The command line: refused, naming what would be left out and the option that goes on, which does and warns.
+        const QString out = dir_.filePath(QStringLiteral("tomorrow.mp4"));
+        auto cli = [](const QStringList& args, QString* said) {
+            QProcess proc;
+            proc.start(QStringLiteral(MONTAGE_CLI), args);
+            if (!proc.waitForFinished(120000)) return -1;
+            *said = QString::fromUtf8(proc.readAllStandardError()) + QString::fromUtf8(proc.readAllStandardOutput());
+            return proc.exitCode();
+        };
+        QString said;
+        QCOMPARE(cli({"render", path, "-o", out}, &said), 1);
+        QVERIFY2(said.contains("newer version of Montage") && said.contains("futureLibrary") && said.contains("--from-newer"), qPrintable(said));
+        QVERIFY(!QFileInfo::exists(out));
+        QCOMPARE(cli({"merge", path, path, path, "-o", dir_.filePath("merged-tomorrow.montage")}, &said), 1);
+        QVERIFY(!QFileInfo::exists(dir_.filePath("merged-tomorrow.montage")));
+        QVERIFY2(cli({"render", path, "-o", out, "--from-newer"}, &said) == 0, qPrintable(said));
+        QVERIFY2(said.contains("warning") && said.contains("futureLibrary"), qPrintable(said));
+        QVERIFY(QFileInfo(out).size() > 0);
+        QVERIFY(cli({"info", path}, &said) == 0 && said.contains("Tomorrow") && said.contains("warning"));
+
+        // An agent's tools: refused unless the call says to go on.
+        McpServer server;
+        auto call = [&](const QString& tool, const QJsonObject& args) {
+            const auto lines = server.handle(QJsonDocument(QJsonObject{{"jsonrpc", "2.0"}, {"id", 1}, {"method", "tools/call"},
+                                                                       {"params", QJsonObject{{"name", tool}, {"arguments", args}}}})
+                                                 .toJson(QJsonDocument::Compact)
+                                                 .toStdString());
+            return QJsonDocument::fromJson(QByteArray::fromStdString(lines.back())).object().value("result").toObject();
+        };
+        QJsonObject r = call("montage_project_info", {{"project", path}});
+        QVERIFY(r.value("isError").toBool());
+        QVERIFY(r.value("content").toArray().last().toObject().value("text").toString().contains("from_newer"));
+        QVERIFY(!call("montage_project_info", {{"project", path}, {"from_newer", true}}).value("isError").toBool());
+        const QString mine = dir_.filePath(QStringLiteral("mine-today.montage"));
+        QVERIFY(saveProject(p, mine.toStdString()));
+        QVERIFY(call("montage_import_from_project", {{"project", mine}, {"from", path}}).value("isError").toBool());
+        QVERIFY(call("montage_merge_project", {{"project", mine}, {"theirs", path}, {"base", mine}}).value("isError").toBool());
+
+        // Import from Project refuses it unless its window has said so.
+        state()->newProject();
+        QString why;
+        QVERIFY(win_->importSequencesFrom(path, {}, &why).empty() && why.contains("newer version of Montage"));
+        QCOMPARE(win_->importSequencesFrom(path, {}, &why, true).size(), size_t(1));
+        state()->newProject();
+        // Merge Project says it in its summary.
+        MergeDialog merge(state(), win_.get());
+        merge.setBase(mine);
+        merge.setTheirs(path);
+        QVERIFY2(merge.summary().contains("futureLibrary"), qPrintable(merge.summary()));
+
+        // Open in the editor, exporting asks once whether to go on without it; Cancel exports nothing.
+        QVERIFY(win_->goOnWithNewer());
+        QVERIFY(win_->openProject(path));
+        QVERIFY(state()->fromNewerMontage());
+        int asked = 0;
+        bool agree = false;
+        auto answer = [&] {
+            QTimer::singleShot(0, this, [&] {
+                auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                if (!box) return;
+                ++asked;
+                QVERIFY(box->informativeText().contains("futureLibrary"));
+                for (QAbstractButton* b : box->buttons())
+                    if (box->buttonRole(b) == (agree ? QMessageBox::AcceptRole : QMessageBox::RejectRole)) return b->click();
+            });
+        };
+        answer();
+        QVERIFY(!win_->goOnWithNewer());
+        agree = true;
+        answer();
+        QVERIFY(win_->goOnWithNewer());
+        QCOMPARE(asked, 2);
+        QVERIFY(win_->goOnWithNewer());
+
+        // Saved again by whoever is editing it, with this version: read again, it is no longer a newer one's, and can be
+        // taken to edit; and the other way round it cannot (before, what it was when opened stood).
+        QVERIFY(rewrite(path, kProjectLevel));
+        QFile touched(path);
+        QVERIFY(touched.open(QIODevice::ReadWrite) && touched.setFileTime(QDateTime::currentDateTime().addSecs(5), QFileDevice::FileModificationTime));
+        touched.close();
+        state()->checkSharedState();
+        QVERIFY(!state()->fromNewerMontage() && state()->newerLosses().isEmpty() && state()->readOnly());
+        QVERIFY(state()->canTakeEdit());
+        QVERIFY(rewrite(path, kProjectLevel + 1));
+        QVERIFY(!state()->takeEdit(&why));
+        QVERIFY2(why.contains("newer version of Montage"), qPrintable(why));
+        QVERIFY(state()->readOnly() && !state()->holdsLock() && state()->fromNewerMontage());
+        state()->newProject();
+    }
+
     void randomEditsUndoExactly() {
         // A project with every kind of track and clip is edited at random, the same way for each seed: editor commands
         // from the menus (on a random selection, playhead and target tracks), edits made straight through the edit

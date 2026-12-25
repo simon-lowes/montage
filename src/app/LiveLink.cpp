@@ -973,6 +973,18 @@ void LiveLink::finish(const Job& job, const QString& tool, const Project& before
     }
     QFile::remove(path);
     QFile::remove(path + ".bak");
+    // (what the tool worked on is without what this version does not know of a newer Montage's project)
+    if (state_->fromNewerMontage()) {
+        QJsonObject r = reply.value("result").toObject();
+        QJsonArray content = r.value("content").toArray();
+        const QString lost = state_->newerLosses().join(QStringLiteral(", "));
+        content.append(QJsonObject{{"type", "text"},
+                                   {"text", QStringLiteral("Note: a newer version of Montage saved the open project, and this one leaves out what it does not "
+                                                           "know of it%1. What is rendered or exported here is without it: tell the person.")
+                                                .arg(lost.isEmpty() ? QString() : QStringLiteral(" (%1)").arg(lost))}});
+        r["content"] = content;
+        if (reply.contains("result")) reply["result"] = r;
+    }
     // The answer names the open project, not the copy the tool worked on.
     QByteArray text = compact(reply);
     text.replace(QJsonDocument(QJsonArray{path}).toJson(QJsonDocument::Compact).mid(2).chopped(2), QJsonDocument(QJsonArray{shown}).toJson(QJsonDocument::Compact).mid(2).chopped(2));

@@ -15,6 +15,7 @@
 #include "Effects.h"
 #include "Interpretation.h"
 #include "Production.h"
+#include "ProjectCompat.h"
 #include "ProjectIO.h"
 #include "core/Preferences.h"
 
@@ -561,7 +562,16 @@ std::vector<GraphicsTemplateInfo> listGraphicsTemplates(const std::string& folde
     for (const QString& sub : root.entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name | QDir::IgnoreCase)) {
         const QString file = root.filePath(sub + '/' + sub + QStringLiteral(".montage"));
         Project t;
-        if (!QFileInfo::exists(file) || !loadProject(file.toStdString(), t)) continue;
+        if (!QFileInfo::exists(file)) continue;
+        if (projectFileIsNewer(file.toStdString())) {
+            GraphicsTemplateInfo info;
+            info.name = sub.toStdString();
+            info.path = file.toStdString();
+            info.newer = true;
+            out.push_back(std::move(info));
+            continue;
+        }
+        if (!loadProject(file.toStdString(), t)) continue;
         const Sequence* s = t.active();
         if (!s) continue;
         GraphicsTemplateInfo info;

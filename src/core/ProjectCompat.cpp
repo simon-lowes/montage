@@ -13,9 +13,12 @@
 
 namespace montage {
 
-namespace {
+const char* const kNewerProjectError =
+    "this project was saved by a newer version of Montage, and this one would leave out what it does not know of it: update Montage";
 
-bool isNewer(int version, int level) { return version > kProjectFormatVersion || level > kProjectLevel; }
+bool projectLevelIsNewer(int version, int level) { return version > kProjectFormatVersion || level > kProjectLevel; }
+
+namespace {
 
 // The keys of `theirs` that `ours` (this build's writing of what it read) does not have, under `where` (the name of the
 // object holding them): objects compared key by key, arrays item by item.
@@ -45,10 +48,10 @@ ProjectOrigin projectOrigin(const std::string& json, const std::string& projectP
     r.project = true;
     r.version = root.value("version").toInt();
     r.level = root.value("level").toInt();
-    r.newer = isNewer(r.version, r.level);
+    r.newer = projectLevelIsNewer(r.version, r.level);
     if (!r.newer) return r;
     Project p;
-    if (!projectFromJson(json, p, nullptr, projectPath)) return r;
+    if (!projectFromJson(json, p, nullptr, projectPath, NewerProject::Read)) return r;
     const QJsonDocument ours = QJsonDocument::fromJson(QByteArray::fromStdString(projectToJson(p, projectPath)));
     QJsonObject theirs = root;
     // (what says which build wrote it is not something lost)
@@ -76,11 +79,24 @@ bool projectFileIsNewer(const std::string& path) {
             for (; i < data.size() && data[i] >= '0' && data[i] <= '9' && n < 100000000; ++i) n = n * 10 + (data[i] - '0');
             return n;
         };
-        if (const int v = number("\n    \"version\": "); v >= 0) return isNewer(v, std::max(0, number("\n    \"level\": ")));
+        if (const int v = number("\n    \"version\": "); v >= 0) return projectLevelIsNewer(v, std::max(0, number("\n    \"level\": ")));
     }
     const QJsonObject root = QJsonDocument::fromJson(data).object();
     if (root.value("format").toString() != QLatin1String("montage-project")) return false;
-    return isNewer(root.value("version").toInt(), root.value("level").toInt());
+    return projectLevelIsNewer(root.value("version").toInt(), root.value("level").toInt());
+}
+
+ProjectOrigin projectFileOrigin(const std::string& path) {
+    QFile f(QString::fromStdString(path));
+    return f.open(QIODevice::ReadOnly) ? projectOrigin(f.readAll().toStdString(), path) : ProjectOrigin();
+}
+
+std::string unknownText(const ProjectOrigin& origin, size_t most) {
+    std::string out;
+    const size_t n = origin.unknown.size(), shown = n > most ? most : n;
+    for (size_t i = 0; i < shown; ++i) out += (i ? ", " : "") + origin.unknown[i];
+    if (n > shown) out += " and " + std::to_string(n - shown) + " more";
+    return out;
 }
 
 }  // namespace montage

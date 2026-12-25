@@ -19,6 +19,7 @@
 
 #include "EditorState.h"
 #include "PlaybackController.h"
+#include "core/ProjectCompat.h"
 #include "core/ProjectIO.h"
 #include "Settings.h"
 
@@ -119,6 +120,7 @@ bool RemoteGradeController::join(const remote::GradeSettings& settings, const QS
     dropped_.clear();
     revision_ = 0;
     followError_.clear();
+    followNewer_.clear();
     viewerShown_.clear();
     compareShown_.clear();
     drift_ = 0;
@@ -206,7 +208,12 @@ void RemoteGradeController::followTick() {
     Project got;
     uint64_t rev = 0;
     std::string why;
-    if (client_.takeProject(got, &rev, &why)) {
+    ProjectOrigin origin;
+    if (client_.takeProject(got, &rev, &why, &origin)) {
+        const QString newer = origin.newer ? leftOutText(origin) : QString();
+        if (!newer.isEmpty() && followNewer_.isEmpty())
+            state_->message(tr("The colourist's Montage is newer than this one, so what you see may differ from what they see%1").arg(newer), 15000);
+        followNewer_ = newer;
         remote::keepLocalMedia(local_, got);
         const std::string theirs = projectToJson(got);
         // The client's own edits since the colourist's last project (an undo step made here) are kept: merged with the
@@ -409,12 +416,16 @@ QString RemoteGradeController::status() const {
         }
         const QString who = st.client.empty() ? tr("A client") : qs(st.client);
         return tr("%1 follows: %n change(s) sent", "", int(std::min<int64_t>(st.patches + st.snapshots, 1 << 30))).arg(who) +
-               tr(", %n note(s)", "", st.notes) + (st.resyncs ? tr(", sent whole again %n time(s)", "", int(st.resyncs)) : QString());
+               tr(", %n note(s)", "", st.notes) + (st.resyncs ? tr(", sent whole again %n time(s)", "", int(st.resyncs)) : QString()) +
+               (state_->fromNewerMontage() ? tr("; a newer version of Montage saved this project, and what this one does not know of it is not sent")
+                                           : QString());
     }
     if (mode_ == Mode::Following) {
         const remote::GradeClient::Status st = client_.status();
         if (!st.connected) return st.error.empty() ? tr("Joining %1…").arg(qs(settings_.address)) : qs(st.error);
         if (!followError_.isEmpty()) return followError_;
+        if (!followNewer_.isEmpty())
+            return tr("The colourist's Montage is newer than this one, so what you see may differ from what they see%1").arg(followNewer_);
         QString text = tr("Following the colourist: %n change(s)", "", int(std::min<int64_t>(st.patches + st.snapshots, 1 << 30)));
         if (st.mismatches) text += tr(", caught up again %n time(s)", "", int(st.mismatches));
         if (showingStream_) text += tr("; this shot's media is missing here, so it shows the colourist's stream");

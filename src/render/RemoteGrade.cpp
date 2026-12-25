@@ -18,6 +18,7 @@
 #include <thread>
 #include <utility>
 
+#include "core/ProjectCompat.h"
 #include "core/ProjectIO.h"
 #include "core/ProjectMerge.h"
 
@@ -815,6 +816,7 @@ struct GradeClient::Impl {
     QJsonObject doc;
     uint64_t rev = 0;
     bool haveDoc = false, changed = false;
+    ProjectOrigin origin;  // of the first project from a newer Montage (takeProject's, on its caller's thread)
     ViewState view;
     std::string compareHash;
     bool haveView = false;
@@ -991,6 +993,7 @@ bool GradeClient::start(const GradeSettings& settings, std::string* error) {
     output::parseStreamAddress(settings.address, scheme, d.host, d.port);
     d.settings = settings;
     d.stopping = false;
+    d.origin = ProjectOrigin();
     {
         std::lock_guard lock(d.m);
         d.status = Status{};
@@ -1026,18 +1029,25 @@ bool GradeClient::running() const {
     return d_->running;
 }
 
-bool GradeClient::takeProject(Project& out, uint64_t* revision, std::string* error) {
+bool GradeClient::takeProject(Project& out, uint64_t* revision, std::string* error, ProjectOrigin* origin) {
     QByteArray json;
     uint64_t rev = 0;
+    bool newer = false;
     {
         std::lock_guard lock(d_->m);
         if (!d_->changed || !d_->haveDoc) return false;
         d_->changed = false;
         json = compact(d_->doc);
         rev = d_->rev;
+        newer = projectLevelIsNewer(d_->doc.value("version").toInt(), d_->doc.value("level").toInt());
     }
     Project p;
-    if (!projectFromJson(json.toStdString(), p, error)) return false;
+    if (!projectFromJson(json.toStdString(), p, error, {}, origin ? NewerProject::Read : NewerProject::Refuse)) return false;
+    if (origin) {
+        // (what it holds that this build does not know is worked out once, not for each change that comes)
+        if (newer && !d_->origin.newer) d_->origin = projectOrigin(json.toStdString());
+        *origin = newer ? d_->origin : ProjectOrigin();
+    }
     out = std::move(p);
     if (revision) *revision = rev;
     return true;
@@ -1069,6 +1079,13 @@ void GradeClient::sendPointer(const Pointer& p) {
 GradeClient::Status GradeClient::status() const {
     std::lock_guard lock(d_->m);
     return d_->status;
+}
+
+void GradeClient::newerForTest(int level) {
+    std::lock_guard lock(d_->m);
+    d_->doc["level"] = level;
+    d_->doc["futureLibrary"] = QJsonArray{1, 2};
+    d_->changed = true;
 }
 
 void GradeClient::damageForTest() {

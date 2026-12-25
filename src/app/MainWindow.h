@@ -143,7 +143,11 @@ public:
     ProductionPanel* productionPanel() const { return production_; }
     // Brings sequences (by name; all when none are named) from another project into this one, with their media; one
     // undo step. Returns the new sequences' ids.
-    std::vector<Id> importSequencesFrom(const QString& project, const QStringList& names = {}, QString* error = nullptr);
+    // (One a newer Montage saved is refused, unless `evenNewer`: the caller has said what is left out of it.)
+    std::vector<Id> importSequencesFrom(const QString& project, const QStringList& names = {}, QString* error = nullptr, bool evenNewer = false);
+    // Before anything is exported or queued from the open project: one a newer Montage saved asks, once for that project,
+    // whether to go on without what this version does not know of it. True for any other.
+    bool goOnWithNewer();
     // Waits for pending renders and saves a screenshot of the window (testing aid).
     void scheduleScreenshot(const QString& path, int delayMs);
     // Brings a panel to the front by its object name ("inspector", "scopes", "mixer", "effects"...).
@@ -641,6 +645,7 @@ private:
     void noteProjectFile();  // the project's file, once saved under a name it did not have here: a recent project
     QString notedFile_;      // (the last one noted, "" since an untitled project)
     void rebuildRecentMenu();
+    QString newerAgreed_;  // the newer Montage's project it was agreed to export from (goOnWithNewer)
     void exportMedia();
     void exportFrame();
     void copySelection(bool cut);

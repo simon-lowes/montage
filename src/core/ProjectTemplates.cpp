@@ -16,6 +16,7 @@
 #include "Effects.h"
 #include "Preferences.h"
 #include "Production.h"
+#include "ProjectCompat.h"
 #include "ProjectIO.h"
 
 namespace montage::templates {
@@ -244,6 +245,15 @@ bool read(const QString& path, Template& out, QString* error) {
     t.exportPreset = o.value(QStringLiteral("exportPreset")).toString();
     t.file = path;
     std::string err;
+    const QJsonObject project = o.value(QStringLiteral("project")).toObject();
+    t.newer = projectLevelIsNewer(project.value(QStringLiteral("version")).toInt(), project.value(QStringLiteral("level")).toInt());
+    if (t.newer) {
+        out = std::move(t);
+        if (error)
+            *error = QCoreApplication::translate("montage::Templates", "%1 was saved by a newer version of Montage: update Montage to use it")
+                         .arg(QDir::toNativeSeparators(path));
+        return false;
+    }
     if (!projectFromJson(QJsonDocument(o.value(QStringLiteral("project")).toObject()).toJson(QJsonDocument::Compact).toStdString(), t.project, &err)) {
         if (error) *error = QCoreApplication::translate("montage::Templates", "%1 could not be read: %2").arg(QDir::toNativeSeparators(path), QString::fromStdString(err));
         return false;
@@ -260,7 +270,7 @@ std::vector<Template> userTemplates(const QString& folder) {
     const QDir dir(folder);
     for (const QString& name : dir.entryList({QStringLiteral("*") + QLatin1String(kExtension)}, QDir::Files, QDir::Name)) {
         Template t;
-        if (read(dir.filePath(name), t)) out.push_back(std::move(t));
+        if (read(dir.filePath(name), t) || t.newer) out.push_back(std::move(t));
     }
     std::sort(out.begin(), out.end(), [](const Template& a, const Template& b) { return a.name.localeAwareCompare(b.name) < 0; });
     return out;

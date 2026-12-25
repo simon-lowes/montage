@@ -116,6 +116,10 @@ GraphicsTemplatesDialog::GraphicsTemplatesDialog(EditorState* state, QWidget* pa
             return;
         }
         const GraphicsTemplateInfo& t = templates_[size_t(row)];
+        if (t.newer) {
+            detail_->setText(tr("A newer version of Montage saved this template: update Montage to use it."));
+            return;
+        }
         QStringList fields;
         for (const std::string& f : t.fields) fields << QString::fromStdString(f);
         detail_->setText(tr("%1 x %2, %3 s. Fields: %4").arg(t.width).arg(t.height).arg(t.seconds, 0, 'f', 1)
@@ -162,7 +166,8 @@ void GraphicsTemplatesDialog::reload() {
     templates_ = listGraphicsTemplates(graphicsTemplatesDirectory());
     list_->clear();
     for (const GraphicsTemplateInfo& t : templates_)
-        list_->addItem(tr("%1  (%n field(s))", "", int(t.fields.size())).arg(QString::fromStdString(t.name)));
+        list_->addItem(t.newer ? tr("%1  (a newer version of Montage's)").arg(QString::fromStdString(t.name))
+                               : tr("%1  (%n field(s))", "", int(t.fields.size())).arg(QString::fromStdString(t.name)));
     list_->setCurrentRow(templates_.empty() ? -1 : 0);
     if (templates_.empty()) emit list_->currentRowChanged(-1);
 }

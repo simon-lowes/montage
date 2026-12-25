@@ -25,6 +25,7 @@
 
 #include "EditorState.h"
 #include "core/EditOps.h"
+#include "core/ProjectCompat.h"
 #include "core/ProjectIO.h"
 
 namespace montage {
@@ -320,6 +321,7 @@ int DialogJobs::resume() {
             giveUp(tr("Montage stopped %n time(s) while this ran: it was not taken up again", nullptr, tries + 1));
             continue;
         }
+        if (projectFileIsNewer(project.toStdString())) continue;  // (a newer Montage's: left for it, which knows all of it)
         auto run = std::make_unique<Run>();
         auto loaded = std::make_shared<Project>();
         QFile pf(project);

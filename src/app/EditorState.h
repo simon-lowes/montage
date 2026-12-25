@@ -27,6 +27,13 @@ class QTimer;
 namespace montage {
 
 class ProjectWriter;
+struct ProjectOrigin;
+
+// What this version leaves out of a project a newer Montage saved, to end a message with: ": a, b and 3 more" ("." when it
+// is not known what).
+QString leftOutText(const ProjectOrigin& origin);
+// The same of a project file, as a sentence for a dialog that goes on to use it ("" when it is not a newer Montage's).
+QString newerProjectNote(const QString& file);
 
 class EditorState : public QObject {
     Q_OBJECT
@@ -383,6 +390,8 @@ private:
     bool refuseReadOnly();     // true, with a message, when the project cannot be changed
     void releaseLock();        // lets go of the current project's lock, if held
     bool reloadFromDisk();     // a read-only project, read again (keeping what is shown)
+    bool readOrigin(const QString& path);  // sets newer_ and newerLosses_ from the file; returns newer_
+    void sayNewer();
     // A save being written, or waiting to be.
     struct Save;
     std::shared_ptr<Save> beginSave(const QString& path, SaveTold told, QString* error);

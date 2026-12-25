@@ -139,6 +139,7 @@ StartWindow::StartWindow(QWidget* parent) : QDialog(parent) {
     for (const templates::Template& t : all_) {
         auto* item = new QListWidgetItem(TemplatesDialog::shownName(t), templates_);
         item->setToolTip(Qt::convertFromPlainText(TemplatesDialog::shownDescription(t)));  // (its words as text, never markup)
+        if (t.newer) item->setFlags(item->flags() & ~Qt::ItemIsEnabled);
     }
     grid->addWidget(templates_, 1, 1);
     v->addLayout(grid, 1);

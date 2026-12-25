@@ -24,6 +24,7 @@
 #include <thread>
 
 #include "core/Numbers.h"
+#include "core/ProjectCompat.h"
 #include "core/ProjectIO.h"
 #include "render/BroadcastMxf.h"
 #include "render/Dcp.h"
@@ -536,24 +537,26 @@ FarmState stateFrom(const QString& s) {
 
 bool ended(FarmState s) { return s == FarmState::Done || s == FarmState::Failed || s == FarmState::Cancelled; }
 
-QJsonObject needsToJson(const FarmNeeds& n) { return {{"codec", qs(n.codec)}, {"memoryGb", n.memoryGb}, {"gpu", n.gpu}}; }
+QJsonObject needsToJson(const FarmNeeds& n) { return {{"codec", qs(n.codec)}, {"memoryGb", n.memoryGb}, {"gpu", n.gpu}, {"projectLevel", n.projectLevel}}; }
 FarmNeeds needsFromJson(const QJsonObject& o) {
     FarmNeeds n;
     n.codec = ss(o.value("codec").toString());
     n.memoryGb = o.value("memoryGb").toDouble();
     n.gpu = o.value("gpu").toBool();
+    n.projectLevel = o.value("projectLevel").toInt();
     return n;
 }
 QJsonObject limitsToJson(const FarmLimits& l) {
     QJsonArray codecs;
     for (const std::string& c : l.codecs) codecs.append(qs(c));
-    return {{"codecs", codecs}, {"memoryGb", l.memoryGb}, {"gpu", l.gpu}};
+    return {{"codecs", codecs}, {"memoryGb", l.memoryGb}, {"gpu", l.gpu}, {"projectLevel", l.projectLevel}};
 }
 FarmLimits limitsFromJson(const QJsonObject& o) {
     FarmLimits l;
     for (const QJsonValue& v : o.value("codecs").toArray()) l.codecs.push_back(ss(v.toString()));
     l.memoryGb = o.value("memoryGb").toDouble();
     l.gpu = o.value("gpu").toBool(true);
+    l.projectLevel = o.value("projectLevel").toInt();
     return l;
 }
 // A job as sent, with what it needs and whom it tells.
@@ -1282,6 +1285,8 @@ bool farmNodeMayTake(const FarmLimits& limits, const FarmNeeds& needs, std::stri
     if (limits.memoryGb > 0 && needs.memoryGb > limits.memoryGb + 1e-9)
         return fail(why, "it needs " + gb(needs.memoryGb) + " of memory, and the node takes jobs of up to " + gb(limits.memoryGb));
     if (needs.gpu && !limits.gpu) return fail(why, "it is drawn on the GPU, which the node keeps for other work");
+    if (limits.projectLevel > 0 && needs.projectLevel > limits.projectLevel)
+        return fail(why, "its project was saved by a newer version of Montage than the node's: update Montage there");
     return true;
 }
 
@@ -1300,6 +1305,7 @@ FarmNeeds farmJobNeeds(const Sequence& seq, const ExportSettings& settings, cons
     const double frame = double(std::max(w, 1)) * double(std::max(h, 1)) * 8;
     n.memoryGb = std::round((0.5 + frame * 48 / (1024.0 * 1024 * 1024)) * 10) / 10;
     n.gpu = settings.gpu;
+    n.projectLevel = kProjectLevel;
     if (extras && extras->memoryGb > 0) n.memoryGb = extras->memoryGb;
     if (extras && extras->gpu) n.gpu = true;
     return n;
@@ -1308,6 +1314,7 @@ FarmNeeds farmJobNeeds(const Sequence& seq, const ExportSettings& settings, cons
 FarmNeeds farmPackageNeeds(const Sequence& seq, const FarmJobExtras* extras) {
     FarmNeeds n;
     n.codec = "jpeg2000";
+    n.projectLevel = kProjectLevel;
     const double frame = double(std::max(seq.width, 1)) * double(std::max(seq.height, 1)) * 8;
     n.memoryGb = std::round((0.5 + frame * 32 / (1024.0 * 1024 * 1024)) * 10) / 10;
     if (extras && extras->memoryGb > 0) n.memoryGb = extras->memoryGb;
@@ -1546,6 +1553,7 @@ struct Node {
         token = name + "-" + std::to_string(QRandomGenerator::global()->generate64());
         limits = o.limits;
         if (limits.memoryGb <= 0) limits.memoryGb = farmMemoryGb();
+        if (limits.projectLevel <= 0) limits.projectLevel = kProjectLevel;
         encoders = o.encoders;
         // (A node kept off its GPU codes the hardware families in software, and says so: segments match by it.)
         if (!limits.gpu) {

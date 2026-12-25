@@ -228,6 +228,7 @@
 #include "media/LensCalibration.h"
 #include "media/LensDatabase.h"
 #include "core/Production.h"
+#include "core/ProjectCompat.h"
 #include "core/ProjectLock.h"
 
 namespace montage {
@@ -247,6 +248,8 @@ const char* kInstructions =
     "Any tool called with \"async\": true runs in the background: it answers at once with a job id, read (progress, "
     "result) or cancelled with montage_job; renders, exports and analyses run side by side, and jobs are kept on disk "
     "(montage_job's list gives earlier servers' jobs and the render queue's exports too). "
+    "A project a newer version of Montage saved is refused by every tool, with what would be left out of it: ask the person before "
+    "calling again with \"from_newer\": true. "
     "If the project is open in the Montage app, reopen it there to see the changes.";
 
 QJsonObject serverInfo() {
@@ -628,13 +631,27 @@ struct Loaded {
     Sequence& seq() { return *project.active(); }
 };
 
+// A project file as a tool reads it. One a newer Montage saved is refused, saying what this one would leave out of it,
+// unless the call says to go on without that ("from_newer": true, taken by every tool).
+Project readProject(const QString& path, const QJsonObject& a) {
+    if (!a.value("from_newer").toBool() && projectFileIsNewer(path.toStdString())) {
+        const QString lost = QString::fromStdString(unknownText(projectFileOrigin(path.toStdString()), 20));
+        throw ArgError{QStringLiteral("%1 was saved by a newer version of Montage, and this one would leave out what it does not know of it%2: update "
+                                      "Montage, or ask the person and call again with \"from_newer\": true to go on without it")
+                           .arg(path, lost.isEmpty() ? QString() : QStringLiteral(" (%1)").arg(lost))};
+    }
+    Project p;
+    std::string err;
+    if (!loadProject(path.toStdString(), p, &err, NewerProject::Read))
+        throw ArgError{QStringLiteral("Cannot open %1: %2").arg(path, QString::fromStdString(err))};
+    checkStereoMedia(p);
+    return p;
+}
+
 Loaded open(const QJsonObject& a) {
     Loaded l;
     l.path = absolute(need(a, "project"));
-    std::string err;
-    if (!loadProject(l.path.toStdString(), l.project, &err))
-        throw ArgError{QStringLiteral("Cannot open %1: %2").arg(l.path, QString::fromStdString(err))};
-    checkStereoMedia(l.project);
+    l.project = readProject(l.path, a);
     if (!l.project.active()) throw ArgError{QStringLiteral("%1 has no sequence").arg(l.path)};
     return l;
 }
@@ -2628,11 +2645,8 @@ void McpServer::Impl::addTools() {
             "sequences":{"type":"array","items":{"type":"string"}}},"required":["project","from"]})json",
         false, [](const QJsonObject& a) {
             Loaded l = open(a);
-            Project from;
-            std::string err;
             const QString src = absolute(need(a, "from"));
-            if (!loadProject(src.toStdString(), from, &err)) return fail(QStringLiteral("Cannot open %1: %2").arg(src, QString::fromStdString(err)));
-            checkStereoMedia(from);
+            const Project from = readProject(src, a);
             QStringList names;
             for (const QJsonValue& v : a.value("sequences").toArray()) names << v.toString();
             std::vector<Id> wanted;
@@ -8463,7 +8477,7 @@ void McpServer::Impl::addTools() {
             for (const QJsonValue& v : a.value("vocabulary").toArray()) o.vocabulary.push_back(v.toString().toStdString());
             if (o.vocabulary.empty() && a.contains("project")) {
                 Project vp;
-                if (loadProject(absolute(str(a, "project")).toStdString(), vp)) o.vocabulary = vp.vocabulary;
+                if (loadProject(absolute(str(a, "project")).toStdString(), vp, nullptr, NewerProject::Read)) o.vocabulary = vp.vocabulary;
             }
             const QString media = absolute(need(a, "media"));
             auto t = std::make_shared<Transcript>();
@@ -9371,13 +9385,7 @@ void McpServer::Impl::addTools() {
             "dry_run":{"type":"boolean","default":false}},"required":["project","theirs"]})json",
         false, [](const QJsonObject& a) {
             Loaded l = open(a);
-            auto read = [](const QString& path) {
-                Project p;
-                std::string err;
-                if (!loadProject(absolute(path).toStdString(), p, &err))
-                    throw ArgError{QStringLiteral("Cannot open %1: %2").arg(path, QString::fromStdString(err))};
-                return p;
-            };
+            auto read = [&a](const QString& path) { return readProject(absolute(path), a); };
             const Project theirs = read(need(a, "theirs"));
             MergeBase base;
             if (a.contains("base")) base.base = read(str(a, "base"));
@@ -11919,7 +11927,7 @@ void McpServer::Impl::addTools() {
                     QJsonArray fields;
                     for (const std::string& f : t.fields) fields.append(QString::fromStdString(f));
                     list.append(QJsonObject{{"name", QString::fromStdString(t.name)}, {"path", QString::fromStdString(t.path)},
-                                            {"fields", fields}, {"seconds", t.seconds}, {"width", t.width}, {"height", t.height}});
+                                            {"fields", fields}, {"seconds", t.seconds}, {"width", t.width}, {"height", t.height}, {"newer", t.newer}});
                 }
                 return ok(QStringLiteral("%1 template(s)").arg(list.size()), QJsonObject{{"templates", list}});
             }

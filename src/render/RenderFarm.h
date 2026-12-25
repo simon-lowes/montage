@@ -53,12 +53,16 @@ struct FarmNeeds {
                           // an IMF or DCP package's pictures; "" none)
     double memoryGb = 0;  // the memory it is estimated to take (or what the sender said)
     bool gpu = false;     // its frames are drawn on the GPU (ExportSettings::gpu), or the sender asked for a GPU
+    int projectLevel = 0; // the level of its project (core/ProjectCompat.h; 0: sent before jobs said)
 };
 // What a node takes (FarmNodeOptions::limits, said in its heartbeat).
 struct FarmLimits {
     std::vector<std::string> codecs;  // only jobs coded with these (empty: any)
     double memoryGb = 0;              // jobs needing at most this much (0: this computer's memory)
     bool gpu = true;                  // false: its GPU is kept for other work (no GPU jobs; hardware families coded in software)
+    // The highest project level it reads (0: a node from before nodes said). A project of a higher one holds what this
+    // node's Montage would leave out of the render, so it is left for a node that knows it.
+    int projectLevel = 0;
 };
 // Whether a node with `limits` may take a job needing `needs`; `why` says what it lacks.
 bool farmNodeMayTake(const FarmLimits& limits, const FarmNeeds& needs, std::string* why = nullptr);

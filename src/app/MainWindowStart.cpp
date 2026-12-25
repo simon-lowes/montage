@@ -39,6 +39,10 @@ ProposalBar* MainWindow::makeProposalBar(QWidget* parent) {
 }
 
 bool MainWindow::newProjectFromTemplate(const templates::Template& t) {
+    if (t.newer) {
+        state_->message(TemplatesDialog::shownDescription(t), 6000);
+        return false;
+    }
     if (!maybeSave()) return false;
     program_->pause();
     state_->newProject(templates::newProject(t));
@@ -50,6 +54,10 @@ bool MainWindow::newProjectFromTemplate(const templates::Template& t) {
 }
 
 Id MainWindow::newSequenceFromTemplate(const templates::Template& t) {
+    if (t.newer) {
+        state_->message(TemplatesDialog::shownDescription(t), 6000);
+        return 0;
+    }
     Id made = 0;
     state_->edit(tr("New Sequence from Template"), [&](Project& p, Sequence&) {
         made = templates::addSequence(p, t);

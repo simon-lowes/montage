@@ -1774,7 +1774,7 @@ static bool savedReadingCoSited(const QJsonObject& root) {
     return false;
 }
 
-bool projectFromJson(const std::string& json, Project& out, std::string* error, const std::string& projectPath) {
+bool projectFromJson(const std::string& json, Project& out, std::string* error, const std::string& projectPath, NewerProject newer) {
     QJsonParseError perr;
     QJsonDocument doc = QJsonDocument::fromJson(QByteArray::fromStdString(json), &perr);
     if (doc.isNull() || !doc.isObject()) {
@@ -1786,8 +1786,12 @@ bool projectFromJson(const std::string& json, Project& out, std::string* error, 
         if (error) *error = "Not a Montage project";
         return false;
     }
-    // (A newer Montage's project is read too, as far as this build knows it: core/ProjectCompat.h. saveProject will not
-    // write over it.)
+    // (A newer Montage's project is read only for a caller that tells the person what is left out: core/ProjectCompat.h.
+    // saveProject will not write over it.)
+    if (newer == NewerProject::Refuse && projectLevelIsNewer(root.value("version").toInt(), root.value("level").toInt())) {
+        if (error) *error = kNewerProjectError;
+        return false;
+    }
     QDir base = projectPath.empty() ? QDir() : QFileInfo(qs(projectPath)).absoluteDir();
     Project p;
     p.name = ss(root.value("name"));
@@ -2111,14 +2115,14 @@ bool saveProject(const Project& p, const std::string& path, std::string* error, 
     return true;
 }
 
-bool loadProject(const std::string& path, Project& out, std::string* error) {
+bool loadProject(const std::string& path, Project& out, std::string* error, NewerProject newer) {
     QFile f(qs(path));
     if (!f.open(QIODevice::ReadOnly)) {
         if (error) *error = f.errorString().toStdString();
         return false;
     }
     QByteArray data = f.readAll();
-    return projectFromJson(data.toStdString(), out, error, path);
+    return projectFromJson(data.toStdString(), out, error, path, newer);
 }
 
 }  // namespace montage

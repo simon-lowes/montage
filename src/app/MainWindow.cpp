@@ -1630,17 +1630,17 @@ void MainWindow::buildMenus() {
     add(file, QT_TR_NOOP("Import Image Sequence…"), QKeySequence(), [this] { bin_->importImageSequenceDialog(); })->setObjectName(QStringLiteral("importImageSequence"));
     add(file, QT_TR_NOOP("Watch Folders…"), QKeySequence(), [this] { watchFoldersDialog(); })->setObjectName(QStringLiteral("watchFolders"));
     add(file, QT_TR_NOOP("Encode Folders…"), QKeySequence(), [this] { showEncodeFoldersDialog(this, state_); })->setObjectName(QStringLiteral("encodeFolders"));
-    add(file, QT_TR_NOOP("&Export Media…"), QKeySequence("Ctrl+M"), [this] { exportMedia(); });
-    add(file, QT_TR_NOOP("Export &Versions…"), QKeySequence(), [this] { exportVersionsDialog(); })->setObjectName(QStringLiteral("exportVersions"));
-    add(file, QT_TR_NOOP("Export for Re&view…"), QKeySequence(), [this] { exportForReviewDialog(); })->setObjectName(QStringLiteral("exportForReview"));
-    add(file, QT_TR_NOOP("Export &DCP (Digital Cinema)…"), QKeySequence(), [this] { exportDcpDialog(); })->setObjectName(QStringLiteral("exportDcp"));
+    add(file, QT_TR_NOOP("&Export Media…"), QKeySequence("Ctrl+M"), [this] { if (goOnWithNewer()) exportMedia(); });
+    add(file, QT_TR_NOOP("Export &Versions…"), QKeySequence(), [this] { if (goOnWithNewer()) exportVersionsDialog(); })->setObjectName(QStringLiteral("exportVersions"));
+    add(file, QT_TR_NOOP("Export for Re&view…"), QKeySequence(), [this] { if (goOnWithNewer()) exportForReviewDialog(); })->setObjectName(QStringLiteral("exportForReview"));
+    add(file, QT_TR_NOOP("Export &DCP (Digital Cinema)…"), QKeySequence(), [this] { if (goOnWithNewer()) exportDcpDialog(); })->setObjectName(QStringLiteral("exportDcp"));
     add(file, QT_TR_NOOP("Make &KDMs…"), QKeySequence(), [this] { makeKdmsDialog(); })->setObjectName(QStringLiteral("makeKdms"));
-    add(file, QT_TR_NOOP("Export &IMF Master…"), QKeySequence(), [this] { exportImfDialog(); })->setObjectName(QStringLiteral("exportImf"));
-    add(file, QT_TR_NOOP("Export Immersive Master (&ADM BWF)…"), QKeySequence(), [this] { exportAdmDialog(); })
+    add(file, QT_TR_NOOP("Export &IMF Master…"), QKeySequence(), [this] { if (goOnWithNewer()) exportImfDialog(); })->setObjectName(QStringLiteral("exportImf"));
+    add(file, QT_TR_NOOP("Export Immersive Master (&ADM BWF)…"), QKeySequence(), [this] { if (goOnWithNewer()) exportAdmDialog(); })
         ->setObjectName(QStringLiteral("exportAdm"));
-    add(file, QT_TR_NOOP("Export Immersive Audio (&IAMF)…"), QKeySequence(), [this] { exportIamfDialog(); })
+    add(file, QT_TR_NOOP("Export Immersive Audio (&IAMF)…"), QKeySequence(), [this] { if (goOnWithNewer()) exportIamfDialog(); })
         ->setObjectName(QStringLiteral("exportIamf"));
-    add(file, QT_TR_NOOP("Export &Streaming Package (HLS, DASH)…"), QKeySequence(), [this] { exportStreamingDialog(); })
+    add(file, QT_TR_NOOP("Export &Streaming Package (HLS, DASH)…"), QKeySequence(), [this] { if (goOnWithNewer()) exportStreamingDialog(); })
         ->setObjectName(QStringLiteral("exportStreaming"));
     add(file, QT_TR_NOOP("Watch Remote Review…"), QKeySequence(), [this] {
         auto* w = new ReviewViewerWindow(this);
@@ -1745,8 +1745,8 @@ void MainWindow::buildMenus() {
         }
     })->setObjectName(QStringLiteral("verifyMhl"));
     add(file, QT_TR_NOOP("&Link Media…"), QKeySequence(), [this] { showLinkMedia(); })->setObjectName(QStringLiteral("linkMediaAction"));
-    add(file, QT_TR_NOOP("Export &Frame…"), QKeySequence("Ctrl+Shift+E"), [this] { exportFrame(); });
-    add(file, QT_TR_NOOP("Export &VFX Pulls…"), QKeySequence(), [this] { vfxPullDialog(); })->setObjectName(QStringLiteral("vfxPulls"));
+    add(file, QT_TR_NOOP("Export &Frame…"), QKeySequence("Ctrl+Shift+E"), [this] { if (goOnWithNewer()) exportFrame(); });
+    add(file, QT_TR_NOOP("Export &VFX Pulls…"), QKeySequence(), [this] { if (goOnWithNewer()) vfxPullDialog(); })->setObjectName(QStringLiteral("vfxPulls"));
     add(file, QT_TR_NOOP("VFX Shots…"), QKeySequence(), [this] { showVfxShots(); })->setObjectName(QStringLiteral("vfxShots"));
     add(file, QT_TR_NOOP("&Import Timeline (FCP XML, FCPXML, OTIO, EDL, AAF, bin)…"), QKeySequence(), [this] { importTimeline(); });
     add(file, QT_TR_NOOP("Import IMF &Package…"), QKeySequence(), [this] { importImfPackage(); })->setObjectName(QStringLiteral("importImf"));
@@ -1772,15 +1772,15 @@ void MainWindow::buildMenus() {
         const QString path = QFileDialog::getSaveFileName(this, tr("Export FDL"), QString(), tr("ASC Framing Decision Lists (*.fdl)"));
         if (!path.isEmpty()) exportFdl(path.endsWith(QLatin1String(".fdl"), Qt::CaseInsensitive) ? path : path + QStringLiteral(".fdl"));
     })->setObjectName(QStringLiteral("exportFdl"));
-    add(file, QT_TR_NOOP("Export Final Cut Pro &7 XML…"), QKeySequence(), [this] { exportInterchange(Interchange::Fcp7Xml); });
-    add(file, QT_TR_NOOP("Export &FCPXML…"), QKeySequence(), [this] { exportInterchange(Interchange::FcpXml); });
-    add(file, QT_TR_NOOP("Export E&DL (CMX 3600)…"), QKeySequence(), [this] { exportInterchange(Interchange::Edl); });
-    add(file, QT_TR_NOOP("Export &OpenTimelineIO…"), QKeySequence(), [this] { exportInterchange(Interchange::Otio); });
-    add(file, QT_TR_NOOP("Export &AAF…"), QKeySequence(), [this] { exportAafDialog(); })
+    add(file, QT_TR_NOOP("Export Final Cut Pro &7 XML…"), QKeySequence(), [this] { if (goOnWithNewer()) exportInterchange(Interchange::Fcp7Xml); });
+    add(file, QT_TR_NOOP("Export &FCPXML…"), QKeySequence(), [this] { if (goOnWithNewer()) exportInterchange(Interchange::FcpXml); });
+    add(file, QT_TR_NOOP("Export E&DL (CMX 3600)…"), QKeySequence(), [this] { if (goOnWithNewer()) exportInterchange(Interchange::Edl); });
+    add(file, QT_TR_NOOP("Export &OpenTimelineIO…"), QKeySequence(), [this] { if (goOnWithNewer()) exportInterchange(Interchange::Otio); });
+    add(file, QT_TR_NOOP("Export &AAF…"), QKeySequence(), [this] { if (goOnWithNewer()) exportAafDialog(); })
         ->setObjectName(QStringLiteral("exportAaf"));
-    add(file, QT_TR_NOOP("Export AAF, Sound Only…"), QKeySequence(), [this] { exportAafDialog(false); })
+    add(file, QT_TR_NOOP("Export AAF, Sound Only…"), QKeySequence(), [this] { if (goOnWithNewer()) exportAafDialog(false); })
         ->setObjectName(QStringLiteral("exportAafSound"));
-    add(file, QT_TR_NOOP("Export AAF with Media…"), QKeySequence(), [this] { exportAafWithMediaDialog(); })
+    add(file, QT_TR_NOOP("Export AAF with Media…"), QKeySequence(), [this] { if (goOnWithNewer()) exportAafWithMediaDialog(); })
         ->setObjectName(QStringLiteral("exportAafAvid"));
     add(file, QT_TR_NOOP("Export DAW Session…"), QKeySequence(), [this] {
         // The sequence's sound as an open DAW session (DAWproject): its tracks, clips with fades and gains, markers.
@@ -4310,10 +4310,30 @@ void MainWindow::newProjectInProduction(const QString& folder) {
     production_->refresh();
 }
 
-std::vector<Id> MainWindow::importSequencesFrom(const QString& project, const QStringList& names, QString* error) {
+bool MainWindow::goOnWithNewer() {
+    if (!state_->fromNewerMontage()) return true;
+    const QString key = state_->filePath() + QLatin1Char('\n') + state_->newerLosses().join(QLatin1Char('\n'));
+    if (key == newerAgreed_) return true;  // (asked once for a project)
+    const QString lost = state_->newerLosses().join(QStringLiteral(", "));
+    QMessageBox box(QMessageBox::Warning, tr("Montage"),
+                    tr("A newer version of Montage saved this project, and what goes out from here is without what this version does not know of it."),
+                    QMessageBox::Cancel, this);
+    box.setObjectName(QStringLiteral("newerProjectBox"));
+    box.setTextFormat(Qt::PlainText);
+    box.setInformativeText((lost.isEmpty() ? QString() : tr("Left out: %1").arg(lost) + QStringLiteral("\n\n")) +
+                           tr("The picture or sound may differ from the project's own. Update Montage to have all of it."));
+    QPushButton* go = box.addButton(tr("Go On Without It"), QMessageBox::AcceptRole);
+    box.setDefaultButton(QMessageBox::Cancel);
+    box.exec();
+    if (box.clickedButton() != go) return false;
+    newerAgreed_ = key;
+    return true;
+}
+
+std::vector<Id> MainWindow::importSequencesFrom(const QString& project, const QStringList& names, QString* error, bool evenNewer) {
     Project from;
     std::string err;
-    if (!loadProject(project.toStdString(), from, &err)) {
+    if (!loadProject(project.toStdString(), from, &err, evenNewer ? NewerProject::Read : NewerProject::Refuse)) {
         if (error) *error = QString::fromStdString(err);
         return {};
     }
@@ -4346,7 +4366,7 @@ void MainWindow::importFromProjectDialog(QString project) {
     if (project.isEmpty()) return;
     Project from;
     std::string err;
-    if (!loadProject(project.toStdString(), from, &err)) {
+    if (!loadProject(project.toStdString(), from, &err, NewerProject::Read)) {
         QMessageBox::warning(this, tr("Import from Project"), QString::fromStdString(err));
         return;
     }
@@ -4356,6 +4376,13 @@ void MainWindow::importFromProjectDialog(QString project) {
     dlg.setObjectName(QStringLiteral("importSequencesDialog"));
     auto* v = new QVBoxLayout(&dlg);
     v->addWidget(new QLabel(tr("Sequences to bring in (with the sequences they nest and their media, linked where it is):"), &dlg));
+    if (const QString note = newerProjectNote(project); !note.isEmpty()) {
+        auto* newer = new QLabel(note, &dlg);
+        newer->setObjectName(QStringLiteral("importNewerNote"));
+        newer->setTextFormat(Qt::PlainText);
+        newer->setWordWrap(true);
+        v->addWidget(newer);
+    }
     auto* list = new QListWidget(&dlg);
     list->setObjectName(QStringLiteral("importSequences"));
     for (const Sequence& s : from.sequences) {
@@ -4377,7 +4404,7 @@ void MainWindow::importFromProjectDialog(QString project) {
         if (list->item(i)->checkState() == Qt::Checked) names << list->item(i)->data(Qt::UserRole).toString();
     if (names.isEmpty()) return;
     QString error;
-    if (importSequencesFrom(project, names, &error).empty()) QMessageBox::warning(this, tr("Import from Project"), error);
+    if (importSequencesFrom(project, names, &error, true).empty()) QMessageBox::warning(this, tr("Import from Project"), error);
 }
 
 void MainWindow::noteProjectFile() {
@@ -8423,6 +8450,7 @@ int MainWindow::queueTrimPasses(const QString& folder) {
         state_->message(tr("Add a trim target first (the Trims panel)"), 5000);
         return 0;
     }
+    if (!goOnWithNewer()) return 0;
     QDir().mkpath(folder);
     int queued = 0;
     for (const TrimTarget& t : s->trimTargets) {

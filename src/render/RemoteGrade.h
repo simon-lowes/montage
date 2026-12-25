@@ -22,6 +22,10 @@
 #include "core/Model.h"
 #include "render/RemoteReview.h"
 
+namespace montage {
+struct ProjectOrigin;
+}
+
 namespace montage::remote {
 
 struct GradeSettings {
@@ -104,7 +108,9 @@ public:
     void stop();
     bool running() const;
     // The colourist's project, when it has changed since the last call (its revision in `revision`).
-    bool takeProject(Project& out, uint64_t* revision = nullptr, std::string* error = nullptr);
+    // One from a newer Montage (core/ProjectCompat.h) is refused, unless `origin` is given: then it is read as far as this
+    // build knows it, and `origin` says so, for the caller to tell the person.
+    bool takeProject(Project& out, uint64_t* revision = nullptr, std::string* error = nullptr, ProjectOrigin* origin = nullptr);
     // The colourist's view, and how long ago it came (ms); false before the first.
     bool view(ViewState& out, int64_t* ageMs = nullptr) const;
     void sendNote(const output::RemoteMarker& m);
@@ -119,6 +125,8 @@ public:
     Status status() const;
     // (Testing: changes its copy of the project as a lost patch would, so the next check finds drift.)
     void damageForTest();
+    // (Testing: its copy of the project as a newer Montage's would be, of level `level` and with something unknown here.)
+    void newerForTest(int level);
 
 private:
     struct Impl;

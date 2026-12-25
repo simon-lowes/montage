@@ -4254,10 +4254,17 @@ private slots:
             QVERIFY(f.open(QIODevice::WriteOnly));
             f.write(newer);
         }
-        // It opens, holding what this build knows of it: the clip plays as before.
+        // What reads a project without saying it can tell the person is refused it, whatever it was to do with it
+        // (nightly 25 Dec: it was rendered, merged and imported without what this build does not know, and nothing said).
         Project read;
         std::string why;
-        QVERIFY2(loadProject(path.toStdString(), read, &why), why.c_str());
+        QVERIFY(!loadProject(path.toStdString(), read, &why));
+        QVERIFY2(QString::fromStdString(why).contains(QStringLiteral("newer version of Montage")), why.c_str());
+        why.clear();
+        QVERIFY(!projectFromJson(newer.toStdString(), read, &why) && !why.empty());
+        // It opens where that is asked for, holding what this build knows of it: the clip plays as before.
+        why.clear();
+        QVERIFY2(loadProject(path.toStdString(), read, &why, NewerProject::Read), why.c_str());
         QCOMPARE(read.active()->videoTracks[0].clips.size(), size_t(1));
         QCOMPARE(read.active()->videoTracks[0].clips[0].generator.type, std::string("color"));
         // It is known to be newer, and what this build would lose of it is named, each where it is.
@@ -4267,6 +4274,9 @@ private slots:
         QCOMPARE(o.level, kProjectLevel + 1);
         const std::vector<std::string> lost = {"clips › lightField", "futureLibrary", "sequences › depthGrid"};
         QCOMPARE(o.unknown, lost);
+        QCOMPARE(unknownText(o), std::string("clips › lightField, futureLibrary, sequences › depthGrid"));
+        QCOMPARE(unknownText(o, 1), std::string("clips › lightField and 2 more"));
+        QCOMPARE(projectFileOrigin(path.toStdString()).unknown, lost);
         // It is not written over (nothing in it is lost), and the file stays as it was.
         QVERIFY(!saveProject(read, path.toStdString(), &why));
         QVERIFY2(QString::fromStdString(why).contains(QStringLiteral("newer version")), why.c_str());
@@ -10209,6 +10219,18 @@ private slots:
             QVERIFY(std::none_of(written.project.media.begin(), written.project.media.end(), [](const MediaItem& m) { return m.kind != MediaKind::Sequence; }));
             QVERIFY(!edit::clipById(*written.project.findSequence(s.id), shot));
             QCOMPARE(projectToJson(written.project), projectToJson(templates::stripped(p)));
+            QFile::remove(f.fileName());
+            // One a newer Montage saved is listed under its name, marked, and not read as if this build knew all of it.
+            whole["level"] = kProjectLevel + 1;
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(QJsonDocument(QJsonObject{{"montage-template", 1}, {"name", "Tomorrow"}, {"project", whole}}).toJson());
+            f.close();
+            QVERIFY(!templates::read(f.fileName(), written, &why));
+            QVERIFY2(why.contains("newer version of Montage"), qPrintable(why));
+            const std::vector<templates::Template> listed = templates::userTemplates(folder);
+            QCOMPARE(listed.size(), size_t(2));
+            QCOMPARE(listed.back().name, QString("Tomorrow"));
+            QVERIFY(listed.back().newer && listed.back().project.sequences.empty() && !listed.front().newer);
             QFile::remove(f.fileName());
         }
         const std::vector<templates::Template> mine = templates::userTemplates(folder);

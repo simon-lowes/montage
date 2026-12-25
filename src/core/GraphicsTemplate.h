@@ -60,6 +60,7 @@ struct GraphicsTemplateInfo {
     std::vector<std::string> fields;  // labels
     double seconds = 0;
     int width = 0, height = 0;
+    bool newer = false;  // a newer Montage saved it: listed by its name alone, as this one cannot insert it
 };
 
 // Where templates are kept: $MONTAGE_TEMPLATES_DIR, else "Graphics Templates" in the app's data folder.

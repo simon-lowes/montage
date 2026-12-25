@@ -139,6 +139,7 @@ private:
     std::string viewerShown_, compareShown_;
     int drift_ = 0;
     QString followError_;
+    QString followNewer_;  // the colourist's Montage is newer than this one: what is not shown here ("" it is not)
     bool showingStream_ = false;
     QImage streamPicture_;
     int64_t streamSerial_ = 0;

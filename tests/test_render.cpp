@@ -29860,6 +29860,19 @@ colorspaces:
         QVERIFY(client.start(cs, &err));
         QVERIFY(waitFor(caughtUp, 20000));
         QVERIFY(host.status().snapshots == 3);
+
+        // A colourist with a newer Montage: their project is not taken as if all of it were known here. Refused, or, for
+        // a caller that tells the person, read with what is left out of it named.
+        client.newerForTest(kProjectLevel + 1);
+        Project newer;
+        err.clear();
+        QVERIFY(!client.takeProject(newer, nullptr, &err));
+        QVERIFY2(QString::fromStdString(err).contains("newer version of Montage"), err.c_str());
+        client.newerForTest(kProjectLevel + 1);
+        ProjectOrigin origin;
+        QVERIFY2(client.takeProject(newer, nullptr, &err, &origin), err.c_str());
+        QVERIFY(origin.newer && !newer.sequences.empty());
+        QCOMPARE(origin.unknown, std::vector<std::string>{"futureLibrary"});
         client.stop();
         host.stop();
     }

@@ -1691,18 +1691,46 @@ void EditorState::releaseLock() {
     holdsLock_ = false;
 }
 
+QString leftOutText(const ProjectOrigin& origin) {
+    const QString what = QString::fromStdString(unknownText(origin));
+    return what.isEmpty() ? QStringLiteral(".") : QStringLiteral(": ") + what;
+}
+
+QString newerProjectNote(const QString& file) {
+    if (!projectFileIsNewer(file.toStdString())) return {};
+    return EditorState::tr("A newer version of Montage saved %1. What this version does not know of it is left out%2")
+        .arg(QFileInfo(file).fileName(), leftOutText(projectFileOrigin(file.toStdString())));
+}
+
+void EditorState::sayNewer() {
+    message(newerLosses_.isEmpty()
+                ? tr("Opened read-only: a newer version of Montage saved this project. Save As keeps a copy in this version's format.")
+                : tr("Opened read-only: a newer version of Montage saved this project, and saving it here would lose what this "
+                     "version does not know (%1). Save As keeps a copy without it.")
+                      .arg(newerLosses_.join(QStringLiteral(", "))),
+            15000);
+}
+
+bool EditorState::readOrigin(const QString& path) {
+    newer_ = projectFileIsNewer(path.toStdString());
+    newerLosses_.clear();
+    if (newer_)
+        for (const std::string& u : projectFileOrigin(path.toStdString()).unknown) newerLosses_ << QString::fromStdString(u);
+    return newer_;
+}
+
 bool EditorState::open(const QString& path, QString* error, Access access) {
     if (saving()) finishSaving();  // (this project's, perhaps to the file opened)
     Project p;
     std::string err;
-    if (!loadProject(path.toStdString(), p, &err)) {
+    if (!loadProject(path.toStdString(), p, &err, NewerProject::Read)) {
         if (error) *error = QString::fromStdString(err);
         return false;
     }
     const bool older = !p.footageChecked;
     checkStereoMedia(p);
     // A newer Montage's project: read-only, its lock left alone (core/ProjectCompat.h).
-    const bool newer = projectFileIsNewer(path.toStdString());
+    const bool newer = readOrigin(path);
     if (newer) access = Access::ReadOnly;
     const bool sameFile = samePath(path, path_);
     LockResult lock = LockResult::Unavailable;
@@ -1723,13 +1751,6 @@ bool EditorState::open(const QString& path, QString* error, Access access) {
     readOnly_ = access == Access::ReadOnly || lock == LockResult::HeldByOther;
     lockHolder_ = readOnly_ && !holder.host.empty() ? QString::fromStdString(holder.describe()) : QString();
     lockFree_ = readOnly_ && lockHolder_.isEmpty() && !newer;
-    newer_ = newer;
-    newerLosses_.clear();
-    if (newer) {
-        QFile f(path);
-        if (f.open(QIODevice::ReadOnly))
-            for (const std::string& u : projectOrigin(f.readAll().toStdString(), path.toStdString()).unknown) newerLosses_ << QString::fromStdString(u);
-    }
     diskTime_ = QFileInfo(path).lastModified();
     lastRefresh_ = QDateTime::currentDateTimeUtc();
     if (gesture_) gesture_.reset();
@@ -1760,13 +1781,7 @@ bool EditorState::open(const QString& path, QString* error, Access access) {
     emit historyChanged();
     emit fileStateChanged();
     emit lockStateChanged();
-    if (newer_)
-        message(newerLosses_.isEmpty()
-                    ? tr("Opened read-only: a newer version of Montage saved this project. Save As keeps a copy in this version's format.")
-                    : tr("Opened read-only: a newer version of Montage saved this project, and saving it here would lose what this "
-                         "version does not know (%1). Save As keeps a copy without it.")
-                          .arg(newerLosses_.join(QStringLiteral(", "))),
-                15000);
+    if (newer_) sayNewer();
     if (older) lookAtOldFootage();
     return true;
 }
@@ -1891,6 +1906,11 @@ bool EditorState::takeEdit(QString* error, bool discardChanges) {
         if (error) *error = tr("The project could not be read again");
         return false;
     }
+    if (newer_) {  // (saved by a newer Montage since it was opened)
+        releaseLock();
+        if (error) *error = tr("A newer version of Montage saved this project: Save As to edit a copy in this version's format");
+        return false;
+    }
     readOnly_ = false;
     lockHolder_.clear();
     lockFree_ = false;
@@ -1903,7 +1923,11 @@ bool EditorState::takeEdit(QString* error, bool discardChanges) {
 
 bool EditorState::reloadFromDisk() {
     Project p;
-    if (!loadProject(path_.toStdString(), p)) return false;  // being written just now: tried again later
+    if (!loadProject(path_.toStdString(), p, nullptr, NewerProject::Read)) return false;  // being written just now: tried again later
+    // Whoever is editing it may have saved it with a newer Montage since, or with this one a copy of what was a newer one's.
+    const bool wasNewer = newer_;
+    if (readOrigin(path_)) lockFree_ = false;
+    if (newer_ != wasNewer) emit lockStateChanged();
     const bool older = !p.footageChecked;
     checkStereoMedia(p);
     std::map<Id, FrameTime> heads;
@@ -1955,8 +1979,13 @@ void EditorState::checkSharedState(bool renewNow) {
     if (!readOnly_) return;  // opened without a lock (its folder cannot be written to)
     // Saved by its editor: read again (never over changes of this editor's not yet saved: Save As keeps them).
     const QFileInfo fi(path_);
-    if (!isModified() && fi.exists() && fi.lastModified() != diskTime_ && reloadFromDisk())
-        message(tr("%1 was saved by %2: showing the latest").arg(fi.fileName(), lockHolder_.isEmpty() ? tr("its editor") : lockHolder_), 4000);
+    const bool wasNewer = newer_;
+    if (!isModified() && fi.exists() && fi.lastModified() != diskTime_ && reloadFromDisk()) {
+        if (newer_ && !wasNewer)
+            sayNewer();
+        else
+            message(tr("%1 was saved by %2: showing the latest").arg(fi.fileName(), lockHolder_.isEmpty() ? tr("its editor") : lockHolder_), 4000);
+    }
     if (newer_) return;  // (not this version's to edit, whoever holds its lock)
     // Let go, or taken by someone else?
     const LockStatus st = projectLockStatus(path);
@@ -2008,11 +2037,13 @@ void EditorState::newProject(Project start) {
 
 bool EditorState::recover(const QString& copy, const QString& originalPath, QString* error) {
     if (!open(copy, error, Access::ReadOnly)) return false;  // the recovery copy is never locked
-    readOnly_ = false;
+    readOnly_ = newer_;  // (a newer Montage's copy: Save As keeps what this version knows of it)
     lockHolder_.clear();
     lockFree_ = false;
     path_ = originalPath;
-    if (!path_.isEmpty()) {
+    if (newer_) {
+        diskTime_ = QFileInfo(path_).lastModified();
+    } else if (!path_.isEmpty()) {
         LockOwner holder;
         const LockResult r = acquireProjectLock(path_.toStdString(), &holder);
         holdsLock_ = r == LockResult::Acquired;

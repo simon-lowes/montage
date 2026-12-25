@@ -19,6 +19,7 @@
 
 #include "EditorState.h"
 #include "core/History.h"
+#include "core/ProjectCompat.h"
 #include "core/ProjectIO.h"
 
 namespace montage {
@@ -191,7 +192,7 @@ const Project* ProjectHistoryDialog::projectAt(int row, QString* error) {
     if (it == loaded_.end()) {
         auto p = std::make_shared<Project>();
         std::string err;
-        if (!loadProject(file.toStdString(), *p, &err)) {
+        if (!loadProject(file.toStdString(), *p, &err, NewerProject::Read)) {
             if (error) *error = tr("Unreadable: %1").arg(QString::fromStdString(err));
             p.reset();
         }
@@ -238,8 +239,12 @@ bool ProjectHistoryDialog::compare(int rowA, int rowB) {
             probe.change = k;
             parts << QStringLiteral("%1 %2").arg(counts[k]).arg(changeText(probe).toLower());
         }
-    summary_->setText(differences_.empty() ? tr("No differences between %1 and %2.").arg(label(older), label(newer))
-                                           : tr("From %1 to %2: %3.").arg(label(older), label(newer), parts.join(QStringLiteral(", "))));
+    QString text = differences_.empty() ? tr("No differences between %1 and %2.").arg(label(older), label(newer))
+                                        : tr("From %1 to %2: %3.").arg(label(older), label(newer), parts.join(QStringLiteral(", ")));
+    for (const int row : {older, newer})
+        if (row > 0 && projectFileIsNewer(versionFile(row).toStdString()))
+            text += QLatin1Char(' ') + tr("A newer version of Montage saved the version of %1: what this one does not know of it is not compared.").arg(label(row));
+    summary_->setText(text);
     return true;
 }
 

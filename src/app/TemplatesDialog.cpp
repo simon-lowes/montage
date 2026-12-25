@@ -17,6 +17,7 @@ QString TemplatesDialog::shownName(const templates::Template& t) {
 }
 
 QString TemplatesDialog::shownDescription(const templates::Template& t) {
+    if (t.newer) return tr("A newer version of Montage saved this template: update Montage to use it.");
     return t.shipped ? QCoreApplication::translate("montage::Templates", t.description.toUtf8().constData()) : t.description;
 }
 
@@ -52,7 +53,9 @@ TemplatesDialog::TemplatesDialog(bool forSequence, QWidget* parent) : QDialog(pa
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
     connect(delete_, &QPushButton::clicked, this, [this] { deletePicked(); });
     connect(list_, &QListWidget::currentRowChanged, this, [this] { showPicked(); });
-    connect(list_, &QListWidget::itemDoubleClicked, this, &QDialog::accept);
+    connect(list_, &QListWidget::itemDoubleClicked, this, [this] {
+        if (create_->isEnabled()) accept();
+    });
     reload();
     resize(520, 420);
 }
@@ -90,7 +93,7 @@ void TemplatesDialog::showPicked() {
                         .arg(s->audioTracks.size());
     }
     about_->setText(text);
-    create_->setEnabled(t);
+    create_->setEnabled(t && !t->newer);
     delete_->setEnabled(t && !t->shipped);
 }
 

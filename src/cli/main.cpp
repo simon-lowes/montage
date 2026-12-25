@@ -34,6 +34,7 @@
 #include "core/Effects.h"
 #include "core/History.h"
 #include "core/Interchange.h"
+#include "core/ProjectCompat.h"
 #include "core/ProjectIO.h"
 #include "core/ProjectMerge.h"
 #include "core/Provenance.h"
@@ -110,7 +111,8 @@ std::atomic<bool> gCancel{false};
 int usage() {
     std::fprintf(stderr,
                  "Montage %s — command line\n\n"
-                 "Usage:\n"
+                 "Usage:  (with any command, --from-newer: go on with a project a newer version of Montage saved,\n"
+                 "         without what this one does not know of it; else it is refused)\n"
                  "  montage-cli probe <media>\n"
                  "  montage-cli new -o <project.montage> [--size WxH] [--fps N[/D]] [--color-space ID]\n"
                  "                     [--hdr-peak NITS] <media>...\n"
@@ -404,9 +406,23 @@ int cmdNew(const std::vector<std::string>& args) {
     return 0;
 }
 
-bool load(const std::string& path, Project& p) {
+// --from-newer, given with any command: a project a newer Montage saved is used without what this one does not know of it.
+bool gFromNewer = false;
+
+// `look`: the command only says what the project holds, so a newer Montage's is read, with a warning, without asking.
+bool load(const std::string& path, Project& p, bool look = false) {
     std::string err;
-    if (!loadProject(path, p, &err)) {
+    if (projectFileIsNewer(path)) {
+        const std::string lost = unknownText(projectFileOrigin(path), 20);
+        const bool goOn = look || gFromNewer;
+        std::fprintf(stderr, "%s: %s was saved by a newer version of Montage, and this one does not know all of it%s%s%s\n", goOn ? "warning" : "error",
+                     path.c_str(), lost.empty() ? "" : " (", lost.c_str(), lost.empty() ? "" : ")");
+        if (!goOn) {
+            std::fprintf(stderr, "Update Montage, or give --from-newer to go on without what it does not know.\n");
+            return false;
+        }
+    }
+    if (!loadProject(path, p, &err, NewerProject::Read)) {
         std::fprintf(stderr, "error: %s\n", err.c_str());
         return false;
     }
@@ -477,7 +493,7 @@ int cmdMerge(const std::vector<std::string>& args) {
 int cmdInfo(const std::vector<std::string>& args) {
     if (args.empty()) return usage();
     Project p;
-    if (!load(args[0], p)) return 1;
+    if (!load(args[0], p, true)) return 1;
     for (const auto& s : p.sequences) {
         std::printf("Sequence \"%s\" %dx%d @ %.3f fps, %d Hz, duration %s%s\n", s.name.c_str(), s.width, s.height,
                     s.fpsValue(), s.sampleRate, formatTimecode(s.duration(), s.fps).c_str(),
@@ -2970,6 +2986,11 @@ int main(int argc, char** argv) {
     std::vector<std::string> args(argv + 1, argv + argc);
 #endif
     if (args.empty()) return usage();
+    if (const auto at = std::remove(args.begin(), args.end(), "--from-newer"); at != args.end()) {
+        gFromNewer = true;
+        args.erase(at, args.end());
+        if (args.empty()) return usage();
+    }
     std::string cmd = args[0];
     args.erase(args.begin());
     if (cmd == "probe") return cmdProbe(args);
