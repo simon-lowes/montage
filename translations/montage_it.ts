@@ -19204,10 +19204,6 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
         <translation type="unfinished">Seleziona un clip per vedere i suoi keyframe</translation>
     </message>
     <message>
-        <source>No keyframes on %1 yet. Animate a parameter with ◷ in the Inspector, or drag its line on the timeline.</source>
-        <translation type="unfinished">Non ci sono ancora fotogrammi di tasti su %1. Anima un parametro con.</translation>
-    </message>
-    <message>
         <source>Move Keyframe</source>
         <translation type="unfinished">Sposta keyframe</translation>
     </message>
@@ -19361,6 +19357,10 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     <message>
         <source>In and Out</source>
         <translation type="unfinished">In e Out</translation>
+    </message>
+    <message>
+        <source>No keyframes on %1 yet. Animate a parameter with the stopwatch beside it in the Inspector, or drag its line on the timeline.</source>
+        <translation type="unfinished"></translation>
     </message>
 </context>
 <context>

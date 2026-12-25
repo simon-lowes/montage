@@ -19204,10 +19204,6 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
         <translation type="unfinished">Selecciona un clip para ver sus fotogramas clave</translation>
     </message>
     <message>
-        <source>No keyframes on %1 yet. Animate a parameter with ◷ in the Inspector, or drag its line on the timeline.</source>
-        <translation type="unfinished">No hay fotogramas clave en %1 todavía. Animar un parámetro con ◷ en el Inspector, o arrastrar su línea en la línea de tiempo.</translation>
-    </message>
-    <message>
         <source>Move Keyframe</source>
         <translation type="unfinished">Mover fotograma clave</translation>
     </message>
@@ -19361,6 +19357,10 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     <message>
         <source>In and Out</source>
         <translation type="unfinished">Entrada y salida</translation>
+    </message>
+    <message>
+        <source>No keyframes on %1 yet. Animate a parameter with the stopwatch beside it in the Inspector, or drag its line on the timeline.</source>
+        <translation type="unfinished"></translation>
     </message>
 </context>
 <context>

@@ -19121,10 +19121,6 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
         <translation type="unfinished">选择一个片段以查看其关键帧</translation>
     </message>
     <message>
-        <source>No keyframes on %1 yet. Animate a parameter with ◷ in the Inspector, or drag its line on the timeline.</source>
-        <translation type="unfinished">%1 尚无关键帧。可在检查器中用 ◷ 启用参数动画，或拖动时间轴上的参数线。</translation>
-    </message>
-    <message>
         <source>Move Keyframe</source>
         <translation type="unfinished">移动关键帧</translation>
     </message>
@@ -19277,6 +19273,10 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     <message>
         <source>In and Out</source>
         <translation type="unfinished">缓入缓出</translation>
+    </message>
+    <message>
+        <source>No keyframes on %1 yet. Animate a parameter with the stopwatch beside it in the Inspector, or drag its line on the timeline.</source>
+        <translation type="unfinished"></translation>
     </message>
 </context>
 <context>
