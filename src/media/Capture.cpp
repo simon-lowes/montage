@@ -13,6 +13,7 @@
 #include <cstring>
 #include <ctime>
 #include <deque>
+#include <utility>
 #include <vector>
 
 #include <QFile>
@@ -1315,8 +1316,10 @@ void Recorder::run() {
         AVFrame* sound = nullptr;
         bool sameInput = true;
         AVRational tb{1, 1};
+        bool afterLoss = false;
     };
     std::deque<Held> heldSound;
+    bool afterLoss = false;  // the feed's next sound comes after a loss (st2110::InputFrame::afterLoss): placed at its time
     std::function<bool(AVFrame*, bool, AVRational)> placeSound;  // (putSound, for putPicture)
 
     auto write = [&](AVCodecContext* enc, AVStream* st, AVFrame* f) -> bool {
@@ -1909,10 +1912,13 @@ void Recorder::run() {
                 bool ok = carrySound();
                 std::deque<Held> held;
                 held.swap(heldSound);
+                const bool own = afterLoss;  // (this picture's own sound's, which comes after these)
                 for (Held& h : held) {
+                    afterLoss = h.afterLoss;
                     if (ok) ok = placeSound(h.sound, h.sameInput, h.tb);
                     av_frame_free(&h.sound);
                 }
+                afterLoss = own;
                 if (!ok) return false;
             }
             if (cs.onCue)
@@ -2062,7 +2068,7 @@ void Recorder::run() {
     auto putSound = [&](AVFrame* f, bool sameInput, AVRational tb) -> bool {
         if (!headerWritten && switched) {
             if (heldSound.size() < 256)
-                if (AVFrame* keep = av_frame_clone(f)) heldSound.push_back({keep, sameInput, tb});
+                if (AVFrame* keep = av_frame_clone(f)) heldSound.push_back({keep, sameInput, tb, sameInput && std::exchange(afterLoss, false)});
             return true;
         }
         if (!headerWritten || !aenc) return true;
@@ -2122,7 +2128,17 @@ void Recorder::run() {
         // its times, and sound without times is moved once, at its start)
         if (!sameInput && (!std::isnan(t) || !audioStarted)) expected -= int64_t(std::llround(std::clamp(cs.soundLatency, 0.0, 2.0) * 48000));
         const int64_t diff = expected - nextSample;
-        if (!audioStarted || (std::llabs(diff) > 4800 && std::llabs(diff) < 96000)) {
+        const bool lossBefore = sameInput && std::exchange(afterLoss, false);
+        if (lossBefore && audioStarted && !std::isnan(t) && std::llabs(diff) < 96000) {
+            // (exactly there, as at the start: a gap of a frame or two is no jitter, and left be it would put all the
+            // sound after it that much early. What was still to be dropped of sound that came early is worked out anew:
+            // it was counted with no gap in what followed.)
+            if (diff > 0 && !silence(std::min<int64_t>(diff, endSample - nextSample))) {
+                av_frame_unref(sound);
+                return false;
+            }
+            skipSamples = std::max<int64_t>(0, -diff);
+        } else if (!audioStarted || (std::llabs(diff) > 4800 && std::llabs(diff) < 96000)) {
             // (exactly at the start; after it, gaps and overlaps of more than a tenth of a second, so jitter is left be;
             // past two seconds a jump in the clock, which the pictures take up)
             if (diff > 0 && !silence(std::min<int64_t>(diff, std::min<int64_t>(48000 * 10, endSample - nextSample)))) {
@@ -2396,6 +2412,7 @@ void Recorder::run() {
         Input& in = inputs[item.input];
         const st2110::InputFrame& f = *item.st2110;
         const int64_t pts = f.ptpNs / 100;
+        if (f.afterLoss) afterLoss = true;  // (until a frame with sound: this one may have none)
         // A card's signal that is no longer what it was when the file (or the watching) began: its size, frame rate,
         // fields or colour. One file holds one format, so the recording ends whole at the last picture before, and says
         // so; a feed only watched is watched on as it is now.

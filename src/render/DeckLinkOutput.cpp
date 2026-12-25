@@ -20,6 +20,7 @@
 #include <map>
 #include <mutex>
 #include <numeric>
+#include <utility>
 
 #include "DeckLinkAPI.h"
 #ifndef _WIN32
@@ -722,7 +723,7 @@ public:
         input_->PauseStreams();
         {
             std::lock_guard lock(m_);
-            carried_.clear();  // (of the signal before)
+            carried_.clear(), lost_ = false;  // (of the signal before)
         }
         if (input_->EnableVideoInput(mode->GetDisplayMode(), format, bmdVideoInputEnableFormatDetection) == S_OK) {
             format_ = format;
@@ -753,10 +754,11 @@ public:
         }
         if (!frame || (frame->GetFlags() & bmdFrameHasNoInputSource)) {
             // (no picture come: its sound goes with the next frame that has one. No signal: what the card gives as sound
-            // then is let go, or it would go in at the time of the picture after, and push that one's own sound out)
+            // then is let go, or it would go in at the time of the picture after, and push that one's own sound out; the
+            // next frame says there was a loss, for the gap to be filled)
             std::lock_guard lock(m_);
-            if (frame) ++stats_.incomplete, carried_.clear();
-            else if (carried_.size() < size_t(48000) * size_t(std::max(channels, 1))) carried_.insert(carried_.end(), sound.begin(), sound.end());
+            if (frame) ++stats_.incomplete, carried_.clear(), lost_ = true;
+            else if (!lost_ && carried_.size() < size_t(48000) * size_t(std::max(channels, 1))) carried_.insert(carried_.end(), sound.begin(), sound.end());
             return S_OK;
         }
         st2110::VideoFormat v;
@@ -817,10 +819,13 @@ public:
         if (std::count_if(held_.begin(), held_.end(), [](const st2110::InputFrame& h) { return h.picture.width > 0; }) >= queue_) {
             const auto oldest = std::find_if(held_.begin(), held_.end(), [](const st2110::InputFrame& h) { return h.picture.width > 0; });
             oldest->picture = {};
-            if (oldest->audio.empty()) held_.erase(oldest);
             ++stats_.dropped;
         }
-        if (held_.size() >= 512) held_.pop_front();
+        f->afterLoss = std::exchange(lost_, false);
+        if (held_.size() >= 512) {
+            held_.pop_front();
+            held_.front().afterLoss = true;
+        }
         held_.push_back(std::move(*f));
         cv_.notify_all();
         return S_OK;
@@ -863,6 +868,7 @@ private:
     int channels_ = 0;
     int64_t number_ = 0;
     std::vector<float> carried_;
+    bool lost_ = false;  // (no signal since the last frame)
     std::deque<st2110::InputFrame> held_;
     st2110::InputStats stats_;
 };

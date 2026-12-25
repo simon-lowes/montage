@@ -132,6 +132,9 @@ struct InputFrame {
     // What it is, from a source whose signal can change as it runs (a card's input that finds it): video() is then only
     // the latest frame's. Not given for ST 2110 streams, which stay as their SDP says.
     std::optional<VideoFormat> video;
+    // Its source gave nothing for a while before it (a card without a signal): however short that was, its sound belongs
+    // at its time, not straight after the sound that came before.
+    bool afterLoss = false;
 };
 
 struct InputOptions {

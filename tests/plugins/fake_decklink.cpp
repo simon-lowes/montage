@@ -121,6 +121,7 @@ struct Log {
     // the input
     const ModeInfo* signal = &kModes[3];
     bool signalTen = true;
+    int lose = 0;  // frames still to come without it
     std::string inMode, inFormat;
     bool inDetect = false;
     int formatChanges = 0, delivered = 0, noSignal = 0;
@@ -682,15 +683,17 @@ private:
             const int channels = channels_;
             const bool detect = detect_;
             const ModeInfo* signal;
-            bool signalTen;
+            bool signalTen, lost;
             {
                 std::lock_guard l(g.m);
                 signal = g.signal;
                 signalTen = g.signalTen;
+                lost = g.lose > 0;
+                if (lost) --g.lose;
             }
-            const bool matches = signal == mode;
+            const bool matches = signal == mode && !lost;
             const bool depthMatches = (format == bmdFormat10BitYUV) == signalTen;
-            if (signal && (!matches || !depthMatches) && detect && !told_) {
+            if (signal && !lost && (!matches || !depthMatches) && detect && !told_) {
                 told_ = true;
                 lock.unlock();
                 {
@@ -710,6 +713,7 @@ private:
             Frame* f = nullptr;
             if (!matches) {
                 f = new Frame(mode->width, mode->height, rowBytesOf(format, mode->width), format, bmdFrameHasNoInputSource);
+                ++n;  // (the card's clock runs on)
                 std::lock_guard l(g.m);
                 ++g.noSignal;
             } else {
@@ -933,6 +937,12 @@ FAKE_EXPORT int fake_decklink_signal(const char* mode, int tenBit) {
     return 0;
 }
 
+// The signal lost for the next `frames` frames, then as it was.
+FAKE_EXPORT void fake_decklink_lose(int frames) {
+    std::lock_guard l(g.m);
+    g.lose = frames;
+}
+
 // Forgets what was kept.
 FAKE_EXPORT void fake_decklink_reset() {
     std::lock_guard l(g.m);
@@ -948,7 +958,7 @@ FAKE_EXPORT void fake_decklink_reset() {
     g.maxLuminance = -1;
     g.shownAt.clear();
     g.audioChannels = 0, g.audioFrames = 0, g.a0 = g.a1 = 0;
-    g.inDetect = false, g.formatChanges = g.delivered = g.noSignal = g.inChannels = g.modeLists = 0;
+    g.lose = 0, g.inDetect = false, g.formatChanges = g.delivered = g.noSignal = g.inChannels = g.modeLists = 0;
     g.signal = signal, g.signalTen = ten;
 }
 

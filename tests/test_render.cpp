@@ -28218,8 +28218,9 @@ colorspaces:
         plugins::DynLib fake;
         QVERIFY2(fake.open(MONTAGE_TEST_DECKLINK_LIBRARY, &why), why.c_str());
         auto signal = reinterpret_cast<int (*)(const char*, int)>(fake.symbol("fake_decklink_signal"));
+        auto lose = reinterpret_cast<void (*)(int)>(fake.symbol("fake_decklink_lose"));
         auto reset = reinterpret_cast<void (*)()>(fake.symbol("fake_decklink_reset"));
-        QVERIFY(signal && reset);
+        QVERIFY(signal && lose && reset);
 #ifdef _WIN32
         auto registered = reinterpret_cast<int (*)(int)>(fake.symbol("fake_decklink_register"));
         QVERIFY(registered && registered(1) == 0);
@@ -28245,17 +28246,96 @@ colorspaces:
             pictures += f.picture.width > 0;
         }
         QVERIFY2(pictures <= 8 && in->stats().dropped >= 32, qPrintable(QStringLiteral("%1 pictures").arg(pictures)));
-        // The signal gone for ten frames' time and back: each picture with its own sound alone.
-        QCOMPARE(signal("", 1), 0);
-        QTRY_VERIFY_WITH_TIMEOUT(in->stats().incomplete >= 10, 60000);
-        QCOMPARE(signal("720p50", 1), 0);
+        // The signal gone for ten frames and back: each picture with its own sound alone, the first after says so.
+        lose(10);
+        QTRY_VERIFY_WITH_TIMEOUT(in->stats().incomplete == 10, 60000);
         const int64_t came = in->stats().frames;
         QTRY_VERIFY_WITH_TIMEOUT(in->stats().frames >= came + 5, 60000);
+        int64_t lost = 0;
         for (int64_t n = 40; n < came + 5; ++n) {
             QVERIFY(in->next(f, 5000));
-            QCOMPARE(f.ptpNs, n * 20000000);
+            if (f.afterLoss) lost += 10;
+            QCOMPARE(f.ptpNs, (n + lost) * 20000000);
             QCOMPARE(f.audio.size(), size_t(960 * 2));
         }
+        QCOMPARE(lost, int64_t(10));
+#endif
+    }
+
+    // The third review of 25 Dec: a card's signal lost for a frame or more while it is recorded. The pictures missing are
+    // the last one again; the sound missing is silence just as long, however short, so all that comes after is at its
+    // picture's time. (Losses under a tenth of a second were taken for jitter, and the sound after them stayed early.)
+    void deckLinkSoundAfterASignalLoss() {
+#ifndef MONTAGE_TEST_DECKLINK_LIBRARY
+        QSKIP("built without the DeckLink stand-in");
+#else
+        std::string why;
+        plugins::DynLib fake;
+        QVERIFY2(fake.open(MONTAGE_TEST_DECKLINK_LIBRARY, &why), why.c_str());
+        auto signal = reinterpret_cast<int (*)(const char*, int)>(fake.symbol("fake_decklink_signal"));
+        auto lose = reinterpret_cast<void (*)(int)>(fake.symbol("fake_decklink_lose"));
+        auto reset = reinterpret_cast<void (*)()>(fake.symbol("fake_decklink_reset"));
+        auto told = reinterpret_cast<int (*)(char*, int)>(fake.symbol("fake_decklink_info"));
+        QVERIFY(signal && lose && reset && told);
+        auto value = [&](const char* name) {
+            QByteArray text(4096, 0);
+            told(text.data(), int(text.size()));
+            const int at = (' ' + text).indexOf(QByteArray(" ") + name + '=');
+            return at < 0 ? 0 : std::atoi(text.constData() + at + int(std::strlen(name)) + 1);
+        };
+#ifdef _WIN32
+        auto registered = reinterpret_cast<int (*)(int)>(fake.symbol("fake_decklink_register"));
+        QVERIFY(registered && registered(1) == 0);
+        auto undo = qScopeGuard([&] { registered(0); });
+#else
+        qputenv("MONTAGE_DECKLINK_LIBRARY", MONTAGE_TEST_DECKLINK_LIBRARY);
+        auto undo = qScopeGuard([] { qunsetenv("MONTAGE_DECKLINK_LIBRARY"); });
+#endif
+        reset();
+        QCOMPARE(signal("720p50", 1), 0);
+        QTemporaryDir dir;
+        CaptureSettings cs;
+        cs.path = dir.filePath("losses.mov").toStdString();
+        cs.video.device = "decklink";
+        cs.video.options["mode"] = "auto";
+        Recorder r;
+        QVERIFY2(r.start(cs, &why), why.c_str());
+        // (each loss counted in frames, ten frames of signal between by the card's own count: the recorder may be far
+        // behind it on a busy machine. The file, begun some frames after the card's first, is past the last loss once
+        // it has as many)
+        const std::vector<int> losses{1, 4, 5, 10, 2};
+        QTRY_VERIFY_WITH_TIMEOUT(r.status().frames >= 10, 60000);
+        int lost = value("nosignal");
+        for (const int n : losses) {
+            lose(n), lost += n;
+            QTRY_VERIFY_WITH_TIMEOUT(value("nosignal") >= lost, 60000);
+            const int given = value("delivered");
+            QTRY_VERIFY_WITH_TIMEOUT(value("delivered") >= given + 10, 60000);
+        }
+        const int64_t card = value("delivered") + lost;
+        QTRY_VERIFY_WITH_TIMEOUT(r.status().frames >= card, 120000);
+        r.stop();
+        const CaptureStatus st = r.status();
+        QVERIFY2(st.error.empty(), st.error.c_str());
+        const DecodedSound d = decodeSound(cs.path);
+        QVERIFY(!d.channels.empty() && d.rate == 48000);
+        // (the stand-in's sound is a constant in each channel: silence is where there was none)
+        std::vector<int> silent;
+        int run = 0;
+        for (const float v : d.channels[0]) {
+            if (std::fabs(v) < 1e-4f) ++run;
+            else if (run) silent.push_back(std::exchange(run, 0));
+        }
+        if (run) silent.push_back(run);
+        std::vector<int> want;
+        for (const int n : losses) want.push_back(n * 960);
+        auto said = [](const std::vector<int>& v) {
+            QStringList l;
+            for (const int n : v) l << QString::number(n);
+            return l.join(' ');
+        };
+        QVERIFY2(silent == want, qPrintable("silences of " + said(silent) + " samples, not " + said(want)));
+        QCOMPARE(int64_t(d.channels[0].size()), st.frames * 960);
 #endif
     }
 
