@@ -14766,6 +14766,12 @@ private slots:
         struct Case {
             const char* what;
             Marks was, client, colourist, expected;
+            size_t overridden = 0;
+        };
+        auto noted = [&](FrameTime t, const char* name, const char* comment) {
+            Marker q = marked(t, name);
+            q.comment = comment;
+            return q;
         };
         const std::vector<Case> cases{
             {"both take the first out, the colourist edits the second", {vfx(10, "a"), vfx(20, "b")}, {vfx(20, "b")}, {vfx(20, "b, edited")},
@@ -14776,10 +14782,22 @@ private slots:
              {vfx(20, "b"), vfx(50, "")}},
             {"two at one time: both take one out, the colourist edits the other", {vfx(10, "a", 1), vfx(10, "b", 2)}, {vfx(10, "b", 2)},
              {vfx(10, "b, edited", 2)}, {vfx(10, "b, edited", 2)}},
+            // Review of 77e1829: one side's edit of a marker went onto another marker that the other side had put in where
+            // the edited one was in the list, and the edited one was gone without a word.
+            {"the client edits one, the colourist puts another in its place", {marked(10, "A")}, {noted(10, "A", "check the edge")},
+             {noted(50, "Z", "sky")}, {noted(10, "A", "check the edge"), noted(50, "Z", "sky")}},
+            {"the colourist edits one, the client puts another in its place", {marked(10, "A")}, {marked(50, "Z")},
+             {noted(10, "A", "check the edge")}, {marked(50, "Z")}, 1},
+            {"the client edits one of several, the colourist puts another in its place", {marked(5, "P"), marked(10, "A"), marked(90, "Q")},
+             {marked(5, "P"), noted(10, "A", "check the edge"), marked(90, "Q")}, {marked(5, "P"), marked(50, "Z"), marked(90, "Q")},
+             {marked(5, "P"), noted(10, "A", "check the edge"), marked(50, "Z"), marked(90, "Q")}},
+            // (one that was only moved is the same marker still)
+            {"the client edits one, the colourist moves it", {marked(10, "A")}, {noted(10, "A", "check the edge")}, {marked(14, "A")},
+             {noted(14, "A", "check the edge")}},
         };
         auto told = [](const Marks& list) {
             QStringList out;
-            for (const Marker& q : list) out << QStringLiteral("%1 %2 %3").arg(q.t).arg(QString::fromStdString(q.comment)).arg(q.color);
+            for (const Marker& q : list) out << QStringLiteral("%1 %2 %3 %4").arg(q.t).arg(QString::fromStdString(q.name), QString::fromStdString(q.comment)).arg(q.color);
             return out.join(QStringLiteral(" | "));
         };
         for (const Case& c : cases) {
@@ -14790,7 +14808,7 @@ private slots:
             other.active()->markers = c.colourist;
             QVERIFY2(mergeClientProject(projectToJson(was), own, projectToJson(other), merged, m, &error), error.c_str());
             QVERIFY2(told(merged.active()->markers) == told(c.expected), qPrintable(c.what + QStringLiteral(": ") + told(merged.active()->markers)));
-            QVERIFY2(m.overridden.empty(), c.what);
+            QVERIFY2(m.overridden.size() == c.overridden, c.what);
             // (and it is still there after the colourist's next project, whose base is this one)
             Project next = other;
             next.active()->name = "Next";

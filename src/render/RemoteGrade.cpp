@@ -290,8 +290,9 @@ struct Merger {
     }
 
     // Whether the lists' places say which item is which: not when either side's list has a base item at another place (one
-    // was taken out before it, or put in). Only of keyframes and other items that have a place of their own: a list of
-    // plain numbers or of points is a value, of as many parts as it has.
+    // was taken out before it, or put in), nor when both changed a marker and one side's may be another marker altogether
+    // (one taken out, one put in, at the same place in the list). Only of keyframes and other items that have a place of
+    // their own: a list of plain numbers or of points is a value, of as many parts as it has.
     static bool samePlaces(const QJsonArray& b, const QJsonArray& l, const QJsonArray& t) {
         for (const QJsonArray* side : {&l, &t})
             for (qsizetype i = 0; i < side->size(); ++i) {
@@ -301,6 +302,11 @@ struct Merger {
                 for (qsizetype j = 0; j < b.size(); ++j)
                     if (j != i && (side->at(i) == b.at(j) || (alike(side->at(i), b.at(j)) > own && sameOne(side->at(i), b.at(j))))) return false;
             }
+        for (qsizetype i = 0; i < b.size(); ++i) {
+            if (l.at(i) == b.at(i) || t.at(i) == b.at(i) || l.at(i) == t.at(i) || !b.at(i).toObject().contains("t")) continue;
+            for (const QJsonValue& v : {l.at(i), t.at(i)})
+                if (!sameTime(v, b.at(i)) && !onlyMoved(v, b.at(i))) return false;
+        }
         return true;
     }
     static bool isItem(const QJsonValue& v) {
@@ -325,6 +331,16 @@ struct Merger {
         if (v.isArray() && w.isArray()) return v.toArray().at(0) == w.toArray().at(0);
         const QJsonObject a = v.toObject(), c = w.toObject();
         return a.contains("t") && a.value("t") == c.value("t") && a.value("sub") == c.value("sub");
+    }
+    // Whether `v` is `w` at another time, with nothing else changed. (A marker without a name or a comment taken out and
+    // another such put in cannot be told from one moved: it is taken for that.)
+    static bool onlyMoved(const QJsonValue& v, const QJsonValue& w) {
+        QJsonObject a = v.toObject(), c = w.toObject();
+        for (const char* k : {"t", "sub"}) {
+            a.remove(QLatin1String(k));
+            c.remove(QLatin1String(k));
+        }
+        return a == c;
     }
     // Whether `v` can be `w` edited: a marker or a keyframe at the same time still, or a marker with its name still.
     static bool sameOne(const QJsonValue& v, const QJsonValue& w) {
