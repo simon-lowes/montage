@@ -293,18 +293,40 @@ struct Merger {
     // was taken out before it, or put in). Only of keyframes and other items that have a place of their own: a list of
     // plain numbers or of points is a value, of as many parts as it has.
     static bool samePlaces(const QJsonArray& b, const QJsonArray& l, const QJsonArray& t) {
-        auto item = [](const QJsonValue& v) {
-            if (v.isObject()) return true;
-            const QJsonArray a = v.toArray();
-            return std::any_of(a.begin(), a.end(), [](const QJsonValue& e) { return e.isString(); });
-        };
         for (const QJsonArray* side : {&l, &t})
             for (qsizetype i = 0; i < side->size(); ++i) {
-                if (!item(side->at(i)) || side->at(i) == b.at(i)) continue;
+                if (!isItem(side->at(i)) || side->at(i) == b.at(i)) continue;
+                // (one edited as well as moved is known by what it still has of its own)
+                const int own = alike(side->at(i), b.at(i));
                 for (qsizetype j = 0; j < b.size(); ++j)
-                    if (j != i && side->at(i) == b.at(j)) return false;
+                    if (j != i && (side->at(i) == b.at(j) || (alike(side->at(i), b.at(j)) > own && sameOne(side->at(i), b.at(j))))) return false;
             }
         return true;
+    }
+    static bool isItem(const QJsonValue& v) {
+        if (v.isObject()) return true;
+        const QJsonArray a = v.toArray();
+        return std::any_of(a.begin(), a.end(), [](const QJsonValue& e) { return e.isString(); });
+    }
+    // How many of its settings `v` has as `w` has them.
+    static int alike(const QJsonValue& v, const QJsonValue& w) {
+        int n = 0;
+        if (v.isObject() && w.isObject()) {
+            const QJsonObject a = v.toObject(), c = w.toObject();
+            for (auto it = a.begin(); it != a.end(); ++it) n += c.contains(it.key()) && c.value(it.key()) == it.value();
+        } else if (v.isArray() && w.isArray()) {
+            const QJsonArray a = v.toArray(), c = w.toArray();
+            for (qsizetype i = 0; i < std::min(a.size(), c.size()); ++i) n += a.at(i) == c.at(i);
+        }
+        return n;
+    }
+    // Whether `v` can be `w` edited: a marker or a keyframe at the same time still, or a marker with its name still.
+    static bool sameOne(const QJsonValue& v, const QJsonValue& w) {
+        if (v.isArray() && w.isArray()) return v.toArray().at(0) == w.toArray().at(0);  // (a keyframe: its time first)
+        const QJsonObject a = v.toObject(), c = w.toObject();
+        if (!a.contains("t") || !c.contains("t") || a.value("t") == c.value("t")) return true;
+        const QString name = a.value("name").toString();
+        return !name.isEmpty() && name == c.value("name").toString();
     }
     // Items with a time stay in its order, where the colourist's were.
     static QJsonArray inTime(const QJsonArray& r, const QJsonArray& t) {
@@ -383,13 +405,33 @@ struct Merger {
                     left.removeAt(j);
                     break;
                 }
-        for (const QJsonValue& gone : left)  // (in the base, not the client's: taken out)
-            for (qsizetype j = 0; j < r.size(); ++j)
-                if (r.at(j) == gone) {
-                    r.removeAt(j);
-                    ++out.kept;
-                    break;
-                }
+        std::vector<QJsonValue> changed;  // the base's that the client's list no longer has, nor the colourist's as they were
+        for (const QJsonValue& gone : left) {  // (in the base, not the client's: taken out, or edited)
+            qsizetype j = 0;
+            while (j < r.size() && r.at(j) != gone) ++j;
+            if (j == r.size()) {
+                changed.push_back(gone);
+                continue;
+            }
+            r.removeAt(j);
+            ++out.kept;
+        }
+        // One that the colourist changed too: the client's own (its edit is added below, or it took the item out) in
+        // place of the colourist's, and said so, as for items with ids.
+        for (const QJsonValue& gone : changed) {
+            qsizetype best = -1;
+            for (qsizetype j = 0; j < r.size(); ++j) {
+                const QJsonValue v = r.at(j);
+                if (!isItem(v) || (v.isObject() && !v.toObject().contains("t")) || b.contains(v) || l.contains(v) || !sameOne(v, gone)) continue;
+                if (best < 0 || alike(v, gone) > alike(r.at(best), gone)) best = j;
+            }
+            if (best < 0) continue;
+            where.push_back(label(r.at(best), best));
+            out.overridden.push_back(path());
+            where.pop_back();
+            r.removeAt(best);
+            ++out.kept;
+        }
         for (qsizetype i = 0; i < l.size(); ++i) {
             if (!added[size_t(i)]) continue;
             r.insert(after(r, l, i, [](const QJsonValue& a, const QJsonValue& c) { return a == c; }), l.at(i));

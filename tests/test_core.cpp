@@ -14613,6 +14613,33 @@ private slots:
         QVERIFY(mergeClientProject(projectToJson(from), own, projectToJson(other), merged, m, &error));
         QCOMPARE(merged.active()->markers.size(), size_t(2));
         QVERIFY(merged.active()->markers[1].comment == "the client's" && merged.active()->markers[1].color == 3);
+
+        // Nightly 25 Dec: the client takes the first out, edits the second and puts one in; the colourist edits the second
+        // too. The three at that place are not one marker: the client's list stands, and the colourist's edit of the
+        // second is named as overridden.
+        own = other = from;
+        own.active()->markers = {marked(20, "B"), marked(30, "C")};
+        own.active()->markers[0].comment = "the client's";
+        other.active()->markers[1].comment = "the colourist's";
+        fader(own) = {{20, 0.3}, {40, 0.4}};
+        fader(other) = {{0, 0.1}, {20, 0.9}};
+        QVERIFY(mergeClientProject(projectToJson(from), own, projectToJson(other), merged, m, &error));
+        QCOMPARE(merged.active()->markers.size(), size_t(2));
+        QVERIFY(merged.active()->markers[0].t == 20 && merged.active()->markers[0].name == "B");
+        QCOMPARE(merged.active()->markers[0].comment, std::string("the client's"));
+        QVERIFY(merged.active()->markers[1].t == 30 && merged.active()->markers[1].name == "C" && merged.active()->markers[1].comment.empty());
+        QCOMPARE(fader(merged).size(), size_t(2));
+        QVERIFY(fader(merged)[0].t == 20 && fader(merged)[0].v == 0.3 && fader(merged)[1].t == 40 && fader(merged)[1].v == 0.4);
+        QCOMPARE(m.overridden.size(), size_t(2));  // (the marker, and the keyframe)
+        QVERIFY(std::any_of(m.overridden.begin(), m.overridden.end(), [](const std::string& s) { return s.ends_with("B"); }));
+        // Every one moved along by the client, the second changed by the colourist: still item by item.
+        own = other = from;
+        fader(own) = {{20, 0.1}, {40, 0.2}};
+        fader(other) = {{0, 0.1}, {20, 0.9}};
+        QVERIFY(mergeClientProject(projectToJson(from), own, projectToJson(other), merged, m, &error));
+        QCOMPARE(fader(merged).size(), size_t(2));
+        QVERIFY(fader(merged)[0].t == 20 && fader(merged)[0].v == 0.1 && fader(merged)[1].t == 40 && fader(merged)[1].v == 0.9);
+        QVERIFY(m.overridden.empty() && m.dropped.empty());
     }
 
     // Nightly 10 Nov: a track group and a take pass made on each side since the base got the same ids, so the two
