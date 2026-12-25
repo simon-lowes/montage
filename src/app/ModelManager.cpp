@@ -494,7 +494,10 @@ bool ModelManager::remove(const QString& id) {
     for (const ModelPack& pack : copies) {
         const QString dir = QString::fromStdString(pack.directory());
         if (!modelFolderIsMontages(pack)) {
-            if (const QString real = QFileInfo(dir).canonicalFilePath(); copies.size() == 1 || modelBytesHere(pack) > 0) kept = real.isEmpty() ? dir : real;
+            // (where it is in truth: Qt follows a link by itself, and a junction, Windows's link to a folder, only when asked)
+            const QFileInfo named(dir);
+            const QString real = QFileInfo(named.isJunction() ? named.junctionTarget() : dir).canonicalFilePath();
+            if (copies.size() == 1 || modelBytesHere(pack) > 0) kept = real.isEmpty() ? dir : real;
             continue;
         }
         bool gone = true;
