@@ -42924,6 +42924,59 @@ print("added " + ui["name"])
         QCOMPARE(asked, 2);
         QVERIFY(win_->goOnWithNewer());
 
+        // Review of 3a4dea7: a DAW session, the lists and Simple mode's one-button export went out without the question.
+        // Cancel, and no file is asked for.
+        {
+            QStringList files;
+            auto cancelled = [&](const std::function<void()>& go) {
+                state()->newProject();
+                if (!win_->openProject(path)) return false;
+                state()->setSelection({state()->sequence()->videoTracks[0].clips[0].id}, false);
+                bool said = false;
+                QTimer watch;
+                connect(&watch, &QTimer::timeout, this, [&] {
+                    QWidget* w = QApplication::activeModalWidget();
+                    if (auto* d = qobject_cast<QFileDialog*>(w)) {
+                        files << d->windowTitle();
+                        d->reject();
+                    } else if (auto* box = qobject_cast<QMessageBox*>(w)) {
+                        said |= box->objectName() == QStringLiteral("newerProjectBox");
+                        box->reject();
+                    } else if (auto* any = qobject_cast<QDialog*>(w)) {
+                        any->reject();
+                    }
+                });
+                watch.start(50);
+                go();
+                return said;
+            };
+            // (each agreed to is asked about once: another library in the file makes it another question)
+            int n = 0;
+            auto anew = [&] {
+                QFile f(path);
+                if (!f.open(QIODevice::ReadOnly)) return false;
+                QJsonObject root = QJsonDocument::fromJson(f.readAll()).object();
+                f.close();
+                root[QStringLiteral("anotherLibrary%1").arg(++n)] = 1;
+                return f.open(QIODevice::WriteOnly) && f.write(QJsonDocument(root).toJson()) > 0;
+            };
+            QVERIFY(anew());
+            for (const char* name : {"exportDawSession", "exportAle", "exportFdl", "exportFilmLists", "exportPaperwork_cue_sheet", "exportMarkers",
+                                     "exportCdl", "exportLut"}) {
+                auto* a = win_->findChild<QAction*>(QString::fromLatin1(name));
+                QVERIFY2(a, name);
+                QVERIFY2(cancelled([a] { a->trigger(); }), name);
+                QVERIFY2(files.isEmpty(), name);
+            }
+            win_->simpleMode()->setSimple(true);
+            auto* button = win_->findChild<SimpleExportButton*>();
+            const auto full = qScopeGuard([&] { win_->simpleMode()->setSimple(false); });
+            QVERIFY(button);
+            bool exported = true;
+            QVERIFY(cancelled([&] { exported = button->exportShape(ExportShape::Widescreen); }));
+            QVERIFY(!exported && files.isEmpty());
+        }
+
         // Saved again by whoever is editing it, with this version: read again, it is no longer a newer one's, and can be
         // taken to edit; and the other way round it cannot (before, what it was when opened stood).
         QVERIFY(rewrite(path, kProjectLevel));

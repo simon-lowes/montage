@@ -7,6 +7,7 @@
 
 #include <QString>
 #include <QToolButton>
+#include <functional>
 
 #include "render/SimpleExport.h"
 
@@ -28,6 +29,9 @@ public:
 
     // The folder the save question opens in: the one used last, else the user's videos folder.
     static QString lastFolder();
+
+    // Asked before exportShape asks where to save: false, and nothing is exported (unset: goes on).
+    std::function<bool()> before;
 
 signals:
     // A file was written.

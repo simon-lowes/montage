@@ -181,6 +181,8 @@ public:
     // Off: Simple mode leaves the media alone (for tests of the switch itself, whose project and layout must not change
     // under them while an analysis lands).
     bool analyseMedia = true;
+    // Asked before Simple's Export asks where to save (SimpleExportButton::before).
+    std::function<bool()> beforeExport;
 
     // The ids of the window's commands that keep their keys in Simple mode.
     static const QStringList& basicCommands();

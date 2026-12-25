@@ -355,7 +355,10 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     timed("Panels", [this] { buildPanels(); });
     timed("Commands", [this] { buildActions(); });
     timed("Menus", [this] { buildMenus(); });
-    timed("Simple mode", [this] { simple_ = new SimpleMode(this, state_, program_, [this] { syncProgram(); }); });
+    timed("Simple mode", [this] {
+        simple_ = new SimpleMode(this, state_, program_, [this] { syncProgram(); });
+        simple_->beforeExport = [this] { return goOnWithNewer(); };
+    });
     applyHdrViewer();
     timed("Keyboard shortcuts", [this] { keymap::load(this); });
 
@@ -1761,6 +1764,7 @@ void MainWindow::buildMenus() {
         if (!path.isEmpty()) importAle(path);
     })->setObjectName(QStringLiteral("importAle"));
     add(file, QT_TR_NOOP("Export ALE…"), QKeySequence(), [this] {
+        if (!goOnWithNewer()) return;
         const QString path = QFileDialog::getSaveFileName(this, tr("Export ALE"), QString(), tr("Avid Log Exchange (*.ale)"));
         if (!path.isEmpty()) exportAle(path.endsWith(QLatin1String(".ale"), Qt::CaseInsensitive) ? path : path + QStringLiteral(".ale"));
     })->setObjectName(QStringLiteral("exportAle"));
@@ -1769,6 +1773,7 @@ void MainWindow::buildMenus() {
         if (!path.isEmpty()) importFdl(path);
     })->setObjectName(QStringLiteral("importFdl"));
     add(file, QT_TR_NOOP("Export FDL…"), QKeySequence(), [this] {
+        if (!goOnWithNewer()) return;
         const QString path = QFileDialog::getSaveFileName(this, tr("Export FDL"), QString(), tr("ASC Framing Decision Lists (*.fdl)"));
         if (!path.isEmpty()) exportFdl(path.endsWith(QLatin1String(".fdl"), Qt::CaseInsensitive) ? path : path + QStringLiteral(".fdl"));
     })->setObjectName(QStringLiteral("exportFdl"));
@@ -1786,6 +1791,7 @@ void MainWindow::buildMenus() {
         // The sequence's sound as an open DAW session (DAWproject): its tracks, clips with fades and gains, markers.
         const Sequence* sq = state_->sequence();
         if (!sq) return;
+        if (!goOnWithNewer()) return;
         QSettings st = appSettings();
         QString path = QFileDialog::getSaveFileName(this, tr("Export DAW Session"),
                                                     st.value("lastExportDir").toString() + "/" + QString::fromStdString(sq->name) + ".dawproject",
@@ -1836,6 +1842,7 @@ void MainWindow::buildMenus() {
     })->setObjectName(QStringLiteral("updateFromDawSession"));
     add(file, QT_TR_NOOP("Export Film &Lists…"), QKeySequence(), [this] {
         // Cut, optical, dupe and pull lists, and (from an earlier version picked here) the change list.
+        if (!goOnWithNewer()) return;
         const Sequence* now = state_->sequence();
         if (!now) return;
         QStringList names{tr("(no change list)")};
@@ -2026,6 +2033,7 @@ void MainWindow::buildMenus() {
             statusBar()->showMessage(tr("Select a graded clip under the playhead to export its LUT"), 5000);
             return;
         }
+        if (!goOnWithNewer()) return;
         const QString path = QFileDialog::getSaveFileName(this, tr("Export LUT"), QString(), tr("LUT files (*.cube)"));
         if (!path.isEmpty()) exportClipLut(path.endsWith(QLatin1String(".cube"), Qt::CaseInsensitive) ? path : path + QStringLiteral(".cube"));
     })->setObjectName(QStringLiteral("exportLut"));
@@ -2046,6 +2054,7 @@ void MainWindow::buildMenus() {
         if (!path.isEmpty()) importCdl(path);
     })->setObjectName(QStringLiteral("importCdl"));
     add(clipM, QT_TR_NOOP("Export CDL…"), QKeySequence(), [this] {
+        if (!goOnWithNewer()) return;
         QString filter;
         const QString path = QFileDialog::getSaveFileName(this, tr("Export CDL"), QString(),
                                                           tr("Color Decision List (*.cdl);;Color Correction (*.cc);;Color Correction Collection (*.ccc)"), &filter);
@@ -2067,6 +2076,7 @@ void MainWindow::buildMenus() {
             state_->message(tr("Select the clips of footage to write ACES Metadata Files for"), 6000);
             return;
         }
+        if (!goOnWithNewer()) return;
         QString target;
         if (clips == 1) {
             target = QFileDialog::getSaveFileName(this, tr("Export ACES Metadata"), QString(), tr("ACES Metadata File (*.amf)"));
@@ -2884,6 +2894,7 @@ void MainWindow::buildMenus() {
         dlg->show();
     })->setObjectName(QStringLiteral("conformCheck"));
     add(seqM, QT_TR_NOOP("Export Markers…"), QKeySequence(), [this] {
+        if (!goOnWithNewer()) return;
         QString filter;
         const QString path = QFileDialog::getSaveFileName(this, tr("Export Markers"), QString(),
                                                           tr("Marker list (*.csv);;Avid locators (*.txt);;Resolve marker EDL (*.edl);;PDF with pictures (*.pdf)"), &filter);
@@ -6684,7 +6695,7 @@ bool MainWindow::exportPaperwork(const QString& list, const QString& path) {
 void MainWindow::exportPaperworkDialog(const QString& list) {
     const Sequence* s = state_->sequence();
     PaperworkList which;
-    if (!s || !paperworkListFromId(list.toStdString(), which)) return;
+    if (!s || !paperworkListFromId(list.toStdString(), which) || !goOnWithNewer()) return;
     const bool text = which == PaperworkList::DialogueList || which == PaperworkList::AsBroadcast;
     QString filter;
     const QString name = QStringLiteral("%1 %2").arg(QString::fromStdString(s->name), language::engine(paperworkListName(which)));
