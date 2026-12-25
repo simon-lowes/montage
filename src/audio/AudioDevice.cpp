@@ -459,6 +459,11 @@ void loopbackStall(int ms) {
     if (gLoop) gLoop->stall(ms);
 }
 
+void secondLoopbackChangeRate(int rate) {
+    std::lock_guard<std::mutex> lock(gLoopM);
+    if (gLoopB) gLoopB->changeRate(rate, -1);
+}
+
 void secondLoopbackStall(int ms) {
     std::lock_guard<std::mutex> lock(gLoopM);
     if (gLoopB) gLoopB->stall(ms);

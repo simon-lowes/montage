@@ -4289,6 +4289,91 @@ private slots:
         QVERIFY2(three == 0, qPrintable(QString::number(worstThree)));
     }
 
+    // Two devices at once, and the second one's clock broken: it stops for two and a half seconds and loses that time, or
+    // both do (a computer that slept), or its rate changes. Its sound is recorded again, and in its place, within a
+    // second of its coming back. (What it had read on to by the clock as wrongly read was once waited for, block after
+    // block of silence, for as long as the time lost or longer: the review of 25 Dec.)
+    void severalDevicesAreHeardAgainAfterABreak_data() {
+        QTest::addColumn<int>("stallFirst");
+        QTest::addColumn<int>("stallSecond");
+        QTest::addColumn<int>("rate");
+        QTest::newRow("the second stopped") << 0 << 2500 << 0;
+        QTest::newRow("both stopped") << 2500 << 2500 << 0;
+        QTest::newRow("the second at 96 kHz") << 0 << 0 << 96000;
+        QTest::newRow("the second at 44.1 kHz") << 0 << 0 << 44100;
+    }
+    void severalDevicesAreHeardAgainAfterABreak() {
+        QFETCH(int, stallFirst);
+        QFETCH(int, stallSecond);
+        QFETCH(int, rate);
+        audiodev::LoopbackOptions a;
+        a.reportedInput = a.reportedOutput = 128;
+        audiodev::LoopbackOptions b;
+        b.reportedInput = 64;
+        b.reportedOutput = 192;
+        audiodev::setLoopbackOptions(a);
+        audiodev::setSecondLoopbackOptions(b);
+        auto putBack = qScopeGuard([] {
+            audiodev::setLoopbackOptions({});
+            audiodev::setSecondLoopbackOptions({});
+        });
+        audiodev::DeviceSettings s;
+        s.host = audiodev::Host::Loopback;
+        s.bufferFrames = 256;
+        s.sampleRate = 48000;
+        s.inputs = 2;
+        s.outputs = 2;
+        audiodev::MoreDevice second;
+        second.host = audiodev::Host::Loopback;
+        second.output = second.input = "loopback-b";
+        second.outputs = 2;
+        second.inputs = 2;
+        s.more = {second};
+        // (it breaks two seconds in, and has a second from when it is back)
+        constexpr int kRate = 48000, kBreak = 2 * kRate;
+        const int back = kBreak + (stallFirst ? 0 : stallSecond * (kRate / 1000)), from = back + kRate, frames = from + 2 * kRate;
+        std::vector<float> three(size_t(frames), 0.0f);
+        std::atomic<int64_t> at{0};
+        const auto ramp = [&](int64_t p) { return 0.1 + 0.8 * double(p) / frames; };
+        audiodev::StreamCallbacks cb;
+        bool broken = false;
+        cb.process = [&](const float* in, int ic, float* out, int oc, int n) {
+            const int64_t p = at.load();
+            for (int i = 0; i < n; ++i) {
+                for (int c = 0; c < oc; ++c) out[size_t(i) * size_t(oc) + size_t(c)] = p + i < frames ? float(ramp(p + i)) : 0.0f;
+                if (p + i < frames && ic >= 4) three[size_t(p + i)] = in[size_t(i) * size_t(ic) + 2];
+            }
+            if (p >= kBreak && !broken) {
+                broken = true;
+                if (stallFirst) audiodev::loopbackStall(stallFirst);
+                if (stallSecond) audiodev::secondLoopbackStall(stallSecond);
+                if (rate) audiodev::secondLoopbackChangeRate(rate);
+            }
+            at.store(p + n);
+        };
+        std::string err;
+        std::unique_ptr<audiodev::Stream> st = audiodev::openStream(s, kRate, 2, 2, {}, std::move(cb), &err);
+        QVERIFY2(st, err.c_str());
+        QVERIFY(eventually([&] { return at.load() >= frames; }, 60000));
+        const audiodev::Latency l = st->latency();
+        const std::vector<audiodev::LinkStatus> links = st->links();
+        st.reset();
+        QCOMPARE(links.size(), size_t(1));
+        QCOMPARE(links[0].rate, rate ? rate : kRate);
+        int64_t silentBefore = 0, silent = 0, inPlace = 0;
+        for (int64_t i = kRate; i < kBreak; ++i) silentBefore += three[size_t(i)] == 0.0f;
+        for (int64_t i = from; i < frames; ++i) {
+            const float x = three[size_t(i)];
+            silent += x == 0.0f;
+            inPlace += x > 0.05f && std::fabs((double(x) - 0.1) / 0.8 * frames - double(i - l.input - l.output)) <= 3;
+        }
+        qInfo("%lld frames silent in the second before the break, %lld in the two after it was back a second, %lld in their place",
+              static_cast<long long>(silentBefore), static_cast<long long>(silent), static_cast<long long>(inPlace));
+        QVERIFY(silentBefore < kRate / 2);
+        QVERIFY2(silent < kRate / 2, qPrintable(QString::number(silent)));
+        QVERIFY2(inPlace > kRate, qPrintable(QString::number(inPlace)));
+    }
+
     // Nightly 18 Dec #5 and its minor. Two devices at once, the first's rate changed from 48 kHz to 96 kHz mid-session
     // (the second staying at 48 kHz): the aggregate makes its cushions and delays again for the new ratio (they were
     // kept as made for the first rate), away from the callbacks, and only then says the rate changed. From two seconds

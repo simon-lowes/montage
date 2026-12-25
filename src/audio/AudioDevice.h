@@ -203,6 +203,7 @@ LoopbackOptions secondLoopbackOptions();
 // (an overload).
 void loopbackChangeRate(int rate, int reportedOutput = -1);
 void loopbackStall(int ms);
+void secondLoopbackChangeRate(int rate);
 void secondLoopbackStall(int ms);  // the same of the second loopback
 // The loopback open now: the frames its outputs have taken, and of them those with sound on the first output (its own
 // count, for checking what Montage counts as played); zero with none open.

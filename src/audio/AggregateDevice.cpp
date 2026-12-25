@@ -176,6 +176,7 @@ struct ClockFollower {
     static constexpr int kPerLeast = 32;   // callbacks
     static constexpr int kKept = 1024;     // leasts kept (eight seconds of 32-frame blocks at 96 kHz)
     static constexpr double kSpan = 8.0;   // seconds the line is fitted over
+    static constexpr double kBroken = 0.02;  // seconds off the line that no clock drifts in the time of a least
     Clock c;
     std::array<double, kKept> times{}, leasts{};
     int kept = 0, newest = -1;
@@ -190,6 +191,9 @@ struct ClockFollower {
         if (!c.fitted) c.least = least + tilt * leastT, c.leastT = leastT;
         if (++seen < kPerLeast) return;
         seen = 0;
+        // (every one of them this far off the line: not late callbacks, but a device that lost time, or a computer that
+        // slept. The line is begun again from here; it would lie between the two for eight seconds.)
+        if (c.fitted && std::fabs(least + tilt * leastT - c.at(leastT)) > kBroken) kept = 0;
         newest = (newest + 1) % kKept;
         times[size_t(newest)] = leastT;
         leasts[size_t(newest)] = least + tilt * leastT;
@@ -254,6 +258,7 @@ struct Link {
     int64_t epochNs = 0;         // the time the clocks are counted from
     // (its callback's own)
     ClockFollower follower;
+    int followedRate = 0;        // the rate it is followed at
     int64_t frames = 0;          // its frames since it opened
     // (the first device's callback's own)
     Fifo outFifo, inFifo;
@@ -278,7 +283,10 @@ struct Link {
         const rtguard::Scope scope;
         const int64_t now = steadyNs(), due = blockTime();
         const double T = double(now - epochNs) * 1e-9, At = due ? double(due - epochNs) * 1e-9 : T;
-        follower.add(At, At - double(this->frames) / rate.load(std::memory_order_relaxed));
+        // (at another rate, its frames so far count back to another time: its clock is followed afresh)
+        const int nowRate = rate.load(std::memory_order_relaxed);
+        if (nowRate != followedRate) follower = ClockFollower{}, followedRate = nowRate;
+        follower.add(At, At - double(this->frames) / nowRate);
         const int64_t r0 = out.r.load(std::memory_order_relaxed), w0 = out.w.load(std::memory_order_acquire);
         const int n = int(std::clamp<int64_t>(w0 - r0, 0, frames));
         const int k = std::min(oc, outCh);
@@ -664,7 +672,7 @@ private:
         if (l.inCh <= 0) return;
         float* dst = inAll_.data() + size_t(l.inAt);
         if (!l.seenOk) {
-            l.inStarted = false;  // (silence there, and in step again when it is back)
+            l.inStarted = false, l.padIn = 0;  // (silence there, and in step again when it is back)
             return;
         }
         const double rate = l.rate.load(), rho = rate / R;
@@ -673,7 +681,9 @@ private:
         // first's own input heard it (its path's frames back, by its clock), its latency on. (Each length taken by its
         // own device's clock, as followed: by the rates as named, a device 1000 ppm off would be 1.5 frames out.)
         const double want = double(l.seen.inAhead) + framesAt(l, mainTime(double(M) - pathIn_, R)) + l.latIn;
-        double e = want - f.point();
+        // (less the silence still to put in, by which it will have caught up: silence asked for by a clock read wrongly
+        // for one block is so asked for anew at the next, not played out)
+        double e = want + l.padIn * rho - f.point();
         const bool slip = l.inStarted && (l.slipIn || l.seen.inAhead != l.inAheadWas);
         l.inAheadWas = l.seen.inAhead, l.slipIn = false;
         if (!l.inStarted || std::fabs(e) > kResync || (slip && std::fabs(e) >= 0.5)) {
@@ -681,7 +691,15 @@ private:
             // Taken from where it should be: frames passed over (those not there yet too, as they come), or silence
             // first.
             const int64_t at = int64_t(std::floor(want));
-            const int64_t r = l.in.r.load(std::memory_order_relaxed);
+            int64_t r = l.in.r.load(std::memory_order_relaxed);
+            // (Reading on past what has come goes by the clocks, and theirs are wrong for a moment where a device lost
+            // time: taken from further back again, it must not wait for that device to reach where it had read to, which
+            // can be minutes on. What has come and was passed over is not gone back to.)
+            if (const int64_t w = l.in.w.load(std::memory_order_acquire); at < r && w < r) {
+                r = std::max(at, w);
+                l.in.r.store(r, std::memory_order_release);
+            }
+            l.padIn = 0;
             if (at >= r) {
                 l.in.r.store(at, std::memory_order_release);
                 f.restart(at);
@@ -689,7 +707,7 @@ private:
             } else {
                 // (not yet there: silence until it is)
                 f.restart(r);
-                l.padIn = int(std::ceil((double(r) - want) / rho));
+                l.padIn = int(std::ceil(std::min((double(r) - want) / rho, 1e9)));
             }
             if (!slip) l.iIn = 0;  // (frames lost leave the rate as it was)
             e = 0;
@@ -728,7 +746,7 @@ private:
         Fifo& f = l.outFifo;
         if (!l.seenOk) {
             // (nothing handed over; in step again when it is back)
-            l.outStarted = false;
+            l.outStarted = false, l.dropOut = 0;
             f.restart(M + n);
             return;
         }
@@ -742,23 +760,26 @@ private:
         // The output ring's frame the one it hands over next is meant to be: that device's frame when the first's frame
         // the interpolator is at is heard (its path's frames on, by its clock), less that device's latency.
         const int64_t w0 = l.out.w.load(std::memory_order_relaxed);
-        double e = double(w0) - (framesAt(l, mainTime(f.point() + pathOut_, R)) - l.latOut);
+        // (less what is still to be passed over, as above)
+        const double gap = double(w0) - (framesAt(l, mainTime(f.point() + pathOut_, R)) - l.latOut);
+        double e = gap - l.dropOut;
         const bool slip = l.outStarted.load(std::memory_order_relaxed) && l.slipOut;
         l.slipOut = false;
         if (!l.outStarted.load(std::memory_order_relaxed) || std::fabs(e) > kResync || (slip && std::fabs(e) >= 0.5)) {
             if (l.outStarted.load(std::memory_order_relaxed)) l.resyncs.fetch_add(1, std::memory_order_relaxed);
             double left = 0;  // (what is left of the gap, under a frame)
-            if (e < 0) {
+            if (gap < 0) {
                 // (silence first, as much as is missing; none where that device has read on past it already)
                 const int64_t r = l.out.r.load(std::memory_order_acquire);
-                const int64_t to = std::min(w0 + int64_t(std::ceil(-e)), r + l.out.cap);
+                const int64_t to = std::min(w0 + int64_t(std::ceil(-gap)), r + l.out.cap);
                 for (int64_t k = std::max(w0, r); k < to; ++k) std::fill(l.out.at(k), l.out.at(k) + l.out.ch, 0.0f);
                 l.out.w.store(to, std::memory_order_release);
-                left = e + double(to - w0);
+                left = gap + double(to - w0);
+                l.dropOut = 0;
             } else {
                 // (too much waiting: this much passed over in what is handed over next)
-                l.dropOut = int(e);
-                left = e - l.dropOut;
+                l.dropOut = int(std::min(gap, 1e9));
+                left = gap - l.dropOut;
             }
             // (and the fraction of a frame by where the interpolator is, so the gap is closed exactly)
             if (left > 0 && left < 1) f.pos += left / rho;
