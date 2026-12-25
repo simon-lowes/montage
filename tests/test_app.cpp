@@ -42904,6 +42904,23 @@ print("added " + ui["name"])
         QVERIFY(win_->goOnWithNewer());
         QVERIFY(win_->openProject(path));
         QVERIFY(state()->fromNewerMontage());
+        // Review of 3a4dea7: another project that could not be opened (someone else took its lock as it was being taken
+        // over) made this one, still open, count as this version's own, and it went out without the question.
+        {
+            const QString theirs = dir_.filePath(QStringLiteral("someone-elses.montage"));
+            QVERIFY(saveProject(p, theirs.toStdString()));
+            const QString t = QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs);
+            QFile lock(QString::fromStdString(lockPathFor(theirs.toStdString())));
+            QVERIFY(lock.open(QIODevice::WriteOnly));
+            lock.write(QJsonDocument(QJsonObject{{"user", "sam"}, {"host", "edit-bay-2"}, {"app", "Montage"}, {"pid", 4242.0}, {"since", t}, {"heartbeat", t}}).toJson());
+            lock.close();
+            const QStringList losses = state()->newerLosses();
+            QVERIFY(!losses.isEmpty());
+            QVERIFY(!state()->open(theirs, &why, EditorState::Access::Edit) && why.contains("sam"));
+            QVERIFY(state()->fromNewerMontage());
+            QCOMPARE(state()->newerLosses(), losses);
+            QVERIFY(lock.remove());
+        }
         int asked = 0;
         bool agree = false;
         auto answer = [&] {

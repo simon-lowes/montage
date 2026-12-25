@@ -1711,11 +1711,25 @@ void EditorState::sayNewer() {
             15000);
 }
 
+namespace {
+// Whether a newer Montage saved the file, and what this one would leave out of it.
+struct Origin {
+    bool newer = false;
+    QStringList losses;
+};
+Origin originOf(const QString& path) {
+    Origin o;
+    o.newer = projectFileIsNewer(path.toStdString());
+    if (o.newer)
+        for (const std::string& u : projectFileOrigin(path.toStdString()).unknown) o.losses << QString::fromStdString(u);
+    return o;
+}
+}  // namespace
+
 bool EditorState::readOrigin(const QString& path) {
-    newer_ = projectFileIsNewer(path.toStdString());
-    newerLosses_.clear();
-    if (newer_)
-        for (const std::string& u : projectFileOrigin(path.toStdString()).unknown) newerLosses_ << QString::fromStdString(u);
+    Origin o = originOf(path);
+    newer_ = o.newer;
+    newerLosses_ = std::move(o.losses);
     return newer_;
 }
 
@@ -1729,9 +1743,10 @@ bool EditorState::open(const QString& path, QString* error, Access access) {
     }
     const bool older = !p.footageChecked;
     checkStereoMedia(p);
-    // A newer Montage's project: read-only, its lock left alone (core/ProjectCompat.h).
-    const bool newer = readOrigin(path);
-    if (newer) access = Access::ReadOnly;
+    // A newer Montage's project: read-only, its lock left alone (core/ProjectCompat.h). (Said of the open project only once
+    // this one takes its place: it may yet be refused.)
+    Origin origin = originOf(path);
+    if (origin.newer) access = Access::ReadOnly;
     const bool sameFile = samePath(path, path_);
     LockResult lock = LockResult::Unavailable;
     LockOwner holder;
@@ -1750,7 +1765,9 @@ bool EditorState::open(const QString& path, QString* error, Access access) {
     holdsLock_ = lock == LockResult::Acquired;
     readOnly_ = access == Access::ReadOnly || lock == LockResult::HeldByOther;
     lockHolder_ = readOnly_ && !holder.host.empty() ? QString::fromStdString(holder.describe()) : QString();
-    lockFree_ = readOnly_ && lockHolder_.isEmpty() && !newer;
+    newer_ = origin.newer;
+    newerLosses_ = std::move(origin.losses);
+    lockFree_ = readOnly_ && lockHolder_.isEmpty() && !newer_;
     diskTime_ = QFileInfo(path).lastModified();
     lastRefresh_ = QDateTime::currentDateTimeUtc();
     if (gesture_) gesture_.reset();
