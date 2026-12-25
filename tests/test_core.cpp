@@ -4312,6 +4312,46 @@ private slots:
         }
         QVERIFY(!projectFileIsNewer(other.toStdString()) && !projectFileIsNewer(dir.filePath("none.montage").toStdString()));
         QVERIFY(saveProject(read, other.toStdString()));
+
+        // Nightly 25 Dec: a long project is known by its two ends, not read whole before every save (it is written each
+        // second or so while it is worked on). Its level counts, however far in, and so does its version, at the end.
+        Project large = read;
+        for (int i = 0; i < 30000; ++i) {
+            Marker m;
+            m.t = i;
+            m.name = "Marker " + std::to_string(i);
+            m.comment = "\\n    \"level\": 99999, \"version\": 99999";
+            large.active()->markers.push_back(m);
+        }
+        const QString longFile = dir.filePath("long.montage");
+        QVERIFY(saveProject(large, longFile.toStdString()));
+        QVERIFY(QFileInfo(longFile).size() > (4 << 20));
+#ifdef __linux__
+        auto bytesRead = [] {
+            QFile io("/proc/self/io");
+            if (!io.open(QIODevice::ReadOnly)) return -1ll;
+            const QByteArray line = io.readLine();
+            return line.startsWith("rchar: ") ? line.mid(7).trimmed().toLongLong() : -1ll;
+        };
+        const long long before = bytesRead();
+        QVERIFY(!projectFileIsNewer(longFile.toStdString()));
+        if (before >= 0) QVERIFY2(bytesRead() - before < (1 << 20), qPrintable(QString::number(bytesRead() - before)));
+#endif
+        QFile whole(longFile);
+        QVERIFY(whole.open(QIODevice::ReadOnly));
+        const QByteArray text = whole.readAll();
+        whole.close();
+        const QByteArray level = "\n    \"level\": " + QByteArray::number(kProjectLevel), version = "\n    \"version\": " + QByteArray::number(kProjectFormatVersion);
+        QVERIFY(text.count(level) == 1 && text.count(version) == 1);
+        const QByteArray far = "\n    \"glossary\": \"" + QByteArray(300000, 'x') + "\"," + level;
+        for (const auto& [was, is, newer] : {std::tuple{level, "\n    \"level\": " + QByteArray::number(kProjectLevel + 1), true},
+                                             std::tuple{version, "\n    \"version\": " + QByteArray::number(kProjectFormatVersion + 1), true},
+                                             std::tuple{level, far, false}, std::tuple{level, QByteArray(far + "0"), true}}) {
+            QVERIFY(whole.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            whole.write(QByteArray(text).replace(was, is));
+            whole.close();
+            QCOMPARE(projectFileIsNewer(longFile.toStdString()), newer);
+        }
     }
 
     void storedAnalysisForCopiesAndRelinks() {
