@@ -28116,8 +28116,11 @@ if ui["pressed"] == "add":
                 const QString script = QStringLiteral("import sys, importlib, importlib.util, multiprocessing.util\nname = '%1'\nsys.modules.pop(name, None)\n%2")
                                            .arg(QString::fromUtf8(name), QString::fromUtf8(way));
                 QVERIFY2(!runScript(script, "q.py", o, &error), qPrintable(script));
+                // (On Windows a fresh ctypes asks for kernel32 as it is made, before anything else of it is there: that
+                // is refused as every library is, which ctypes itself says as an attribute it lacks.)
                 QVERIFY2(error.contains("not available") || error.contains("not made again") || error.contains("ImportError") ||
-                             error.contains("ModuleNotFoundError"),
+                             error.contains("ModuleNotFoundError") ||
+                             (qstrcmp(name, "ctypes") == 0 && error.contains("AttributeError: kernel32")),
                          qPrintable(script + "\n" + error));
             }
         // (the review of 25 Dec: the functions that write memory, by the private names ctypes itself keeps them under)
@@ -38146,6 +38149,47 @@ private slots:
         stop = true;
         node.t.join();
         server.stop();
+    }
+
+    void farmFilesHeldOpenForAMoment() {
+        // A node or a window reading the farm's folder has its files open for a moment, and Windows renames, replaces and
+        // removes no file that is open: a node's claim on a job was not released, once in a while, and the job waited out
+        // the minute after which its node counts as gone. (Elsewhere an open file is no hindrance.)
+        QTemporaryDir dir;
+        const std::shared_ptr<FarmStore> fs = FarmStore::open(dir.path().toStdString());
+        std::string err;
+        QVERIFY2(fs->prepare(&err), err.c_str());
+        const QString claim = QStringLiteral("jobs/claim"), aside = QStringLiteral("jobs/.claim-1");
+        // `change` while the file is held open, and let go after a tenth of a second.
+        auto whileHeld = [&](const QString& key, const std::function<bool()>& change) {
+            QFile held(dir.filePath(key));
+            if (!held.open(QIODevice::ReadOnly)) return false;
+            std::thread lets([&] {
+                std::this_thread::sleep_for(std::chrono::milliseconds(100));
+                held.close();
+            });
+            const bool ok = change();
+            lets.join();
+            return ok;
+        };
+        QByteArray data;
+        QVERIFY(fs->create(claim, "one"));
+        QVERIFY(whileHeld(claim, [&] { return fs->write(claim, "two"); }));
+        QVERIFY(fs->read(claim, &data));
+        QCOMPARE(data, QByteArray("two"));
+        QVERIFY(whileHeld(claim, [&] { return fs->rename(claim, aside); }));
+        QVERIFY(!fs->exists(claim) && fs->read(aside, &data));
+        QCOMPARE(data, QByteArray("two"));
+        QVERIFY(whileHeld(aside, [&] { return fs->remove(aside); }));
+        QVERIFY(!fs->exists(aside));
+        // What cannot be done however long one waits is said at once: nothing there, or something in the way.
+        QElapsedTimer t;
+        t.start();
+        QVERIFY(!fs->remove(claim) && !fs->rename(claim, aside));
+        QVERIFY(fs->create(claim, "one") && fs->create(aside, "other"));
+        QVERIFY(!fs->rename(claim, aside) && !fs->create(claim, "two"));
+        QVERIFY2(t.elapsed() < 400, qPrintable(QString::number(t.elapsed())));
+        QVERIFY(fs->read(claim, &data) && data == "one" && fs->read(aside, &data) && data == "other");
     }
 
     // Review of 475399e: a farm that is a shared folder, gone as a render ends. Back between two looks at it, with the job
