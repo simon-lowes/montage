@@ -1256,16 +1256,30 @@ public:
         }
         if (!t_.joinable()) {
             try {
+                if (starting) starting();
                 t_ = std::thread([this] { run(); });
-            } catch (const std::system_error&) {
-                // (no thread to be had: made here, before any is sent, as a picture quickly made can be)
-                const std::function<void()> now = std::exchange(job_, nullptr);
-                now();
-                busy_ = false;
+            } catch (const std::system_error&) {  // (no thread to be had)
+            } catch (const std::bad_alloc&) {     // (nor the memory to ask for one)
             }
+        }
+        if (!t_.joinable()) {
+            // Made here, before any is sent, as a picture quickly made can be. (However that ends, the job is over: one
+            // that threw and was still said to be on its way would be waited for, by `wait`, for ever.)
+            struct Over {
+                PacketMaker& p;
+                ~Over() {
+                    const std::lock_guard l(p.m_);
+                    p.job_ = nullptr;
+                    p.busy_ = false;
+                }
+            } over{*this};
+            const std::function<void()> now = std::exchange(job_, nullptr);
+            now();
+            return;
         }
         cv_.notify_all();
     }
+    std::function<void()> starting;  // (for tests: called before the thread is started, which it can keep from starting)
     // Until the job is done.
     void wait() {
         std::unique_lock l(m_);
@@ -1506,6 +1520,7 @@ bool Sender::open(const SenderOptions& o, const VideoFormat& video, const AudioF
     }
     if (o.sendMetadata) s_->meta = socketAddress(o.metadata);
     s_->drop = o.drop;
+    s_->maker.starting = o.makerStarting;
     std::memcpy(s_->pathOn, o.pathOn, sizeof s_->pathOn);
     s_->video = socketAddress(o.video);
     s_->audio = socketAddress(o.audio);

@@ -425,6 +425,8 @@ struct SenderOptions {
     std::function<bool(int stream, int path, uint64_t index)> drop;
     // (for tests: called as each video packet is made, on the thread that makes them: a slow machine's making imitated)
     std::function<void()> making;
+    // (for tests: called before the thread that makes them is started; throwing as that does, there is none)
+    std::function<void()> makerStarting;
     // ST 2110-21's narrow sender (VideoFormat::narrow): each video packet sent at its own time, one every TRS through
     // the frame's active lines, rather than in bursts spread over the frame (wide).
     bool narrow = false;

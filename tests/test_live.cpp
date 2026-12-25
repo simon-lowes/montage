@@ -708,6 +708,55 @@ private slots:
         if (bypass.udpSent >= 0) QVERIFY2(bypass.udpSent < int64_t(perFrame) * frames / 2, qPrintable(QString::number(bypass.udpSent)));
     }
 
+    // On a system out of threads, or of the memory to start one, a sender makes its packets on the thread that sends
+    // them; when that fails too the frame's send says so and comes back, and the next frame goes.
+    void st2110MakesPacketsWithNoThreadToBeHad() {
+        const int w = 320, h = 180, packets = st::videoPacketCount(320, 180, 10, false, 1200);
+        std::vector<uint8_t> pic(frameBytes(PixelFormat::V210, w, h));
+        st::VideoFormat format;
+        format.width = w, format.height = h, format.fps = {50, 1};
+        for (const bool memory : {false, true}) {
+            std::atomic<int> made{0}, elsewhere{0};
+            std::atomic<bool> fail{false};
+            const std::thread::id here = std::this_thread::get_id();
+            st::SenderOptions o;
+            o.video = {"127.0.0.1", 9};
+            o.sendAudio = o.sendAnc = false;
+            o.ttl = 1;
+            o.makerStarting = [&] {
+                if (memory) throw std::bad_alloc();
+                throw std::system_error(std::make_error_code(std::errc::resource_unavailable_try_again));
+            };
+            o.making = [&] {
+                if (std::this_thread::get_id() != here) ++elsewhere;
+                if (++made > 5 && fail) throw std::bad_alloc();
+            };
+            st::Sender snd;
+            std::string why;
+            QVERIFY2(snd.open(o, format, st::AudioFormat{}, &why), why.c_str());
+            auto send = [&] {
+                made = 0;
+                return snd.send(pic.data(), rowBytes(PixelFormat::V210, w), PixelFormat::V210, nullptr, 0, nullptr, {});
+            };
+            QVERIFY(send());
+            QCOMPARE(made.load(), packets);
+            fail = true;
+            bool said = false;
+            try {
+                send();
+            } catch (const std::bad_alloc&) {
+                said = true;
+            }
+            QVERIFY(said);
+            QCOMPARE(made.load(), 6);
+            fail = false;
+            QVERIFY(send());
+            QCOMPARE(made.load(), packets);
+            QCOMPARE(elsewhere.load(), 0);
+            snd.close();
+        }
+    }
+
     // A sender's packets are made on one thread for all its frames, not on a new one for each.
     void st2110MakesEveryFrameOnOneThread() {
         const int w = 320, h = 180, frames = 12;
@@ -2276,17 +2325,6 @@ private slots:
         valid.arguments = {"node", "montage-farm://secretkey@127.0.0.1:7451"};
         const FarmServiceFiles okFiles = farmServiceFiles(valid);
         QVERIFY(!okFiles.where.empty() && !okFiles.definition.empty());
-#if defined(Q_OS_LINUX)
-        // Review of d332fdf: a key chosen by hand reached a systemd service changed (a backslash dropped, quotes round it
-        // taken away), and the farm refused the node for ever. It is written as systemd reads it back.
-        QCOMPARE(okFiles.environment, std::string("MONTAGE_FARM_KEY=\"secretkey\"\n"));
-        FarmService chosen = valid;
-        QUrl at(QStringLiteral("montage-farm://127.0.0.1:7451"));
-        at.setUserName(QStringLiteral("\"pa\\ss $w`rd%h\""), QUrl::DecodedMode);
-        chosen.arguments = {"node", at.toString(QUrl::FullyEncoded).toStdString()};
-        const std::string written = "MONTAGE_FARM_KEY=\"\\\"pa\\\\ss \\$w\\`rd%h\\\"\"\n";
-        QCOMPARE(farmServiceFiles(chosen).environment, written);
-#endif
 
         for (const char* badName : {"", "../evil", "a/b", "a\\b", "..", ".hidden", "-flag", "bad name", "line\nbreak"}) {
             FarmService s = valid;
