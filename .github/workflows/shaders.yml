@@ -24,3 +24,6 @@ jobs:
       - uses: actions/checkout@v4
       - name: Direct3D compiles the baked shaders
         run: python scripts/check-direct3d-shaders.py
+      - name: What takes its time
+        if: always()
+        run: python scripts/direct3d-experiment.py
