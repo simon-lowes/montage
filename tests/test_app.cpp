@@ -11515,7 +11515,8 @@ private slots:
         };
         // The recovery copy of this session: its sequence's name ("" when there is none).
         const QString sessions = rm->baseDir() + "/sessions";
-        auto copied = [sessions]() -> QString {
+        auto copied = [sessions, copies = rm->copies()]() -> QString {
+            copies->wait();
             for (const QFileInfo& d : QDir(sessions).entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot)) {
                 Project p;
                 if (loadProject((d.absoluteFilePath() + "/recovery.montage").toStdString(), p) && p.active()) return QString::fromStdString(p.active()->name);
