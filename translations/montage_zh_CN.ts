@@ -37180,7 +37180,7 @@ Sounds Like: what it sounds like (&quot;a heavy wooden door creaking&quot;), by 
     </message>
     <message>
         <source>Each stem goes on its own track (with the Dialogue, Music or Effects role), linked with the clip. Bandit v2 runs on this computer, slower than real time without a GPU; the model for the dialogue&apos;s language is downloaded the first time (447 MB each). Dialogue comes out cleanest: music and effects are less exact on real film mixes, so check an M&amp;E built from them. For a language not listed, the many-language model is the one to choose.</source>
-        <translation type="unfinished">每一个干叶都随自己的轨道( 与对话框、 音乐或效果的作用) , 与剪辑连接。 黑道 v2 运行于此计算机上, 慢于实时运行, 没有 GPU ; 对话框的语言模式第一次被下载( 447 MB / ) 。 对话最干净: 音乐和效果在真实的胶片组合中不那么精确, 所以检查从它们中创建的 ME 。 对于没有列出的语言来说, 许多语言模式是选择的 。(&amp;E)</translation>
+        <translation type="unfinished">每个分轨放在各自的轨道上（带有对白、音乐或效果角色），并与片段链接。Bandit v2 在本机运行，没有 GPU 时慢于实时；对白语言的模型会在首次使用时下载（每个 447 MB）。对白分离得最干净；对真实的电影混音，音乐和效果不够精确，因此请检查由它们制作的 M&amp;E。语言不在列表中时，请选择多语言模型。</translation>
     </message>
     <message>
         <source>Each voice goes on its own track (with the Dialogue role), linked with the clip, heard as mono at 16 kHz. Conv-TasNet runs on this computer; the model is downloaded the first time (20 MB). It was trained on clean read speech: a voice that moves, music or a noisy room under the voices make it less exact.</source>
