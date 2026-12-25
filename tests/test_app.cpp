@@ -138,6 +138,7 @@
 #include "EqPanel.h"
 #include "DeckControl.h"
 #include "EditorState.h"
+#include "Footage.h"
 #include "ProjectWriter.h"
 #include "EffectsBrowser.h"
 #include "ExportDialog.h"
@@ -203,6 +204,7 @@
 #include "ProjectManagerDialog.h"
 #include "SoundLibraryPanel.h"
 #include "media/SoundLibrary.h"
+#include "InterpretFootageDialog.h"
 #include "MediaBinModel.h"
 #include "ScopeGrading.h"
 #include "ScopesWidget.h"
@@ -14166,6 +14168,73 @@ private slots:
         ids = state()->importFiles({dir});
         appSettings().remove("import/imageSequences");
         QCOMPARE(ids.size(), size_t(10));
+    }
+
+    // A phone clip whose frame rate wanders (Footage.h makes one) is named as such in the Media bin and in Interpret
+    // Footage; and as the first clip, put in from the Source monitor or dropped on the timeline, it brings the sequence
+    // to its rate with the marks and the drop still at the moments they were made at.
+    void variableFrameRateIsNamed() {
+        footage::Spec s;
+        s.path = dir_.filePath("dark.mp4").toStdString();
+        s.rate = {60, 1}, s.sound.clear(), s.last = 1500;
+        int64_t at = 0;
+        for (int i = 0; i < 240; ++i) s.times.push_back(at), at += (i / 60) % 2 ? 3750 : 1500;  // 24 and 60 by turns
+        std::string err;
+        QVERIFY2(footage::make(s, &err), err.c_str());
+        for (const bool dropped : {false, true}) {
+            state()->newProject();
+            QVERIFY(state()->edit("Rate", [](Project&, Sequence& q) {
+                q.fps = Rational{30, 1};
+                return true;
+            }));
+            const auto ids = state()->importFiles({QString::fromStdString(s.path)});
+            QCOMPARE(ids.size(), size_t(1));
+            QApplication::processEvents();
+            const MediaItem* m = state()->project().findMedia(ids[0]);
+            QVERIFY(m->fps == (Rational{60, 1}));
+            const MediaBinModel* bin = win_->findChild<MediaBinWidget*>()->model();
+            const QModelIndex row = bin->index(bin->rowOf(ids[0]), 0);
+            QVERIFY2(row.data(Qt::ToolTipRole).toString().contains("Variable frame rate: 24 to 60 fps"), qPrintable(row.data(Qt::ToolTipRole).toString()));
+            QCOMPARE(row.siblingAtColumn(MediaBinModel::columnOf("fps")).data().toString(), QStringLiteral("60 (variable)"));
+            InterpretFootageDialog dialog(*m, 1, win_.get());
+            QCOMPARE(dialog.findChild<QRadioButton*>("interpretFileRate")->text(), QStringLiteral("Use frame rate from file: 60 fps (variable, 24 to 60)"));
+
+            if (!dropped) {
+                // Seconds 1 to 2 of it, marked while the sequence ran at 30, at second 0.
+                state()->setSourceMedia(ids[0]);
+                state()->setSourceIn(30);
+                state()->setSourceOut(59);
+                state()->setPlayhead(0);
+                QVERIFY(state()->sourceEdit(EditorState::SourceEdit::Overwrite));
+            } else {
+                QVERIFY(state()->edit("Playhead", [](Project&, Sequence& q) {
+                    q.inPoint = 30;
+                    return true;
+                }));
+                auto* tl = win_->findChild<TimelineWidget*>();
+                QApplication::processEvents();
+                QMimeData mime;
+                mime.setData(QStringLiteral("application/x-montage-media"), QByteArray::number(qulonglong(ids[0])) + ":30:59");
+                const QRect cell = tl->spanBounds({TrackKind::Video, 0}, 30, 31);  // (it snaps to the In mark there)
+                const QPointF pos(cell.left() + 0.5, cell.center().y());
+                QDragEnterEvent enter(pos.toPoint(), Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);
+                QApplication::sendEvent(tl->viewport(), &enter);
+                QDropEvent drop(pos, Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);
+                QApplication::sendEvent(tl->viewport(), &drop);
+            }
+            const Sequence* q = state()->sequence();
+            QVERIFY(q->fps == (Rational{60, 1}));
+            QCOMPARE(q->videoTracks[0].clips.size(), size_t(1));
+            const Clip& c = q->videoTracks[0].clips[0];
+            QCOMPARE(c.sourceIn, 60.0);
+            QCOMPARE(c.duration, FrameTime(60));
+            QCOMPARE(c.start, FrameTime(dropped ? 60 : 0));
+            if (!dropped) {
+                QCOMPARE(state()->sourceIn(), FrameTime(60));
+                QCOMPARE(state()->sourceOut(), FrameTime(119));
+            }
+        }
+        state()->newProject();
     }
 
     void correctTranscriptsInThePanel() {

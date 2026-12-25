@@ -32,6 +32,11 @@ or folders by dragging them in. Media are logged here: ratings (0 to 5 keys, X r
 fields such as scene and take, all searchable. **Smart bins** gather media by rules on those fields. Proxies, relinking
 and transcoding are in the panel's context menu.
 
+The first clip put in an empty sequence sets the sequence's size and frame rate, and its colour space when the clip is
+HLG or PQ. Phones and screen recorders do not keep a steady frame rate: such a clip is marked *variable* in the frame
+rate column, with its slowest and fastest rate in its tooltip. Montage shows each of its frames at the time it was
+recorded, so its sound stays with it.
+
 <!-- panels: inspector -->
 ## Inspector
 

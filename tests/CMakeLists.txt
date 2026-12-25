@@ -63,6 +63,9 @@ endif()
 # The build's checked fetch (cmake/FetchVerified.cmake, as the HDR VMAF models are fetched), over file:// links.
 add_test(NAME cmake_fetch_verified COMMAND ${CMAKE_COMMAND} -DMODULE=${PROJECT_SOURCE_DIR}/cmake/FetchVerified.cmake
          -DWORK=${CMAKE_CURRENT_BINARY_DIR}/fetch-verified -P ${CMAKE_CURRENT_SOURCE_DIR}/tools/fetch_verified_test.cmake)
+# Footage as people bring it (tests/Footage.h makes it): variable frame rates, phones held sideways, screen recordings...
+montage_test(test_footage)
+set_tests_properties(test_footage PROPERTIES TIMEOUT 900)
 # The live paths' newer parts: ST 2110's narrow pacing and kernel-bypass sending, other makers' streams, ADM-OSC,
 # WHEP playback and MXL flows.
 montage_test(test_live)
