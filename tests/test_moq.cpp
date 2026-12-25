@@ -185,6 +185,19 @@ struct Peer {
         picoquic_wake_up_network_thread(thread);
     }
 
+    // ...and until it has: to change `on`, `send` or `tick` while its thread runs.
+    void runNow(const std::function<void()>& f) {
+        bool done = false;
+        run([&] {
+            f();
+            std::lock_guard lock(m);
+            done = true;
+            cv.notify_all();
+        });
+        std::unique_lock lock(m);
+        cv.wait(lock, [&] { return done; });
+    }
+
     // A connection to a port of this computer. (SETUP goes first on it, unless not wanted.)
     Connection* connect(int port, bool setup = true) {
         Connection* c = nullptr;
@@ -213,10 +226,19 @@ struct Peer {
         return waitFor([&] { return c->closed; }, ms);
     }
 
-    ~Peer() {
+    // Its thread ended and its connections let go. A test whose `on`, `send` or `tick` use what is declared after the
+    // Peer stops it (AtEnd) before those are gone: they are called until here, and by picoquic_free itself.
+    void stop() {
         if (thread) picoquic_delete_network_thread(thread);
+        thread = nullptr;
         if (quic) picoquic_free(quic);
+        quic = nullptr;
     }
+    struct AtEnd {
+        Peer& peer;
+        ~AtEnd() { peer.stop(); }
+    };
+    ~Peer() { stop(); }
 };
 
 // Whether this program's memory grew: what it holds now, in bytes (Linux; 0 elsewhere).
@@ -270,17 +292,19 @@ private slots:
         QVERIFY(bad.waitFor([&] { return c->ready; }, 5000));
         std::atomic<int> sent{0};
         const int streams = checked() ? 60 : 600;
-        bad.tick = [&, c] {
+        const Peer::AtEnd stopped{bad};
+        auto open = [&, c] {
             // (each reset only once its bytes are there: a stream's window lets them through at once)
-            static std::map<Peer::Connection*, std::pair<uint64_t, Clock::time_point>> open;
+            static uint64_t stream = 0;
+            static Clock::time_point at;
             if (sent >= streams || c->closed) return;
-            auto& [stream, at] = open[c];
             if (at != Clock::time_point{} && Clock::now() - at < std::chrono::milliseconds(3)) return;
             if (at != Clock::time_point{}) picoquic_reset_stream(c->cnx, stream, 0), ++sent;
             stream = picoquic_get_next_local_stream_id(c->cnx, 0);
             Peer::write(*c, stream, half, false);
             at = Clock::now();
         };
+        bad.runNow([&] { bad.tick = open; });
         QTRY_VERIFY_WITH_TIMEOUT(sent >= streams || c->closed, 60000);
         QVERIFY(!c->closed);  // (each stream given up: clumsy, but nothing is held)
         QTRY_VERIFY2_WITH_TIMEOUT(pub.stats().heldBytes <= 65536, std::to_string(pub.stats().heldBytes).c_str(), 5000);
@@ -401,7 +425,7 @@ private slots:
         for (const auto& v : viewers) QVERIFY2(v->status().error.empty(), v->status().error.c_str());
     }
 
-    // A viewer a little slower than the stream falls behind only so far: then what waits for it is dropped and it goes
+    // A viewer slower than the stream falls behind only so far: then what waits for it is dropped and it goes
     // on from the newest group. One that stops for a second and then catches up loses nothing.
     void aSlowViewerIsNotWaitedForWithoutEnd() {
         moq::Publisher pub;
@@ -410,11 +434,14 @@ private slots:
         std::string why;
         QVERIFY2(pub.start(s, &why), why.c_str());
         Peer peer;
-        // (each stream's window opened by the test as fast as this viewer reads: 750 KB/s)
-        std::atomic<int> rate{750000};
+        // (each stream's window opened by the test as fast as this viewer reads: 300 KB/s, so little that a computer
+        // that sleeps two or three times as long as it is asked to publishes faster still)
+        std::atomic<int> rate{300000};
         std::map<uint64_t, uint64_t> granted;
         double allowance = 0;
         Clock::time_point last = Clock::now();
+        std::atomic<Peer::Connection*> c{nullptr};
+        const Peer::AtEnd stopped{peer};
         peer.on = [&](Peer::Connection& c, uint64_t stream, picoquic_call_back_event_t ev, size_t length) {
             if (ev == picoquic_callback_stream_reset) granted.erase(stream);  // (a group dropped)
             // (3: the control stream)
@@ -423,24 +450,24 @@ private slots:
             granted[stream] += length;
             if (ev == picoquic_callback_stream_fin) granted.erase(stream);
         };
-        Peer::Connection* c = nullptr;
         peer.tick = [&] {
             const auto now = Clock::now();
             allowance = std::min(allowance + rate * std::chrono::duration<double>(now - last).count(), 40000.0);
             last = now;
-            if (!c || !c->cnx || c->closed) return;
+            Peer::Connection* const viewer = c;
+            if (!viewer || !viewer->cnx || viewer->closed) return;
             for (auto it = granted.begin(); it != granted.end() && allowance > 5000;) {
                 const uint64_t stream = it->first;
                 const size_t open = std::min<size_t>(size_t(allowance), 20000);
                 allowance -= double(open);
-                if (picoquic_open_flow_control(c->cnx, stream, open) != 0) it = granted.erase(it);
+                if (picoquic_open_flow_control(viewer->cnx, stream, open) != 0) it = granted.erase(it);
                 else ++it;
                 break;  // (the oldest first)
             }
         };
         QVERIFY(peer.start({}, {}, [](picoquic_quic_t* q) { picoquic_set_default_tp_value(q, picoquic_tp_initial_max_stream_data_uni, 4096); }));
         c = peer.connect(pub.port());
-        peer.run([&] { Peer::write(*c, 0, subscribeMessage({"montage"}, "review", kPassphrase), false); });
+        peer.run([&] { Peer::write(*c.load(), 0, subscribeMessage({"montage"}, "review", kPassphrase), false); });
         QTRY_COMPARE_WITH_TIMEOUT(pub.stats().subscribers, 1, 5000);
         // One megabyte a second: ten groups a second of 100 KB.
         const Bytes object(10000, 1);
@@ -464,10 +491,10 @@ private slots:
         // (it goes on: what comes now is from the newest groups)
         const int64_t had = [&] {
             std::lock_guard lock(peer.m);
-            return c->bytes;
+            return c.load()->bytes;
         }();
         publish(5);
-        QVERIFY(peer.waitFor([&] { return c->bytes > had + 100000; }, 2000));
+        QVERIFY(peer.waitFor([&] { return c.load()->bytes > had + 100000; }, 2000));
         // Fast enough again but for a stop of 0.3 s: nothing lost.
         rate = 3000000;
         publish(10);
@@ -477,7 +504,7 @@ private slots:
         rate = 3000000;
         publish(10);
         QCOMPARE(pub.stats().groupsDropped, dropped);
-        QVERIFY(!c->closed);
+        QVERIFY(!c.load()->closed);
     }
 
     // Groups a publisher drops for a slow viewer have bytes that never come (lost on the way, and not sent again): the
@@ -513,6 +540,7 @@ private slots:
         std::atomic<int> cut{0};
         uint64_t stream = kNoStream;
         Clock::time_point at;
+        const Peer::AtEnd stopped{pub};
         pub.tick = [&] {
             if (!subscribed || cut >= kCut || viewer->closed) return;
             picoquic_cnx_t* cnx = viewer->cnx;
@@ -556,6 +584,7 @@ private slots:
         Peer pub;
         std::atomic<bool> subscribed{false};
         std::function<void(Peer::Connection&)> play;  // what is sent once somebody subscribed
+        const Peer::AtEnd stopped{pub};
         pub.on = [&](Peer::Connection& c, uint64_t stream, picoquic_call_back_event_t ev, size_t) {
             if (ev == picoquic_callback_ready || ev == picoquic_callback_almost_ready) {
                 if (picoquic_get_next_local_stream_id(c.cnx, 1) == 3) Peer::write(c, 3, kSetupMessage, false);
@@ -646,7 +675,7 @@ private slots:
                 out[stream] = {std::move(b), 0};
                 picoquic_mark_active_stream(c.cnx, stream, 1, nullptr);
             };
-            pub.send = [&](Peer::Connection& c, uint64_t stream, void* context, size_t room) {
+            auto send = [&](Peer::Connection& c, uint64_t stream, void* context, size_t room) {
                 const auto it = out.find(stream);
                 if (it == out.end()) return void(picoquic_provide_stream_data_buffer(context, 0, 0, 0));
                 auto& [b, done] = it->second;
@@ -659,8 +688,8 @@ private slots:
                     if (sentGroups < kGroups) next(c);
                 }
             };
-            auto before = pub.on;
-            pub.on = [&](Peer::Connection& c, uint64_t stream, picoquic_call_back_event_t ev, size_t length) {
+            const auto before = pub.on;
+            auto on = [&](Peer::Connection& c, uint64_t stream, picoquic_call_back_event_t ev, size_t length) {
                 before(c, stream, ev, length);
                 if (ev == picoquic_callback_stop_sending && out.count(stream)) {  // (a group passed over: the next)
                     picoquic_reset_stream(c.cnx, stream, 0);
@@ -668,7 +697,8 @@ private slots:
                     if (sentGroups < kGroups) next(c);
                 }
             };
-            play = [&](Peer::Connection& c) { next(c); };
+            const Peer::AtEnd over{pub};
+            pub.runNow([&] { pub.send = send, pub.on = on, play = next; });
             moq::Subscriber s;
             QVERIFY2(s.start({at, fingerprint_, 5000, ""}, &why), why.c_str());
             QTRY_VERIFY_WITH_TIMEOUT(sentGroups >= kGroups, 60000);
@@ -683,7 +713,6 @@ private slots:
             const Bytes more = readAll(s, 2000);
             QCOMPARE(more.size(), size_t(kObjects) * piece.size());
         }
-        pub.run([&] { pub.send = {}; });
     }
 
 private:
