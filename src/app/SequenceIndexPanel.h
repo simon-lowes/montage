@@ -57,6 +57,10 @@ private:
     void rebuild();
     void build();
     QTableWidgetItem* makeItem(const Row& row, const QStringList& cells, int column, size_t index) const;
+public:
+    size_t rowsHeld() const { return rows_.size(); }  // (with those of rows taken out: for tests)
+
+private:
     void filterRow(int row);
     void countShown();
     void ensureBuilt() const;
@@ -77,6 +81,7 @@ private:
     std::vector<QStringList> cells_;
     std::vector<std::array<QTableWidgetItem*, Columns>> items_;
     std::map<Key, size_t> keys_;
+    std::vector<size_t> free_;  // places in those of rows taken out, for the next put in
     Id builtFor_ = 0;
     bool building_ = false;
     bool stale_ = false;

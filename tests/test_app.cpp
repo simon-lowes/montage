@@ -38183,6 +38183,20 @@ print("added " + ui["name"])
                 QCOMPARE(here, there);
             }
         }
+        // Nightly 25 Dec: rows taken out and put in, over and over: the places of those gone are used again (what the
+        // panel held grew with every edit until the table was next made whole).
+        const size_t held = panel->rowsHeld();
+        const QList<QStringList> shown = read(*panel);
+        for (int i = 0; i < 40; ++i) {
+            state()->undo();
+            QCOMPARE(panel->rowCount(), int(shown.size()) - 3);
+            state()->redo();
+        }
+        QCOMPARE(panel->rowsHeld(), held);
+        QList<QStringList> again = read(*panel), was = shown;
+        std::sort(again.begin(), again.end());
+        std::sort(was.begin(), was.end());
+        QCOMPARE(again, was);
         // Taken out again, step by step.
         while (state()->history().canUndo() && panel->rowCount() > 3) state()->undo();
         QCOMPARE(panel->rowCount(), 3);
