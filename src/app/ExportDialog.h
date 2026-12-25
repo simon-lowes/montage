@@ -1,5 +1,6 @@
-// Montage — export dialog: preset, output file, range and size, then a
-// background render with progress, ETA and cancel.
+// Montage — export dialog: at the top what most exports need (what the export is for, as a few plain choices, the file,
+// its length and how large it is likely to be), beneath it every other setting in groups that open; then a background
+// render with progress, the time left, the size so far and cancel.
 #pragma once
 
 #include <QDialog>
@@ -7,21 +8,29 @@
 #include <QFutureWatcher>
 #include <QString>
 #include <atomic>
+#include <utility>
+#include <vector>
 
 #include "core/Model.h"
+#include "render/CodingRegions.h"
+#include "render/ExportEstimate.h"
 #include "render/Exporter.h"
 
 class QCheckBox;
 class QComboBox;
 class QDoubleSpinBox;
+class QFormLayout;
 class QLabel;
 class QLineEdit;
 class QProgressBar;
 class QPushButton;
+class QRadioButton;
 class QSpinBox;
+class QTimer;
 
 namespace montage {
 
+class Disclosure;
 class EditorState;
 class RenderQueue;
 
@@ -49,8 +58,27 @@ private:
         QString hrd;      // the buffer model's check when the export does not keep it (render/HrdCheck.h)
     };
 
+    // One of the plain choices at the top: the preset it stands for (none: any other), and the colour space with it for an
+    // HDR sequence (none: the sequence's).
+    struct Choice {
+        QString key;
+        QString preset;
+        QString colour;
+        QRadioButton* button = nullptr;
+    };
+
     const ExportPreset* currentPreset() const;
     bool prepare(ExportSettings& s, FrameTime& in, FrameTime& out);
+    ExportSettings shown(FrameTime in, FrameTime out) const;
+    void remember(const ExportSettings& s);
+    std::vector<CodingRegion> markedRegions() const;
+    void makeChoices(QFormLayout* top);
+    void applyChoice(const Choice& c);
+    void choose(size_t index);
+    void showChoice();
+    void groupToggled();
+    void saySize();
+    void sayGroups(const ExportSettings& s);
     void addToQueue();
     void presetChanged();
     void browse();
@@ -74,6 +102,14 @@ private:
     EditorState* state_ = nullptr;
 
     QWidget* form_ = nullptr;
+    std::vector<Choice> choices_;  // the last: any other preset
+    bool otherAsked_ = false;      // it was pressed, and the preset not changed since
+    std::vector<std::pair<QString, Disclosure*>> groups_;
+    QLabel* length_ = nullptr;
+    QLabel* fileSize_ = nullptr;
+    QTimer* sayTimer_ = nullptr;
+    QString roomIn_;         // the folder the room was asked of
+    qint64 roomLeft_ = -1;   // and what it has free (-1: not known)
     QComboBox* preset_ = nullptr;
     QLabel* presetDescription_ = nullptr;
     QLineEdit* path_ = nullptr;
@@ -177,6 +213,12 @@ private:
     std::atomic<bool> progressQueued_{false};
     bool exporting_ = false;
     QElapsedTimer elapsed_;
+    ExportTimeLeft timeLeft_;
+    ExportSize size_;                      // as estimated when it started
+    std::atomic<int64_t> writtenBytes_{0};  // and what was written of it so far, with the seconds in it
+    std::atomic<double> writtenSeconds_{0.0};
+    double stemsShare_ = 1;  // how much of the bar the file itself takes (the stems the rest)
+    qint64 stemsFrom_ = 0;   // when they began
     QString exportPath_;
     FrameTime exportIn_ = 0;
     FrameTime exportFrames_ = 0;

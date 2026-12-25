@@ -265,6 +265,21 @@ struct Output {
     // E-AC-3 above 5.1: the audio "encoder" is a description, the sound coded by two encoders as two substreams.
     std::map<AVCodecContext*, std::unique_ptr<Eac3Extended>> extended;
     bool headerWritten = false;
+    // What the file has been given so far: bytes, and seconds of its main stream (the picture, else the sound), for
+    // ExportSettings::written.
+    int64_t writtenBytes = 0;
+    double writtenSeconds = 0;
+    int write(AVPacket* p) {
+        const int64_t bytes = p->size;
+        const AVStream* main = vst ? vst : ast;
+        if (main && p->stream_index == main->index && p->dts != AV_NOPTS_VALUE) {
+            const double each = p->duration > 0 ? double(p->duration) * av_q2d(main->time_base) : 0;
+            writtenSeconds = std::max(writtenSeconds, double(p->dts) * av_q2d(main->time_base) + each);
+        }
+        const int rc = av_interleaved_write_frame(oc, p);  // (which takes the packet's data)
+        if (rc >= 0) writtenBytes += bytes;
+        return rc;
+    }
     ~Output() {
         sws_freeContext(sws);
         av_frame_free(&vframe);
@@ -296,7 +311,7 @@ int writeSpatial(Output& o, std::vector<SpatialVideoEncoder::Packet>& coded) {
         if (c.key) p->flags |= AV_PKT_FLAG_KEY;
         p->stream_index = o.vst->index;
         av_packet_rescale_ts(p, o.vctx->time_base, o.vst->time_base);
-        const int rc = av_interleaved_write_frame(o.oc, p);
+        const int rc = o.write(p);
         av_packet_free(&p);
         if (rc < 0) return rc;
     }
@@ -351,7 +366,7 @@ int writeOwnProRes(Output& o, AVCodecContext* ctx, AVPacket* raw) {
     p->flags |= AV_PKT_FLAG_KEY;
     p->stream_index = o.vst->index;
     av_packet_rescale_ts(p, ctx->time_base, o.vst->time_base);
-    const int rc = av_interleaved_write_frame(o.oc, p);
+    const int rc = o.write(p);
     av_packet_free(&p);
     return rc;
 }
@@ -442,7 +457,7 @@ int drain(Output& o, AVCodecContext* ctx, AVStream* st) {
         av_packet_rescale_ts(o.pkt, ctx->time_base, st->time_base);
         o.pkt->stream_index = st->index;
         const stages::Scope writing("write");
-        rc = av_interleaved_write_frame(o.oc, o.pkt);
+        rc = o.write(o.pkt);
         if (rc < 0) return rc;
     }
 }
@@ -820,6 +835,7 @@ bool exportGif(const Project& p, const Sequence& seq, const ExportSettings& s, F
         o.vframe->pts = k;
         if ((rc = avcodec_send_frame(o.vctx, o.vframe)) < 0) return fail("GIF encoding failed: " + averr(rc));
         if ((rc = drain(o, o.vctx, o.vst)) < 0) return fail("Writing the GIF failed: " + averr(rc));
+        if (s.written) s.written(o.writtenBytes, o.writtenSeconds);
         if (progress) progress(0.1 + 0.9 * double(k + 1) / double(frames), frameAt(k));
     }
     if ((rc = avcodec_send_frame(o.vctx, nullptr)) < 0 || (rc = drain(o, o.vctx, o.vst)) < 0) return fail("Finishing the GIF failed: " + averr(rc));
@@ -935,6 +951,7 @@ public:
         av_packet_free(&pkt_);
     }
     int copied() const { return copied_; }
+    int64_t lastBytes() const { return lastBytes_; }  // how large the picture copied last is
 
     // Copies frame f's picture from its source into the output if it can; true if it did.
     bool copy(FrameTime f, FrameTime in, AVFormatContext* oc) {
@@ -951,6 +968,7 @@ public:
         pkt_->duration = av_rescale_q(1, vctx_->time_base, vst_->time_base);
         pkt_->flags |= AV_PKT_FLAG_KEY;
         pkt_->pos = -1;
+        lastBytes_ = pkt_->size;
         if (av_interleaved_write_frame(oc, pkt_) < 0) return false;
         ++copied_;
         return true;
@@ -1044,6 +1062,7 @@ private:
     std::map<Id, Source> sources_;
     AVPacket* pkt_ = nullptr;
     int copied_ = 0;
+    int64_t lastBytes_ = 0;
     uint32_t tag_ = 0;
     int profile_ = -1;
 };
@@ -2367,7 +2386,7 @@ bool exportImpl(const Project& p, const Sequence& seq, const ExportSettings& s, 
                 o.pkt->duration = av_rescale_q(sp.duration, AVRational{1, 90000}, co->st->time_base);
                 o.pkt->flags |= AV_PKT_FLAG_KEY;
                 o.pkt->stream_index = co->st->index;
-                if (av_interleaved_write_frame(o.oc, o.pkt) < 0) return false;
+                if (o.write(o.pkt) < 0) return false;
             }
         }
         for (auto& co : captionOuts)
@@ -2398,7 +2417,7 @@ bool exportImpl(const Project& p, const Sequence& seq, const ExportSettings& s, 
             o.pkt->pts = o.pkt->dts = av_rescale_q(startMs, AVRational{1, 1000}, co->st->time_base);
             o.pkt->duration = av_rescale_q(durMs, AVRational{1, 1000}, co->st->time_base);
             o.pkt->stream_index = co->st->index;
-            if (av_interleaved_write_frame(o.oc, o.pkt) < 0) return false;
+            if (o.write(o.pkt) < 0) return false;
         }
         return true;
     };
@@ -2701,6 +2720,11 @@ bool exportImpl(const Project& p, const Sequence& seq, const ExportSettings& s, 
         AVFrame*& f;
         ~FreeFrame() { av_frame_free(&f); }
     } freeSecond{secondField};
+    // (a frame written as a file of its own, not through the muxer, counted for ExportSettings::written)
+    auto countFrameFile = [&](const char* name) {
+        o.writtenBytes += QFileInfo(QString::fromUtf8(name)).size();
+        o.writtenSeconds += 1 / dseq.fpsValue();
+    };
     for (FrameTime f = din; f < dout; ++f) {
         if (cancel && cancel->load()) return fail("Export cancelled");
         if (exporting.failures() != pluginFailures) return fail("Export stopped because the plug-in " + exporting.lastFailure());
@@ -2715,6 +2739,8 @@ bool exportImpl(const Project& p, const Sequence& seq, const ExportSettings& s, 
             // copied from the source, a GOP at a time
         } else if (wantVideo && smart && smart->copy(f, in, o.oc)) {
             // copied from the source
+            o.writtenBytes += smart->lastBytes();
+            o.writtenSeconds = double(f - din + 1) / dseq.fpsValue();
         } else if (wantVideo) {
             Image img;
             {
@@ -2743,6 +2769,7 @@ bool exportImpl(const Project& p, const Sequence& seq, const ExportSettings& s, 
                     return fail("The file name " + outPath + " has no frame number");
                 std::string why;
                 if (!writeJxl(name, W, H, img.px.data(), jo, &why)) return fail(why);
+                countFrameFile(name);
             } else if (exrLibrary) {
                 // Through the OpenEXR library: the picture as half floats, premultiplied as OpenEXR files are (and as the
                 // layers copied beside it and Montage's own reader take them), then any more layers, under the file name
@@ -2773,6 +2800,7 @@ bool exportImpl(const Project& p, const Sequence& seq, const ExportSettings& s, 
                     return fail("The file name " + outPath + " has no frame number");
                 if (!writeExr(name, W, H, layers, s.exrCompression.empty() ? "zip" : s.exrCompression, attributes, &why))
                     return fail(why);
+                countFrameFile(name);
             } else if (floatFrames && img.width == W && img.height == H) {
                 // Planar float, green-blue-red(-alpha), unpremultiplied, values above 1 kept.
                 if (av_frame_make_writable(o.vframe) < 0) return fail("Out of memory");
@@ -2909,6 +2937,11 @@ bool exportImpl(const Project& p, const Sequence& seq, const ExportSettings& s, 
             }
             for (auto& mo : monos)
                 if (!encodeFifo(mo->ctx, mo->st, mo->frame, mo->fifo, mo->pts, false)) return fail("Audio encoding failed");
+        }
+        if (s.written && ((f - din) % 5 == 0 || f + 1 == dout) && !o.av2 && !o.jxs) {
+            // (GOPs copied are written past this count: the file as it stands, up to this frame)
+            if (longGop) s.written(o.oc->pb ? std::max<int64_t>(0, avio_tell(o.oc->pb)) : 0, double(f - din + 1) / dseq.fpsValue());
+            else s.written(o.writtenBytes, o.writtenSeconds);
         }
         if (progress && ((f - din) % 5 == 0 || f + 1 == dout))
             progress(renderFrom + (1 - renderFrom) * double(f - din + 1) / double(total),
@@ -3447,6 +3480,7 @@ bool exportInTwoPasses(const Project& p, const Sequence& seq, const ExportSettin
     first.smartRender = false;
     first.hdr10Plus = first.adaptiveHdr = false;  // (measured for the second)
     first.regionsGiven = {};                      // (told once, by the second)
+    first.written = {};                           // (the first pass's file is thrown away)
     struct Remove {
         QStringList files;
         ~Remove() {
@@ -3787,6 +3821,7 @@ bool exportStems(const Project& p, const Sequence& seq, const ExportSettings& s,
         ExportSettings one = s;
         one.path = (base.parent_path() / (stem + " - " + safe + ".wav")).string();
         one.videoCodec = "none";
+        one.written = {};
         one.twoPass = false;  // (sound alone: one pass)
         one.pass = 0;
         one.passStats.clear();

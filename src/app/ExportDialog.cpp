@@ -1,6 +1,9 @@
 // Montage — export dialog.
 #include "ExportDialog.h"
+#include "DialogFit.h"
+#include "Disclosure.h"
 #include "FittedScroll.h"
+#include "FlowLayout.h"
 #include "Language.h"
 #include "Settings.h"
 
@@ -17,13 +20,17 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
+#include <QLocale>
 #include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QPointF>
 #include <QProgressBar>
 #include <QPushButton>
+#include <QRadioButton>
 #include <QRegularExpression>
 #include <QSettings>
+#include <QStorageInfo>
+#include <QTimer>
 #include <QVBoxLayout>
 #include <QtConcurrent/QtConcurrentRun>
 #include <algorithm>
@@ -54,9 +61,12 @@ namespace montage {
 
 namespace {
 
+constexpr const char* kSharePreset = "H.264 - YouTube / Vimeo";
+
 const QString kSettingsDir = QStringLiteral("export/lastDirectory");
 const QString kSettingsPreset = QStringLiteral("export/preset");
-
+const QString kSettingsOpen = QStringLiteral("export/openGroups");  // the groups left open
+const QString kSettingsChoice = QStringLiteral("export/choice");    // the plain choice the last export was made by
 
 bool hasVideo(const ExportSettings& s) { return !s.videoCodec.empty() && s.videoCodec != "none"; }
 bool hasAudio(const ExportSettings& s) { return !s.audioCodec.empty() && s.audioCodec != "none"; }
@@ -151,6 +161,18 @@ QString safeFileName(QString name) {
     return name.trimmed();
 }
 
+// "3.2 GB", "410 MB": a size to as many figures as are known of it.
+QString sizeWords(double bytes, int figures) {
+    if (bytes <= 0) bytes = 0;
+    else {
+        const double step = std::pow(10.0, std::floor(std::log10(bytes)) + 1 - figures);
+        if (step > 1) bytes = std::round(bytes / step) * step;
+    }
+    double first = bytes;
+    while (first >= 1000) first /= 1000;
+    return QLocale().formattedDataSize(qint64(bytes), first < 10 && bytes >= 1000 ? 1 : 0, QLocale::DataSizeSIFormat);
+}
+
 int roundEven(double v) { return std::clamp(int(std::lround(v / 2.0)) * 2, 16, 8192); }
 
 }  // namespace
@@ -213,16 +235,58 @@ ExportDialog::ExportDialog(EditorState* state, QWidget* parent) : QDialog(parent
     summary_->setFrameShape(QFrame::StyledPanel);
     summary_->setMargin(6);
 
-    auto* form = new QFormLayout(form_);
-    form->setContentsMargins(0, 0, 0, 0);
-    form->setFieldGrowthPolicy(QFormLayout::ExpandingFieldsGrow);
-    form->addRow(tr("Preset:"), preset_);
-    form->addRow(QString(), presetDescription_);
-    form->addRow(tr("Output file:"), pathRow);
-    form->addRow(tr("Range:"), range_);
-    form->addRow(tr("Size:"), matchSize_);
-    form->addRow(QString(), sizeRow);
-    form->addRow(tr("Quality (CRF):"), quality_);
+    // At the top what most exports need: what it is for, where it goes, how long and how large it will be. Everything
+    // else is beneath in groups, each closed until wanted (and open again the next time if it was left open).
+    auto* rows = new QVBoxLayout(form_);
+    rows->setContentsMargins(0, 0, 0, 0);
+    auto* top = new QFormLayout;
+    top->setFieldGrowthPolicy(QFormLayout::ExpandingFieldsGrow);
+    rows->addLayout(top);
+    makeChoices(top);
+    top->addRow(tr("Output file:"), pathRow);
+    length_ = new QLabel(form_);
+    length_->setObjectName(QStringLiteral("exportLength"));
+    auto* rangeRow = new QHBoxLayout;
+    rangeRow->setContentsMargins(0, 0, 0, 0);
+    rangeRow->addWidget(range_);
+    rangeRow->addWidget(length_, 1);
+    top->addRow(tr("Range:"), rangeRow);
+    fileSize_ = new QLabel(form_);
+    fileSize_->setObjectName(QStringLiteral("exportFileSize"));
+    fileSize_->setWordWrap(true);
+    QSizePolicy across(QSizePolicy::Expanding, QSizePolicy::Preferred);  // (as wide as the row, then as tall as it needs)
+    across.setHeightForWidth(true);
+    fileSize_->setSizePolicy(across);
+    top->addRow(tr("File size:"), fileSize_);
+    top->addRow(tr("Summary:"), summary_);
+    rows->addSpacing(4);
+
+    const QStringList open = appSettings().value(kSettingsOpen).toStringList();
+    auto group = [&](const char* key, const QString& title) {
+        auto* g = new Disclosure(title, QStringLiteral("exportGroup") + QLatin1String(key), form_);
+        g->setNotePalette(dim);
+        g->setOpen(open.contains(QLatin1String(key)));
+        rows->addWidget(g);
+        groups_.push_back({QLatin1String(key), g});
+        g->toggled = [this](bool) { groupToggled(); };
+        return g->form();
+    };
+    QFormLayout* format = group("Format", tr("Format and quality"));
+    QFormLayout* colour = group("Colour", tr("Colour and HDR"));
+    QFormLayout* sound = group("Sound", tr("Sound"));
+    QFormLayout* words = group("Captions", tr("Captions and chapters"));
+    QFormLayout* burnIns = group("BurnIns", tr("Burn-ins and watermark"));
+    QFormLayout* broadcast = group("Broadcast", tr("Broadcast"));
+    QFormLayout* pictures = group("Pictures", tr("Picture files"));
+    QFormLayout* depth = seq && seq->stereo3d ? group("Stereo", tr("Stereo 3D")) : nullptr;
+    QFormLayout* credentials = group("Credentials", tr("Content Credentials"));
+    rows->addStretch(1);
+
+    format->addRow(tr("Preset:"), preset_);
+    format->addRow(QString(), presetDescription_);
+    format->addRow(tr("Size:"), matchSize_);
+    format->addRow(QString(), sizeRow);
+    format->addRow(tr("Quality (CRF):"), quality_);
     // A stated buffer model, as broadcast ingest checks it: the stream says the rate its bits arrive at and the buffer
     // a decoder needs, and keeps to them.
     hrd_ = new QComboBox(form_);
@@ -258,7 +322,7 @@ ExportDialog::ExportDialog(EditorState* state, QWidget* parent) : QDialog(parent
     hrdRow->addWidget(hrdRate_);
     hrdRow->addWidget(hrdBuffer_);
     hrdRow->addStretch(1);
-    form->addRow(tr("Buffer model (HRD):"), hrdRow);
+    broadcast->addRow(tr("Buffer model (HRD):"), hrdRow);
     captions_ = new QComboBox(form_);
     captions_->addItem(tr("None"), 0);
     captions_->addItem(tr("Burn into the picture"), 1);
@@ -268,19 +332,19 @@ ExportDialog::ExportDialog(EditorState* state, QWidget* parent) : QDialog(parent
     captions_->addItem(tr("Embed as subtitle pictures (PGS)"), 2 | 4);
     captions_->addItem(tr("Embed as DVB subtitle pictures"), 2 | 8);
     captions_->setCurrentIndex(std::clamp(appSettings().value("export/captions", 0).toInt(), 0, captions_->count() - 1));
-    form->addRow(tr("Captions:"), captions_);
+    words->addRow(tr("Captions:"), captions_);
     allCaptions_ = new QCheckBox(tr("Every caption track (a stream each)"), form_);
     allCaptions_->setObjectName(QStringLiteral("exportAllCaptions"));
     allCaptions_->setToolTip(tr("Embed each caption track as its own subtitle stream, tagged with its language, so players offer them all"));
     allCaptions_->setChecked(appSettings().value("export/allCaptions", false).toBool());
-    form->addRow(QString(), allCaptions_);
+    words->addRow(QString(), allCaptions_);
     cea608_ = new QCheckBox(tr("Closed captions in the video, CEA-608 and CTA-708 (broadcast, streaming platforms)"), form_);
     cea608_->setObjectName(QStringLiteral("exportCea608"));
     cea608_->setToolTip(tr("The caption track as A/53 captions inside H.264 or HEVC video, as US broadcast and streaming "
                            "deliveries ask: line-21 (CEA-608, players show it as CC1) and digital (CTA-708 service 1, placed "
                            "and coloured as the track shows it)"));
     cea608_->setChecked(appSettings().value("export/cea608", false).toBool());
-    form->addRow(QString(), cea608_);
+    words->addRow(QString(), cea608_);
     streams_ = new QComboBox(form_);
     streams_->setObjectName(QStringLiteral("exportAudioStreams"));
     streams_->addItem(tr("The mix only"));
@@ -290,23 +354,23 @@ ExportDialog::ExportDialog(EditorState* state, QWidget* parent) : QDialog(parent
     streams_->setToolTip(tr("A master with more audio streams after the mix (Dialogue, Music, Effects, or each track and dub), "
                             "each named and tagged with its language"));
     streams_->setCurrentIndex(std::clamp(appSettings().value("export/audioStreams", 0).toInt(), 0, 3));
-    form->addRow(tr("Audio streams:"), streams_);
+    sound->addRow(tr("Audio streams:"), streams_);
     described_ = new QCheckBox(tr("Audio description: the programme with its descriptions as a stream after the mix"), form_);
     described_->setObjectName(QStringLiteral("exportDescribed"));
     described_->setToolTip(tr("The mix without the descriptions (clips of the role Description), then a stream with them, as "
                               "broadcasters and streaming services ask for described video"));
     described_->setChecked(appSettings().value("export/described", true).toBool());
-    form->addRow(QString(), described_);
+    sound->addRow(QString(), described_);
     chapters_ = new QCheckBox(tr("From chapter markers"), form_);
     chapters_->setObjectName(QStringLiteral("exportChapters"));
     chapters_->setChecked(appSettings().value("export/chapters", true).toBool());
-    form->addRow(tr("Chapters:"), chapters_);
+    words->addRow(tr("Chapters:"), chapters_);
     startTc_ = new QLineEdit(form_);
     startTc_->setObjectName(QStringLiteral("exportStartTimecode"));
     startTc_->setPlaceholderText(QStringLiteral("00:00:00:00"));
     startTc_->setToolTip(tr("The file's starting timecode, as broadcasters ask (often 10:00:00:00); MXF and MOV keep it"));
     startTc_->setText(appSettings().value("export/startTimecode").toString());
-    form->addRow(tr("Start timecode:"), startTc_);
+    broadcast->addRow(tr("Start timecode:"), startTc_);
     {
         // Delivered at another frame rate (render/RateConversion.h): pulldown, a speed change or a standards conversion.
         auto* row = new QWidget(form_);
@@ -324,7 +388,7 @@ ExportDialog::ExportDialog(EditorState* state, QWidget* parent) : QDialog(parent
         ratePitch_->setChecked(appSettings().value("export/ratePitch", true).toBool());
         h->addWidget(rate_, 1);
         h->addWidget(ratePitch_);
-        form->addRow(tr("Frame rate:"), row);
+        format->addRow(tr("Frame rate:"), row);
         const Rational own = seq ? seq->fps : Rational{25, 1};
         auto name = [](Rational r) {
             const double v = r.toDouble();
@@ -365,25 +429,25 @@ ExportDialog::ExportDialog(EditorState* state, QWidget* parent) : QDialog(parent
     interlaced_->setObjectName(QStringLiteral("exportInterlaced"));
     interlaced_->setToolTip(tr("Coded as two fields, the top first, each rendered at its own moment half a frame apart, as 1080i deliveries ask"));
     interlaced_->setChecked(appSettings().value("export/interlaced", false).toBool());
-    form->addRow(QString(), interlaced_);
+    broadcast->addRow(QString(), interlaced_);
     bottomFieldFirst_ = new QCheckBox(tr("Bottom field first"), form_);
     bottomFieldFirst_->setObjectName(QStringLiteral("exportBottomFieldFirst"));
     bottomFieldFirst_->setToolTip(tr("The lower field shown first and flagged so, as DV and some standard definition deliveries ask; "
                                      "it applies to interlaced exports and to pulldown at an interlaced rate"));
     bottomFieldFirst_->setChecked(appSettings().value("export/bottomFieldFirst", false).toBool());
-    form->addRow(QString(), bottomFieldFirst_);
+    broadcast->addRow(QString(), bottomFieldFirst_);
     segmentedFields_ = new QCheckBox(tr("Both fields from one picture (PsF)"), form_);
     segmentedFields_->setObjectName(QStringLiteral("exportSegmentedFields"));
     segmentedFields_->setToolTip(tr("Each frame's two halves as its fields, as progressive pictures are carried in 1080i, instead of each field rendered at its own moment"));
     segmentedFields_->setChecked(appSettings().value("export/segmentedFields", false).toBool());
-    form->addRow(QString(), segmentedFields_);
+    broadcast->addRow(QString(), segmentedFields_);
     proResBits_ = new QComboBox(form_);
     proResBits_->setObjectName(QStringLiteral("exportProResBits"));
     proResBits_->addItem(tr("12 bits a sample"), 12);
     proResBits_->addItem(tr("10 bits a sample"), 10);
     proResBits_->setCurrentIndex(std::max(0, proResBits_->findData(appSettings().value("export/proResBits", 12).toInt())));
     proResBits_->setToolTip(tr("ProRes 4444 and 4444 XQ hold 12 bits a sample; choose 10 for tools that read no more"));
-    form->addRow(tr("ProRes depth:"), proResBits_);
+    format->addRow(tr("ProRes depth:"), proResBits_);
     connect(interlaced_, &QCheckBox::toggled, this, [this] { updateControls(); });
     {
         auto* row = new QWidget(form_);
@@ -397,7 +461,7 @@ ExportDialog::ExportDialog(EditorState* state, QWidget* parent) : QDialog(parent
         as11Metadata_->setObjectName(QStringLiteral("exportAs11Metadata"));
         h->addWidget(mxfDelivery_, 1);
         h->addWidget(as11Metadata_);
-        form->addRow(tr("MXF delivery:"), row);
+        broadcast->addRow(tr("MXF delivery:"), row);
         as11Text_ = appSettings().value("export/as11Metadata").toString();
         connect(mxfDelivery_, &QComboBox::currentIndexChanged, this, [this] { updateControls(); });
         connect(as11Metadata_, &QPushButton::clicked, this, [this] { editAs11Metadata(); });
@@ -424,18 +488,18 @@ ExportDialog::ExportDialog(EditorState* state, QWidget* parent) : QDialog(parent
         h->addWidget(ancTeletext_);
         h->addWidget(teletextPage_);
         h->addStretch(1);
-        form->addRow(tr("Ancillary data:"), row);
+        broadcast->addRow(tr("Ancillary data:"), row);
     }
     smart_ = new QCheckBox(tr("Copy untouched footage (smart render)"), form_);
     smart_->setObjectName(QStringLiteral("exportSmartRender"));
     smart_->setChecked(appSettings().value("export/smartRender", true).toBool());
-    form->addRow(QString(), smart_);
+    format->addRow(QString(), smart_);
     exact_ = new QCheckBox(tr("Exact Y′CbCr conversion (slower)"), form_);
     exact_->setObjectName(QStringLiteral("exportExactYcbcr"));
     exact_->setToolTip(tr("Every Y′CbCr code worked out from the matrix and range formulas in double precision and rounded,\n"
                           "rather than by the scaler's faster fixed-point arithmetic (planar Y′CbCr formats, 8 to 16 bits)"));
     exact_->setChecked(appSettings().value("export/exactYcbcr", false).toBool());
-    form->addRow(QString(), exact_);
+    colour->addRow(QString(), exact_);
     color_ = new QComboBox(form_);
     color_->setObjectName(QStringLiteral("exportColor"));
     color_->addItem(tr("Same as sequence (%1)").arg(language::engine(seq ? sequenceColorSpace(*seq).label : "Rec.709")),
@@ -444,7 +508,7 @@ ExportDialog::ExportDialog(EditorState* state, QWidget* parent) : QDialog(parent
         color_->addItem(language::engine(cs->label), QString::fromStdString(cs->id));
     color_->setToolTip(tr("Deliver in another colour space: an HDR sequence delivered in Rec.709 is tone mapped.\n"
                           "HDR output is 10-bit and tagged; PQ carries HDR10 metadata."));
-    form->addRow(tr("Colour:"), color_);
+    colour->addRow(tr("Colour:"), color_);
     // An HDR sequence delivered in SDR: Montage's roll-off, or a BT.2446 method.
     toneMapping_ = new QComboBox(form_);
     toneMapping_->setObjectName(QStringLiteral("exportToneMapping"));
@@ -452,14 +516,14 @@ ExportDialog::ExportDialog(EditorState* state, QWidget* parent) : QDialog(parent
     toneMapping_->addItem(tr("BT.2446 Method A"), QStringLiteral("bt2446a"));
     toneMapping_->addItem(tr("BT.2446 Method C"), QStringLiteral("bt2446c"));
     toneMapping_->setToolTip(tr("How an HDR sequence is made into SDR (a sequence graded scene-referred goes through its output transform)"));
-    form->addRow(tr("Tone mapping:"), toneMapping_);
+    colour->addRow(tr("Tone mapping:"), toneMapping_);
     hdr10Plus_ = new QCheckBox(tr("Dynamic HDR metadata (ST 2094-40, scene by scene)"), form_);
     hdr10Plus_->setObjectName(QStringLiteral("exportHdr10Plus"));
     hdr10Plus_->setToolTip(tr("Each scene's light measured (SMPTE ST 2094-40) so televisions that read dynamic HDR metadata tone map it scene by scene: "
                               "carried in HEVC and AV1 video, and written beside the file as .hdr10plus.json for other formats. "
                               "Uses Analyse HDR Light Levels' measurements while the cut still matches them, else measures first."));
     hdr10Plus_->setChecked(appSettings().value("export/hdr10Plus", false).toBool());
-    form->addRow(QString(), hdr10Plus_);
+    colour->addRow(QString(), hdr10Plus_);
     filmGrain_ = new QCheckBox(tr("Carry grain as parameters (AV1)"), form_);
     filmGrain_->setObjectName(QStringLiteral("exportFilmGrain"));
     filmGrain_->setToolTip(tr("Each shot's grain measured, as Measure Grain measures it, and taken out of the picture before it is encoded, "
@@ -485,7 +549,7 @@ ExportDialog::ExportDialog(EditorState* state, QWidget* parent) : QDialog(parent
     auto* grainRow = new QHBoxLayout;
     grainRow->addWidget(filmGrain_);
     grainRow->addWidget(filmGrainProfile_, 1);
-    form->addRow(QString(), grainRow);
+    format->addRow(QString(), grainRow);
     connect(filmGrain_, &QCheckBox::toggled, this, [this] { updateControls(); });
     {
         // Regions coded finer: faces found in the picture, the clips' masks as they are tracked, and a box, given more
@@ -531,18 +595,16 @@ ExportDialog::ExportDialog(EditorState* state, QWidget* parent) : QDialog(parent
         const double edges[4] = {box.x, box.y, box.w, box.h};
         for (int i = 0; i < 4; ++i) regionBoxEdges_[i]->setValue(edges[i] * 100);
         regions_->setChecked(appSettings().value("export/regionsOn", false).toBool());
-        auto* row = new QHBoxLayout;
+        auto* row = new FlowLayout;
         row->addWidget(regions_);
         row->addWidget(regionStrength_);
         row->addWidget(regionFaces_);
         row->addWidget(regionMasks_);
-        row->addStretch(1);
-        form->addRow(QString(), row);
-        auto* boxRow = new QHBoxLayout;
+        format->addRow(QString(), row);
+        auto* boxRow = new FlowLayout;
         boxRow->addWidget(regionBox_);
         for (QDoubleSpinBox* e : regionBoxEdges_) boxRow->addWidget(e);
-        boxRow->addStretch(1);
-        form->addRow(QString(), boxRow);
+        format->addRow(QString(), boxRow);
         for (QCheckBox* b : {regions_, regionFaces_, regionMasks_, regionBox_}) connect(b, &QCheckBox::toggled, this, [this] { updateControls(); });
     }
     adaptiveHdr_ = new QCheckBox(tr("Adaptive HDR metadata (ST 2094-50, any display's headroom)"), form_);
@@ -551,14 +613,14 @@ ExportDialog::ExportDialog(EditorState* state, QWidget* parent) : QDialog(parent
                                 "else Montage's own mapping), so phones, browsers and displays of any brightness tone it down as the "
                                 "grade did: carried in HEVC and AV1 video. Uses Analyse HDR Light Levels' fit while the cut still matches it."));
     adaptiveHdr_->setChecked(appSettings().value("export/adaptiveHdr", false).toBool());
-    form->addRow(QString(), adaptiveHdr_);
+    colour->addRow(QString(), adaptiveHdr_);
     // OpenEXR frames: any of OpenEXR's compressions (HTJ2K and zstd through the OpenEXR library).
     exrCompression_ = new QComboBox(form_);
     exrCompression_->setObjectName(QStringLiteral("exportExrCompression"));
     for (const std::string& c : exrCompressions()) exrCompression_->addItem(language::engine(exrCompressionLabel(c)), QString::fromStdString(c));
     exrCompression_->setCurrentIndex(std::max(0, exrCompression_->findData(appSettings().value("export/exrCompression", "zip").toString())));
     exrCompression_->setToolTip(tr("How OpenEXR frames are compressed: ZIP, PIZ, Zstandard and HTJ2K keep every value; PXR24, B44 and DWA are smaller and lossy"));
-    if (exrAvailable()) form->addRow(tr("OpenEXR compression:"), exrCompression_);
+    if (exrAvailable()) pictures->addRow(tr("OpenEXR compression:"), exrCompression_);
     else exrCompression_->hide();
     // PNG frames: the compression level (every level keeps every value) and the bits a channel.
     pngCompression_ = new QComboBox(form_);
@@ -569,13 +631,13 @@ ExportDialog::ExportDialog(EditorState* state, QWidget* parent) : QDialog(parent
     pngCompression_->addItem(tr("None (not compressed)"), 0);
     pngCompression_->setCurrentIndex(std::max(0, pngCompression_->findData(appSettings().value("export/pngCompression", 6).toInt())));
     pngCompression_->setToolTip(tr("How hard PNG frames are compressed: always lossless; a higher level takes longer and makes smaller files"));
-    form->addRow(tr("PNG compression:"), pngCompression_);
+    pictures->addRow(tr("PNG compression:"), pngCompression_);
     pngBits_ = new QComboBox(form_);
     pngBits_->setObjectName(QStringLiteral("exportPngBits"));
     pngBits_->addItem(tr("8 bits a channel"), 8);
     pngBits_->addItem(tr("16 bits a channel"), 16);
     pngBits_->setCurrentIndex(std::max(0, pngBits_->findData(appSettings().value("export/pngBits", 8).toInt())));
-    form->addRow(tr("PNG depth:"), pngBits_);
+    pictures->addRow(tr("PNG depth:"), pngBits_);
     jxlQuality_ = new QComboBox(form_);
     jxlQuality_->setObjectName(QStringLiteral("exportJxlQuality"));
     jxlQuality_->addItem(tr("Lossless"), 0.0);
@@ -583,7 +645,7 @@ ExportDialog::ExportDialog(EditorState* state, QWidget* parent) : QDialog(parent
     jxlQuality_->addItem(tr("Smaller (distance 2)"), 2.0);
     jxlQuality_->setCurrentIndex(std::max(0, jxlQuality_->findData(appSettings().value("export/jxlDistance", 0.0).toDouble())));
     jxlQuality_->setToolTip(tr("How JPEG XL frames are coded: lossless keeps every value; a distance trades a little for much smaller files"));
-    if (jxlAvailable()) form->addRow(tr("JPEG XL:"), jxlQuality_);
+    if (jxlAvailable()) pictures->addRow(tr("JPEG XL:"), jxlQuality_);
     else jxlQuality_->hide();
     jxlDepth_ = new QComboBox(form_);
     jxlDepth_->setObjectName(QStringLiteral("exportJxlDepth"));
@@ -600,8 +662,8 @@ ExportDialog::ExportDialog(EditorState* state, QWidget* parent) : QDialog(parent
     jxlPremultiplied_->setToolTip(jxlWritesPremultiplied() ? tr("Colour written multiplied by alpha, as compositing programs keep it; else straight")
                                                            : tr("Needs libjxl 0.9 or later: alpha is written straight"));
     if (jxlAvailable()) {
-        form->addRow(tr("JPEG XL depth:"), jxlDepth_);
-        form->addRow(QString(), jxlPremultiplied_);
+        pictures->addRow(tr("JPEG XL depth:"), jxlDepth_);
+        pictures->addRow(QString(), jxlPremultiplied_);
     } else {
         jxlDepth_->hide();
         jxlPremultiplied_->hide();
@@ -614,7 +676,7 @@ ExportDialog::ExportDialog(EditorState* state, QWidget* parent) : QDialog(parent
     jpegXsRate_->addItem(tr("Lossless"), -1.0);
     jpegXsRate_->setCurrentIndex(std::max(0, jpegXsRate_->findData(appSettings().value("export/jpegXsBpp", 0.0).toDouble())));
     jpegXsRate_->setToolTip(tr("JPEG XS's rate: each picture the same number of bytes, its width times its height times this, over 8; or lossless, each picture as many bytes as it takes"));
-    if (jpegXsAvailable()) form->addRow(tr("JPEG XS:"), jpegXsRate_);
+    if (jpegXsAvailable()) format->addRow(tr("JPEG XS:"), jpegXsRate_);
     else jpegXsRate_->hide();
     // A stereoscopic 3D sequence: how its eyes are delivered (render/Stereo.h).
     stereo_ = new QComboBox(form_);
@@ -630,7 +692,7 @@ ExportDialog::ExportDialog(EditorState* state, QWidget* parent) : QDialog(parent
     stereo_->setCurrentIndex(std::max(0, stereo_->findData(appSettings().value("export/stereo", "sbs").toString())));
     stereo_->setToolTip(tr("Packed exports say how their eyes are packed (MP4 st3d, Matroska StereoMode; MOV keeps none), so 3D "
                            "players, headsets and YouTube show them in depth"));
-    if (seq && seq->stereo3d) form->addRow(tr("Stereo 3D:"), stereo_);
+    if (depth) depth->addRow(tr("Stereo 3D:"), stereo_);
     else stereo_->hide();
     connect(stereo_, &QComboBox::currentIndexChanged, this, &ExportDialog::updateSummary);
     // Spatial video states the cameras that shot it: how far apart and how wide they see (Vision Pro sizes the
@@ -649,15 +711,20 @@ ExportDialog::ExportDialog(EditorState* state, QWidget* parent) : QDialog(parent
     spatialFov_->setSuffix(tr("°"));
     spatialFov_->setValue(appSettings().value("export/spatialFov", 60.0).toDouble());
     spatialFov_->setToolTip(tr("How wide the cameras see, across the picture"));
-    form->addRow(tr("Camera baseline:"), spatialBaseline_);
-    form->addRow(tr("Field of view:"), spatialFov_);
-    auto showSpatial = [this, form, seq] {
-        const bool on = seq && seq->stereo3d && stereo_->currentData().toString() == QLatin1String("mv");
-        form->setRowVisible(spatialBaseline_, on);
-        form->setRowVisible(spatialFov_, on);
-    };
-    showSpatial();
-    connect(stereo_, &QComboBox::currentIndexChanged, this, showSpatial);
+    if (depth) {
+        depth->addRow(tr("Camera baseline:"), spatialBaseline_);
+        depth->addRow(tr("Field of view:"), spatialFov_);
+        auto showSpatial = [this, depth] {
+            const bool on = stereo_->currentData().toString() == QLatin1String("mv");
+            depth->setRowVisible(spatialBaseline_, on);
+            depth->setRowVisible(spatialFov_, on);
+        };
+        showSpatial();
+        connect(stereo_, &QComboBox::currentIndexChanged, this, showSpatial);
+    } else {
+        spatialBaseline_->hide();
+        spatialFov_->hide();
+    }
     // Loudness for where it is going: (target LUFS, true peak ceiling dBTP).
     loudness_ = new QComboBox(form_);
     loudness_->setObjectName(QStringLiteral("exportLoudness"));
@@ -676,7 +743,7 @@ ExportDialog::ExportDialog(EditorState* state, QWidget* parent) : QDialog(parent
     loudness_->setCurrentIndex(std::clamp(appSettings().value("export/loudness", 0).toInt(), 0, loudness_->count() - 1));
     loudness_->setToolTip(tr("Measures the whole mix first, then sets its level to the target, with a limiter "
                              "keeping peaks under the ceiling"));
-    form->addRow(tr("Loudness:"), loudness_);
+    sound->addRow(tr("Loudness:"), loudness_);
     // A report of the sound as delivered (render/LoudnessReport.h): none, or a PDF and CSV, with a cinema Leq(M) limit
     // (the data; -1 for no report).
     loudnessReport_ = new QComboBox(form_);
@@ -688,7 +755,7 @@ ExportDialog::ExportDialog(EditorState* state, QWidget* parent) : QDialog(parent
     loudnessReport_->setCurrentIndex(std::clamp(appSettings().value("export/loudnessReport", 0).toInt(), 0, loudnessReport_->count() - 1));
     loudnessReport_->setToolTip(tr("Writes name.loudness.pdf and name.loudness.csv beside the file: integrated and dialogue loudness, "
                                    "loudness range, true peak, Leq(M), the readings every 100 ms and every stretch over a limit"));
-    form->addRow(tr("Loudness report:"), loudnessReport_);
+    sound->addRow(tr("Loudness report:"), loudnessReport_);
     // Surround sequences: every channel, or the stereo fold-down.
     {
         const Sequence* sq = state_->sequence();
@@ -697,7 +764,7 @@ ExportDialog::ExportDialog(EditorState* state, QWidget* parent) : QDialog(parent
         audioOut_->setObjectName(QStringLiteral("exportAudioChannels"));
         audioOut_->addItem(tr("%1 (%n channels)", "", layoutChannels(layout)).arg(QString::fromStdString(layout)));
         audioOut_->addItem(tr("Stereo (folded down)"));
-        if (layoutChannels(layout) > 2) form->addRow(tr("Audio channels:"), audioOut_);
+        if (layoutChannels(layout) > 2) sound->addRow(tr("Audio channels:"), audioOut_);
         else audioOut_->hide();
         connect(audioOut_, &QComboBox::currentIndexChanged, this, &ExportDialog::updateSummary);
     }
@@ -709,14 +776,13 @@ ExportDialog::ExportDialog(EditorState* state, QWidget* parent) : QDialog(parent
     stems_->addItem(tr("Also one WAV per role (Dialogue, Music, Effects...)"));
     stems_->setToolTip(tr("Stems for delivery: each track's, bus's or role's part of the mix, exactly as it plays in it,\n"
                           "written beside the export as \"<name> - <track>.wav\". Together they add up to the mix."));
-    form->addRow(tr("Stems:"), stems_);
+    sound->addRow(tr("Stems:"), stems_);
     // Burn-ins: what a review copy carries in the picture.
     {
         QSettings st = appSettings();
         const QStringList corners = {tr("Top left"), tr("Top centre"), tr("Top right"), tr("Bottom left"), tr("Bottom centre"), tr("Bottom right")};
         auto* row = new QWidget(form_);
-        auto* rl = new QHBoxLayout(row);
-        rl->setContentsMargins(0, 0, 0, 0);
+        auto* rl = new FlowLayout(row);
         burnTimecode_ = new QCheckBox(tr("Timecode"), row);
         burnTimecode_->setObjectName(QStringLiteral("burnTimecode"));
         burnTimecode_->setChecked(st.value("export/burnTimecode", false).toBool());
@@ -749,13 +815,13 @@ ExportDialog::ExportDialog(EditorState* state, QWidget* parent) : QDialog(parent
         rl->addWidget(burnKeyNumber_);
         rl->addWidget(burnInkNumber_);
         rl->addWidget(burnFrameLines_);
-        rl->addWidget(burnCorner_, 1);
-        form->addRow(tr("Burn in:"), row);
+        rl->addWidget(burnCorner_);
+        burnIns->addRow(tr("Burn in:"), row);
         burnText_ = new QLineEdit(form_);
         burnText_->setObjectName(QStringLiteral("burnText"));
         burnText_->setPlaceholderText(tr("Text, e.g. \"DRAFT - not for broadcast\""));
         burnText_->setText(st.value("export/burnText").toString());
-        form->addRow(QString(), burnText_);
+        burnIns->addRow(QString(), burnText_);
         auto* wrow = new QWidget(form_);
         auto* wl = new QHBoxLayout(wrow);
         wl->setContentsMargins(0, 0, 0, 0);
@@ -771,7 +837,7 @@ ExportDialog::ExportDialog(EditorState* state, QWidget* parent) : QDialog(parent
         wl->addWidget(watermark_, 1);
         wl->addWidget(pick);
         wl->addWidget(watermarkCorner_);
-        form->addRow(tr("Watermark:"), wrow);
+        burnIns->addRow(tr("Watermark:"), wrow);
         connect(pick, &QPushButton::clicked, this, [this] {
             const QString f = QFileDialog::getOpenFileName(this, tr("Watermark Image"), QString(), tr("Images (*.png *.jpg *.jpeg *.webp *.bmp)"));
             if (!f.isEmpty()) watermark_->setText(f);
@@ -790,23 +856,21 @@ ExportDialog::ExportDialog(EditorState* state, QWidget* parent) : QDialog(parent
         cl->addWidget(credentials_);
         cl->addWidget(credentialIdentity_);
         cl->addStretch(1);
-        form->addRow(tr("Credentials:"), crow);
+        credentials->addRow(tr("Credentials:"), crow);
         aiTraining_ = new QCheckBox(tr("Allow AI models to train on it"), form_);
         aiTraining_->setObjectName(QStringLiteral("exportAllowAiTraining"));
         aiTraining_->setToolTip(tr("Unticked, its credentials ask that it not be used to train AI models (CAWG training and mining)"));
         aiTraining_->setChecked(appSettings().value("export/allowAiTraining", false).toBool());
-        form->addRow(QString(), aiTraining_);
+        credentials->addRow(QString(), aiTraining_);
         redactCredentials_ = new QCheckBox(tr("Leave out the names of people in the sources' credentials"), form_);
         redactCredentials_->setObjectName(QStringLiteral("exportRedactCredentials"));
         redactCredentials_->setToolTip(tr("The sources' assertions that name their authors or signers are redacted from the new credentials"));
         redactCredentials_->setChecked(appSettings().value("export/redactCredentials", false).toBool());
-        form->addRow(QString(), redactCredentials_);
+        credentials->addRow(QString(), redactCredentials_);
         connect(credentials_, &QCheckBox::toggled, this, [this] { updateControls(); });
         connect(credentialIdentity_, &QPushButton::clicked, this, [this] { chooseSigningIdentity(); });
         showSigningIdentity();
     }
-    form->addRow(tr("Summary:"), summary_);
-
     progress_ = new QProgressBar(this);
     progress_->setRange(0, 1000);
     progress_->setTextVisible(true);
@@ -840,7 +904,9 @@ ExportDialog::ExportDialog(EditorState* state, QWidget* parent) : QDialog(parent
 
     // Restore the last preset; the path is derived from it in presetChanged().
     // Looked up by name, so a preset saved under its old name ("Apple ProRes 422 HQ") comes back as it is now called.
-    const ExportPreset* lastPreset = findExportPreset(appSettings().value(kSettingsPreset).toString().toStdString());
+    // (the first time: a file to share)
+    const ExportPreset* lastPreset = findExportPreset(
+        appSettings().contains(kSettingsPreset) ? appSettings().value(kSettingsPreset).toString().toStdString() : kSharePreset);
     if (const int i = lastPreset ? preset_->findData(QString::fromStdString(lastPreset->name)) : -1; i >= 0) preset_->setCurrentIndex(i);
 
     connect(preset_, &QComboBox::currentIndexChanged, this, [this] { presetChanged(); });
@@ -871,12 +937,221 @@ ExportDialog::ExportDialog(EditorState* state, QWidget* parent) : QDialog(parent
     connect(hrdRate_, &QSpinBox::valueChanged, this, [this] { updateSummary(); });
     connect(hrdBuffer_, &QSpinBox::valueChanged, this, [this] { updateSummary(); });
     connect(color_, &QComboBox::currentIndexChanged, this, [this] {
+        showChoice();
         updateSummary();
         updateControls();
     });
     connect(&watcher_, &QFutureWatcher<Result>::finished, this, [this] { exportFinished(); });
 
+    // The last export's plain choice again, its colour with it (a file to share from an HDR sequence is Rec.709).
+    if (const QString key = appSettings().value(kSettingsChoice).toString(); !key.isEmpty())
+        for (const Choice& c : choices_)
+            if (c.key == key && !c.preset.isEmpty() && preset_->currentData().toString() == c.preset) applyChoice(c);
     presetChanged();
+
+    // Whatever changes in the dialog, its size and what its closed groups say follow.
+    sayTimer_ = new QTimer(this);
+    sayTimer_->setSingleShot(true);
+    connect(sayTimer_, &QTimer::timeout, this, [this] { saySize(); });
+    for (QComboBox* c : form_->findChildren<QComboBox*>()) connect(c, &QComboBox::currentIndexChanged, sayTimer_, qOverload<>(&QTimer::start));
+    for (QCheckBox* c : form_->findChildren<QCheckBox*>()) connect(c, &QCheckBox::toggled, sayTimer_, qOverload<>(&QTimer::start));
+    for (QSpinBox* c : form_->findChildren<QSpinBox*>()) connect(c, &QSpinBox::valueChanged, sayTimer_, qOverload<>(&QTimer::start));
+    for (QDoubleSpinBox* c : form_->findChildren<QDoubleSpinBox*>()) connect(c, &QDoubleSpinBox::valueChanged, sayTimer_, qOverload<>(&QTimer::start));
+    for (QLineEdit* c : form_->findChildren<QLineEdit*>()) connect(c, &QLineEdit::textChanged, sayTimer_, qOverload<>(&QTimer::start));
+    saySize();
+    // (as wide as its widest group, so opening one does not change its width)
+    int widest = 0;
+    for (const auto& [key, g] : groups_) widest = std::max(widest, g->rows()->minimumSizeHint().width());
+    form_->setMinimumWidth(widest);
+}
+
+// ---- What the export is for ------------------------------------------------------------------------------------------
+
+void ExportDialog::makeChoices(QFormLayout* top) {
+    const Sequence* seq = state_ ? state_->sequence() : nullptr;
+    const bool hdr = seq && sequenceColorSpace(*seq).hdr();
+    auto* box = new QWidget(form_);
+    box->setObjectName(QStringLiteral("exportChoices"));
+    box->setAccessibleName(tr("What the export is for"));
+    auto* rows = new QVBoxLayout(box);
+    rows->setContentsMargins(0, 0, 0, 4);
+    rows->setSpacing(3);
+    const QString rec709 = hdr ? QStringLiteral("rec709") : QString();
+    auto add = [&](const char* key, const QString& preset, const QString& colour, const QString& text, const QString& tip) {
+        // (a preset this build does not have is not offered)
+        if (!preset.isEmpty() && preset_->findData(preset) < 0) return;
+        auto* b = new QRadioButton(text, box);
+        b->setObjectName(QStringLiteral("exportChoice-") + QLatin1String(key));
+        b->setToolTip(tip);
+        rows->addWidget(b);
+        choices_.push_back({QLatin1String(key), preset, colour, b});
+        connect(b, &QRadioButton::clicked, this, [this, i = choices_.size() - 1] { choose(i); });
+    };
+    add("share", QLatin1String(kSharePreset), rec709, tr("Share it (H.264, plays everywhere)"),
+        hdr ? tr("For the web, a phone or a television: H.264 in good quality, tone mapped to Rec.709") : tr("For the web, a phone or a television: H.264 in good quality"));
+    add("smaller", QStringLiteral("H.265 / HEVC"), rec709, tr("Share it, smaller (H.265, about half the size)"),
+        tr("As good a picture in about half the bytes; most devices of the last years play it"));
+    if (hdr) add("hdr", QStringLiteral("H.265 / HEVC 10-bit"), QString(), tr("Share it in HDR (H.265, 10-bit)"), tr("The sequence's HDR colour as it is, for HDR screens"));
+    add("prores", QStringLiteral("ProRes 422 HQ"), QString(), tr("Hand it over for more work (ProRes 422 HQ)"),
+        tr("A large file that loses next to nothing, for another editor, a colourist or an archive"));
+    add("dnxhr", QStringLiteral("DNxHR HQX (10-bit)"), QString(), tr("Hand it over for more work (DNxHR HQX)"),
+        tr("A large 10-bit file that loses next to nothing, for programs that work with DNxHR"));
+    add("sound", QStringLiteral("Audio - WAV 24-bit"), QString(), tr("Sound only (WAV, 24-bit)"), tr("The mix without the picture"));
+    add("other", QString(), QString(), tr("Something else"), tr("Every other preset, under Format and quality"));
+    top->addRow(tr("Export to:"), box);
+}
+
+void ExportDialog::applyChoice(const Choice& c) {
+    if (c.preset.isEmpty()) return;
+    preset_->setCurrentIndex(preset_->findData(c.preset));
+    if (const Sequence* seq = state_ ? state_->sequence() : nullptr; seq && sequenceColorSpace(*seq).hdr())
+        color_->setCurrentIndex(std::max(0, color_->findData(c.colour)));
+}
+
+void ExportDialog::choose(size_t index) {
+    const Choice& c = choices_[index];
+    if (!c.preset.isEmpty()) {
+        otherAsked_ = false;
+        applyChoice(c);
+    } else {
+        // The presets, opened and ready to be gone through; the one there was stays until another is chosen.
+        otherAsked_ = true;
+        for (const auto& [key, g] : groups_)
+            if (key == QLatin1String("Format")) g->setOpen(true);
+        preset_->setFocus(Qt::OtherFocusReason);
+    }
+    showChoice();
+}
+
+// Which of the plain choices the dialog's settings are, if any.
+void ExportDialog::showChoice() {
+    if (choices_.empty() || !color_) return;
+    const Sequence* seq = state_ ? state_->sequence() : nullptr;
+    const bool hdr = seq && sequenceColorSpace(*seq).hdr();
+    const Choice* now = &choices_.back();
+    if (!otherAsked_)
+        for (const Choice& c : choices_)
+            if (!c.preset.isEmpty() && preset_->currentData().toString() == c.preset && (!hdr || c.preset.startsWith(QLatin1String("Audio")) || color_->currentData().toString() == c.colour)) {
+                now = &c;
+                break;
+            }
+    now->button->setChecked(true);
+    const Choice& other = choices_.back();
+    other.button->setText(now == &other ? tr("Something else: %1").arg(preset_->currentText()) : tr("Something else"));
+}
+
+// ---- What it will come to --------------------------------------------------------------------------------------------
+
+void ExportDialog::groupToggled() {
+    QStringList open;
+    for (const auto& [key, g] : groups_)
+        if (g->isOpen()) open << key;
+    appSettings().setValue(kSettingsOpen, open);
+    // As tall as its rows are now, as far as the screen goes (never shorter: a dialog does not jump about).
+    if (!isVisible()) return;
+    QTimer::singleShot(0, this, [this] {
+        const int wanted = std::min(sizeHint().height(), dialogfit::roomFor(this).height());
+        if (wanted > height()) resize(width(), wanted);
+    });
+}
+
+void ExportDialog::saySize() {
+    const Sequence* seq = state_ ? state_->sequence() : nullptr;
+    FrameTime in = 0, out = 0;
+    if (!seq || !currentPreset() || !rangeFrames(in, out)) {
+        length_->clear();
+        fileSize_->setText(QStringLiteral("–"));
+        return;
+    }
+    const ExportSettings s = shown(in, out);
+    const ExportSize size = estimateExportSize(*seq, s);
+    length_->setText(tr("%1 long").arg(clockString(qint64(size.seconds * 1000))));
+    QString text = size.exact ? tr("About %1").arg(sizeWords(size.bytes, 3))
+                              : (hasVideo(s) ? tr("About %1 (%2 to %3, by how much is in the pictures)") : tr("About %1 (%2 to %3, by how much is in the sound)"))
+                                    .arg(sizeWords(size.bytes, 2), sizeWords(size.low, 2), sizeWords(size.high, 2));
+    if (stems_->currentIndex() > 0 && hasAudio(s)) text += tr(", and its stems");
+    // Whether there is room for it where it goes.
+    const QString folder = QFileInfo(path_->text().trimmed()).absolutePath();
+    if (folder != roomIn_) {
+        roomIn_ = folder;
+        const QStorageInfo disk(folder);
+        roomLeft_ = disk.isValid() && disk.isReady() ? disk.bytesAvailable() : -1;
+    }
+    if (roomLeft_ >= 0 && double(roomLeft_) < size.high)
+        text += QLatin1Char('\n') + (double(roomLeft_) < size.low ? tr("There is no room for it there: %1 is free.") : tr("There may not be room for it there: %1 is free."))
+                                        .arg(sizeWords(double(roomLeft_), 2));
+    fileSize_->setText(text);
+    sayGroups(s);
+}
+
+// What is set in each group, beside its heading while it is closed: nothing in the export comes as a surprise.
+void ExportDialog::sayGroups(const ExportSettings& s) {
+    const ExportPreset* p = currentPreset();
+    const bool video = hasVideo(s), audio = hasAudio(s);
+    for (const auto& [key, g] : groups_) {
+        QStringList said;
+        auto ticked = [&](const QCheckBox* b) {
+            if (b->isEnabled() && b->isChecked()) said << b->text();
+        };
+        auto chosen = [&](const QComboBox* b) {
+            if (b->isEnabled() && !b->isHidden() && b->currentIndex() > 0) said << b->currentText();
+        };
+        if (key == QLatin1String("Format")) {
+            said << preset_->currentText();
+            if (video && !matchSize_->isChecked()) said << QStringLiteral("%1 × %2").arg(width_->value()).arg(height_->value());
+            if (quality_->isEnabled() && p && quality_->value() != p->settings.crf) said << tr("quality %1").arg(quality_->value());
+            chosen(rate_);
+            ticked(regions_);
+            ticked(filmGrain_);
+            if (proResBits_->isEnabled()) said << proResBits_->currentText();
+            chosen(jpegXsRate_);
+        } else if (key == QLatin1String("Colour")) {
+            if (video) {
+                said << (color_->currentIndex() > 0 ? color_->currentText() : tr("As the sequence"));
+                chosen(toneMapping_);
+                ticked(hdr10Plus_);
+                ticked(adaptiveHdr_);
+                if (exact_->isChecked()) said << exact_->text();
+            }
+        } else if (key == QLatin1String("Sound")) {
+            if (audio) {
+                said << loudness_->currentText();
+                chosen(streams_);
+                ticked(described_);
+                if (loudnessReport_->currentIndex() > 0) said << tr("Loudness report");
+                chosen(audioOut_);
+                chosen(stems_);
+            }
+        } else if (key == QLatin1String("Captions")) {
+            chosen(captions_);
+            ticked(allCaptions_);
+            if (cea608_->isEnabled() && cea608_->isChecked()) said << QStringLiteral("CEA-608, CTA-708");
+            if (chapters_->isEnabled() && chapters_->isChecked()) said << tr("Chapters");
+        } else if (key == QLatin1String("BurnIns")) {
+            if (video) {
+                for (const QCheckBox* b : {burnTimecode_, burnClipName_, burnFootage_, burnKeyNumber_, burnInkNumber_, burnFrameLines_}) ticked(b);
+                if (const QString t = burnText_->text().trimmed(); !t.isEmpty()) said << QStringLiteral("“%1”").arg(t);
+                if (const QString f = watermark_->text().trimmed(); !f.isEmpty()) said << QFileInfo(f).fileName();
+            }
+        } else if (key == QLatin1String("Broadcast")) {
+            chosen(mxfDelivery_);
+            if (!s.startTimecode.empty()) said << QString::fromStdString(s.startTimecode);
+            chosen(hrd_);
+            ticked(interlaced_);
+            ticked(segmentedFields_);
+            ticked(bottomFieldFirst_);
+            ticked(ancCaptions_);
+            if (ancTeletext_->isEnabled() && ancTeletext_->isChecked()) said << tr("Teletext %1").arg(teletextPage_->value());
+        } else if (key == QLatin1String("Pictures")) {
+            for (const QComboBox* b : {exrCompression_, pngCompression_, pngBits_, jxlQuality_})
+                if (b->isEnabled()) said << b->currentText();
+        } else if (key == QLatin1String("Stereo")) {
+            if (video) said << stereo_->currentText();
+        } else if (key == QLatin1String("Credentials")) {
+            ticked(credentials_);
+        }
+        g->setNote(said.join(QStringLiteral(" · ")));
+    }
 }
 
 ExportDialog::~ExportDialog() {
@@ -893,6 +1168,7 @@ const ExportPreset* ExportDialog::currentPreset() const {
 void ExportDialog::presetChanged() {
     const ExportPreset* p = currentPreset();
     if (!p) return;
+    otherAsked_ = false;
     presetDescription_->setText(language::engine(p->description));
 
     const QString ext = QString::fromStdString(p->extension);
@@ -908,6 +1184,7 @@ void ExportDialog::presetChanged() {
     }
     updateControls();
     updateSummary();
+    showChoice();
 }
 
 QString ExportDialog::defaultOutputPath(const QString& extension) const {
@@ -1328,6 +1605,232 @@ void ExportDialog::updateSummary() {
     summary_->setText(lines.join('\n'));
 }
 
+// The regions ticked to be coded finer, whether or not this export codes them so.
+std::vector<CodingRegion> ExportDialog::markedRegions() const {
+    std::vector<CodingRegion> regions;
+    const double strength = regionStrength_->value() / 100.0;
+    auto with = [&](const char* kind) {
+        CodingRegion r;
+        r.kind = kind, r.strength = strength;
+        return r;
+    };
+    if (regionFaces_->isChecked()) regions.push_back(with("faces"));
+    if (regionMasks_->isChecked()) regions.push_back(with("mask"));
+    if (regionBox_->isChecked()) {
+        CodingRegion r = with("box");
+        r.x = regionBoxEdges_[0]->value() / 100, r.y = regionBoxEdges_[1]->value() / 100;
+        r.w = std::min(regionBoxEdges_[2]->value() / 100, 1 - r.x), r.h = std::min(regionBoxEdges_[3]->value() / 100, 1 - r.y);
+        if (r.w > 0 && r.h > 0) regions.push_back(r);
+    }
+    return regions;
+}
+
+// The settings the dialog shows, for a range of its sequence: nothing is checked, asked or remembered here.
+ExportSettings ExportDialog::shown(FrameTime in, FrameTime out) const {
+    const ExportPreset* p = currentPreset();
+    if (!p) return {};
+    ExportSettings s = p->settings;
+    s.path = path_->text().trimmed().toStdString();
+    if (hasVideo(s) && !matchSize_->isChecked()) {
+        s.width = width_->value();
+        s.height = height_->value();
+    }
+    if (usesCrf(s.videoCodec)) s.crf = quality_->value();
+    if (statesHrd(s)) {
+        // The stated HRD: its rate and buffer (0: a second at the rate). At a constant rate the rate is the bit rate.
+        // (Not stated here, a preset that states one itself keeps its own.)
+        if (const std::string mode = hrd_->currentData().toString().toStdString(); !mode.empty()) {
+            s.hrd = mode;
+            s.vbvMaxrate = int64_t(hrdRate_->value()) * 1000;
+            s.vbvBuffer = int64_t(hrdBuffer_->value()) * 1000;
+        }
+    }
+    if (s.videoCodec == "av2" && av2ContainerForPath(s.path) != Av2Container::Mp4) s.audioCodec = "none";  // (IVF and OBU hold no sound)
+    if (s.videoCodec == "jpegxs" && jxsContainerForPath(s.path) != JxsContainer::Mxf) s.audioCodec = "none";  // (nor do raw codestreams)
+    if (captions_->isEnabled()) {
+        const int mode = captions_->currentData().toInt();
+        s.burnInCaptions = mode & 1;
+        s.embedCaptions = mode & 2;
+        s.captionImages = mode & 4 ? "pgs" : mode & 8 ? "dvb" : "";
+    }
+    if (allCaptions_->isEnabled() && allCaptions_->isChecked() && state_->sequence())
+        for (const CaptionTrack& t : state_->sequence()->captionTracks)
+            if (t.name != kDescriptionTrackName) s.extraCaptions.push_back(t.id);  // descriptions are spoken, not subtitles
+    s.cea608 = cea608_->isEnabled() && cea608_->isChecked();
+    s.filmGrain = filmGrain_->isEnabled() && filmGrain_->isChecked() ? filmGrainProfile_->currentData().toString().toStdString() : "";
+    // (a name: the profile's text, so the job renders the grain chosen whatever is saved later)
+    if (!s.filmGrain.empty() && !resolveFilmGrainSetting(state_->project(), s.filmGrain)) s.filmGrain = "measure";
+    if (regions_->isEnabled() && regions_->isChecked()) s.regions = markedRegions();
+    s.hdr10Plus = hdr10Plus_->isEnabled() && hdr10Plus_->isChecked();
+    s.adaptiveHdr = adaptiveHdr_->isEnabled() && adaptiveHdr_->isChecked();
+    if (exrCompression_->isEnabled()) {
+        const std::string c = exrCompression_->currentData().toString().toStdString();
+        s.exrCompression = c == "zip" ? std::string() : c;  // (ZIP: FFmpeg's writer, as before)
+    }
+    if (pngCompression_->isEnabled()) {
+        s.pngCompression = pngCompression_->currentData().toInt();
+        s.pngBits = pngBits_->currentData().toInt();
+    }
+    if (jxlQuality_->isEnabled()) {
+        s.jxlDistance = jxlQuality_->currentData().toDouble();
+        s.jxlDepth = jxlDepth_->currentData().toString().toStdString();
+    }
+    if (jpegXsRate_->isEnabled()) {
+        if (const double bpp = jpegXsRate_->currentData().toDouble(); bpp > 0) s.jpegXsBpp = bpp;
+        else if (bpp < 0) s.jpegXsLossless = true;
+    }
+    if (jxlPremultiplied_->isEnabled()) {
+        s.jxlPremultiplied = jxlPremultiplied_->isChecked();
+    }
+    if (streams_->isEnabled() && streams_->currentIndex() > 0 && state_->sequence()) {
+        const int index = streams_->currentIndex();
+        s.extraAudio = stemStreams(*state_->sequence(), index == 1 ? StemsByRole : index == 3 ? StemsDialogueAndME : StemsByTrack);
+        s.audioName = "Mix";
+        if (!state_->sequence()->captionTracks.empty()) s.audioLanguage = state_->sequence()->captionTracks.front().language;
+    }
+    s.describedStream = described_->isEnabled() && described_->isChecked();
+    s.chapters = chapters_->isChecked() && s.videoCodec != "av2";  // (AVM's writer makes no chapters)
+    if (startTc_->isEnabled() && !startTc_->text().trimmed().isEmpty() && state_->sequence()) {
+        FrameTime t = 0;
+        // (in the delivered rate's frames)
+        Rational fps = state_->sequence()->fps;
+        if (const QStringList r = rate_->currentData().toString().split(QLatin1Char('|')); rate_->isEnabled() && r.size() == 3)
+            if (const QStringList nd = r[1].split(QLatin1Char('/')); nd.size() == 2 && nd[0].toInt() > 0 && nd[1].toInt() > 0)
+                fps = Rational{nd[0].toInt(), nd[1].toInt()};
+        if (parseTimecode(startTc_->text().trimmed().toStdString(), fps, t) && t >= 0) s.startTimecode = formatTimecode(t, fps);
+    }
+    s.interlaced = interlaced_->isEnabled() && interlaced_->isChecked();
+    s.segmentedFields = segmentedFields_->isEnabled() && segmentedFields_->isChecked();
+    s.bottomFieldFirst = bottomFieldFirst_->isEnabled() && bottomFieldFirst_->isChecked();
+    if (proResBits_->isEnabled()) {
+        // (4:4:4 Y'CbCr at the depth chosen, with alpha where the preset keeps it: 12 bits is Montage's own encoder)
+        const int bits = proResBits_->currentData().toInt();
+        s.pixFmt = std::string(s.alpha ? "yuva444p" : "yuv444p") + (bits == 10 ? "10le" : "12le");
+    }
+    if (const QStringList r = rate_->currentData().toString().split(QLatin1Char('|')); rate_->isEnabled() && r.size() == 3) {
+        s.rateChange = r[0].toStdString();
+        const QStringList nd = r[1].split(QLatin1Char('/'));
+        if (nd.size() == 2) s.rate = Rational{nd[0].toInt(), nd[1].toInt()};
+        if (!r[2].isEmpty()) s.cadence = r[2].toStdString();
+        s.rateKeepPitch = ratePitch_->isChecked();
+    }
+    if (mxfDelivery_->isEnabled()) {
+        s.mxfDelivery = mxfDelivery_->currentData().toString().toStdString();
+        if (s.mxfDelivery.rfind("as11", 0) == 0)
+            for (const QString& line : as11Text_.split(QLatin1Char('\n'), Qt::SkipEmptyParts)) s.as11Metadata.push_back(line.trimmed().toStdString());
+        s.ancCaptions = ancCaptions_->isEnabled() && ancCaptions_->isChecked();
+        s.ancTeletext = ancTeletext_->isEnabled() && ancTeletext_->isChecked();
+        s.teletextPage = teletextPage_->value();
+    }
+    s.smartRender = smart_->isChecked();
+    s.exactYcbcr = exact_->isChecked();
+    if (hasVideo(s)) s.colorSpace = color_->currentData().toString().toStdString();
+    if (hasVideo(s) && toneMapping_->isEnabled()) s.toneMapping = toneMapping_->currentData().toString().toStdString();
+    if (hasVideo(s) && state_->sequence() && state_->sequence()->stereo3d) {
+        s.stereo = stereo_->currentData().toString().toStdString();
+        s.spatialBaseline = spatialBaseline_->value();
+        s.spatialFieldOfView = spatialFov_->value();
+    }
+    if (hasAudio(s) && loudness_->currentIndex() > 0) {
+        const QPointF target = loudness_->currentData().toPointF();
+        s.loudnessTarget = target.x();
+        s.peakCeiling = target.y();
+        s.dialogueGated = loudness_->currentData(Qt::UserRole + 1).toBool();
+    }
+    if (hasAudio(s) && loudnessReport_->currentIndex() > 0) {
+        s.loudnessReport = true;
+        s.leqmLimit = loudnessReport_->currentData().toDouble();
+    }
+    if (hasAudio(s)) s.downmixStereo = !audioOut_->isHidden() && audioOut_->currentIndex() == 1;
+    if (hasVideo(s)) {
+        s.burnIn.timecode = burnTimecode_->isChecked();
+        s.burnIn.clipName = burnClipName_->isChecked();
+        s.burnIn.footage = burnFootage_->isChecked();
+        s.burnIn.keyNumber = burnKeyNumber_->isChecked();
+        s.burnIn.inkNumber = burnInkNumber_->isChecked();
+        s.burnIn.frameLines = burnFrameLines_->isChecked();
+        s.burnIn.text = burnText_->text().trimmed().toStdString();
+        s.burnIn.corner = burnCorner_->currentIndex();
+        s.burnIn.watermark = watermark_->text().trimmed().toStdString();
+        s.burnIn.watermarkCorner = watermarkCorner_->currentIndex();
+    }
+    if (rangeIsInOut()) {
+        s.in = in;
+        s.out = out;
+    }
+    return s;
+}
+
+// The dialog's choices, for the next time it opens.
+void ExportDialog::remember(const ExportSettings& s) {
+    QSettings settings = appSettings();
+    if (statesHrd(s)) {
+        settings.setValue("export/hrd", hrd_->currentData().toString());
+        settings.setValue("export/hrdRate", hrdRate_->value());
+        settings.setValue("export/hrdBuffer", hrdBuffer_->value());
+    }
+    settings.setValue("export/captions", captions_->currentIndex());
+    settings.setValue("export/allCaptions", allCaptions_->isChecked());
+    settings.setValue("export/cea608", cea608_->isChecked());
+    settings.setValue("export/filmGrain", filmGrain_->isChecked());
+    settings.setValue("export/filmGrainProfile", filmGrainProfile_->currentData().toString());
+    settings.setValue("export/regionsOn", regions_->isChecked());
+    settings.setValue("export/regions", QString::fromStdString(codingRegionsToJson(markedRegions())));
+    settings.setValue("export/hdr10Plus", hdr10Plus_->isChecked());
+    settings.setValue("export/adaptiveHdr", adaptiveHdr_->isChecked());
+    // (what does not apply to this preset stays as it was left)
+    if (exrCompression_->isEnabled()) settings.setValue("export/exrCompression", exrCompression_->currentData());
+    if (pngCompression_->isEnabled()) {
+        settings.setValue("export/pngCompression", s.pngCompression);
+        settings.setValue("export/pngBits", s.pngBits);
+    }
+    if (jxlQuality_->isEnabled()) {
+        settings.setValue("export/jxlDistance", s.jxlDistance);
+        settings.setValue("export/jxlDepth", jxlDepth_->currentData());
+    }
+    if (jpegXsRate_->isEnabled()) settings.setValue("export/jpegXsBpp", jpegXsRate_->currentData());
+    if (jxlPremultiplied_->isEnabled()) settings.setValue("export/jxlPremultiplied", s.jxlPremultiplied);
+    settings.setValue("export/audioStreams", streams_->currentIndex());
+    settings.setValue("export/described", described_->isChecked());
+    settings.setValue("export/chapters", chapters_->isChecked());
+    settings.setValue("export/startTimecode", startTc_->text().trimmed());
+    settings.setValue("export/interlaced", interlaced_->isChecked());
+    settings.setValue("export/segmentedFields", segmentedFields_->isChecked());
+    settings.setValue("export/bottomFieldFirst", bottomFieldFirst_->isChecked());
+    if (proResBits_->isEnabled()) settings.setValue("export/proResBits", proResBits_->currentData().toInt());
+    settings.setValue("export/ratePitch", ratePitch_->isChecked());
+    if (mxfDelivery_->isEnabled()) settings.setValue("export/mxfDelivery", mxfDelivery_->currentData());
+    settings.setValue("export/ancCaptions", ancCaptions_->isChecked());
+    settings.setValue("export/ancTeletext", ancTeletext_->isChecked());
+    settings.setValue("export/teletextPage", teletextPage_->value());
+    settings.setValue("export/as11Metadata", as11Text_);
+    settings.setValue("export/smartRender", smart_->isChecked());
+    settings.setValue("export/exactYcbcr", exact_->isChecked());
+    if (hasVideo(s) && state_->sequence() && state_->sequence()->stereo3d) {
+        settings.setValue("export/stereo", stereo_->currentData().toString());
+        settings.setValue("export/spatialBaseline", spatialBaseline_->value());
+        settings.setValue("export/spatialFov", spatialFov_->value());
+    }
+    settings.setValue("export/loudness", loudness_->currentIndex());
+    settings.setValue("export/loudnessReport", loudnessReport_->currentIndex());
+    settings.setValue("export/burnTimecode", burnTimecode_->isChecked());
+    settings.setValue("export/burnClipName", burnClipName_->isChecked());
+    settings.setValue("export/burnFootage", burnFootage_->isChecked());
+    settings.setValue("export/burnKeyNumber", burnKeyNumber_->isChecked());
+    settings.setValue("export/burnInkNumber", burnInkNumber_->isChecked());
+    settings.setValue("export/burnFrameLines", burnFrameLines_->isChecked());
+    settings.setValue("export/burnText", burnText_->text());
+    settings.setValue("export/burnCorner", burnCorner_->currentIndex());
+    settings.setValue("export/watermark", watermark_->text());
+    settings.setValue("export/watermarkCorner", watermarkCorner_->currentIndex());
+    settings.setValue("export/credentials", credentials_->isChecked());
+    settings.setValue("export/allowAiTraining", aiTraining_->isChecked());
+    settings.setValue("export/redactCredentials", redactCredentials_->isChecked());
+    settings.setValue(kSettingsPreset, preset_->currentData());
+    for (const Choice& c : choices_)
+        if (c.button->isChecked()) settings.setValue(kSettingsChoice, c.key);
+}
+
 // The settings the dialog shows, with the output path checked (and an existing file confirmed).
 bool ExportDialog::prepare(ExportSettings& s, FrameTime& in, FrameTime& out) {
     const Sequence* seq = state_ ? state_->sequence() : nullptr;
@@ -1370,207 +1873,16 @@ bool ExportDialog::prepare(ExportSettings& s, FrameTime& in, FrameTime& out) {
         confirmedPath_ = path;
     }
 
-    s = p->settings;
+    s = shown(in, out);
     s.path = path.toStdString();
-    if (hasVideo(s) && !matchSize_->isChecked()) {
-        s.width = width_->value();
-        s.height = height_->value();
+    if (startTc_->isEnabled() && !startTc_->text().trimmed().isEmpty() && s.startTimecode.empty()) {
+        QMessageBox::warning(this, tr("Export"), tr("The start timecode should look like 10:00:00:00."));
+        return false;
     }
-    if (usesCrf(s.videoCodec)) s.crf = quality_->value();
-    if (statesHrd(s)) {
-        // The stated HRD: its rate and buffer (0: a second at the rate). At a constant rate the rate is the bit rate.
-        // (Not stated here, a preset that states one itself keeps its own.)
-        if (const std::string mode = hrd_->currentData().toString().toStdString(); !mode.empty()) {
-            s.hrd = mode;
-            s.vbvMaxrate = int64_t(hrdRate_->value()) * 1000;
-            s.vbvBuffer = int64_t(hrdBuffer_->value()) * 1000;
-        }
-        settings.setValue("export/hrd", hrd_->currentData().toString());
-        settings.setValue("export/hrdRate", hrdRate_->value());
-        settings.setValue("export/hrdBuffer", hrdBuffer_->value());
+    if (!s.burnIn.watermark.empty() && !QFileInfo::exists(watermark_->text().trimmed())) {
+        QMessageBox::warning(this, tr("Export"), tr("The watermark image %1 does not exist.").arg(watermark_->text().trimmed()));
+        return false;
     }
-    if (s.videoCodec == "av2" && av2ContainerForPath(s.path) != Av2Container::Mp4) s.audioCodec = "none";  // (IVF and OBU hold no sound)
-    if (s.videoCodec == "jpegxs" && jxsContainerForPath(s.path) != JxsContainer::Mxf) s.audioCodec = "none";  // (nor do raw codestreams)
-    if (captions_->isEnabled()) {
-        const int mode = captions_->currentData().toInt();
-        s.burnInCaptions = mode & 1;
-        s.embedCaptions = mode & 2;
-        s.captionImages = mode & 4 ? "pgs" : mode & 8 ? "dvb" : "";
-    }
-    settings.setValue("export/captions", captions_->currentIndex());
-    if (allCaptions_->isEnabled() && allCaptions_->isChecked() && state_->sequence())
-        for (const CaptionTrack& t : state_->sequence()->captionTracks)
-            if (t.name != kDescriptionTrackName) s.extraCaptions.push_back(t.id);  // descriptions are spoken, not subtitles
-    settings.setValue("export/allCaptions", allCaptions_->isChecked());
-    s.cea608 = cea608_->isEnabled() && cea608_->isChecked();
-    settings.setValue("export/cea608", cea608_->isChecked());
-    s.filmGrain = filmGrain_->isEnabled() && filmGrain_->isChecked() ? filmGrainProfile_->currentData().toString().toStdString() : "";
-    // (a name: the profile's text, so the job renders the grain chosen whatever is saved later)
-    if (!s.filmGrain.empty() && !resolveFilmGrainSetting(state_->project(), s.filmGrain)) s.filmGrain = "measure";
-    settings.setValue("export/filmGrain", filmGrain_->isChecked());
-    settings.setValue("export/filmGrainProfile", filmGrainProfile_->currentData().toString());
-    {
-        std::vector<CodingRegion> regions;
-        const double strength = regionStrength_->value() / 100.0;
-        auto with = [&](const char* kind) {
-            CodingRegion r;
-            r.kind = kind, r.strength = strength;
-            return r;
-        };
-        if (regionFaces_->isChecked()) regions.push_back(with("faces"));
-        if (regionMasks_->isChecked()) regions.push_back(with("mask"));
-        if (regionBox_->isChecked()) {
-            CodingRegion r = with("box");
-            r.x = regionBoxEdges_[0]->value() / 100, r.y = regionBoxEdges_[1]->value() / 100;
-            r.w = std::min(regionBoxEdges_[2]->value() / 100, 1 - r.x), r.h = std::min(regionBoxEdges_[3]->value() / 100, 1 - r.y);
-            if (r.w > 0 && r.h > 0) regions.push_back(r);
-        }
-        if (regions_->isEnabled() && regions_->isChecked()) s.regions = regions;
-        settings.setValue("export/regionsOn", regions_->isChecked());
-        settings.setValue("export/regions", QString::fromStdString(codingRegionsToJson(regions)));
-    }
-    s.hdr10Plus = hdr10Plus_->isEnabled() && hdr10Plus_->isChecked();
-    settings.setValue("export/hdr10Plus", hdr10Plus_->isChecked());
-    s.adaptiveHdr = adaptiveHdr_->isEnabled() && adaptiveHdr_->isChecked();
-    settings.setValue("export/adaptiveHdr", adaptiveHdr_->isChecked());
-    if (exrCompression_->isEnabled()) {
-        const std::string c = exrCompression_->currentData().toString().toStdString();
-        s.exrCompression = c == "zip" ? std::string() : c;  // (ZIP: FFmpeg's writer, as before)
-        settings.setValue("export/exrCompression", exrCompression_->currentData());
-    }
-    if (pngCompression_->isEnabled()) {
-        s.pngCompression = pngCompression_->currentData().toInt();
-        settings.setValue("export/pngCompression", s.pngCompression);
-        s.pngBits = pngBits_->currentData().toInt();
-        settings.setValue("export/pngBits", s.pngBits);
-    }
-    if (jxlQuality_->isEnabled()) {
-        s.jxlDistance = jxlQuality_->currentData().toDouble();
-        settings.setValue("export/jxlDistance", s.jxlDistance);
-        s.jxlDepth = jxlDepth_->currentData().toString().toStdString();
-        settings.setValue("export/jxlDepth", jxlDepth_->currentData());
-    }
-    if (jpegXsRate_->isEnabled()) {
-        if (const double bpp = jpegXsRate_->currentData().toDouble(); bpp > 0) s.jpegXsBpp = bpp;
-        else if (bpp < 0) s.jpegXsLossless = true;
-        settings.setValue("export/jpegXsBpp", jpegXsRate_->currentData());
-    }
-    if (jxlPremultiplied_->isEnabled()) {
-        s.jxlPremultiplied = jxlPremultiplied_->isChecked();
-        settings.setValue("export/jxlPremultiplied", s.jxlPremultiplied);
-    }
-    if (streams_->isEnabled() && streams_->currentIndex() > 0 && state_->sequence()) {
-        const int index = streams_->currentIndex();
-        s.extraAudio = stemStreams(*state_->sequence(), index == 1 ? StemsByRole : index == 3 ? StemsDialogueAndME : StemsByTrack);
-        s.audioName = "Mix";
-        if (!state_->sequence()->captionTracks.empty()) s.audioLanguage = state_->sequence()->captionTracks.front().language;
-    }
-    settings.setValue("export/audioStreams", streams_->currentIndex());
-    s.describedStream = described_->isEnabled() && described_->isChecked();
-    settings.setValue("export/described", described_->isChecked());
-    s.chapters = chapters_->isChecked() && s.videoCodec != "av2";  // (AVM's writer makes no chapters)
-    settings.setValue("export/chapters", chapters_->isChecked());
-    if (startTc_->isEnabled() && !startTc_->text().trimmed().isEmpty() && state_->sequence()) {
-        FrameTime t = 0;
-        // (in the delivered rate's frames)
-        Rational fps = state_->sequence()->fps;
-        if (const QStringList r = rate_->currentData().toString().split(QLatin1Char('|')); rate_->isEnabled() && r.size() == 3)
-            if (const QStringList nd = r[1].split(QLatin1Char('/')); nd.size() == 2 && nd[0].toInt() > 0 && nd[1].toInt() > 0)
-                fps = Rational{nd[0].toInt(), nd[1].toInt()};
-        if (!parseTimecode(startTc_->text().trimmed().toStdString(), fps, t) || t < 0) {
-            QMessageBox::warning(this, tr("Export"), tr("The start timecode should look like 10:00:00:00."));
-            return false;
-        }
-        s.startTimecode = formatTimecode(t, fps);
-    }
-    settings.setValue("export/startTimecode", startTc_->text().trimmed());
-    s.interlaced = interlaced_->isEnabled() && interlaced_->isChecked();
-    settings.setValue("export/interlaced", interlaced_->isChecked());
-    s.segmentedFields = segmentedFields_->isEnabled() && segmentedFields_->isChecked();
-    settings.setValue("export/segmentedFields", segmentedFields_->isChecked());
-    s.bottomFieldFirst = bottomFieldFirst_->isEnabled() && bottomFieldFirst_->isChecked();
-    settings.setValue("export/bottomFieldFirst", bottomFieldFirst_->isChecked());
-    if (proResBits_->isEnabled()) {
-        // (4:4:4 Y'CbCr at the depth chosen, with alpha where the preset keeps it: 12 bits is Montage's own encoder)
-        const int bits = proResBits_->currentData().toInt();
-        s.pixFmt = std::string(s.alpha ? "yuva444p" : "yuv444p") + (bits == 10 ? "10le" : "12le");
-        settings.setValue("export/proResBits", bits);
-    }
-    if (const QStringList r = rate_->currentData().toString().split(QLatin1Char('|')); rate_->isEnabled() && r.size() == 3) {
-        s.rateChange = r[0].toStdString();
-        const QStringList nd = r[1].split(QLatin1Char('/'));
-        if (nd.size() == 2) s.rate = Rational{nd[0].toInt(), nd[1].toInt()};
-        if (!r[2].isEmpty()) s.cadence = r[2].toStdString();
-        s.rateKeepPitch = ratePitch_->isChecked();
-    }
-    settings.setValue("export/ratePitch", ratePitch_->isChecked());
-    if (mxfDelivery_->isEnabled()) {
-        s.mxfDelivery = mxfDelivery_->currentData().toString().toStdString();
-        settings.setValue("export/mxfDelivery", mxfDelivery_->currentData());
-        if (s.mxfDelivery.rfind("as11", 0) == 0)
-            for (const QString& line : as11Text_.split(QLatin1Char('\n'), Qt::SkipEmptyParts)) s.as11Metadata.push_back(line.trimmed().toStdString());
-        s.ancCaptions = ancCaptions_->isEnabled() && ancCaptions_->isChecked();
-        s.ancTeletext = ancTeletext_->isEnabled() && ancTeletext_->isChecked();
-        s.teletextPage = teletextPage_->value();
-    }
-    settings.setValue("export/ancCaptions", ancCaptions_->isChecked());
-    settings.setValue("export/ancTeletext", ancTeletext_->isChecked());
-    settings.setValue("export/teletextPage", teletextPage_->value());
-    settings.setValue("export/as11Metadata", as11Text_);
-    s.smartRender = smart_->isChecked();
-    settings.setValue("export/smartRender", smart_->isChecked());
-    s.exactYcbcr = exact_->isChecked();
-    settings.setValue("export/exactYcbcr", exact_->isChecked());
-    if (hasVideo(s)) s.colorSpace = color_->currentData().toString().toStdString();
-    if (hasVideo(s) && toneMapping_->isEnabled()) s.toneMapping = toneMapping_->currentData().toString().toStdString();
-    if (hasVideo(s) && state_->sequence() && state_->sequence()->stereo3d) {
-        s.stereo = stereo_->currentData().toString().toStdString();
-        settings.setValue("export/stereo", stereo_->currentData().toString());
-        s.spatialBaseline = spatialBaseline_->value();
-        s.spatialFieldOfView = spatialFov_->value();
-        settings.setValue("export/spatialBaseline", spatialBaseline_->value());
-        settings.setValue("export/spatialFov", spatialFov_->value());
-    }
-    if (hasAudio(s) && loudness_->currentIndex() > 0) {
-        const QPointF target = loudness_->currentData().toPointF();
-        s.loudnessTarget = target.x();
-        s.peakCeiling = target.y();
-        s.dialogueGated = loudness_->currentData(Qt::UserRole + 1).toBool();
-    }
-    settings.setValue("export/loudness", loudness_->currentIndex());
-    if (hasAudio(s) && loudnessReport_->currentIndex() > 0) {
-        s.loudnessReport = true;
-        s.leqmLimit = loudnessReport_->currentData().toDouble();
-    }
-    settings.setValue("export/loudnessReport", loudnessReport_->currentIndex());
-    if (hasAudio(s)) s.downmixStereo = !audioOut_->isHidden() && audioOut_->currentIndex() == 1;
-    stemsMode_ = hasAudio(s) ? stems_->currentIndex() : 0;
-    if (hasVideo(s)) {
-        s.burnIn.timecode = burnTimecode_->isChecked();
-        s.burnIn.clipName = burnClipName_->isChecked();
-        s.burnIn.footage = burnFootage_->isChecked();
-        s.burnIn.keyNumber = burnKeyNumber_->isChecked();
-        s.burnIn.inkNumber = burnInkNumber_->isChecked();
-        s.burnIn.frameLines = burnFrameLines_->isChecked();
-        s.burnIn.text = burnText_->text().trimmed().toStdString();
-        s.burnIn.corner = burnCorner_->currentIndex();
-        s.burnIn.watermark = watermark_->text().trimmed().toStdString();
-        s.burnIn.watermarkCorner = watermarkCorner_->currentIndex();
-        if (!s.burnIn.watermark.empty() && !QFileInfo::exists(watermark_->text().trimmed())) {
-            QMessageBox::warning(this, tr("Export"), tr("The watermark image %1 does not exist.").arg(watermark_->text().trimmed()));
-            return false;
-        }
-    }
-    settings.setValue("export/burnTimecode", burnTimecode_->isChecked());
-    settings.setValue("export/burnClipName", burnClipName_->isChecked());
-    settings.setValue("export/burnFootage", burnFootage_->isChecked());
-    settings.setValue("export/burnKeyNumber", burnKeyNumber_->isChecked());
-    settings.setValue("export/burnInkNumber", burnInkNumber_->isChecked());
-    settings.setValue("export/burnFrameLines", burnFrameLines_->isChecked());
-    settings.setValue("export/burnText", burnText_->text());
-    settings.setValue("export/burnCorner", burnCorner_->currentIndex());
-    settings.setValue("export/watermark", watermark_->text());
-    settings.setValue("export/watermarkCorner", watermarkCorner_->currentIndex());
     if (credentials_->isEnabled() && credentials_->isChecked()) {
         const CredentialSigner signer{settings.value("credentials/certificate").toString().toStdString(),
                                       settings.value("credentials/key").toString().toStdString(), {}};
@@ -1588,15 +1900,8 @@ bool ExportDialog::prepare(ExportSettings& s, FrameTime& in, FrameTime& out) {
         s.credentialAllowAiTraining = aiTraining_->isChecked();
         s.credentialRedact = redactCredentials_->isChecked();
     }
-    settings.setValue("export/credentials", credentials_->isChecked());
-    settings.setValue("export/allowAiTraining", aiTraining_->isChecked());
-    settings.setValue("export/redactCredentials", redactCredentials_->isChecked());
-    if (rangeIsInOut()) {
-        s.in = in;
-        s.out = out;
-    }
-
-    settings.setValue(kSettingsPreset, preset_->currentData());
+    stemsMode_ = hasAudio(s) ? stems_->currentIndex() : 0;
+    remember(s);
     settings.setValue(kSettingsDir, fi.absolutePath());
     return true;
 }
@@ -1635,6 +1940,15 @@ void ExportDialog::startExport() {
 
     // Called on the worker thread: publish the latest values and post one
     // queued update to the UI thread unless one is already pending.
+    timeLeft_.start(state_->project(), *seq, in, out);
+    size_ = estimateExportSize(*seq, shown(in, out));
+    writtenBytes_ = 0;
+    writtenSeconds_ = 0;
+    stemsShare_ = stemsMode_ > 0 ? 0.5 : 1.0;
+    s.written = [this](int64_t bytes, double seconds) {
+        writtenBytes_ = bytes;
+        writtenSeconds_ = seconds;
+    };
     ExportProgress onProgress = [this](double fraction, FrameTime frame) {
         progressFraction_ = fraction;
         progressFrame_ = frame;
@@ -1689,12 +2003,28 @@ void ExportDialog::showProgress() {
     if (cancel_) return;
 
     const qint64 ms = elapsed_.elapsed();
-    const FrameTime done = std::clamp<FrameTime>(progressFrame_.load() - exportIn_ + 1, 0, exportFrames_);
+    const FrameTime frame = progressFrame_.load();
+    const FrameTime done = std::clamp<FrameTime>(frame - exportIn_ + 1, 0, exportFrames_);
+    // The time left: each stretch of the programme at its own speed (render/ExportEstimate.h). The stems after it are
+    // sound alone, and are timed as they go.
+    double left = -1;
+    if (fraction < stemsShare_ || stemsShare_ >= 1) {
+        timeLeft_.at(fraction / stemsShare_, frame, double(ms) / 1000);
+        left = timeLeft_.left();
+        stemsFrom_ = ms;
+    } else if (fraction > stemsShare_ + 0.01) {
+        left = double(ms - stemsFrom_) / 1000 * (1 - fraction) / (fraction - stemsShare_);
+    }
     QString text = tr("Frame %1 of %2  ·  Elapsed %3").arg(done).arg(exportFrames_).arg(clockString(ms));
-    if (fraction > 0.005 && ms > 1000) {
-        const qint64 remaining = qint64(double(ms) * (1.0 - fraction) / fraction);
-        text += tr("  ·  About %1 remaining").arg(clockString(remaining));
+    if (left >= 0 && ms > 1000) {
+        text += tr("  ·  About %1 remaining").arg(clockString(qint64(left * 1000)));
         text += tr("  ·  %1 fps").arg(QString::number(double(done) * 1000.0 / double(ms), 'f', 1));
+    }
+    // How large it is so far, and what that makes of the whole.
+    if (const double bytes = double(writtenBytes_.load()); bytes > 0) {
+        text += tr("  ·  %1 so far").arg(sizeWords(bytes, 3));
+        if (const double seconds = writtenSeconds_.load(); seconds > 1 || seconds > size_.seconds / 10)
+            text += tr(", about %1 in all").arg(sizeWords(size_.corrected(bytes, seconds), 2));
     }
     eta_->setText(text);
 }

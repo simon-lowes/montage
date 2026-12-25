@@ -57,7 +57,7 @@ double contrastRatio(const QColor& a, const QColor& b);
 QFont monoFont(int pointSize = 9);
 
 // Vector transport / UI icons drawn in the theme colour:
-// "play", "pause", "step-back", "step-forward", "to-in", "to-out", "mark-in", "mark-out", "save".
+// "play", "pause", "step-back", "step-forward", "to-in", "to-out", "mark-in", "mark-out", "save", "still" (a frame kept as a picture).
 QIcon icon(const char* name);
 
 }  // namespace montage::theme

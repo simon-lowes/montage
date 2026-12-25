@@ -167,6 +167,10 @@ struct ExportSettings {
     // `regionsGiven`, when set, is told each frame's rectangles (from the export's first) as they are given.
     std::vector<CodingRegion> regions;
     std::function<void(FrameTime frame, const std::vector<CodedRegion>& given)> regionsGiven;
+    // Told, when set, every few frames what the file has been given so far: its bytes and how many seconds of the
+    // programme they hold (an encoder keeps some frames to itself, so this is behind the progress). Not for AV2 and
+    // JPEG XS, whose own writers make the file.
+    std::function<void(int64_t bytes, double seconds)> written;
     // Adaptive HDR metadata (PQ and HLG exports, render/AdaptiveHdr.h): each scene's reference white, headroom and the
     // gain curve to its SDR rendition (its SDR trim, else Montage's own mapping), carried in HEVC and AV1 video on every
     // frame so displays of any headroom tone map it as the grade did.

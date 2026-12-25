@@ -60,6 +60,8 @@ if(TARGET montage-python)
   add_dependencies(test_media montage-python)  # (scripts run in Montage's own Python)
   target_compile_definitions(test_media PRIVATE MONTAGE_TEST_EMBEDDED_PYTHON="$<TARGET_FILE:montage-python>")
 endif()
+# What an export is said to come to, before and while it is made: its size and the time left.
+montage_test(test_export_estimate)
 # The build's checked fetch (cmake/FetchVerified.cmake, as the HDR VMAF models are fetched), over file:// links.
 add_test(NAME cmake_fetch_verified COMMAND ${CMAKE_COMMAND} -DMODULE=${PROJECT_SOURCE_DIR}/cmake/FetchVerified.cmake
          -DWORK=${CMAKE_CURRENT_BINARY_DIR}/fetch-verified -P ${CMAKE_CURRENT_SOURCE_DIR}/tools/fetch_verified_test.cmake)

@@ -879,7 +879,7 @@ MonitorPanel::MonitorPanel(Mode mode, EditorState* state, PlaybackController* co
         auto* loop = tool(this, tr("Loop"), tr("Loop playback between In and Out"));
         loop->setObjectName(QStringLiteral("programLoop"));
         loop->setCheckable(true);
-        auto* still = tool(this, QString(), tr("Export Frame..."), "save");
+        auto* still = tool(this, QString(), tr("Export Frame..."), "still");
         auto* proxy = tool(this, tr("Proxy"), tr("Play back with proxy media where available (exports always use originals)"));
         proxy->setCheckable(true);
         auto* cc = tool(this, tr("CC"), tr("Show captions (the first visible caption track)"));

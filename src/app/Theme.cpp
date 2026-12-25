@@ -176,6 +176,24 @@ QIcon icon(const char* nameC) {
             p.drawRoundedRect(QRectF(2.5, 2.5, 11, 11), 1.5, 1.5);
             p.drawRect(QRectF(5, 2.5, 6, 3.5));
             p.drawRect(QRectF(4.5, 8.5, 7, 5));
+        } else if (name == "still") {
+            // A camera: one frame taken as a picture.
+            QPainterPath body;
+            body.setFillRule(Qt::OddEvenFill);
+            body.moveTo(1.5, 5.2);
+            body.lineTo(4.6, 5.2);
+            body.lineTo(5.8, 3.2);
+            body.lineTo(10.2, 3.2);
+            body.lineTo(11.4, 5.2);
+            body.lineTo(14.5, 5.2);
+            body.lineTo(14.5, 13);
+            body.lineTo(1.5, 13);
+            body.closeSubpath();
+            body.addEllipse(QPointF(8, 8.9), 2.9, 2.9);
+            p.setPen(QPen(kText, 0.8, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+            p.drawPath(body);
+            p.setPen(Qt::NoPen);
+            p.drawEllipse(QPointF(8, 8.9), 1.3, 1.3);
         } else if (name == "folder") {
             p.setBrush(kTextDim);
             QPainterPath path;

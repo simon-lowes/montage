@@ -415,6 +415,7 @@
 #include "render/Compositor.h"
 #include "render/RenderCache.h"
 #include "render/BroadcastMxf.h"
+#include "render/ExportEstimate.h"
 #include "render/Exporter.h"
 #include "media/FieldRecorder.h"
 #include "audio/Sampler.h"
@@ -41989,6 +41990,175 @@ print("added " + ui["name"])
         auto* againTree = again.findChild<QTreeWidget*>(QStringLiteral("keymapTree"));
         QVERIFY2(againTree->currentItem()->text(3).startsWith(QStringLiteral("Conflicts with ")), qPrintable(againTree->currentItem()->text(3)));
         keymap::resetAll(w);
+    }
+
+    // Puts every setting of the Export dialog back as it was, once the test that calls this is over.
+    static std::shared_ptr<void> keepExportSettings() {
+        QMap<QString, QVariant> kept;
+        QSettings st = appSettings();
+        for (const QString& k : st.allKeys())
+            if (k.startsWith(QLatin1String("export/"))) kept[k] = st.value(k);
+        return std::shared_ptr<void>(nullptr, [kept](void*) {
+            QSettings now = appSettings();
+            for (const QString& k : now.allKeys())
+                if (k.startsWith(QLatin1String("export/"))) now.remove(k);
+            for (auto it = kept.begin(); it != kept.end(); ++it) now.setValue(it.key(), it.value());
+        });
+    }
+
+    void exportLeadsWithWhatMostNeed() {
+        // The Export dialog starts with a few plain choices, the file, how long it is and how large it is likely to be;
+        // everything else is in groups beneath, closed until wanted and open again the next time.
+        loadDemo();
+        const auto putBack = keepExportSettings();
+        appSettings().remove("export");
+        auto closed = [](const ExportDialog& d) {
+            QStringList out;
+            for (const char* g : {"Format", "Colour", "Sound", "Captions", "BurnIns", "Broadcast", "Pictures", "Credentials"}) {
+                auto* heading = d.findChild<QToolButton*>(QStringLiteral("exportGroup%1Heading").arg(QLatin1String(g)));
+                if (heading && !heading->isChecked()) out << QLatin1String(g);
+            }
+            return out;
+        };
+        auto choice = [](const ExportDialog& d) {
+            for (auto* b : d.findChild<QWidget*>("exportChoices")->findChildren<QRadioButton*>())
+                if (b->isChecked()) return b->objectName().section(QLatin1Char('-'), 1);
+            return QString();
+        };
+        {
+            ExportDialog d(state(), win_.get());
+            d.show();
+            // A file to share, the first time, and every group closed (there is no stereo group for a flat sequence).
+            auto* preset = d.findChild<QComboBox*>("exportPreset");
+            QCOMPARE(choice(d), QStringLiteral("share"));
+            QCOMPARE(preset->currentData().toString(), QStringLiteral("H.264 - YouTube / Vimeo"));
+            QCOMPARE(closed(d).size(), 8);
+            QVERIFY(!d.findChild<QWidget*>("exportGroupStereo"));
+            QVERIFY(!d.findChild<QRadioButton*>("exportChoice-hdr"));  // (its colour is not HDR)
+            for (const char* seen : {"exportPath", "exportLength", "exportFileSize", "exportButton"})
+                QVERIFY2(d.findChild<QWidget*>(seen) && d.findChild<QWidget*>(seen)->isVisible(), seen);
+            QVERIFY(!preset->isVisible());
+            QVERIFY2(d.findChild<QLabel*>("exportLength")->text().contains(QStringLiteral("0:0")), qPrintable(d.findChild<QLabel*>("exportLength")->text()));
+            auto* size = d.findChild<QLabel*>("exportFileSize");
+            QVERIFY2(size->text().startsWith(QStringLiteral("About ")) && size->text().contains(QStringLiteral(" to ")), qPrintable(size->text()));
+            // Each choice is a preset and the file's name with it; the size follows, exact where the rate is fixed.
+            for (const auto& [key, name, ext] : {std::tuple{"smaller", "H.265 / HEVC", "mp4"}, std::tuple{"prores", "ProRes 422 HQ", "mov"},
+                                                 std::tuple{"dnxhr", "DNxHR HQX (10-bit)", "mov"}, std::tuple{"sound", "Audio - WAV 24-bit", "wav"}}) {
+                auto* b = d.findChild<QRadioButton*>(QStringLiteral("exportChoice-%1").arg(QLatin1String(key)));
+                QVERIFY2(b, key);
+                b->click();
+                QCOMPARE(preset->currentData().toString(), QLatin1String(name));
+                QVERIFY(d.findChild<QLineEdit*>("exportPath")->text().endsWith(QLatin1String(ext)));
+                QCOMPARE(choice(d), QLatin1String(key));
+                const bool fixed = QByteArray(key) == "dnxhr" || QByteArray(key) == "sound";
+                QTRY_VERIFY2(size->text().contains(QStringLiteral(" to ")) != fixed, qPrintable(size->text()));
+            }
+            // A preset chosen by hand says which choice it is, and one that is none of them is named as something else.
+            preset->setCurrentIndex(preset->findData(QStringLiteral("ProRes 422 HQ")));
+            QCOMPARE(choice(d), QStringLiteral("prores"));
+            preset->setCurrentIndex(preset->findData(QStringLiteral("H.264 - High Quality")));
+            QCOMPARE(choice(d), QStringLiteral("other"));
+            QVERIFY(d.findChild<QRadioButton*>("exportChoice-other")->text().contains(QStringLiteral("H.264")));
+            // Something else opens the group with every preset, on the list; the keyboard opens and closes a group too.
+            d.findChild<QRadioButton*>("exportChoice-other")->click();
+            QTRY_VERIFY(preset->isVisible());
+            QCOMPARE(closed(d).size(), 7);
+            auto* sound = d.findChild<QToolButton*>("exportGroupSoundHeading");
+            sound->setFocus();
+            QTest::keyClick(sound, Qt::Key_Space);
+            QVERIFY(sound->isChecked() && d.findChild<QComboBox*>("exportLoudness")->isVisible());
+            // What a closed group is set to stands beside its heading.
+            d.findChild<QCheckBox*>("burnTimecode")->setChecked(true);
+            QTRY_VERIFY(d.findChild<QWidget*>("exportGroupBurnIns")->findChild<QLabel*>()->isVisible());
+        }
+        {
+            // The groups left open are open the next time, those left closed closed.
+            ExportDialog d(state(), win_.get());
+            const QStringList shut = closed(d);
+            QVERIFY(!shut.contains("Format") && !shut.contains("Sound") && shut.size() == 6);
+        }
+        {
+            // Nothing the dialog had is gone, and each is reached by opening its group.
+            ExportDialog d(state(), win_.get());
+            d.show();
+            for (auto* h : d.findChildren<QToolButton*>())
+                if (h->objectName().startsWith(QLatin1String("exportGroup")) && !h->isChecked()) h->click();
+            for (const char* name :
+                 {"burnClipName", "burnCorner", "burnFootage", "burnFrameLines", "burnInkNumber", "burnKeyNumber", "burnText", "burnTimecode", "exportAdaptiveHdr",
+                  "exportAllCaptions", "exportAllowAiTraining", "exportAncCaptions", "exportAncTeletext", "exportAs11Metadata",
+                  "exportAudioStreams", "exportBottomFieldFirst", "exportButton", "exportCea608", "exportChapters", "exportColor", "exportCredentialIdentity",
+                  "exportCredentials", "exportDescribed", "exportExactYcbcr", "exportExrCompression", "exportFilmGrain", "exportFilmGrainProfile", "exportHdr10Plus",
+                  "exportHrd", "exportHrdBuffer", "exportHrdRate", "exportInterlaced", "exportJpegXsRate", "exportJxlDepth", "exportJxlPremultiplied",
+                  "exportJxlQuality", "exportLoudness", "exportLoudnessReport", "exportMxfDelivery", "exportPath", "exportPngBits", "exportPngCompression",
+                  "exportPreset", "exportProResBits", "exportQuality", "exportRate", "exportRatePitch", "exportRedactCredentials", "exportRegionBox",
+                  "exportRegionFaces", "exportRegionMasks", "exportRegionStrength", "exportRegions", "exportSegmentedFields", "exportSmartRender",
+                  "exportStartTimecode", "exportStems", "exportSummary", "exportTeletextPage", "exportToneMapping", "watermark", "watermarkCorner"}) {
+                auto* w = d.findChild<QWidget*>(QLatin1String(name));
+                // (what an optional library codes, only in a build that has it, as before)
+                const QByteArray n(name);
+                const bool built = n.startsWith("exportJxl") ? jxlAvailable() : n == "exportJpegXsRate" ? jpegXsAvailable() : n == "exportExrCompression" ? exrAvailable() : true;
+                QVERIFY2(w && w->isVisible() == built, name);
+            }
+        }
+        // A preset saved under a name it no longer has comes back as it is called now, and with its choice.
+        appSettings().remove("export");
+        appSettings().setValue("export/preset", QStringLiteral("Apple ProRes 422 HQ"));
+        {
+            ExportDialog d(state(), win_.get());
+            QCOMPARE(d.findChild<QComboBox*>("exportPreset")->currentData().toString(), QStringLiteral("ProRes 422 HQ"));
+            QCOMPARE(choice(d), QStringLiteral("prores"));
+        }
+        // An HDR sequence: a file to share is tone mapped to what every screen shows, and one in HDR is offered.
+        appSettings().remove("export");
+        state()->edit("HDR", [](Project&, Sequence& s) {
+            s.colorSpace = "rec2100pq";
+            return true;
+        });
+        {
+            ExportDialog d(state(), win_.get());
+            auto* colour = d.findChild<QComboBox*>("exportColor");
+            d.findChild<QRadioButton*>("exportChoice-share")->click();
+            QCOMPARE(colour->currentData().toString(), QStringLiteral("rec709"));
+            auto* hdr = d.findChild<QRadioButton*>("exportChoice-hdr");
+            QVERIFY(hdr);
+            hdr->click();
+            QCOMPARE(colour->currentIndex(), 0);  // (as the sequence)
+            QCOMPARE(d.findChild<QComboBox*>("exportPreset")->currentData().toString(), QStringLiteral("H.265 / HEVC 10-bit"));
+            QCOMPARE(choice(d), QStringLiteral("hdr"));
+        }
+        state()->newProject();
+    }
+
+    void exportSaysHowFarItIs() {
+        // While it exports, the dialog says the time left, how large the file is so far and what it will come to; the
+        // size said before is close for a codec with a fixed rate.
+        loadDemo();
+        const auto putBack = keepExportSettings();
+        const QString file = dir_.filePath("said.mov");
+        ExportDialog d(state(), win_.get());
+        d.show();
+        d.findChild<QRadioButton*>("exportChoice-dnxhr")->click();
+        d.findChild<QLineEdit*>("exportPath")->setText(file);
+        const Sequence& seq = *state()->sequence();
+        ExportSettings s = findExportPreset("DNxHR HQX (10-bit)")->settings;
+        const ExportSize size = estimateExportSize(seq, s);
+        QVERIFY(size.exact && size.bytes > 0);
+        QStringList said;
+        QTimer watch;
+        connect(&watch, &QTimer::timeout, this, [&] {
+            for (auto* l : d.findChildren<QLabel*>())
+                if (l->isVisible() && l->text().startsWith(QStringLiteral("Frame "))) said << l->text();
+        });
+        watch.start(20);
+        d.findChild<QPushButton*>("exportButton")->click();
+        QTRY_VERIFY_WITH_TIMEOUT(QFileInfo::exists(file) && d.findChild<QPushButton*>("exportButton")->text() == QStringLiteral("Export"), 120000);
+        watch.stop();
+        const double wrote = double(QFileInfo(file).size());
+        QVERIFY2(std::abs(wrote / size.bytes - 1) < 0.02, qPrintable(QStringLiteral("%1 said, %2 written").arg(size.bytes).arg(wrote)));
+        const QStringList sizes = said.filter(QStringLiteral(" so far"));
+        QVERIFY2(!sizes.isEmpty(), qPrintable(said.join(QLatin1Char('\n'))));
+        QVERIFY2(sizes.last().contains(QStringLiteral(" in all")), qPrintable(sizes.last()));
+        QFile::remove(file);
     }
 
     void everyControlReachableAndNamed() {
