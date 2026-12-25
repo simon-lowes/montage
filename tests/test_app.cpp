@@ -42485,6 +42485,43 @@ print("added " + ui["name"])
         state()->newProject();
     }
 
+    void farmServerKeyKeptBesideNoRegistryName() {
+        // Nightly 25 Dec: with the settings in the Windows registry, whose name (\HKEY_CURRENT_USER...) was taken for a
+        // file's, a farm server's key went into a folder of that name on whichever drive Montage was started from, and
+        // was not found again from another. It is kept in the user's configuration folder, and one in the old place, on
+        // any drive, is moved there.
+        QTemporaryDir dir;
+        const QString registry = QStringLiteral("\\HKEY_CURRENT_USER\\Software\\Montage\\Montage"), config = dir.filePath("config");
+        const QString file = RenderQueuePanel::farmServerKeyFile(registry, config);
+        QCOMPARE(file, config + "/render-farm-server.key");
+        // (settings in a file: beside it, as before)
+        QCOMPARE(RenderQueuePanel::farmServerKeyFile(dir.filePath("Montage.conf"), config), dir.filePath("render-farm-server.key"));
+        const QStringList drives{dir.filePath("c"), dir.filePath("d"), dir.filePath("none")};
+        QVERIFY(RenderQueuePanel::keptFarmServerKey(registry, config, drives).isEmpty());
+        QVERIFY(!QFileInfo::exists(file));
+        const QString old = QStringLiteral("/HKEY_CURRENT_USER/Software/Montage/render-farm-server.key");
+        auto keep = [&](const QString& drive, const QByteArray& key, int age) {
+            QVERIFY(QDir().mkpath(QFileInfo(drive + old).path()));
+            QFile f(drive + old);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(key + '\n');
+            f.close();
+            QVERIFY(f.open(QIODevice::ReadWrite) && f.setFileTime(QDateTime::currentDateTime().addSecs(-age), QFileDevice::FileModificationTime));
+        };
+        keep(drives[0], "an-older-key", 5000);
+        keep(drives[1], "the-key", 10);
+        QCOMPARE(RenderQueuePanel::keptFarmServerKey(registry, config, drives), QByteArray("the-key"));
+        QFile now(file);
+        QVERIFY(now.open(QIODevice::ReadOnly));
+        QCOMPARE(now.readAll().trimmed(), QByteArray("the-key"));
+#ifdef Q_OS_UNIX
+        QVERIFY(!(now.permissions() & (QFileDevice::ReadGroup | QFileDevice::ReadOther)));
+#endif
+        // Nothing is left of the old places, and it is found from now on without looking on any drive.
+        for (int i = 0; i < 2; ++i) QVERIFY(QDir(drives[i]).isEmpty());
+        QCOMPARE(RenderQueuePanel::keptFarmServerKey(registry, config, {}), QByteArray("the-key"));
+    }
+
     void newerProjectIsNotUsedInSilence() {
         // Nightly 25 Dec: a project a newer Montage saved was rendered, merged and imported without what this build does
         // not know of it, and nothing said so. Every way of using one now refuses, or says what is left out first.

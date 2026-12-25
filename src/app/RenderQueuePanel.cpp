@@ -1,5 +1,6 @@
 #include "RenderQueuePanel.h"
 
+#include <QDateTime>
 #include <QDesktopServices>
 #include <QDir>
 #include <QFile>
@@ -14,6 +15,7 @@
 #include <QSpinBox>
 #include <QSignalBlocker>
 #include <QSplitter>
+#include <QStandardPaths>
 #include <QTimer>
 #include <QtConcurrent>
 #include <QTreeWidget>
@@ -31,6 +33,12 @@
 #include "render/FarmStore.h"
 
 namespace montage {
+
+namespace {
+constexpr const char* kKeyFile = "render-farm-server.key";
+// Settings kept in the Windows registry: QSettings::fileName gives the key's name, not a file's.
+bool isRegistry(const QString& settings) { return settings.startsWith(QLatin1String("\\HKEY_")); }
+}  // namespace
 
 RenderQueuePanel::RenderQueuePanel(RenderQueue* queue, QWidget* parent) : QWidget(parent), queue_(queue) {
     auto* lay = new QVBoxLayout(this);
@@ -237,15 +245,59 @@ RenderQueuePanel::RenderQueuePanel(RenderQueue* queue, QWidget* parent) : QWidge
             setFarmFolder(kept);
             return;
         }
-        QFile f(farmServerKeyFile());
-        const QByteArray key = f.open(QIODevice::ReadOnly) ? f.read(4096).trimmed() : QByteArray();
+        QSettings s = appSettings();
+        // (Every drive looked through once: a farm without a key never has a file.)
+        QStringList drives;
+        const QString searched = QStringLiteral("renderFarm/keySearched");
+        if (isRegistry(s.fileName()) && !s.value(searched, false).toBool()) {
+            for (const QFileInfo& d : QDir::drives()) drives << d.absoluteFilePath();
+        }
+        const QByteArray key = keptFarmServerKey(s.fileName(), QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation), drives);
+        if (!drives.isEmpty() && (key.isEmpty() || QFileInfo::exists(farmServerKeyFile()))) s.setValue(searched, true);
         if (!key.isEmpty()) url.setUserInfo(QString::fromLatin1(key)), kept = url.toString();
     }
     setFarmFolder(kept);
 }
 
 QString RenderQueuePanel::farmServerKeyFile() {
-    return QFileInfo(appSettings().fileName()).dir().filePath(QStringLiteral("render-farm-server.key"));
+    return farmServerKeyFile(appSettings().fileName(), QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation));
+}
+
+QString RenderQueuePanel::farmServerKeyFile(const QString& settings, const QString& config) {
+    return (isRegistry(settings) ? QDir(config) : QFileInfo(settings).dir()).filePath(QString::fromLatin1(kKeyFile));
+}
+
+QByteArray RenderQueuePanel::keptFarmServerKey(const QString& settings, const QString& config, const QStringList& drives) {
+    const QString file = farmServerKeyFile(settings, config);
+    auto read = [](const QString& path) {
+        QFile f(path);
+        return f.open(QIODevice::ReadOnly) ? f.read(4096).trimmed() : QByteArray();
+    };
+    if (const QByteArray key = read(file); !key.isEmpty()) return key;
+    if (!isRegistry(settings)) return {};
+    // "\HKEY_CURRENT_USER\Software\Montage\Montage": the folder it was taken to be in, on a drive.
+    QString under = settings;
+    under.replace(QLatin1Char('\\'), QLatin1Char('/'));
+    under = under.section(QLatin1Char('/'), 1, -2);
+    QByteArray key;
+    QDateTime newest;
+    QStringList old;
+    for (const QString& drive : drives) {
+        const QFileInfo fi(QDir(drive).filePath(under + QLatin1Char('/') + QString::fromLatin1(kKeyFile)));
+        const QByteArray k = fi.isFile() ? read(fi.filePath()) : QByteArray();
+        if (k.isEmpty()) continue;
+        old << fi.filePath();
+        if (key.isEmpty() || fi.lastModified() > newest) key = k, newest = fi.lastModified();
+    }
+    // (left where they are if it cannot be moved: it is still the key)
+    if (key.isEmpty() || !writePrivateFile(file.toStdString(), key + '\n', true, true)) return key;
+    for (const QString& drive : drives) {
+        const QString path = QDir(drive).filePath(under + QLatin1Char('/') + QString::fromLatin1(kKeyFile));
+        if (!old.contains(path) || !QFile::remove(path)) continue;
+        // (and the folders made for it, unless they hold something else)
+        for (QString folder = under; !folder.isEmpty() && QDir(drive).rmdir(folder);) folder = folder.section(QLatin1Char('/'), 0, -2);
+    }
+    return key;
 }
 
 void RenderQueuePanel::setFarmFolder(const QString& folder) {
