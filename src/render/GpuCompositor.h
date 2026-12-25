@@ -330,6 +330,13 @@ std::string mappedHardware();
 // cannot, as when the device is gone, until shutdown() and initialize()), and hardware frames refused (each copied
 // back, as a mapping that fails is).
 void loseDeviceForTesting(bool forGood = false);
+// Tests: the compositor's own shaders as Direct3D is given them (HLSL, from what scripts/bake-gpu-shaders.sh made), each
+// with its entry point and the kind Direct3D's compiler calls it ("vs_5_0", "ps_5_0", "cs_5_0"). None in a build without
+// the GPU compositor.
+struct HlslShader {
+    std::string name, entry, profile, source;
+};
+std::vector<HlslShader> hlslShadersForTesting();
 // Tests: the most bytes of a storage buffer a network's step may bind, as though the device said so (0: what it says).
 void setStorageBufferLimitForTesting(size_t bytes);
 void refuseHardwareFramesForTesting(bool refuse);

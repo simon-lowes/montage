@@ -1,4 +1,7 @@
 #version 440
+// (Loops whose length is known only as they run are marked [[dont_unroll]]: Direct3D's compiler otherwise tries to unroll
+// some of them, cannot, and refuses the whole shader, which left Windows without the GPU compositor.)
+#extension GL_EXT_control_flow_attributes : require
 // Two pictures at the canvas's size mixed into one, as render/Processing's transitionMix and render/Compositor's
 // applyTrackMatte do it on the CPU (premultiplied):
 //   0 to 17: a transition, outgoing `aTex` into incoming `bTex` (p[0].x: 0 Cross Dissolve, 1 Dip to Black, 2 Dip to
@@ -81,7 +84,7 @@ vec4 moved(bool b, ivec2 size, float fxp, float fyp, float k, bool zoom) {
     const float reach = zoom ? 0.25 * smear * d : 0.075 * smear * abs(turn) * k * d;
     const int taps = clamp(int(reach / 1.5) + 1, 1, 48);
     vec4 o = vec4(0.0);
-    for (int t = 0; t < taps; ++t) {
+    [[dont_unroll]] for (int t = 0; t < taps; ++t) {
         const float f = taps > 1 ? float(t) / float(taps - 1) : 0.0;
         float sx, sy;
         if (zoom) {
@@ -187,7 +190,7 @@ vec4 transition(int type, ivec2 xy, ivec2 size) {
         const float travel = sign * e * span, blur = strength * 0.25 * span * bell;
         const int taps = clamp(int(blur / 1.5) + 1, 1, 48);
         vec4 sa = vec4(0.0), sb = vec4(0.0);
-        for (int k = 0; k < taps; ++k) {
+        [[dont_unroll]] for (int k = 0; k < taps; ++k) {
             const float s = taps > 1 ? (float(k) / float(taps - 1) - 0.5) * blur : 0.0;
             const float ax = horiz ? float(x) + 0.5 - travel - s : float(x) + 0.5;
             const float ay = horiz ? float(y) + 0.5 : float(y) + 0.5 - travel - s;

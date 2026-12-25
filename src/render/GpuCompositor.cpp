@@ -123,6 +123,7 @@ bool runsNets(std::string* why) {
 }
 bool execute(const Frame&, Image*, QImage*, std::string*) { return false; }
 std::string mappedHardware() { return {}; }
+std::vector<HlslShader> hlslShadersForTesting() { return {}; }
 void loseDeviceForTesting(bool) {}
 void setStorageBufferLimitForTesting(size_t) {}
 void refuseHardwareFramesForTesting(bool) {}
@@ -3302,6 +3303,26 @@ void loseDeviceForTesting(bool forGood) {
     if (!gDevice) return;
     gDevice->loseForGood = forGood;
     gDevice->lose = true;
+}
+
+std::vector<HlslShader> hlslShadersForTesting() {
+    std::vector<HlslShader> out;
+    auto add = [&](const char* name, const char* profile, const unsigned char* data, size_t size) {
+        const QShaderCode code = shader(data, size).shader(QShaderKey(QShader::HlslShader, QShaderVersion(50)));
+        out.push_back({name, code.entryPoint().toStdString(), profile, code.shader().toStdString()});
+    };
+    add("gpuquad.vert", "vs_5_0", kQuadVertQsb, sizeof kQuadVertQsb);
+    add("gpusplat.vert", "vs_5_0", kSplatVertQsb, sizeof kSplatVertQsb);
+    add("gpucolor.frag", "ps_5_0", kColorFragQsb, sizeof kColorFragQsb);
+    add("gpucomposite.frag", "ps_5_0", kCompositeFragQsb, sizeof kCompositeFragQsb);
+    add("gpuoutput.frag", "ps_5_0", kOutputFragQsb, sizeof kOutputFragQsb);
+    add("gpufilter.frag", "ps_5_0", kFilterFragQsb, sizeof kFilterFragQsb);
+    add("gpueffects.frag", "ps_5_0", kEffectsFragQsb, sizeof kEffectsFragQsb);
+    add("gpumix.frag", "ps_5_0", kMixFragQsb, sizeof kMixFragQsb);
+    add("gpusplat.frag", "ps_5_0", kSplatFragQsb, sizeof kSplatFragQsb);
+    add("gpusplatsort.comp", "cs_5_0", kSplatsortCompQsb, sizeof kSplatsortCompQsb);
+    add("gpunet.comp", "cs_5_0", kNetCompQsb, sizeof kNetCompQsb);
+    return out;
 }
 
 void setStorageBufferLimitForTesting(size_t bytes) { gStorageLimit = bytes; }

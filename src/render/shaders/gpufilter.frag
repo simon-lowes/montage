@@ -1,4 +1,7 @@
 #version 440
+// (Loops whose length is known only as they run are marked [[dont_unroll]]: Direct3D's compiler otherwise tries to unroll
+// some of them, cannot, and refuses the whole shader, which left Windows without the GPU compositor.)
+#extension GL_EXT_control_flow_attributes : require
 // A pass of an effect that reads beyond its own pixel, on a layer at its source size, as render/Processing and
 // render/VideoFx do it on the CPU (premultiplied colour throughout):
 //   1  a box blur along a row (p[1].y 0) or a column (1) of radius p[1].x, edges clamped, in the channels p[2] says
@@ -314,7 +317,7 @@ float valueNoise(float x, float y, float z, uint seed) {
 }
 float fbm(float x, float y, float z, int octaves, uint seed) {
     float sum = 0.0, amp = 1.0, norm = 0.0, f = 1.0;
-    for (int o = 0; o < octaves; ++o) {
+    [[dont_unroll]] for (int o = 0; o < octaves; ++o) {
         sum += amp * valueNoise(x * f, y * f, z * f + float(o) * 17.31, seed + uint(o) * 101u);
         norm += amp;
         amp *= 0.5;
@@ -433,7 +436,7 @@ vec4 shapePaint(int at, float x, float y) {
     }
     const int n = int(h.z), s0 = int(h.w);
     if (!(t > tableTexel(s0).x)) return tableTexel(s0 + 1);
-    for (int i = 1; i < n; ++i) {
+    [[dont_unroll]] for (int i = 1; i < n; ++i) {
         const float p0 = tableTexel(s0 + 2 * (i - 1)).x, p1 = tableTexel(s0 + 2 * i).x;
         if (t < p1) {
             const float f = (t - p0) / (p1 - p0);
@@ -450,8 +453,8 @@ vec3 glareLight(int gx, int gy, int f, float threshold) {
     const ivec2 full = textureSize(orig, 0);
     vec3 sum = vec3(0.0);
     int n = 0;
-    for (int y = gy * f; y < min(full.y, (gy + 1) * f); ++y)
-        for (int x = gx * f; x < min(full.x, (gx + 1) * f); ++x) {
+    [[dont_unroll]] for (int y = gy * f; y < min(full.y, (gy + 1) * f); ++y)
+        [[dont_unroll]] for (int x = gx * f; x < min(full.x, (gx + 1) * f); ++x) {
             const vec4 q = texelFetch(orig, ivec2(x, y), 0);
             const float l = q.a > 0.0 ? lumaOf(q) / q.a : 0.0;
             if (!isinf(l) && !isnan(l) && l > threshold) sum += q.rgb * ((l - threshold) / l);
@@ -514,7 +517,7 @@ void main() {
         const int n = column ? size.y : size.x;
         const int at = column ? xy.y : xy.x;
         vec4 acc = vec4(0.0);
-        for (int i = -r; i <= r; ++i) {
+        [[dont_unroll]] for (int i = -r; i <= r; ++i) {
             const int k = clamp(at + i, 0, n - 1);
             acc += texelFetch(srcTex, column ? ivec2(xy.x, k) : ivec2(k, xy.y), 0);
         }
@@ -525,7 +528,7 @@ void main() {
     if (mode == 2) {
         const int taps = int(p[1].y);
         vec4 acc = vec4(0.0);
-        for (int k = 0; k < taps; ++k) {
+        [[dont_unroll]] for (int k = 0; k < taps; ++k) {
             const float s = (float(k) / float(taps - 1) - 0.5) * p[1].x;
             acc += bilinear(size, float(xy.x) + 0.5 + p[1].z * s, float(xy.y) + 0.5 + p[1].w * s);
         }
@@ -602,7 +605,7 @@ void main() {
         const int at = column ? xy.y : xy.x, n = column ? size.y : size.x;
         const int b = at / s * s, e = min(n, b + s);
         vec4 acc = vec4(0.0);
-        for (int k = b; k < e; ++k) acc += texelFetch(srcTex, column ? ivec2(xy.x, k) : ivec2(k, xy.y), 0);
+        [[dont_unroll]] for (int k = b; k < e; ++k) acc += texelFetch(srcTex, column ? ivec2(xy.x, k) : ivec2(k, xy.y), 0);
         fragColor = acc / float(e - b);
         return;
     }
@@ -839,7 +842,7 @@ void main() {
         float l = (lumaOf(here) * 2.0 + lumaOf(l0) + lumaOf(l1)) / 4.0 / a;
         float cb = 0.0, cr = 0.0, wsum = 0.0;
         const int taps = int(p[2].w);
-        for (int k = 0; k <= 2 * taps; ++k) {
+        [[dont_unroll]] for (int k = 0; k <= 2 * taps; ++k) {
             const vec4 q = sampleEdge(size, sx - bleed * float(k) / float(taps), y, 1);
             const float qa = q.a > 0.0 ? q.a : 1.0, ql = lumaOf(q) / qa;
             cb += q.b / qa - ql, cr += q.r / qa - ql, wsum += 1.0;
@@ -887,7 +890,7 @@ void main() {
         const int first = int(list.x), n = int(list.y);
         const float x = float(xy.x) + 0.5, y = float(xy.y) + 0.5;
         vec4 o = vec4(0.0);
-        for (int i = 0; i < n; ++i) {
+        [[dont_unroll]] for (int i = 0; i < n; ++i) {
             const int at = tris + int(tableTexel(first + i).x) * 6;
             const vec4 vals = tableTexel(at + 3);
             const int own = int(vals.w);
@@ -964,8 +967,8 @@ void main() {
         const vec4 cols = texelFetch(table, ivec2(xy.x, 0), 0), rows = texelFetch(table, ivec2(xy.y, 0), 0);
         const int ax = int(cols.x), bx = int(cols.y), ay = int(rows.z), by = int(rows.w);
         float sum = 0.0;
-        for (int sy = ay; sy < by; ++sy)
-            for (int sx = ax; sx < bx; ++sx) {
+        [[dont_unroll]] for (int sy = ay; sy < by; ++sy)
+            [[dont_unroll]] for (int sx = ax; sx < bx; ++sx) {
                 const vec4 q = texelFetch(orig, ivec2(sx, sy), 0);
                 const float l = q.a > 0.0 ? lumaOf(q) / q.a : 0.0;
                 sum += isinf(l) || isnan(l) ? 1.0 : clamp(l / p[1].x, 0.0, 1.0);
@@ -982,7 +985,7 @@ void main() {
         const float dx = p[1].x - x, dy = p[1].y - y, reach = sqrt(dx * dx + dy * dy) * len;
         const int steps = max(1, int(ceil(reach)));
         float logT = 0.0;
-        for (int j = 1; j <= steps; ++j) {
+        [[dont_unroll]] for (int j = 1; j <= steps; ++j) {
             const float f = len * float(j) / float(steps);
             const float qx = x + dx * f, qy = y + dy * f;
             if (!(qx >= 0.0 && qy >= 0.0 && qx < float(n.x) && qy < float(n.y))) break;
@@ -1003,7 +1006,7 @@ void main() {
         const float d = sqrt(fx * fx + fy * fy), zr = p[1].z * d, sr = p[1].w * d;
         const int taps = clamp(int(sqrt(zr * zr + sr * sr) / 1.5) + 1, 1, 64);
         vec4 acc = vec4(0.0);
-        for (int k = 0; k < taps; ++k) {
+        [[dont_unroll]] for (int k = 0; k < taps; ++k) {
             const float f = taps > 1 ? float(k) / float(taps - 1) : 0.0;
             const float sc = 1.0 - p[1].z * f, ang = taps > 1 ? p[1].w * (f - 0.5) : 0.0;
             const float cs = cos(ang), sn = sin(ang);
@@ -1031,7 +1034,7 @@ void main() {
         // Whether any of a row's light (as 42 has it) in tile p[2].x wide is more than nothing: 1 or 0
         const int f = int(p[1].y), T = int(p[2].x), GW = int(p[2].y);
         float lit = 0.0;
-        for (int gx = xy.x * T; gx < min(GW, (xy.x + 1) * T) && lit == 0.0; ++gx) {
+        [[dont_unroll]] for (int gx = xy.x * T; gx < min(GW, (xy.x + 1) * T) && lit == 0.0; ++gx) {
             const vec3 l = glareLight(gx, xy.y, f, p[1].x);
             if (l.r > 0.0 || l.g > 0.0 || l.b > 0.0) lit = 1.0;
         }
@@ -1042,7 +1045,7 @@ void main() {
         // Whether any row of the tile (70's, srcTex) is
         const int T = int(p[2].x), GH = int(p[2].z);
         float lit = 0.0;
-        for (int gy = xy.y * T; gy < min(GH, (xy.y + 1) * T); ++gy) lit = max(lit, texelFetch(srcTex, ivec2(xy.x, gy), 0).r);
+        [[dont_unroll]] for (int gy = xy.y * T; gy < min(GH, (xy.y + 1) * T); ++gy) lit = max(lit, texelFetch(srcTex, ivec2(xy.x, gy), 0).r);
         fragColor = vec4(lit, 0.0, 0.0, 0.0);
         return;
     }
@@ -1115,7 +1118,7 @@ void main() {
         const bool column = p[1].y > 0.5;
         const int n = column ? size.y : size.x, at = column ? xy.y : xy.x;
         vec4 acc = vec4(0.0);
-        for (int i = -r; i <= r; ++i) {
+        [[dont_unroll]] for (int i = -r; i <= r; ++i) {
             const int k = clamp(at + i, 0, n - 1), a = abs(i);
             acc += p[2 + a / 4][a % 4] * texelFetch(srcTex, column ? ivec2(xy.x, k) : ivec2(k, xy.y), 0);
         }
@@ -1178,8 +1181,8 @@ void main() {
         for (int s = 0; s < 8; ++s) m[s] = vec4(0.0), sq[s] = vec3(0.0), mw[s] = 0.0;
         const ivec2 hi = size - ivec2(1);
         const float h = sqrt(0.5);
-        for (int j = -maxY; j <= maxY; j += step)
-            for (int k = -maxX; k <= maxX; k += step) {
+        [[dont_unroll]] for (int j = -maxY; j <= maxY; j += step)
+            [[dont_unroll]] for (int k = -maxX; k <= maxX; k += step) {
                 float vx = (c * float(k) + sn * float(j)) * 0.5 / a, vy = (-sn * float(k) + c * float(j)) * 0.5 / b;
                 const float d2 = vx * vx + vy * vy;
                 if (d2 > 0.25) continue;
@@ -1236,7 +1239,7 @@ void main() {
         for (int dir = -1; dir <= 1; dir += 2) {
             vec2 o = vec2(0.5);  // (the position less the pixel's corner)
             vec2 l = texelFetch(srcTex, xy, 0).xy * float(dir);
-            for (int k = 1; k <= steps; ++k) {
+            [[dont_unroll]] for (int k = 1; k <= steps; ++k) {
                 const vec2 mid = o + l * 0.5;
                 vec2 t = texelFetch(srcTex, clamp(xy + ivec2(floor(mid)), ivec2(0), hi), 0).xy;
                 if (t.x * l.x + t.y * l.y < 0.0) t = -t;
@@ -1288,7 +1291,7 @@ void main() {
                 light[c] += 0.07 * exp(-ring * ring);
             }
         const int n = textureSize(table, 0).x / 2;
-        for (int k = 0; k < n; ++k) {
+        [[dont_unroll]] for (int k = 0; k < n; ++k) {
             const vec4 g = texelFetch(table, ivec2(2 * k, 0), 0), rgb = texelFetch(table, ivec2(2 * k + 1, 0), 0);
             const float gx = p[1].x + (p[2].x - p[1].x) * g.x, gy = p[1].y + (p[2].y - p[1].y) * g.x;
             const float ex = (x - gx) / (lens == 3 ? 1.6 : 1.0), ey = y - gy;
@@ -1419,7 +1422,7 @@ void main() {
         const float ws = cosineWeight(hueDistance(h, skin.x), skin.y);
         float hueShift = ws * skin.z, sat = 1.0 + ws * (skin.w - 1.0), density = ws * p[11].x;
         const int n = int(p[1].z);
-        for (int i = 0; i < n; ++i) {
+        [[dont_unroll]] for (int i = 0; i < n; ++i) {
             const vec4 v = texelFetch(table, ivec2(i, 1), 0);
             const float w = (1.0 - ws) * cosineWeight(hueDistance(h, v.x), v.y);
             if (w <= 0.0) continue;
@@ -1591,8 +1594,8 @@ void main() {
             const int SW = int(p[3].w);
             vec4 c = vec4(0.0);
             float a = 0.0;
-            for (int yy = y0 + y * f; yy < min(y1 + 1, y0 + (y + 1) * f); ++yy)
-                for (int x2 = x0 + xx * f; x2 < min(x1 + 1, x0 + (xx + 1) * f); ++x2) {
+            [[dont_unroll]] for (int yy = y0 + y * f; yy < min(y1 + 1, y0 + (y + 1) * f); ++yy)
+                [[dont_unroll]] for (int x2 = x0 + xx * f; x2 < min(x1 + 1, x0 + (xx + 1) * f); ++x2) {
                     const float w = lbWeight(texelFetch(extra, ivec2(x2 + SW, yy), 0), k) * p[3].z;
                     if (w <= 0.0) continue;
                     a += w;
@@ -1614,7 +1617,7 @@ void main() {
             }
             vec4 sum = vec4(0.0);
             float a = 0.0, norm = 0.0;
-            for (int i = 0; i < n; ++i) {
+            [[dont_unroll]] for (int i = 0; i < n; ++i) {
                 const vec4 t = tableTexel(2 * i);
                 float w = tableTexel(2 * i + 1).x;
                 if (cat > 0.0) w = min(w, clamp(rr - length(vec2(t.z - ox, (t.w - oy) / sq)) + 0.5, 0.0, 1.0));
@@ -1708,7 +1711,7 @@ void main() {
         vec4 acc = vec4(0.0);
         vec4 stack[8];
         int sp = 0;
-        while (i < end) {
+        [[dont_unroll]] while (i < end) {
             const vec4 c = tableTexel(i);
             const int type = int(c.x);
             if (type == 1) {
@@ -1728,7 +1731,7 @@ void main() {
             }
             const int lines = int(c.z);
             float wind = tableTexel(i + 1 + row / 4)[row % 4];
-            for (int l = 0; l < lines; ++l) wind += shapeLineCover(tableTexel(i + 5 + l), lx, ly);
+            [[dont_unroll]] for (int l = 0; l < lines; ++l) wind += shapeLineCover(tableTexel(i + 5 + l), lx, ly);
             float cov;
             if (c.w > 0.5) {
                 float a = abs(wind);

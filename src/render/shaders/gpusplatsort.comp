@@ -1,4 +1,7 @@
 #version 440
+// (Loops whose length is known only as they run are marked [[dont_unroll]]: Direct3D's compiler otherwise tries to unroll
+// some of them, cannot, and refuses the whole shader, which left Windows without the GPU compositor.)
+#extension GL_EXT_control_flow_attributes : require
 // Gaussian splats (render/SplatRender's splatsForBlending) put in order for drawing: a stable radix sort of their keys
 // (each splat's depth as its float's bits, which order as the depths do for depths above 0, beside its index), four
 // bits a pass, the lowest first, so that equal depths keep the cloud's order. Each pass, over `blocks` blocks of 256
@@ -117,7 +120,7 @@ void main() {
             precise vec3 rgb = st.rgb;
             bool stopped = false;
             const float cx = float(x) + 0.5, cy = float(y) + 0.5;
-            for (uint k = starts[tile]; k < starts[tile + 1u]; ++k) {
+            [[dont_unroll]] for (uint k = starts[tile]; k < starts[tile + 1u]; ++k) {
                 const uint j = ents[kin[k].y].y;
                 const vec4 a = rec[j * 3u], q = rec[j * 3u + 1u], c = rec[j * 3u + 2u];
                 const float dx = a.x - cx, dy = a.y - cy;

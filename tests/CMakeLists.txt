@@ -62,6 +62,13 @@ if(TARGET montage-python)
 endif()
 # What an export is said to come to, before and while it is made: its size and the time left.
 montage_test(test_export_estimate)
+# The GPU compositor's shaders: that Direct3D's compiler takes them (compiled with it on Windows), and that they build and
+# run on the graphics device there is.
+montage_test(test_gpu_shaders)
+target_compile_definitions(test_gpu_shaders PRIVATE MONTAGE_SHADER_DIR="${PROJECT_SOURCE_DIR}/src/render/shaders")
+if(WIN32)
+  target_sources(test_gpu_shaders PRIVATE Direct3DCompile.cpp)
+endif()
 # The build's checked fetch (cmake/FetchVerified.cmake, as the HDR VMAF models are fetched), over file:// links.
 add_test(NAME cmake_fetch_verified COMMAND ${CMAKE_COMMAND} -DMODULE=${PROJECT_SOURCE_DIR}/cmake/FetchVerified.cmake
          -DWORK=${CMAKE_CURRENT_BINARY_DIR}/fetch-verified -P ${CMAKE_CURRENT_SOURCE_DIR}/tools/fetch_verified_test.cmake)
