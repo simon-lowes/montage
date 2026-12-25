@@ -114,6 +114,7 @@ Result interpretFootage(Project& p, Id media, Interpretation i) {
     // average, and is not a change of speed.)
     const Interpretation before = interpretationOf(*m);
     if (!still && before.pulldown == i.pulldown && before.timeScale() == i.timeScale()) keepReading(probe, *m, header);  // (played as before)
+    if (before.orientation != i.orientation || before.sound != i.sound) p.footageToLookAt.erase(media);  // (its editor has)
     const double ratio = still || !m->fps.valid() || !probe.fps.valid()     ? 1.0
                          : before.pulldown.empty() && i.pulldown.empty() ? before.timeScale() / i.timeScale()
                                                                          : pace(*m, before) / pace(probe, i);

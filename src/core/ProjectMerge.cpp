@@ -691,6 +691,12 @@ void renumber(Project& p, const std::map<Id, Id>& map) {
     forEachId(p, [&](Id& id) {
         if (const auto it = map.find(id); it != map.end()) id = it->second;
     });
+    std::set<Id> toLookAt;
+    for (const Id id : p.footageToLookAt) {
+        const auto it = map.find(id);
+        toLookAt.insert(it != map.end() ? it->second : id);
+    }
+    p.footageToLookAt = std::move(toLookAt);
 }
 
 }  // namespace
@@ -733,7 +739,8 @@ MergeResult mergeProjects(const MergeBase& from, const Project& mine, const Proj
         their.nextId = std::max(their.nextId, next);
     }
     QJsonObject b = toJson(base), m = toJson(mine), t = toJson(their);
-    for (QJsonObject* o : {&b, &m, &t}) o->remove("footageReading");  // (how the media are read is the media's, not an edit)
+    // (how the media are read is the media's, not an edit)
+    for (QJsonObject* o : {&b, &m, &t}) o->remove("footageReading"), o->remove("footageToLookAt");
     Merger merger(choices, r);
     QJsonObject root = merger.mergeObjects(b, m, t, Where{});
     root["nextId"] = double(std::max(mine.nextId, their.nextId));
@@ -750,6 +757,8 @@ MergeResult mergeProjects(const MergeBase& from, const Project& mine, const Proj
     out.chromaChecked = mine.chromaChecked && theirs.chromaChecked;
     out.footageChecked = mine.footageChecked && theirs.footageChecked;
     keepUsedMedia(out, mine, their);
+    for (const MediaItem& media : out.media)
+        if ((mine.findMedia(media.id) ? mine : their).footageToLookAt.count(media.id)) out.footageToLookAt.insert(media.id);
     settleMovedClips(out, mine, choices, r);
     settleOverlaps(out, mine, choices, r);
     // Transitions whose clips are no longer beside them on their track.

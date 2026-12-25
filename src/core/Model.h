@@ -11,6 +11,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -976,6 +977,10 @@ struct Project {
     // False for a project saved before clips filmed mirrored were shown mirrored and sound was placed by its file's
     // times: checkStereoMedia then marks the media it makes a difference to be read as they were, once.
     bool footageChecked = true;
+    // The media so marked that nobody has been told of yet: some because their files were away or would have to be read
+    // through to tell whether it makes a difference. The window looks at them when it opens the project, says which are read
+    // as they were, and takes the mark off the others (EditorState::lookAtOldFootage).
+    std::set<Id> footageToLookAt;
 
     Id newId() { return nextId++; }
     MediaItem* findMedia(Id id);

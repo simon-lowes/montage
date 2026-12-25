@@ -52,8 +52,12 @@ void keepReading(MediaItem& now, const MediaItem& was, const HeaderFacts& header
 // (Interpretation::orientation and sound), also those whose files are away or would have to be read through to tell.
 void checkStereoMedia(Project& p);
 
-// Whether a video file asks for its picture to be mirrored (its display matrix); from its header alone.
-bool askedMirrored(const std::string& path);
+// The names of those marked, of which nobody has been told yet (Project::footageToLookAt).
+std::vector<std::string> footageReadAsBefore(const Project& p);
+
+// Whether a video file asks for its picture to be mirrored (its display matrix); from its header alone. `opened` (if
+// given) says whether it could be asked.
+bool askedMirrored(const std::string& path, bool* opened = nullptr);
 // Whether a file's sound is placed otherwise by its times than laid end to end (gaps, overlaps, a clock that drifts).
 // `quick` looks at the file's index alone, and answers Unknown where that does not say; else the file is read through.
 enum class SoundPlacing { Same, Differs, Unknown };

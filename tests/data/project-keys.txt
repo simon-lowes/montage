@@ -3270,6 +3270,7 @@
 26 projectToObject.fileTimecode
 26 projectToObject.fillerWords
 27 projectToObject.footageReading
+27 projectToObject.footageToLookAt
 26 projectToObject.format
 26 projectToObject.fps
 27 projectToObject.frameLead

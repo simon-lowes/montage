@@ -3831,9 +3831,11 @@ bool decodeAudioStereoBlocks(const std::string& path, int sampleRate, size_t blo
     return !(cancel && cancel->load());
 }
 
-bool askedMirrored(const std::string& path) {
+bool askedMirrored(const std::string& path, bool* opened) {
     AVFormatContext* fmt = nullptr;
-    if (openMediaInput(&fmt, path) < 0) return false;
+    const bool there = openMediaInput(&fmt, path) >= 0;
+    if (opened) *opened = there;
+    if (!there) return false;
     bool mirrored = false;
     if (const int v = bestVideoStream(fmt); v >= 0) mirrored = streamTurn(fmt->streams[v], {}).mirrored;
     avformat_close_input(&fmt);
@@ -3925,6 +3927,16 @@ bool maySay(const std::string& path, bool sound) {
 }
 }  // namespace
 
+std::vector<std::string> footageReadAsBefore(const Project& p) {
+    std::vector<std::string> names;
+    for (const MediaItem& m : p.media) {
+        const Interpretation in = interpretationOf(m);
+        if (p.footageToLookAt.count(m.id) && (!in.orientation.empty() || !in.sound.empty()) && std::find(names.begin(), names.end(), m.name) == names.end())
+            names.push_back(m.name);
+    }
+    return names;
+}
+
 void checkStereoMedia(Project& p) {
     // ProRes RAW media read by another build: developed to ACEScct where this FFmpeg gives its colour, left to FFmpeg
     // (and not ACEScct) where it does not; their size and colour space come from probing again.
@@ -3979,6 +3991,7 @@ void checkStereoMedia(Project& p) {
             const bool turned = m.kind != MediaKind::Audio && (there ? askedMirrored(m.path) : maySay(m.path, false));
             const bool joined = m.hasAudio && (there ? soundPlacing(m.path, true) != SoundPlacing::Same : maySay(m.path, true));
             if (!turned && !joined) continue;
+            p.footageToLookAt.insert(m.id);
             for (MediaItem& x : p.media) {
                 if ((x.id != m.id && x.subclipOf != m.id) || x.path.empty()) continue;
                 Interpretation in = interpretationOf(x);

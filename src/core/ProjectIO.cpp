@@ -1514,6 +1514,10 @@ static QJsonObject projectToObject(const Project& p, const std::string& projectP
     // Mirrored as the file asks, sound at its times, unless a media item says otherwise; not said of an older project whose
     // media have not been looked at yet (checkStereoMedia), so they are when it is opened.
     if (p.footageChecked) root["footageReading"] = 1;
+    QJsonArray toLookAt;
+    for (const Id id : p.footageToLookAt)
+        if (p.findMedia(id)) toLookAt.append(double(id));
+    if (!toLookAt.isEmpty()) root["footageToLookAt"] = toLookAt;
     QJsonArray media;
     for (const auto& m : p.media) {
         QJsonObject o{{"id", double(m.id)},
@@ -1971,6 +1975,8 @@ bool projectFromJson(const std::string& json, Project& out, std::string* error, 
     tSoundBase = projectPath.empty() ? nullptr : &base;
     for (const auto& sv : root.value("sequences").toArray()) p.sequences.push_back(sequenceFromJson(sv.toObject()));
     tSoundBase = nullptr;
+    for (const QJsonValue& v : root.value("footageToLookAt").toArray())
+        if (const Id id = Id(i64(v)); p.findMedia(id)) p.footageToLookAt.insert(id);
     // (with no media there is nothing to look at)
     p.footageChecked = footageRead || std::none_of(p.media.begin(), p.media.end(), [](const MediaItem& m) { return m.kind != MediaKind::Sequence && !m.path.empty(); });
     // (saved before a sequence took its first clip's colour space, or said whether its own had been chosen)

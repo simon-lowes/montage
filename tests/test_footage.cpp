@@ -29,6 +29,7 @@
 #include "core/Interchange.h"
 #include "core/Interpretation.h"
 #include "core/Model.h"
+#include "core/Production.h"
 #include "core/ProjectIO.h"
 #include "core/ProjectMerge.h"
 #include "core/VersionCompare.h"
@@ -1342,6 +1343,17 @@ private slots:
         QCOMPARE(reading(merged, selfie.path).orientation, std::string());
         QCOMPARE(reading(merged, gaps.path).sound, std::string("joined"));
 
+        // Merged before its media were looked at, a copy an older Montage saved again does not take from ours that its
+        // sequence is still to take its first clip's colour space; and the merged project's media are still to be looked at.
+        Project fresh = old;
+        fresh.footageChecked = true, fresh.active()->colorSpaceChosen = false;
+        Project resaved = fresh;
+        resaved.footageChecked = false;
+        const MergeResult unlooked = mergeProjects(fresh, fresh, resaved);
+        QVERIFY2(unlooked.ok, unlooked.error.c_str());
+        QVERIFY(!unlooked.project.active()->colorSpaceChosen);
+        QVERIFY(!unlooked.project.footageChecked);
+
         // A template with footage in it.
         write(old, path("in-template.montage"));
         Project into = makeDefaultProject();
@@ -1378,6 +1390,96 @@ private slots:
         QCOMPARE(after.size(), before.size());
         for (size_t i = 0; i < before.size(); ++i) QVERIFY2(std::fabs(before[i] - after[i]) < 0.001, qPrintable(QString::number(after[i])));
         MediaPool::instance().clear();
+    }
+
+    // What nobody has been told of yet of an older project's footage stays so through a tool's save, a merge and an import,
+    // until the window has looked or its editor chose. The tool says what it read as it was, once.
+    void olderFootageStaysToBeLookedAt() {
+        std::string err;
+        Spec selfie, gaps, plain;
+        selfie.path = path("at-selfie.mov"), selfie.times = steady(30, {30, 1}), selfie.sound.clear(), selfie.turned = true;
+        av_display_rotation_set(selfie.display, 0), av_display_matrix_flip(selfie.display, 1, 0);
+        gaps.path = path("at-gaps.mkv"), gaps.times = steady(120, {30, 1}), gaps.soundGaps = {{1, 2}};
+        plain.path = path("at-plain.mov"), plain.times = steady(30, {30, 1});
+        Project old = makeDefaultProject();
+        std::map<std::string, Id> ids;
+        FrameTime at = 0;
+        for (const Spec* spec : {&selfie, &gaps, &plain}) {
+            QVERIFY2(footage::make(*spec, &err), err.c_str());
+            MediaItem m;
+            QVERIFY2(probeMedia(spec->path, m, &err), err.c_str());
+            ids[spec->path] = m.id = old.newId();
+            old.media.push_back(m);
+            QVERIFY(edit::placeMedia(old, *old.active(), m.id, at, 0, -1, {TrackKind::Video, 0}, {TrackKind::Audio, 0}, false).ok);
+            at += 120;
+        }
+        const std::set<Id> marked{ids[selfie.path], ids[gaps.path]};
+        // (as an older Montage left it)
+        old.footageChecked = false;
+        const std::string file = path("at-old.montage");
+        QVERIFY2(saveProject(old, file, &err), err.c_str());
+        McpServer server;
+        auto call = [&](const char* tool, QJsonObject arguments) {
+            arguments["project"] = QString::fromStdString(file);
+            const QJsonObject ask{{"jsonrpc", "2.0"}, {"id", 1}, {"method", "tools/call"}, {"params", QJsonObject{{"name", tool}, {"arguments", arguments}}}};
+            const auto lines = server.handle(QJsonDocument(ask).toJson(QJsonDocument::Compact).toStdString());
+            return QJsonDocument::fromJson(QByteArray::fromStdString(lines.back())).object().value("result").toObject();
+        };
+        auto said = [](const QJsonObject& result) {
+            QString all;
+            for (const QJsonValue& v : result.value("content").toArray()) all += v.toObject().value("text").toString() + '\n';
+            return all;
+        };
+        QJsonObject result = call("montage_add_marker", {{"at", 0}, {"name", "One"}});
+        QVERIFY2(!result.value("isError").toBool(), qPrintable(said(result)));
+        QVERIFY2(said(result).contains("Read as at-old.montage had them") && said(result).contains("at-selfie.mov, at-gaps.mkv (montage_interpret_media"),
+                 qPrintable(said(result)));
+        Project saved;
+        QVERIFY2(loadProject(file, saved, &err), err.c_str());
+        QVERIFY(saved.footageChecked);
+        QVERIFY(saved.footageToLookAt == marked);
+        checkStereoMedia(saved);  // (looked at once, not each time)
+        QVERIFY(saved.footageToLookAt == marked);
+        // The other copy has a clip more, its id one that this copy gave to something else.
+        Project mine = saved, theirs = saved;
+        setMergeBase(mine, saved), setMergeBase(theirs, saved);
+        QVERIFY(edit::placeMedia(mine, *mine.active(), ids[plain.path], 600, 0, -1, {TrackKind::Video, 0}, {TrackKind::Audio, 0}, false).ok);
+        MediaItem more = *theirs.findMedia(ids[gaps.path]);
+        QVERIFY(QFile::copy(QString::fromStdString(gaps.path), QString::fromStdString(path("at-more.mkv"))));
+        Interpretation joined;
+        joined.sound = "joined";
+        more.id = theirs.newId(), more.name = "at-more.mkv", more.path = interpretedPath(path("at-more.mkv"), joined);
+        QVERIFY(mine.nextId > more.id);
+        theirs.media.push_back(more);
+        theirs.footageToLookAt.insert(more.id);
+        QVERIFY(edit::placeMedia(theirs, *theirs.active(), more.id, 300, 0, -1, {TrackKind::Video, 0}, {TrackKind::Audio, 0}, false).ok);
+        MergeBase base;
+        QVERIFY(commonMergeBase(mine, theirs, base));
+        const MergeResult merged = mergeProjects(base, mine, theirs);
+        QVERIFY2(merged.ok, merged.error.c_str());
+        std::set<std::string> toLookAt;
+        for (const Id id : merged.project.footageToLookAt) {
+            const MediaItem* m = merged.project.findMedia(id);
+            QVERIFY(m);
+            toLookAt.insert(m->name);
+        }
+        QVERIFY((toLookAt == std::set<std::string>{"at-selfie.mov", "at-gaps.mkv", "at-more.mkv"}));
+        // Brought into another project, under the ids it has there.
+        Project into = makeDefaultProject();
+        for (int i = 0; i < 40; ++i) into.newId();
+        QVERIFY(!importFromProject(into, saved, {saved.activeSequence}).empty());
+        toLookAt.clear();
+        for (const Id id : into.footageToLookAt) {
+            const MediaItem* m = into.findMedia(id);
+            QVERIFY(m);
+            toLookAt.insert(m->name);
+        }
+        QVERIFY((toLookAt == std::set<std::string>{"at-selfie.mov", "at-gaps.mkv"}));
+        // Its editor chose how the selfie is shown: nothing is left to say of it. (And the tool does not repeat itself.)
+        result = call("montage_interpret_media", {{"media", "at-selfie.mov"}, {"orientation", "file"}});
+        QVERIFY2(!result.value("isError").toBool() && !said(result).contains("Read as"), qPrintable(said(result)));
+        QVERIFY2(loadProject(file, saved, &err), err.c_str());
+        QVERIFY(saved.footageToLookAt == std::set<Id>{ids[gaps.path]});
     }
 };
 

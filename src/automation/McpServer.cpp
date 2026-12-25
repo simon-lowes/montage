@@ -26,6 +26,7 @@
 #include <set>
 #include <shared_mutex>
 #include <thread>
+#include <utility>
 #include <fstream>
 #include <iostream>
 #include <map>
@@ -263,17 +264,19 @@ struct ToolResult {
     QJsonObject structured;
     QByteArray png;  // an image to show (base64-encoded in the reply)
     bool error = false;
+    QStringList notes = {};  // said after the text
 };
 
 ToolResult fail(const QString& message) { return {message, {}, {}, true}; }
 ToolResult ok(const QString& text, const QJsonObject& structured = {}) { return {text, structured, {}, false}; }
 
-// The result of tools/call: its content (an image, then the text), whether it failed, its structured content.
+// The result of tools/call: its content (an image, the text, any notes), whether it failed, its structured content.
 QJsonObject resultJson(const ToolResult& r) {
     QJsonArray content;
     if (!r.png.isEmpty())
         content.append(QJsonObject{{"type", "image"}, {"data", QString::fromLatin1(r.png.toBase64())}, {"mimeType", "image/png"}});
     content.append(QJsonObject{{"type", "text"}, {"text", r.text}});
+    for (const QString& note : r.notes) content.append(QJsonObject{{"type", "text"}, {"text", note}});
     QJsonObject result{{"content", content}, {"isError", r.error}};
     if (!r.structured.isEmpty()) result["structuredContent"] = r.structured;
     return result;
@@ -623,6 +626,33 @@ void checkProjectionTrack(const Clip& c, const TrackRef& t) {
         throw ArgError{QStringLiteral("\"projection.track\" is the model's own track (V%1): project another track's picture").arg(t.index + 1)};
 }
 
+// What reading a project has to say beside the call's own result: after its text, once a server for each project.
+thread_local QStringList tNotes;
+
+void noteOnce(const QString& project, const QString& note) {
+    static std::mutex m;
+    static std::set<QString> said;
+    std::lock_guard l(m);
+    if (said.insert(project).second) tNotes << note;
+}
+
+// A tool's answer, however it ends.
+ToolResult runTool(const std::function<ToolResult(const QJsonObject&)>& run, const QJsonObject& args, const QString& name) {
+    ToolResult r;
+    tNotes.clear();
+    try {
+        r = run(args);
+    } catch (const ArgError& e) {
+        r = fail(e.message);
+    } catch (const std::exception& e) {
+        r = fail(QString::fromUtf8(e.what()));
+    } catch (...) {
+        r = fail(QStringLiteral("%1 stopped with an error of unknown kind").arg(name));
+    }
+    r.notes = std::exchange(tNotes, {});
+    return r;
+}
+
 // ---- Projects on disk ---------------------------------------------------------------
 
 struct Loaded {
@@ -644,7 +674,14 @@ Project readProject(const QString& path, const QJsonObject& a) {
     std::string err;
     if (!loadProject(path.toStdString(), p, &err, NewerProject::Read))
         throw ArgError{QStringLiteral("Cannot open %1: %2").arg(path, QString::fromStdString(err))};
+    const bool older = !p.footageChecked;
     checkStereoMedia(p);
+    if (const std::vector<std::string> names = footageReadAsBefore(p); older && !names.empty()) {
+        QStringList list;
+        for (const std::string& n : names) list << QString::fromStdString(n);
+        noteOnce(path, QStringLiteral("Read as %1 had them, not turned or timed as their files may ask since: %2 (montage_interpret_media changes it)")
+                           .arg(QFileInfo(path).fileName(), list.join(QStringLiteral(", "))));
+    }
     return p;
 }
 
@@ -1685,16 +1722,7 @@ struct McpServer::Impl {
             if (job->sideBySide) turnEnd.end();
             tCurrentJob = job.get();
             tCancel = &job->cancel;
-            ToolResult r;
-            try {
-                r = tool->run(job->args);
-            } catch (const ArgError& e) {
-                r = fail(e.message);
-            } catch (const std::exception& e) {
-                r = fail(QString::fromUtf8(e.what()));
-            } catch (...) {
-                r = fail(QStringLiteral("%1 stopped with an error of unknown kind").arg(job->tool));
-            }
+            const ToolResult r = runTool(tool->run, job->args, job->tool);
             tCurrentJob = nullptr;
             tCancel = nullptr;
             bool stoppedByEnd;
@@ -17780,16 +17808,7 @@ std::vector<std::string> McpServer::handle(const std::string& message) {
                 d_->live->flush();
             };
         }
-        ToolResult r;
-        try {
-            r = tool->run(args);
-        } catch (const ArgError& e) {
-            r = fail(e.message);
-        } catch (const std::exception& e) {
-            r = fail(QString::fromUtf8(e.what()));
-        } catch (...) {
-            r = fail(QStringLiteral("%1 stopped with an error of unknown kind").arg(name));
-        }
+        const ToolResult r = runTool(tool->run, args, name);
         turn.end();
         return reply(resultJson(r));
     }

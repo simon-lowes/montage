@@ -432,13 +432,20 @@ private:
     // Reads their media's length and streams again on a worker (paths already being read are skipped), then applies
     // what changed (no reload) and emits growingRefreshed.
     void refreshLengths(const QStringList& paths);
-    // A project saved before Montage read footage as it does now (Project::footageChecked), its media just marked to be
-    // read as they were: says which are shown turned but not mirrored, and has their sound's times looked at on a worker;
-    // those it makes no difference to lose the mark, the rest are named.
+    // The media of a project saved before Montage read footage as it does now, marked to be read as they were and not
+    // looked at since (Project::footageToLookAt; those whose files are away wait until they are back): their files are
+    // read on a worker, those it makes no difference to lose the mark, and the rest are named.
     void lookAtOldFootage();
     std::shared_ptr<std::atomic<bool>> footageScan_;  // set to stop that
     void stopFootageScan();
-    void footageScanned(const std::vector<std::pair<std::string, SoundPlacing>>& found);
+    struct OldFootage {
+        Id id = 0;
+        std::string path;
+        bool turned = false, joined = false;  // how it is marked
+        bool unread = false;                  // whether it could not be asked how its picture is to be shown
+        SoundPlacing found = SoundPlacing::Unknown;
+    };
+    void footageScanned(const std::vector<OldFootage>& found, bool sound);  // what of their pictures, then of their sound
     std::map<std::string, int> credentialReads_;  // per media path, credential reads begun (only the latest is applied)
     std::set<QString> probing_;
     std::map<QString, int> reloads_;  // per file, how often reloaded (a read begun before a reload is not applied)

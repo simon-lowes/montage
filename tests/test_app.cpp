@@ -15259,7 +15259,7 @@ private slots:
             for (const auto& args : said) all << args[0].toString();
             return all.join('\n');
         };
-        QVERIFY2(messages().contains("not mirrored as their files ask: selfie.mov. Interpret Footage changes it."), qPrintable(messages()));
+        QTRY_VERIFY2(messages().contains("not mirrored as their files ask: selfie.mov. Interpret Footage changes it."), qPrintable(messages()));
         QTRY_VERIFY2(messages().contains("not at the times their files give: gaps.mkv. Interpret Footage changes it."), qPrintable(messages()));
         std::map<std::string, Id> ids;
         for (const MediaItem& m : state()->project().media) ids[m.name] = m.id;
@@ -15290,6 +15290,36 @@ private slots:
         QTest::qWait(300);
         QVERIFY2(!messages().contains("Interpret Footage"), qPrintable(messages()));
         QCOMPARE(reading("selfie.mov").orientation, std::string("turned"));
+        QVERIFY(state()->project().footageToLookAt.empty());
+
+        // First opened by a tool, which saved it, while one file was away: the window still looks, and once more when that
+        // file is back.
+        Project tool;
+        std::string err;
+        QVERIFY2(projectFromJson(QJsonDocument(root).toJson().toStdString(), tool, &err), err.c_str());
+        QVERIFY(QFile::rename(QString::fromStdString(gaps), QString::fromStdString(gaps) + ".away"));
+        checkStereoMedia(tool);
+        const std::set<Id> all{ids["selfie.mov"], ids["gaps.mkv"], ids["whole.mkv"]};
+        QVERIFY(tool.footageToLookAt == all);
+        QVERIFY2(saveProject(tool, file.toStdString(), &err), err.c_str());
+        said.clear();
+        QVERIFY2(state()->open(file, &error), qPrintable(error));
+        QTRY_VERIFY2(messages().contains("not mirrored as their files ask: selfie.mov."), qPrintable(messages()));
+        QTRY_VERIFY(state()->project().footageToLookAt == std::set<Id>{ids["gaps.mkv"]});
+        QVERIFY(reading("whole.mkv").empty());
+        QVERIFY2(!messages().contains("gaps.mkv. Interpret Footage"), qPrintable(messages()));
+        QVERIFY(state()->save(file, &error));
+        QVERIFY(QFile::rename(QString::fromStdString(gaps) + ".away", QString::fromStdString(gaps)));
+        said.clear();
+        QVERIFY2(state()->open(file, &error), qPrintable(error));
+        QTRY_VERIFY2(messages().contains("not at the times their files give: gaps.mkv. Interpret Footage changes it."), qPrintable(messages()));
+        QVERIFY2(!messages().contains("selfie.mov. Interpret Footage"), qPrintable(messages()));
+        QVERIFY(state()->project().footageToLookAt.empty());
+        QVERIFY(!state()->isModified());
+        // (put right by its editor, and undone: no mark that was taken off comes back)
+        QVERIFY(state()->edit("Rename", [&](Project& p, Sequence& s) { p.findMedia(ids["selfie.mov"])->name = "me.mov"; s.name += "!"; return true; }));
+        state()->undo();
+        QVERIFY(state()->project().footageToLookAt.empty());
         state()->newProject();
     }
 

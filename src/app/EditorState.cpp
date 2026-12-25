@@ -1742,7 +1742,6 @@ bool EditorState::open(const QString& path, QString* error, Access access) {
         if (error) *error = QString::fromStdString(err);
         return false;
     }
-    const bool older = !p.footageChecked;
     checkStereoMedia(p);
     // A newer Montage's project: read-only, its lock left alone (core/ProjectCompat.h). (Said of the open project only once
     // this one takes its place: it may yet be refused.)
@@ -1800,7 +1799,7 @@ bool EditorState::open(const QString& path, QString* error, Access access) {
     emit fileStateChanged();
     emit lockStateChanged();
     if (newer_) sayNewer();
-    if (older) lookAtOldFootage();
+    lookAtOldFootage();
     return true;
 }
 
@@ -1820,72 +1819,85 @@ void EditorState::stopFootageScan() {
 
 void EditorState::lookAtOldFootage() {
     stopFootageScan();
-    QStringList turned;
-    std::vector<std::string> joined;
+    std::vector<OldFootage> look;
     for (const MediaItem& m : project_.media) {
-        if (m.subclipOf || m.path.empty() || m.kind == MediaKind::Sequence || !QFileInfo::exists(QString::fromStdString(mediaFileOnDisk(m.path)))) continue;
+        if (!project_.footageToLookAt.count(m.id) || !QFileInfo::exists(QString::fromStdString(mediaFileOnDisk(m.path)))) continue;
         const Interpretation in = interpretationOf(m);
-        if (!in.orientation.empty()) turned << QString::fromStdString(m.name);
-        if (!in.sound.empty()) joined.push_back(m.path);
+        look.push_back({m.id, m.path, !in.orientation.empty(), !in.sound.empty()});
     }
-    if (!turned.isEmpty())
-        message(tr("Shown as this project had them, not mirrored as their files ask: %1. Interpret Footage changes it.").arg(someNames(turned)), 15000);
-    if (joined.empty()) return;
+    if (look.empty()) return;
     const auto cancel = footageScan_ = std::make_shared<std::atomic<bool>>(false);
     QPointer<EditorState> self(this);
-    (void)QtConcurrent::run([self, joined, cancel] {
-        std::vector<std::pair<std::string, SoundPlacing>> found;
-        for (const std::string& path : joined) {
+    (void)QtConcurrent::run([self, look, cancel]() mutable {
+        auto say = [&](bool sound) {
+            if (QCoreApplication* app = QCoreApplication::instance())
+                QMetaObject::invokeMethod(app, [self, look, cancel, sound] {
+                    if (self && !*cancel) self->footageScanned(look, sound);
+                }, Qt::QueuedConnection);
+        };
+        for (OldFootage& f : look) {
             if (*cancel) return;
-            found.push_back({path, soundPlacing(path, false, cancel.get())});
+            bool opened = false;
+            const bool mirrored = f.turned && askedMirrored(f.path, &opened);
+            f.found = mirrored ? SoundPlacing::Differs : opened || !f.turned ? SoundPlacing::Same : SoundPlacing::Unknown;
+            f.unread = f.found == SoundPlacing::Unknown;
         }
-        QCoreApplication* app = QCoreApplication::instance();
-        if (!app) return;
-        QMetaObject::invokeMethod(app, [self, found, cancel] {
-            if (self && !*cancel) self->footageScanned(found);
-        }, Qt::QueuedConnection);
+        say(false);
+        for (OldFootage& f : look) {
+            if (*cancel) return;
+            f.found = f.joined ? soundPlacing(f.path, false, cancel.get()) : SoundPlacing::Same;
+        }
+        say(true);
     });
 }
 
-void EditorState::footageScanned(const std::vector<std::pair<std::string, SoundPlacing>>& found) {
-    footageScan_.reset();
+void EditorState::footageScanned(const std::vector<OldFootage>& found, bool sound) {
+    if (sound) footageScan_.reset();
     QStringList names;
     bool changed = false;
-    for (const auto& [path, placing] : found) {
-        if (placing != SoundPlacing::Same) {
-            if (placing == SoundPlacing::Differs)
-                for (const MediaItem& m : project_.media)
-                    if (m.path == path && !m.subclipOf) names << QString::fromStdString(m.name);
-            continue;
+    // (in every state undo can bring back too; nothing to save)
+    auto everywhere = [&](const std::function<bool(Project&)>& f) {
+        const bool here = f(project_);
+        history_.forEachState(f);
+        if (gesture_) f(gesture_->origin);
+        return here;
+    };
+    for (const OldFootage& o : found) {
+        const MediaItem* item = project_.findMedia(o.id);
+        // (one its editor has interpreted meanwhile, or linked to another file, is as they said)
+        if (!item || !project_.footageToLookAt.count(o.id) || uninterpretedPath(item->path) != uninterpretedPath(o.path)) continue;
+        const bool marked = sound ? o.joined : o.turned;
+        if (marked && o.found == SoundPlacing::Differs) names << QString::fromStdString(item->name);
+        if (marked && o.found == SoundPlacing::Same) {
+            // Seen or heard the same either way: read as any other file.
+            const std::string was = item->path, file = uninterpretedPath(was);
+            everywhere([&](Project& p) {
+                bool any = false;
+                for (MediaItem& m : p.media) {
+                    if ((m.id != o.id && m.subclipOf != o.id) || uninterpretedPath(m.path) != file) continue;
+                    Interpretation in = interpretationOf(m);
+                    (sound ? in.sound : in.orientation).clear();
+                    m.path = interpretedPath(m.path, in);
+                    any = true;
+                }
+                return any;
+            });
+            changed = true;
+            MediaPool::instance().forget(was);
+            for (const MediaItem& m : project_.media)
+                if (!m.subclipOf && uninterpretedPath(m.path) == file) startAudioDecode(m);
         }
-        // (heard the same either way: read as any other file, in every state undo can bring back too; nothing to save)
-        const std::string was = path;
-        auto unmark = [&was](Project& p) {
-            bool any = false;
-            for (MediaItem& m : p.media) {
-                if (m.path != was) continue;
-                Interpretation in = interpretationOf(m);
-                in.sound.clear();
-                m.path = interpretedPath(m.path, in);
-                any = true;
-            }
-            return any;
-        };
-        const bool here = unmark(project_);
-        history_.forEachState(unmark);
-        if (gesture_) unmark(gesture_->origin);
-        if (!here) continue;
-        changed = true;
-        MediaPool::instance().forget(was);
-        for (const MediaItem& m : project_.media)
-            if (!m.subclipOf && uninterpretedPath(m.path) == uninterpretedPath(was)) startAudioDecode(m);
+        // (what could not be read stays to be looked at another time)
+        if (o.found != SoundPlacing::Unknown && !o.unread && (sound || !o.joined))
+            everywhere([&](Project& p) { return p.footageToLookAt.erase(o.id) > 0; });
     }
     if (changed) emit projectChanged();
     names.removeDuplicates();
-    if (!names.isEmpty())
-        message(tr("Heard as this project had them, their sound end to end and not at the times their files give: %1. Interpret Footage changes it.")
-                    .arg(someNames(names)),
-                15000);
+    if (names.isEmpty()) return;
+    message((sound ? tr("Heard as this project had them, their sound end to end and not at the times their files give: %1. Interpret Footage changes it.")
+                   : tr("Shown as this project had them, not mirrored as their files ask: %1. Interpret Footage changes it."))
+                .arg(someNames(names)),
+            15000);
 }
 
 bool EditorState::canTakeEdit() const {
@@ -1946,7 +1958,6 @@ bool EditorState::reloadFromDisk() {
     const bool wasNewer = newer_;
     if (readOrigin(path_)) lockFree_ = false;
     if (newer_ != wasNewer) emit lockStateChanged();
-    const bool older = !p.footageChecked;
     checkStereoMedia(p);
     std::map<Id, FrameTime> heads;
     for (const Sequence& s : project_.sequences) heads[s.id] = s.playhead;
@@ -1974,7 +1985,7 @@ bool EditorState::reloadFromDisk() {
     emit projectChanged();
     emit historyChanged();
     emit fileStateChanged();
-    if (older) lookAtOldFootage();
+    lookAtOldFootage();
     return true;
 }
 

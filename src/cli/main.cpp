@@ -428,7 +428,13 @@ bool load(const std::string& path, Project& p, bool look = false) {
         std::fprintf(stderr, "error: %s\n", err.c_str());
         return false;
     }
+    const bool older = !p.footageChecked;
     checkStereoMedia(p);
+    if (const std::vector<std::string> names = footageReadAsBefore(p); older && !names.empty()) {
+        std::string list;
+        for (const std::string& n : names) list += (list.empty() ? "" : ", ") + n;
+        std::fprintf(stderr, "note: read as this project had them, not turned or timed as their files may ask since: %s\n", list.c_str());
+    }
     return true;
 }
 
