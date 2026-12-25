@@ -16,6 +16,7 @@
 #include "Settings.h"
 #include "core/EditOps.h"
 #include "core/ProjectIO.h"
+#include "media/Decoder.h"
 
 namespace montage {
 
@@ -79,12 +80,14 @@ bool MergeDialog::setTheirs(const QString& path) {
         fill();
         return false;
     }
+    checkStereoMedia(p);  // (saved by an older Montage: its media read as they were there)
     theirs_ = std::move(p);
     theirsPath_ = path;
     theirsNewer_ = newerProjectNote(path);
     haveTheirs_ = true;
     choices_.clear();
     if (basePath_.isEmpty()) haveBase_ = commonMergeBase(state_->project(), theirs_, base_);
+    if (basePath_.isEmpty() && haveBase_) checkStereoMedia(base_.base);
     remerge();
     return result_.ok;
 }
@@ -98,6 +101,7 @@ bool MergeDialog::setBase(const QString& path) {
         fill();
         return false;
     }
+    checkStereoMedia(p);
     base_ = MergeBase{std::move(p), {}, false};
     basePath_ = path;
     haveBase_ = true;

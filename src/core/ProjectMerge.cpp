@@ -732,12 +732,14 @@ MergeResult mergeProjects(const MergeBase& from, const Project& mine, const Proj
         renumber(their, r.renumbered);
         their.nextId = std::max(their.nextId, next);
     }
-    const QJsonObject b = toJson(base), m = toJson(mine), t = toJson(their);
+    QJsonObject b = toJson(base), m = toJson(mine), t = toJson(their);
+    for (QJsonObject* o : {&b, &m, &t}) o->remove("footageReading");  // (how the media are read is the media's, not an edit)
     Merger merger(choices, r);
     QJsonObject root = merger.mergeObjects(b, m, t, Where{});
     root["nextId"] = double(std::max(mine.nextId, their.nextId));
     root["format"] = m.value("format");
     root["version"] = m.value("version");
+    root["footageReading"] = 1;  // (its colour spaces are chosen or not as each sequence says; its media: below)
     std::string error;
     Project out;
     if (!projectFromJson(QJsonDocument(root).toJson(QJsonDocument::Compact).toStdString(), out, &error)) {

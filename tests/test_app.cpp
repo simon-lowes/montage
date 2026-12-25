@@ -15069,6 +15069,114 @@ private slots:
         state()->newProject();
     }
 
+    // A render queued with an older Montage, a dialog's job it was stopped in, and another copy of a project it saved: the
+    // sound of a recording with a gap in it stays where that Montage had it.
+    void olderFootageThroughJobsAndMerge() {
+        footage::Spec spec;
+        spec.path = dir_.filePath("older-gap.mkv").toStdString();
+        spec.times = footage::steady(120, {30, 1}), spec.soundGaps = {{1, 2}}, spec.flashes = {15, 75, 105};
+        std::string err;
+        QVERIFY2(footage::make(spec, &err), err.c_str());
+        state()->newProject();
+        const auto ids = state()->importFiles({QString::fromStdString(spec.path)});
+        QCOMPARE(ids.size(), size_t(1));
+        QVERIFY(state()->edit("Place", [&](Project& p, Sequence& s) {
+            s.width = 320, s.height = 180, s.fps = {30, 1};
+            return edit::placeMedia(p, s, ids[0], 0, 0, -1, {TrackKind::Video, 0}, {TrackKind::Audio, 0}, false).ok;
+        }));
+        Project old = state()->project();
+        old.footageChecked = false;
+        const Id seq = old.activeSequence;
+        Project then = old;
+        checkStereoMedia(then);
+        QCOMPARE(interpretationOf(then.media.back()).sound, std::string("joined"));
+        const auto heard = [&](const std::string& path) {
+            const auto sound = decodeAudio(path, 48000, &err);
+            return sound ? footage::clicks(*sound) : std::vector<double>();
+        };
+        const std::vector<double> wanted = heard(then.media.back().path);
+        QVERIFY(wanted.size() > 1);
+        const auto same = [&](const std::vector<double>& at) {
+            return at.size() == wanted.size() && std::equal(at.begin(), at.end(), wanted.begin(), [](double a, double b) { return std::fabs(a - b) < 0.001; });
+        };
+        // The render queue: one waiting, and one done that is rendered again.
+        QTemporaryDir store;
+        ExportSettings e = findExportPreset("H.264 - High Quality")->settings;
+        e.preset = "ultrafast", e.audioCodec = "pcm_s16le", e.gpu = false;
+        int waiting = 0, done = 0;
+        {
+            RenderQueue queue(nullptr, store.path());
+            e.path = dir_.filePath("older-waiting.mov").toStdString();
+            waiting = queue.add("Waiting", "H.264", old, seq, e);
+            e.path = dir_.filePath("older-done.mov").toStdString();
+            done = queue.add("Done", "H.264", old, seq, e);
+        }
+        jobs::Record r;
+        QVERIFY(jobs::load(RenderQueue::storeId(done), r, store.path()));
+        r.status = "done";
+        QVERIFY(jobs::save(r, store.path()));
+        {
+            RenderQueue queue(nullptr, store.path());
+            QCOMPARE(queue.job(waiting)->status, RenderQueue::Status::Waiting);
+            QCOMPARE(queue.job(done)->status, RenderQueue::Status::Done);
+            QVERIFY(queue.retry(done));
+            queue.start();
+            QTRY_VERIFY_WITH_TIMEOUT(!queue.running(), 120000);
+            QCOMPARE(queue.job(waiting)->status, RenderQueue::Status::Done);
+            QCOMPARE(queue.job(done)->status, RenderQueue::Status::Done);
+        }
+        QVERIFY(same(heard(dir_.filePath("older-waiting.mov").toStdString())));
+        QVERIFY(same(heard(dir_.filePath("older-done.mov").toStdString())));
+
+        // The Project Manager, stopped halfway by the older Montage's end.
+        ConsolidateOptions o;
+        o.name = "Copy";
+        o.folder = dir_.filePath("older-consolidated").toStdString();
+        QVERIFY(win_->runProjectManager(o));
+        r = {};
+        for (const jobs::Record& one : jobs::all("app"))
+            if (one.kind == "consolidate" && one.order >= r.order) r = one;
+        QCOMPARE(r.kind, QStringLiteral("consolidate"));
+        {
+            QSaveFile kept(jobs::jobFolder(r.id) + "/project.json");
+            QVERIFY(kept.open(QIODevice::WriteOnly));
+            kept.write(QByteArray::fromStdString(projectToJson(old)));
+            QVERIFY(kept.commit());
+        }
+        r.status = "running", r.pid = 0x7ffffff0, r.process = "gone";
+        QVERIFY(jobs::save(r));
+        QCOMPARE(win_->dialogJobs()->resume(), 1);
+        QTRY_VERIFY_WITH_TIMEOUT(!win_->dialogJobs()->running(), 120000);
+        Project copy;
+        QVERIFY2(loadProject(dir_.filePath("older-consolidated/Copy.montage").toStdString(), copy, &err), err.c_str());
+        checkStereoMedia(copy);
+        QCOMPARE(copy.media.size(), size_t(1));
+        QVERIFY(uninterpretedPath(copy.media[0].path) != spec.path);
+        QVERIFY(same(heard(copy.media[0].path)));
+
+        // A copy of a project, with the recording in it alone.
+        QVERIFY(state()->edit("Clear", [&](Project& p, Sequence& s) {
+            for (auto* tracks : {&s.videoTracks, &s.audioTracks})
+                for (Track& t : *tracks) t.clips.clear();
+            p.media.clear();
+            return true;
+        }));
+        Project base = state()->project();
+        base.footageChecked = false;
+        const QString theirs = dir_.filePath("older-theirs.montage"), from = dir_.filePath("older-base.montage");
+        QVERIFY(saveProject(old, theirs.toStdString()) && saveProject(base, from.toStdString()));
+        MergeDialog* dlg = win_->mergeProjectDialog(theirs);
+        QVERIFY(dlg);
+        if (!dlg->result().ok) QVERIFY(dlg->setBase(from));
+        QVERIFY2(dlg->result().ok, dlg->result().error.c_str());
+        QVERIFY(dlg->merge());
+        dlg->close();
+        QCOMPARE(state()->project().media.size(), size_t(1));
+        QVERIFY(same(heard(state()->project().media[0].path)));
+        QVERIFY(state()->project().footageChecked);
+        state()->newProject();
+    }
+
     // A project saved before Montage read mirrored pictures and the times of sound as it does: what is shown and heard as it
     // was is named when it opens, and only that; Interpret Footage offers to change it, for such files alone.
     void olderFootageIsNamed() {

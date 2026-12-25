@@ -1510,8 +1510,10 @@ static QJsonObject projectToObject(const Project& p, const std::string& projectP
                      {"nextId", double(p.nextId)},
                      {"mediaStereo", 2},  // the media's stereo packing is recorded (2: MV-HEVC's too)
                      {"cameraLens", 1},     // depth of field through the scene's camera is the Camera clip's
-                     {"chromaSiting", 1},   // untagged 4:2:2 is read co-sited unless a media item says otherwise
-                     {"footageReading", 1}};  // mirrored as the file asks, sound at its times, unless a media item says otherwise
+                     {"chromaSiting", 1}};  // untagged 4:2:2 is read co-sited unless a media item says otherwise
+    // Mirrored as the file asks, sound at its times, unless a media item says otherwise; not said of an older project whose
+    // media have not been looked at yet (checkStereoMedia), so they are when it is opened.
+    if (p.footageChecked) root["footageReading"] = 1;
     QJsonArray media;
     for (const auto& m : p.media) {
         QJsonObject o{{"id", double(m.id)},
@@ -1801,7 +1803,7 @@ bool projectFromJson(const std::string& json, Project& out, std::string* error, 
     // (saved before untagged 4:2:2 was read co-sited: before the camera-lens marker, which came after that, and
     // holding nothing that only a build reading it co-sited wrote)
     p.chromaChecked = root.value("chromaSiting").toInt() >= 1 || root.value("cameraLens").toInt() >= 1 || savedReadingCoSited(root);
-    p.footageChecked = root.value("footageReading").toInt() >= 1;
+    const bool footageRead = root.value("footageReading").toInt() >= 1;
     if (root.value("mergeBase").isObject())
         p.mergeBase = std::make_shared<const std::string>(QJsonDocument(root.value("mergeBase").toObject()).toJson(QJsonDocument::Compact).toStdString());
     const QJsonObject mergeIds = root.value("mergeIds").toObject();
@@ -1969,8 +1971,10 @@ bool projectFromJson(const std::string& json, Project& out, std::string* error, 
     tSoundBase = projectPath.empty() ? nullptr : &base;
     for (const auto& sv : root.value("sequences").toArray()) p.sequences.push_back(sequenceFromJson(sv.toObject()));
     tSoundBase = nullptr;
+    // (with no media there is nothing to look at)
+    p.footageChecked = footageRead || std::none_of(p.media.begin(), p.media.end(), [](const MediaItem& m) { return m.kind != MediaKind::Sequence && !m.path.empty(); });
     // (saved before a sequence took its first clip's colour space, or said whether its own had been chosen)
-    if (!p.footageChecked)
+    if (!footageRead)
         for (Sequence& s : p.sequences) s.colorSpaceChosen = true;
     if (p.sequences.empty()) {
         if (error) *error = "Project has no sequences";

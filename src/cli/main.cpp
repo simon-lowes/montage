@@ -462,6 +462,8 @@ int cmdMerge(const std::vector<std::string>& args) {
     } else if (!commonMergeBase(mine, theirs, base)) {
         std::fprintf(stderr, "Neither project records the version both started from: give it first (merge base mine theirs -o out)\n");
         return 1;
+    } else {
+        checkStereoMedia(base.base);
     }
     MergeResult r = mergeProjects(base, mine, theirs);
     if (r.ok && take == "theirs" && !r.conflicts.empty()) {

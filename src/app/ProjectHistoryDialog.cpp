@@ -21,6 +21,7 @@
 #include "core/History.h"
 #include "core/ProjectCompat.h"
 #include "core/ProjectIO.h"
+#include "media/Decoder.h"
 
 namespace montage {
 
@@ -195,6 +196,8 @@ const Project* ProjectHistoryDialog::projectAt(int row, QString* error) {
         if (!loadProject(file.toStdString(), *p, &err, NewerProject::Read)) {
             if (error) *error = tr("Unreadable: %1").arg(QString::fromStdString(err));
             p.reset();
+        } else {
+            checkStereoMedia(*p);  // (saved by an older Montage: its media read as they were there, not relinked since)
         }
         it = loaded_.emplace(file, p).first;
     }

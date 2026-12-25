@@ -9391,6 +9391,7 @@ void McpServer::Impl::addTools() {
             if (a.contains("base")) base.base = read(str(a, "base"));
             else if (!commonMergeBase(l.project, theirs, base))
                 throw ArgError{"Neither copy records the version both started from: give it as base"};
+            else checkStereoMedia(base.base);
             const QString take = a.contains("take") ? str(a, "take") : QStringLiteral("mine");
             if (take != "mine" && take != "theirs") throw ArgError{"take is mine or theirs"};
             auto side = [](const QString& s) {
@@ -12038,7 +12039,7 @@ void McpServer::Impl::addTools() {
                 if (!QFileInfo(absolute(path)).isFile()) throw ArgError{QStringLiteral("No template \"%1\" (see action templates)").arg(path)};
                 Sequence& s = l.seq();
                 const FrameTime at = a.contains("at") ? timeArg(a.value("at"), s, "at") : 0;
-                const edit::Result r = insertGraphicsTemplate(l.project, s, absolute(path).toStdString(), at, -1);
+                const edit::Result r = insertGraphicsTemplate(l.project, s, absolute(path).toStdString(), at, -1, checkStereoMedia);
                 check(r);
                 save(l);
                 const Clip* c = edit::clipById(l.seq(), r.created.at(0));

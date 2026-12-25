@@ -16,6 +16,7 @@
 
 #include "EditorState.h"
 #include "core/EditOps.h"
+#include "media/Decoder.h"
 
 namespace montage {
 
@@ -179,7 +180,7 @@ Id GraphicsTemplatesDialog::insert(int row) {
     Id made = 0;
     QString why;
     state_->apply(tr("Insert %1").arg(QString::fromStdString(templates_[size_t(row)].name)), [&](Project& p, Sequence& s) {
-        edit::Result r = insertGraphicsTemplate(p, s, path, at, -1);
+        edit::Result r = insertGraphicsTemplate(p, s, path, at, -1, checkStereoMedia);
         if (r.ok && !r.created.empty()) made = r.created[0];
         why = QString::fromStdString(r.error);
         return r;

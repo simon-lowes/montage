@@ -27,6 +27,7 @@
 #include "core/EditOps.h"
 #include "core/ProjectCompat.h"
 #include "core/ProjectIO.h"
+#include "media/Decoder.h"
 
 namespace montage {
 
@@ -331,6 +332,7 @@ int DialogJobs::resume() {
             continue;
         }
         pf.close();
+        checkStereoMedia(*loaded);  // (asked for with an older Montage: its media read as they were there)
         run->id = r.id;
         run->project = loaded;
         run->options = optionsFromJson(r.data.value("options").toObject());

@@ -14,6 +14,7 @@
 #include "render/GpuCompositor.h"
 #include "render/RenderFarm.h"
 #include "core/Preferences.h"
+#include "media/Decoder.h"
 
 namespace montage {
 
@@ -91,6 +92,8 @@ void RenderQueue::load() {
         else if (st == QLatin1String("failed")) j.status = Status::Failed;
         else if (st == QLatin1String("cancelled")) j.status = Status::Cancelled;
         else j.status = Status::Waiting;
+        // (queued with an older Montage: it renders as it would have there)
+        if (j.status != Status::Done) checkStereoMedia(*project);
         // A render under way when Montage stopped (or crashed) waits to be rendered again from its start.
         if (st == QLatin1String("running") || st == QLatin1String("interrupted")) {
             j.resumed = true;
@@ -250,6 +253,11 @@ void RenderQueue::clearFinished() {
 bool RenderQueue::retry(int id) {
     Job* j = find(id);
     if (!j || j->status == Status::Waiting || j->status == Status::Rendering) return false;
+    if (const Project& p = *j->project; !p.footageChecked || !p.chromaChecked || !p.stereoChecked) {  // (done already when it was loaded)
+        auto looked = std::make_shared<Project>(p);
+        checkStereoMedia(*looked);
+        j->project = looked;
+    }
     j->status = Status::Waiting;
     j->progress = 0;
     j->error.clear();

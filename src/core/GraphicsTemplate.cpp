@@ -586,10 +586,11 @@ std::vector<GraphicsTemplateInfo> listGraphicsTemplates(const std::string& folde
     return out;
 }
 
-edit::Result insertGraphicsTemplate(Project& p, Sequence& s, const std::string& path, FrameTime at, int track) {
+edit::Result insertGraphicsTemplate(Project& p, Sequence& s, const std::string& path, FrameTime at, int track, const std::function<void(Project&)>& read) {
     Project t;
     std::string err;
     if (!loadProject(path, t, &err)) return edit::Result::fail("Cannot read the template: " + err);
+    if (read) read(t);
     const Sequence* main = t.active();
     if (!main) return edit::Result::fail("The template has no graphic");
     if (track >= int(s.videoTracks.size())) return edit::Result::fail("No such video track");

@@ -5,6 +5,7 @@
 // files it uses beside it, and a table (CSV) can fill one graphic per row.
 #pragma once
 
+#include <functional>
 #include <map>
 #include <optional>
 #include <string>
@@ -78,6 +79,9 @@ std::string graphicsTemplateFolderName(const std::string& name);
 std::vector<GraphicsTemplateInfo> listGraphicsTemplates(const std::string& folder);
 // Brings the template at `path` into `p` (its sequences and media, with new ids) and places a clip of it at `at` on
 // video track `track` (-1: a new one on top), its own length. The result's first created clip is the graphic.
-edit::Result insertGraphicsTemplate(Project& p, Sequence& s, const std::string& path, FrameTime at, int track = -1);
+// `read` is given the template as it was read, before it is brought in (media/Decoder.h checkStereoMedia, for one an older
+// Montage saved with media).
+edit::Result insertGraphicsTemplate(Project& p, Sequence& s, const std::string& path, FrameTime at, int track = -1,
+                                    const std::function<void(Project&)>& read = {});
 
 }  // namespace montage

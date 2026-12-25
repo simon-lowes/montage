@@ -29,6 +29,7 @@
 #include "render/BroadcastMxf.h"
 #include "render/Dcp.h"
 #include "render/FarmStore.h"
+#include "media/Decoder.h"
 #include "media/HwAccel.h"
 #include "render/DcpSecurity.h"
 #include "render/Imf.h"
@@ -2052,6 +2053,7 @@ struct Node {
         const std::string codestreams = package == "imf" ? imf.codestreams : dcp.codestreams;
         Project p;
         if (!projectFromJson(ss(QString::fromUtf8(doc.toJson(QJsonDocument::Compact))), p, &err)) return failJob("Cannot read the job's project: " + err);
+        checkStereoMedia(p);  // (sent by an older Montage: it renders as it would have there)
         const Id seq = job.value("sequence").toString().toULongLong();
         const int stems = job.value("stems").toInt();
         // A join: every segment done, each with its settings (its file as this node reaches it) and what its node found

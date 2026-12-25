@@ -25,9 +25,11 @@
 #include "automation/McpServer.h"
 #include "core/EditOps.h"
 #include "core/Effects.h"
+#include "core/GraphicsTemplate.h"
 #include "core/Interpretation.h"
 #include "core/Model.h"
 #include "core/ProjectIO.h"
+#include "core/ProjectMerge.h"
 #include "media/Decoder.h"
 #include "media/FrameTiming.h"
 #include "media/MediaPool.h"
@@ -37,6 +39,7 @@
 #include "render/Exporter.h"
 #include "render/FrameRepair.h"
 #include "render/FrameSpread.h"
+#include "render/RenderFarm.h"
 
 using namespace montage;
 using footage::seconds;
@@ -1071,6 +1074,107 @@ private slots:
             QCOMPARE(clicks.size(), size_t(2));
             QVERIFY2(std::fabs(clicks[1] - 3) < 0.002, qPrintable(QString::number(clicks[1])));
         }
+        MediaPool::instance().clear();
+    }
+
+    // Whatever way a project from an older Montage comes in, its footage is read as it was there: another copy merged in, a
+    // graphics template, a job sent to a render farm. And what is not looked at yet is not said to have been.
+    void olderProjectsComeInAsTheyWere() {
+        std::string err;
+        Spec selfie, gaps;
+        selfie.path = path("in-selfie.mov"), selfie.times = steady(60, {30, 1}), selfie.sound.clear(), selfie.turned = true;
+        av_display_rotation_set(selfie.display, 0), av_display_matrix_flip(selfie.display, 1, 0);
+        gaps.path = path("in-gaps.mkv"), gaps.times = steady(120, {30, 1}), gaps.soundGaps = {{1, 2}}, gaps.flashes = {15, 75, 105};
+        QVERIFY2(footage::make(selfie, &err), err.c_str());
+        QVERIFY2(footage::make(gaps, &err), err.c_str());
+        auto add = [&](Project& p, const std::string& file, FrameTime at) {
+            MediaItem m;
+            QVERIFY2(probeMedia(file, m, &err), err.c_str());
+            m.id = p.newId();
+            p.media.push_back(m);
+            const auto r = edit::placeMedia(p, *p.active(), m.id, at, 0, -1, {TrackKind::Video, 0}, {TrackKind::Audio, 0}, false);
+            QVERIFY2(r.ok, r.error.c_str());
+        };
+        auto reading = [](const Project& p, const std::string& file) {
+            for (const MediaItem& m : p.media)
+                if (uninterpretedPath(m.path) == file) return interpretationOf(m);
+            return Interpretation{{1, 1}};
+        };
+        auto write = [&](const Project& p, const std::string& file) { QVERIFY2(saveProject(p, file, &err), err.c_str()); };
+        Project old = makeDefaultProject();
+        old.active()->fps = {30, 1}, old.active()->width = 320, old.active()->height = 180;
+        add(old, selfie.path, 0);
+        if (QTest::currentTestFailed()) return;
+        old.footageChecked = false;  // (as an older Montage left it)
+        QVERIFY(!QByteArray::fromStdString(projectToJson(old)).contains("footageReading"));
+        Project back;
+        QVERIFY(projectFromJson(projectToJson(old), back, &err));
+        QVERIFY(!back.footageChecked);
+        // (nothing in it to look at: so it is, and stays, with what is brought in now)
+        Project empty = makeDefaultProject();
+        empty.footageChecked = false;
+        QVERIFY(projectFromJson(projectToJson(empty), back, &err));
+        QVERIFY(back.footageChecked);
+
+        // Two copies of it: ours, whose clip was since set to be mirrored as its file asks, and theirs, still in the older
+        // Montage, with a clip more. Ours keeps what it chose, and theirs comes in as it was.
+        Project mine = old, theirs = old;
+        setMergeBase(mine, old), setMergeBase(theirs, old);
+        mine.footageChecked = true;
+        add(theirs, gaps.path, 90);
+        if (QTest::currentTestFailed()) return;
+        write(mine, path("in-mine.montage")), write(theirs, path("in-theirs.montage"));
+        if (QTest::currentTestFailed()) return;
+        McpServer server;
+        const QJsonObject ask{{"jsonrpc", "2.0"}, {"id", 1}, {"method", "tools/call"},
+                              {"params", QJsonObject{{"name", "montage_merge_project"},
+                                                     {"arguments", QJsonObject{{"project", QString::fromStdString(path("in-mine.montage"))},
+                                                                               {"theirs", QString::fromStdString(path("in-theirs.montage"))}}}}}};
+        const auto lines = server.handle(QJsonDocument(ask).toJson(QJsonDocument::Compact).toStdString());
+        const QJsonObject said = QJsonDocument::fromJson(QByteArray::fromStdString(lines.back())).object().value("result").toObject();
+        QVERIFY2(!said.value("isError").toBool(), QJsonDocument(said).toJson().constData());
+        Project merged;
+        QVERIFY2(loadProject(path("in-mine.montage"), merged, &err), err.c_str());
+        QCOMPARE(merged.media.size(), size_t(2));
+        QVERIFY(merged.footageChecked);
+        QCOMPARE(reading(merged, selfie.path).orientation, std::string());
+        QCOMPARE(reading(merged, gaps.path).sound, std::string("joined"));
+
+        // A template with footage in it.
+        write(old, path("in-template.montage"));
+        Project into = makeDefaultProject();
+        QVERIFY(insertGraphicsTemplate(into, *into.active(), path("in-template.montage"), 0, -1, checkStereoMedia).ok);
+        QCOMPARE(reading(into, selfie.path).orientation, std::string("turned"));
+
+        // A farm's job: the sound where the older Montage played it, end to end.
+        Project job = makeDefaultProject();
+        job.active()->fps = {30, 1}, job.active()->width = 320, job.active()->height = 180;
+        add(job, gaps.path, 0);
+        if (QTest::currentTestFailed()) return;
+        job.footageChecked = false;
+        const std::string farm = path("in-farm");
+        ExportSettings e;
+        e.path = path("in-farm.mov"), e.preset = "ultrafast", e.audioCodec = "pcm_s16le";
+        std::string id;
+        QVERIFY2(submitFarmJob(farm, "Old", job, job.active()->id, e, 0, &id, &err), err.c_str());
+        FarmNodeOptions node;
+        node.farm = farm, node.name = "Node", node.pollMs = 50;
+        auto state = [&] {
+            for (const FarmJob& j : farmJobs(farm))
+                if (j.id == id) return j.state;
+            return FarmState::Failed;
+        };
+        node.stopped = [&] { return state() == FarmState::Done || state() == FarmState::Failed; };
+        QVERIFY2(runFarmNode(node, nullptr, &err), err.c_str());
+        QCOMPARE(state(), FarmState::Done);
+        checkStereoMedia(job);
+        QCOMPARE(reading(job, gaps.path).sound, std::string("joined"));
+        const auto was = decodeAudio(job.media.back().path, 48000, &err), now = decodeAudio(e.path, 48000, &err);
+        QVERIFY(was && now);
+        const std::vector<double> before = footage::clicks(*was), after = footage::clicks(*now);
+        QVERIFY(before.size() > 1);
+        QCOMPARE(after.size(), before.size());
+        for (size_t i = 0; i < before.size(); ++i) QVERIFY2(std::fabs(before[i] - after[i]) < 0.001, qPrintable(QString::number(after[i])));
         MediaPool::instance().clear();
     }
 };
