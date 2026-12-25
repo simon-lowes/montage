@@ -614,9 +614,9 @@ bool probeMedia(const std::string& path, MediaItem& out, std::string* error) {
         return true;
     }
     {
-        std::string file;
-        int layer = -1;
-        if (parsePsdLayerPath(path, file, layer)) {
+        std::string file = uninterpretedPath(path);
+        int layer = -1;  // (the merged picture)
+        if (parsePsdLayerPath(path, file, layer) || isLargeDocument(file)) {
             PsdInfo info;
             if (!readPsdInfo(file, info, error)) return false;
             if (layer >= int(info.layers.size())) {
@@ -625,7 +625,7 @@ bool probeMedia(const std::string& path, MediaItem& out, std::string* error) {
             }
             MediaItem m = out;
             m.path = path;
-            if (m.name.empty()) m.name = info.layers[size_t(layer)].name;
+            if (m.name.empty()) m.name = layer < 0 ? file.substr(file.find_last_of("/\\") + 1) : info.layers[size_t(layer)].name;
             m.kind = MediaKind::Image;
             m.hasVideo = true;
             m.hasAudio = false;
@@ -637,6 +637,8 @@ bool probeMedia(const std::string& path, MediaItem& out, std::string* error) {
             return true;
         }
     }
+    // (its merged picture is FFmpeg's to read, which says nothing useful of one too large for it)
+    if (isPsdFile(file) && !psdSizeReadable(file, error)) return false;
     // Magic Lantern Video: its RAW frames developed here (ACEScct, as ProRes RAW), and its PCM sound.
     if (isMlvPath(file)) {
         MlvInfo mi;
@@ -1377,10 +1379,11 @@ bool VideoDecoder::open(const std::string& path, std::string* error) {
         return true;
     }
     {
-        std::string file;
+        std::string file = uninterpretedPath(path);
         int layer = -1;
-        if (parsePsdLayerPath(path, file, layer)) {
-            // One layer of a Photoshop file: a still the size of the canvas, transparent round the layer.
+        if (parsePsdLayerPath(path, file, layer) || isLargeDocument(file)) {
+            // One layer of a Photoshop file: a still the size of the canvas, transparent round the layer. Or a large
+            // document's merged picture.
             PsdInfo info;
             std::vector<uint16_t> rgba;
             if (!readPsdPixels(file, layer, info, rgba, error)) return false;

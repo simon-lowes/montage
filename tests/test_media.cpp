@@ -38854,6 +38854,42 @@ private slots:
         QVERIFY2(std::llabs(placed[1].end - (100 + 150 - 15)) <= 2, qPrintable(QString::number(placed[1].end)));     // 5 s in the file
     }
 
+    // A Photoshop file of more pixels than a frame holds is refused with its size and what to do, merged or in layers, and
+    // one just under is not (its size, that is: these are headers alone).
+    void psdTooLargeSaysSo() {
+        auto header = [&](const char* name, uint32_t w, uint32_t h) {
+            QByteArray b("8BPS\0\2\0\0\0\0\0\0\0\3", 14);
+            for (const uint32_t v : {h, w})
+                for (int s = 24; s >= 0; s -= 8) b.append(char(v >> s));
+            b.append("\0\x8\0\3", 4);
+            b.append(QByteArray(16, 0));  // no colour mode data, resources or layers
+            const std::string file = path(name);
+            QFile f(QString::fromStdString(file));
+            return f.open(QIODevice::WriteOnly) && f.write(b) == b.size() ? file : std::string();
+        };
+        const std::string big = header("matte.psb", 30000, 12000);
+        MediaItem m;
+        PsdInfo info;
+        std::string err;
+        QVERIFY(!probeMedia(big, m, &err));
+        QVERIFY2(err.find("30000 x 12000") != std::string::npos && err.find("268 million") != std::string::npos, err.c_str());
+        err.clear();
+        QVERIFY(!readPsdInfo(big, info, &err));
+        QVERIFY2(err.find("30000 x 12000") != std::string::npos, err.c_str());
+        Project p = makeDefaultProject();
+        err.clear();
+        QVERIFY(importPsd(p, big, PsdImport::Merged, 2, &err).empty());
+        QVERIFY2(err.find("30000 x 12000") != std::string::npos, err.c_str());
+        // (16384 x 16384 is 2^28 pixels, and FFmpeg's margin round it takes it past what a frame holds)
+        QVERIFY(!psdSizeReadable(header("edge.psb", 16384, 16384), &err));
+        QVERIFY(psdSizeReadable(header("fits.psb", 16250, 16250), &err));
+        QVERIFY2(readPsdInfo(path("fits.psb"), info, &err), err.c_str());
+        QCOMPARE(info.width, 16250);
+        QCOMPARE(av_image_check_size(16250, 16250, 0, nullptr), 0);
+        QVERIFY(av_image_check_size(16384, 16384, 0, nullptr) < 0);
+        QVERIFY(psdSizeReadable(path("no-such.psd")));
+    }
+
     void layeredPsd() {
         using Px = std::array<uint16_t, 4>;
         auto rgb = [](int r, int g, int b) { return Px{uint16_t(r * 257), uint16_t(g * 257), uint16_t(b * 257), 65535}; };
@@ -39000,6 +39036,26 @@ private slots:
         QCOMPARE(px[(size_t(4) * 16 + 5) * 4], uint16_t(0x1234 + 5));
         QCOMPARE(px[(size_t(4) * 16 + 5) * 4 + 2], uint16_t(0xfedc));
         QCOMPARE(px[(size_t(0) * 16 + 0) * 4 + 3], uint16_t(0));
+        // Its merged picture, which FFmpeg does not read: as a still, by the file's own name, and as a PSD's of the same.
+        for (const bool large : {true, false}) {
+            const std::string whole = path(large ? "whole.psb" : "whole.psd");
+            QVERIFY(testpsd::write(QString::fromStdString(whole), 16, 10, 16, large, deep, [](int x, int y) {
+                return Px{uint16_t(x * 4000), uint16_t(y * 6000), 0x8000, uint16_t(x < 8 ? 0xffff : 0x4000)};
+            }));
+            QCOMPARE(isLargeDocument(whole), large);
+            Project one = makeDefaultProject();
+            err.clear();
+            QVERIFY2(importPsd(one, whole, PsdImport::Merged, 2, &err).size() == 1, err.c_str());
+            const MediaItem& still = one.media.back();
+            QCOMPARE(still.kind, MediaKind::Image);
+            QVERIFY(still.width == 16 && still.height == 10);
+            QCOMPARE(still.name, std::string(large ? "whole.psb" : "whole.psd"));
+            const auto got = pixel(whole, 3, 7), clear = pixel(whole, 12, 7);
+            QVERIFY2(std::fabs(got[0] - 12000 / 65535.0) < 0.002 && std::fabs(got[1] - 42000 / 65535.0) < 0.002 && std::fabs(got[2] - 0.5) < 0.002 &&
+                         near(got[3], 1),
+                     qPrintable(QString("%1 %2 %3 %4").arg(got[0]).arg(got[1]).arg(got[2]).arg(got[3])));
+            QVERIFY2(std::fabs(clear[3] - 0.25) < 0.002, qPrintable(QString::number(clear[3])));
+        }
         std::vector<TestPsdLayer> zipDeep = deep;
         zipDeep[0].compression = 3;
         QVERIFY(testpsd::write(QString::fromStdString(big), 16, 10, 16, false, zipDeep, [](int, int) { return Px{0, 0, 0, 0xffff}; }));

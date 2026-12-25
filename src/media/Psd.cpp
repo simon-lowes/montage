@@ -91,6 +91,16 @@ bool longKey(const std::string& key) {
 
 constexpr int kMaxPsdDimension = 300000;
 constexpr size_t kMaxPsdPixels = size_t(1) << 28;
+// Whether a picture of this size fits a frame. As FFmpeg reckons it for every still (av_image_check_size: eight bytes a
+// pixel, a margin round it, under 2 GB), which reads the merged picture and holds a layer's: a larger one cannot be
+// shown whatever reads it.
+bool fitsFrame(uint64_t w, uint64_t h) { return (w + 128) * (h + 128) < uint64_t(kMaxPsdPixels); }
+
+std::string tooManyPixels(uint64_t w, uint64_t h) {
+    return "The Photoshop file is " + std::to_string(w) + " x " + std::to_string(h) +
+           " pixels, and Montage reads pictures of up to 268 million: save a smaller copy of it";
+}
+
 constexpr int kMaxPsdChannels = 56;
 
 bool parse(const std::vector<uint8_t>& bytes, Parsed& out, std::string* error) {
@@ -107,9 +117,8 @@ bool parse(const std::vector<uint8_t>& bytes, Parsed& out, std::string* error) {
     info.depth = r.u16();
     info.mode = r.u16();
     if (r.bad || rawWidth == 0 || rawHeight == 0) return fail(error, "The Photoshop file is cut short");
-    if (rawWidth > uint32_t(kMaxPsdDimension) || rawHeight > uint32_t(kMaxPsdDimension) ||
-        uint64_t(rawWidth) * uint64_t(rawHeight) > kMaxPsdPixels)
-        return fail(error, "The Photoshop file is larger than Montage can read");
+    if (rawWidth > uint32_t(kMaxPsdDimension) || rawHeight > uint32_t(kMaxPsdDimension) || !fitsFrame(rawWidth, rawHeight))
+        return fail(error, tooManyPixels(rawWidth, rawHeight));
     info.height = int(rawHeight);
     info.width = int(rawWidth);
     if (info.channels <= 0 || info.channels > kMaxPsdChannels)
@@ -326,6 +335,23 @@ void toRgb(const PsdInfo& info, const std::vector<const std::vector<uint16_t>*>&
 }
 
 }  // namespace
+
+bool psdSizeReadable(const std::string& path, std::string* error) {
+    QFile f(QString::fromStdString(path));
+    if (!f.open(QIODevice::ReadOnly)) return true;  // (said by what reads it)
+    const QByteArray head = f.read(26);
+    Reader r{reinterpret_cast<const uint8_t*>(head.constData()), size_t(head.size())};
+    if (r.str(4) != "8BPS") return true;
+    r.skip(10);
+    const uint64_t h = r.u32(), w = r.u32();
+    return r.bad || fitsFrame(w, h) || fail(error, tooManyPixels(w, h));
+}
+
+bool isLargeDocument(const std::string& path) {
+    if (!isPsdFile(path)) return false;
+    QFile f(QString::fromStdString(path));
+    return f.open(QIODevice::ReadOnly) && f.read(6) == QByteArray("8BPS\0\2", 6);
+}
 
 bool readPsdInfo(const std::string& path, PsdInfo& info, std::string* error) {
     std::vector<uint8_t> bytes;
