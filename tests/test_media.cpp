@@ -46494,8 +46494,8 @@ private slots:
         for (const int i : {0, colours - 1}) {
             const QImage img = QImage::fromData(QByteArray::fromBase64(QByteArray::fromStdString(uris[size_t(i)]))).convertToFormat(QImage::Format_ARGB32);
             QCOMPARE(img.size(), QSize(side, side));
-            // (bits 1 0 1 0 ...: the colour, then clear)
-            const QRgb on = img.pixel(0, side - 1), off = img.pixel(1, 0);
+            // (bits 1 0 1 0 ...: clear, then the colour, as a stencil paints where its bit is 0)
+            const QRgb on = img.pixel(1, side - 1), off = img.pixel(0, 0);
             // (each component as the page gives it, in six decimals, at 255 a unit)
             const int r = int(std::stod(std::to_string((i % 256) / 255.0)) * 255), g = int(std::stod(std::to_string((i / 256) / 255.0)) * 255);
             QVERIFY2(qAlpha(on) == 255 && qRed(on) == r && qGreen(on) == g && qBlue(on) == int(0.5 * 255),
@@ -46605,6 +46605,92 @@ private slots:
         QVERIFY2(drawn >= 20 && drawn <= 25, qPrintable(QString::number(drawn)));
         QVERIFY(svg.size() < (size_t(260) << 20));
         QVERIFY(svg.find("#0000ff") != std::string::npos);  // (what comes after them is drawn)
+    }
+
+    void pdfStencilsAndDecode() {
+        // Nightly 25 Dec #12. A stencil (an image mask) paints its colour where its bits are 0 and leaves the page clear
+        // where they are 1, and the other way round where its /Decode is [1 0]; it was painted the wrong way round, a
+        // negative, and /Decode was not read. The same for one-bit and 8-bit pictures, a palette's and a soft mask's:
+        // each as it is with no /Decode or the plain one, turned round with [1 0]. (The expected pictures are those the
+        // PDF specification defines, checked against another reader.) The stencil is a left half, red on nothing; it is
+        // drawn in a second colour too, which is made another way.
+        auto streamOf = [](const std::string& dict, const std::string& data) {
+            return "<< /Type /XObject /Subtype /Image /Width 8 /Height 8 " + dict + " /Length " + std::to_string(data.size()) + " >>\nstream\n" + data +
+                   "\nendstream";
+        };
+        const std::string half(8, '\x0f');  // (each row 0 0 0 0 1 1 1 1)
+        std::string ramp;
+        for (int i = 0; i < 64; ++i) ramp += char(i % 8 * 36);
+        std::string entries;
+        for (int i = 0; i < 64; ++i) entries += char(i % 8 < 4 ? 0 : 1);
+        const std::string grey = "/ColorSpace /DeviceGray /BitsPerComponent 8 ", bit = "/ColorSpace /DeviceGray /BitsPerComponent 1 ",
+                          mask = "/ImageMask true /BitsPerComponent 1 ", palette = "/ColorSpace [/Indexed /DeviceRGB 1 <FF000000FF00>] /BitsPerComponent 8 ";
+        const std::vector<std::string> images = {
+            streamOf(mask, half),                        // 0
+            streamOf(mask + "/Decode [0 1]", half),      // 1
+            streamOf(mask + "/Decode [1 0]", half),      // 2
+            streamOf(bit, half),                         // 3
+            streamOf(bit + "/Decode [1 0]", half),       // 4
+            streamOf(grey, ramp),                        // 5
+            streamOf(grey + "/Decode [0 1]", ramp),      // 6
+            streamOf(grey + "/Decode [1 0]", ramp),      // 7
+            streamOf(palette, entries),                  // 8
+            streamOf(palette + "/Decode [0 255]", entries),    // 9
+            streamOf(palette + "/Decode [1 -254]", entries),   // 10: entry 1 for a 0, entry 0 for a 1
+            streamOf(grey + "/SMask 31 0 R", std::string(64, '\0')),  // 11
+            streamOf(grey + "/SMask 32 0 R", std::string(64, '\0')),  // 12
+        };
+        std::string content, names;
+        for (size_t i = 0; i < images.size(); ++i) {
+            content += "1 0 0 rg /I" + std::to_string(i) + " Do\n";
+            names += "/I" + std::to_string(i) + " " + std::to_string(10 + i) + " 0 R ";
+        }
+        content += "0 1 0 rg /I0 Do /I2 Do\n";  // 13, 14
+        std::string pdf = "%PDF-1.7\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n"
+                          "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 8 8] /Contents 4 0 R /Resources << /XObject << " +
+                          names + ">> >> >>\nendobj\n4 0 obj\n<< /Length " + std::to_string(content.size()) + " >>\nstream\n" + content +
+                          "\nendstream\nendobj\n";
+        for (size_t i = 0; i < images.size(); ++i) pdf += std::to_string(10 + i) + " 0 obj\n" + images[i] + "\nendobj\n";
+        pdf += "31 0 obj\n" + streamOf(grey, ramp) + "\nendobj\n32 0 obj\n" + streamOf(grey + "/Decode [1 0]", ramp) + "\nendobj\n";
+        pdf += "trailer\n<< /Root 1 0 R >>\n%%EOF\n";
+        writeBytes(path("decode.pdf"), pdf);
+        std::string svg, err;
+        QVERIFY2(pdfToSvg(path("decode.pdf"), svg, &err), err.c_str());
+        std::vector<QImage> drawn;
+        const std::string mark = "xlink:href=\"data:image/png;base64,";
+        for (size_t at = svg.find(mark); at != std::string::npos; at = svg.find(mark, at + 1)) {
+            const size_t from = at + mark.size(), to = svg.find('"', from);
+            drawn.push_back(QImage::fromData(QByteArray::fromBase64(QByteArray::fromStdString(svg.substr(from, to - from)))).convertToFormat(QImage::Format_ARGB32));
+        }
+        QCOMPARE(drawn.size(), images.size() + 2);
+        const QRgb red = qRgb(255, 0, 0), green = qRgb(0, 255, 0), white = qRgb(255, 255, 255), black = qRgb(0, 0, 0);
+        for (size_t i = 0; i < drawn.size(); ++i) {
+            QCOMPARE(drawn[i].size(), QSize(8, 8));
+            for (int y = 0; y < 8; ++y)
+                for (int x = 0; x < 8; ++x) {
+                    const bool left = x < 4;
+                    const int v = x * 36;
+                    QRgb want = 0;
+                    switch (i) {
+                        case 0: case 1: want = left ? red : 0; break;
+                        case 2: want = left ? 0 : red; break;
+                        case 3: want = left ? black : white; break;
+                        case 4: want = left ? white : black; break;
+                        case 5: case 6: want = qRgb(v, v, v); break;
+                        case 7: want = qRgb(255 - v, 255 - v, 255 - v); break;
+                        case 8: case 9: want = left ? red : green; break;
+                        case 10: want = left ? green : red; break;
+                        case 11: want = qRgba(0, 0, 0, v); break;
+                        case 12: want = qRgba(0, 0, 0, 255 - v); break;
+                        case 13: want = left ? green : 0; break;
+                        default: want = left ? 0 : green; break;
+                    }
+                    const QRgb got = drawn[i].pixel(x, y);
+                    // (nothing painted is nothing, whatever colour the picture keeps under it)
+                    QVERIFY2(got == want || (qAlpha(want) == 0 && qAlpha(got) == 0),
+                             qPrintable(QString("image %1 at %2, %3: %4, not %5").arg(i).arg(x).arg(y).arg(got, 8, 16).arg(want, 8, 16)));
+                }
+        }
     }
 
     void layeredVectorImport() {

@@ -7,6 +7,7 @@
 #include <QImage>
 #include <QString>
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cmath>
 #include <cstdint>
@@ -1060,6 +1061,26 @@ private:
         if (visible) Matrix{gs_.hscale, 0, 0, 1, 0, gs_.rise}.then(tm_).then(gs_.ctm).map(0, 0, run_.expectX, run_.expectY);
     }
 
+    // An image's /Decode: what its samples stand for, a pair for each component (from the value of a sample of nothing to
+    // that of a full one). None given is [0 1]: each as it is.
+    // Whether a one-bit image's says that a 0 stands for 1 and a 1 for 0.
+    bool decodeInverted(const PObj& x) const {
+        const PObj d = doc_.resolve(x["Decode"]);
+        return d.size() >= 2 && doc_.resolve(d.at(0)).n > doc_.resolve(d.at(1)).n;
+    }
+    // An 8-bit image's as a table for each component, its values times `full` (255 for a colour; 1 for a palette, whose
+    // values are entries); empty where samples stand for themselves.
+    std::vector<std::array<uint8_t, 256>> decodeTables(const PObj& x, int components, double full) const {
+        const PObj d = doc_.resolve(x["Decode"]);
+        if (d.size() < size_t(components) * 2) return {};
+        std::vector<std::array<uint8_t, 256>> tables(static_cast<size_t>(components));
+        for (size_t k = 0; k < tables.size(); ++k) {
+            const double from = doc_.resolve(d.at(2 * k)).n * full, to = doc_.resolve(d.at(2 * k + 1)).n * full;
+            for (size_t v = 0; v < 256; ++v) tables[k][v] = uint8_t(std::lround(std::clamp(from + double(v) * (to - from) / 255, 0.0, 255.0)));
+        }
+        return tables;
+    }
+
     // An image XObject as a data URI (empty if it is not drawn).
     std::string imageUri(const PObj& x) {
         std::string filter;
@@ -1084,12 +1105,14 @@ private:
                 if (bytes.size() < row * size_t(h)) return {};  // (an image without the bytes for its size)
                 img = QImage(w, h, QImage::Format_ARGB32);
                 const Color c = gs_.fill;
+                const bool inverted = decodeInverted(x);
                 for (int y = 0; y < h; ++y)
                     for (int i = 0; i < w; ++i) {
                         const size_t at = size_t(y) * row + size_t(i / 8);
-                        const bool bit = at < bytes.size() && (uint8_t(bytes[at]) >> (7 - i % 8)) & 1;
-                        if (stencil) img.setPixel(i, y, bit ? qRgba(int(c.r * 255), int(c.g * 255), int(c.b * 255), 255) : 0);
-                        else img.setPixel(i, y, bit ? qRgb(255, 255, 255) : qRgb(0, 0, 0));
+                        const bool one = (at < bytes.size() && (uint8_t(bytes[at]) >> (7 - i % 8)) & 1) != inverted;
+                        // (a stencil paints where its value is 0 and leaves clear where it is 1; a picture's 1 is white)
+                        if (stencil) img.setPixel(i, y, one ? 0 : qRgba(int(c.r * 255), int(c.g * 255), int(c.b * 255), 255));
+                        else img.setPixel(i, y, one ? qRgb(255, 255, 255) : qRgb(0, 0, 0));
                     }
             } else if (bpc == 8) {
                 const PObj cs = doc_.resolve(x["ColorSpace"]);
@@ -1105,9 +1128,12 @@ private:
                 const int per = n == -2 ? 1 : std::max(1, std::abs(n));
                 if (bytes.size() < size_t(w) * size_t(h) * size_t(per)) return {};
                 img = QImage(w, h, QImage::Format_ARGB32);
+                const auto decode = decodeTables(x, std::min(per, 4), n == -2 ? 1 : 255);
                 for (int y = 0; y < h; ++y)
                     for (int i = 0; i < w; ++i) {
-                        const uint8_t* p = reinterpret_cast<const uint8_t*>(bytes.data()) + (size_t(y) * size_t(w) + size_t(i)) * size_t(per);
+                        const uint8_t* raw = reinterpret_cast<const uint8_t*>(bytes.data()) + (size_t(y) * size_t(w) + size_t(i)) * size_t(per);
+                        uint8_t p[4] = {};
+                        for (size_t k = 0; k < size_t(std::min(per, 4)); ++k) p[k] = decode.empty() ? raw[k] : decode[k][raw[k]];
                         int r, g, b;
                         if (n == -2) {
                             const size_t at = size_t(p[0]) * size_t(paletteComponents_);
@@ -1133,6 +1159,11 @@ private:
             if (mf.empty() && mw > 0 && mh > 0 && alpha.size() >= size_t(mw) * size_t(mh)) {
                 m = QImage(reinterpret_cast<const uchar*>(alpha.data()), mw, mh, mw, QImage::Format_Grayscale8).copy();
             } else if (mf == "DCTDecode") m = QImage::fromData(QByteArray::fromStdString(alpha)).convertToFormat(QImage::Format_Grayscale8);
+            if (const auto decode = decodeTables(smask, 1, 255); !m.isNull() && !decode.empty())
+                for (int y = 0; y < m.height(); ++y) {
+                    uchar* row = m.scanLine(y);
+                    for (int i = 0; i < m.width(); ++i) row[i] = decode[0][row[i]];
+                }
             if (!m.isNull()) {
                 if (m.size() != img.size()) m = m.scaled(img.size(), Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
                 for (int y = 0; y < img.height(); ++y) {
@@ -1171,7 +1202,8 @@ private:
         return true;
     }
     std::map<const void*, QByteArray> stencilPngs_;  // (each stencil's PNG, in the colour it was first drawn in)
-    // A stencil's PNG: bit 1 the colour, 0 clear (as the picture made pixel by pixel had it), 1 bit a pixel.
+    // A stencil's PNG, 1 bit a pixel: the colour where the stencil's bit is 0 and clear where it is 1, or the other way
+    // round where its /Decode is [1 0].
     QByteArray stencilPng(const PObj& x, const Color& c) {
         const int w = int(doc_.resolve(x["Width"]).n), h = int(doc_.resolve(x["Height"]).n);
         if (w <= 0 || h <= 0 || w > 30000 || h > 30000 || int64_t(w) * h > kMaxImagePixels || !afford(int64_t(w) * h)) return {};
@@ -1182,7 +1214,11 @@ private:
         QImage img(w, h, QImage::Format_Mono);
         if (img.isNull()) return {};
         img.setColorTable({qRgba(0, 0, 0, 0), qRgba(int(c.r * 255), int(c.g * 255), int(c.b * 255), 255)});
-        for (int y = 0; y < h; ++y) std::memcpy(img.scanLine(y), bytes.data() + size_t(y) * row, row);
+        const uint8_t flip = decodeInverted(x) ? 0 : 0xff;  // (the PNG's 1 is the colour)
+        for (int y = 0; y < h; ++y) {
+            uchar* to = img.scanLine(y);
+            for (size_t i = 0; i < row; ++i) to[i] = uchar(uint8_t(bytes[size_t(y) * row + i]) ^ flip);
+        }
         QByteArray png;
         QBuffer buf(&png);
         buf.open(QIODevice::WriteOnly);
