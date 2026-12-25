@@ -184,7 +184,7 @@ def main():
     a, out = data.tobytes(), bytes(N * W * 4)
     for name, source in SHADERS.items():
         s = d.shader(blob_of(source, 0))
-        got = d.run(s, bytes(16), [a, out], 1, N // 64)
+        got = d.run(s, bytes(16), [out, a], 0, N // 64)  # (Qt binds what is written first)
         print("----", name)
         worstpx = 0
         for k, step in enumerate(STEPS):
