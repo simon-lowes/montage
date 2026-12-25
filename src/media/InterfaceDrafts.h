@@ -36,18 +36,22 @@ InterfaceDraftStats interfaceTranslationStatus(const std::string& ts);
 
 // One translated text that fails one of Qt Linguist's checks (its Validation menu): no accelerator where the source has
 // one or one the source has not, other whitespace before or after the text, other punctuation at its end (a language's
-// own full stop, question mark and colon count as the source's: "。", "؟", "："), or other place markers (%1, %L2).
+// own full stop, question mark and colon count as the source's: "。", "؟", "："), or other place markers (%1, %L2). Or one
+// that fails for its words: a name that reads the same in every language is not kept (Montage, HDR, IMF), or it says a word
+// it never should, such as an insult a model wrote for "colourist".
 struct InterfaceIssue {
     std::string context, source, translation;
     int form = -1;          // a plural's form, from 0; -1 for a text without plural forms
     bool finished = false;  // (a draft otherwise)
-    std::string problem;    // in Qt Linguist's words
+    std::string problem;    // in Qt Linguist's words, where it is one of its checks
 };
 std::vector<InterfaceIssue> checkInterfaceTranslation(const std::string& ts);
 
 // Puts right what can be put right in the drafts (never a finished translation): the source's whitespace around the
 // text, its ending punctuation in the language's own form, the accelerator on the first letter or a superfluous one
-// taken off; a text without words ("°", "%1 (%2)") is the source's again when its draft changed the signs. A draft without the source's place markers is taken out, so the text stays in English until translated.
+// taken off; a text without words ("°", "%1 (%2)") is the source's again when its draft changed the signs. A name a model translated is put back (IWF: IMF).
+// A draft without the source's place markers, or that says what it never should, is taken out, so the text stays in English
+// until translated.
 struct InterfaceRepairStats {
     int repaired = 0;  // drafts put right
     int cleared = 0;   // drafts taken out

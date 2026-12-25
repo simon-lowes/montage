@@ -8994,7 +8994,7 @@ Download it now?</source>
     </message>
     <message>
         <source>Montage could not reach %1 to download the %2: this computer seems to be offline. What was downloaded is kept, and the download carries on from there once you are connected and try again.</source>
-        <translation type="unfinished">蒙太奇无法到达 %1 下载 %2:这台计算机似乎离线。下载的内容被保存,一旦连接并尝试,下载就会继续。</translation>
+        <translation type="unfinished">Montage无法到达 %1 下载 %2:这台计算机似乎离线。下载的内容被保存,一旦连接并尝试,下载就会继续。</translation>
     </message>
     <message>
         <source>%1 of %2</source>
@@ -9036,6 +9036,10 @@ Download it now?</source>
     </message>
     <message>
         <source>Downloading the %1 speech model: %2</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The speech model %1 was not found</source>
         <translation type="unfinished"></translation>
     </message>
 </context>
@@ -15299,7 +15303,7 @@ rather than by the scaler&apos;s faster fixed-point arithmetic (planar Y′CbCr 
     </message>
     <message>
         <source>Content Credentials</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">内容凭证</translation>
     </message>
     <message>
         <source>What the export is for</source>
@@ -15681,7 +15685,7 @@ Grabbed %4
         <source>
 HDR kept as OpenEXR</source>
         <translation type="unfinished">
-人类发展报告作为OpenEXR保存</translation>
+HDR作为OpenEXR保存</translation>
     </message>
     <message>
         <source>Select two or more stills (up to %1) for a split screen</source>
@@ -27204,7 +27208,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message numerus="yes">
         <source>Each trim target (%n pass(es); HDR as 10-bit HEVC when H.264 is chosen)</source>
         <translation type="unfinished">
-            <numerusform>每一减速目标(%n 过; 选择 H264 时, 人类发展报告为 10 位 HEVC)</numerusform>
+            <numerusform>每一减速目标(%n 过; 选择 H264 时, HDR为 10 位 HEVC)</numerusform>
         </translation>
     </message>
     <message>
@@ -27558,6 +27562,10 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message>
         <source>Marker Colour</source>
         <translation type="unfinished">标记颜色</translation>
+    </message>
+    <message>
+        <source>Refused a message from %1: %2</source>
+        <translation type="unfinished"></translation>
     </message>
 </context>
 <context>
@@ -29435,29 +29443,6 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
 </context>
 <context>
-    <name>montage::ModelDownload</name>
-    <message>
-        <source>Cannot write to %1</source>
-        <translation type="unfinished">无法写入 %1</translation>
-    </message>
-    <message>
-        <source>The download failed: %1</source>
-        <translation type="unfinished">下载失败：%1</translation>
-    </message>
-    <message>
-        <source>The download failed (HTTP %1)</source>
-        <translation type="unfinished">下载失败（HTTP %1）</translation>
-    </message>
-    <message>
-        <source>The downloaded file is not a speech model</source>
-        <translation type="unfinished">下载文件不是语音模型</translation>
-    </message>
-    <message>
-        <source>Cannot save %1</source>
-        <translation type="unfinished">无法保存 %1</translation>
-    </message>
-</context>
-<context>
     <name>montage::ModelManager</name>
     <message>
         <source>Pictures</source>
@@ -29944,6 +29929,22 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message>
         <source>The download of %1 stopped early. What was downloaded is kept, and the download carries on from there when you try again.</source>
         <translation type="unfinished">%1 的下载提前停止。 下载的内容被保存, 下载在您再尝试时继续 。</translation>
+    </message>
+    <message>
+        <source>The disk is full: there is no room in %1 for the rest of the %2. What was downloaded is kept, and the download carries on from there when you try again.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Cannot write to %1 (%2). What was downloaded is kept, and the download carries on from there when you try again.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The %1 is already being downloaded, here or by another Montage. Try again once that is done.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>There is not enough room in %1 for the %2: %3 are still to come, and %4 are free.</source>
+        <translation type="unfinished"></translation>
     </message>
 </context>
 <context>
@@ -31566,6 +31567,10 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message>
         <source>That is not this computer&apos;s OSC key</source>
         <translation type="unfinished">这不是这台电脑的OSC钥匙</translation>
+    </message>
+    <message>
+        <source>Send /montage/key with this computer&apos;s OSC key again (nothing came from this address for a day)</source>
+        <translation type="unfinished"></translation>
     </message>
 </context>
 <context>
@@ -36607,7 +36612,7 @@ MARY
     </message>
     <message>
         <source>Measures what this computer does with Montage: how fast each codec plays at the size chosen, what the HDR viewer shows on this display, the audio device&apos;s round trip and the control surfaces found. The report can be saved and attached to an issue.</source>
-        <translation type="unfinished">测量这个计算机对 Montage 的操作: 每个编码器的播放速度与所选大小的多快, 显示器显示的 、 音频设备 的往返 以及所发现的控制面 。 这份报告可以保存并附加到一个问题 。</translation>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>UHD (3840 x 2160)</source>

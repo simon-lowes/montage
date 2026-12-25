@@ -48927,6 +48927,85 @@ private slots:
         QVERIFY(!applyMainWords(ts, "Text,Other\n", again, &st, &err));
     }
 
+    void interfaceNamesAndWordsNeverSaid() {
+        // A name that reads the same in every language stays as it is, and a draft never says what would insult someone or
+        // make nonsense of the interface: the check finds both, --fix puts a translated name back or takes the draft out,
+        // and a new draft from the model, or a row of the table, is held to the same.
+        auto file = [](const char* language, const std::vector<std::pair<const char*, const char*>>& texts) {
+            std::string ts = std::string("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<!DOCTYPE TS>\n<TS version=\"2.1\" language=\"") + language +
+                             "\">\n<context>\n    <name>montage::MainWindow</name>\n";
+            for (const auto& [source, translation] : texts)
+                ts += std::string("    <message>\n        <source>") + source + "</source>\n        <translation type=\"unfinished\">" + translation +
+                      "</translation>\n    </message>\n";
+            return ts + "</context>\n</TS>\n";
+        };
+        struct Case {
+            const char *language, *source, *wrong, *fixed;  // fixed: "" when the draft is taken out
+        };
+        const std::vector<Case> cases{
+            {"de", "Take the Colourist's", "Nimm das des Farbigen", ""},
+            {"ar", "Take the Colourist's", "خذ الملون", ""},
+            {"de", "Captions (deaf and hard of hearing)", "Untertitel (tote und schwerhörige)", ""},
+            {"fr", "disabled", "handicapés", ""},
+            {"it", "Bleep Profanity", "Profanity del cazzo", ""},
+            {"ru", "Crash Report", "Отчет о дорожно-транспортном происшествии", ""},
+            {"ru", "Link Media", "Связи со СМИ", "Связи со медиа"},
+            {"zh_CN", "HDR viewer", "人类发展报告查看器", "HDR查看器"},
+            {"ru", "SDR in HDR", "СДР в ДРЧ", "SDR в HDR"},
+            {"de", "IMF master cancelled", "IWF-Master abgebrochen", "IMF-Master abgebrochen"},
+            {"es", "Montage Manual", "Manual del montaje", "Manual de Montage"},
+            {"it", "Montage is in %1", "Il montaggio è in %1", "Montage è in %1"},
+            {"zh_CN", "Montage Manual", "蒙太奇手册", "Montage手册"},
+            {"ru", "Montage capture", "Захват в подъезде", ""},
+        };
+        for (const Case& c : cases) {
+            const std::string ts = file(c.language, {{c.source, c.wrong}});
+            const auto issues = checkInterfaceTranslation(ts);
+            QVERIFY2(!issues.empty(), c.wrong);
+            std::string fixed, err;
+            InterfaceRepairStats st;
+            QVERIFY2(repairInterfaceDrafts(ts, fixed, &st, &err), err.c_str());
+            QCOMPARE(QString::fromStdString(fixed), QString::fromStdString(file(c.language, {{c.source, c.fixed}})));
+            QCOMPARE(st.cleared, *c.fixed ? 0 : 1);
+            QVERIFY2(checkInterfaceTranslation(fixed).empty(), c.source);
+            // A new draft the same: kept put right, or not at all.
+            std::string drafted;
+            QVERIFY(draftInterfaceTranslation(file(c.language, {{c.source, ""}}),
+                                              [&](const std::vector<std::string>& in, std::vector<std::string>& out) {
+                                                  out.assign(in.size(), c.wrong);
+                                                  return true;
+                                              },
+                                              drafted));
+            QCOMPARE(QString::fromStdString(drafted), QString::fromStdString(fixed));
+            // A row of the table with it is refused.
+            MainWordsStats words;
+            std::string out;
+            QVERIFY(applyMainWords(file(c.language, {{c.source, ""}}),
+                                   std::string("Context,English,Place,") + c.language + "\n,\"" + c.source + "\",Menu,\"" + c.wrong + "\"\n", out, &words));
+            QCOMPARE(words.written, 0);
+            QCOMPARE(words.problems.size(), size_t(1));
+        }
+        // The same words where they are right: a coloured point, the editing workspace, a plural and a possessive name.
+        QVERIFY(checkInterfaceTranslation(file("de", {{"Coloured points", "Farbige Punkte"}, {"Montage's own", "Von Montage"}})).empty());
+        QVERIFY(checkInterfaceTranslation(file("fr", {{"Editing", "Montage"}, {"Make KDMs", "Créer des KDM"}})).empty());
+        // (a name inside a path or a longer one is no name of its own)
+        QVERIFY(checkInterfaceTranslation(file("es", {{"HDR10+ in Media/MXF", "HDR10+ en Media"}})).empty());
+
+        // And no language Montage ships has any of it, in a draft or a finished text.
+        const QDir shipped(QStringLiteral(MONTAGE_TEST_DATA_DIR "/../../translations"));
+        const QStringList files = shipped.entryList({QStringLiteral("montage_*.ts")}, QDir::Files);
+        QVERIFY(files.size() >= 7);
+        for (const QString& name : files) {
+            QFile f(shipped.filePath(name));
+            QVERIFY(f.open(QIODevice::ReadOnly));
+            const auto issues = checkInterfaceTranslation(f.readAll().toStdString());
+            QString first;
+            for (size_t i = 0; i < std::min<size_t>(issues.size(), 10); ++i)
+                first += QStringLiteral("\n") + QString::fromStdString(issues[i].source + ": " + issues[i].translation + ": " + issues[i].problem);
+            QVERIFY2(issues.empty(), qPrintable(QStringLiteral("%1 has %2 problems (montage-cli check-interface):").arg(name).arg(issues.size()) + first));
+        }
+    }
+
     void interfaceMainWordsInEveryLanguage() {
         // Every language Montage ships holds the table's words, in the table's own spelling, and every row still names a
         // text of the interface: run `montage-cli apply-main-words` when this fails.

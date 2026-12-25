@@ -8648,7 +8648,7 @@ Download it now?</source>
     </message>
     <message>
         <source>Generated speech (%1) in a voice cloned from %2 with Chatterbox Multilingual in Montage, %3; the speaker&apos;s consent was confirmed by the editor.</source>
-        <translation type="unfinished">Сформированная речь (%1) в голосе, клонированном от %2 с чаттербоксом на двух языках в Монтаже, %3; согласие оратора было подтверждено редактором.</translation>
+        <translation type="unfinished">Сформированная речь (%1) в голосе, клонированном от %2 с чаттербоксом на двух языках в Montage, %3; согласие оратора было подтверждено редактором.</translation>
     </message>
     <message>
         <source>Voiceovers from text use Kokoro (Apache-2.0), a speech model that runs on this computer, with misaki&apos;s pronunciation dictionaries.</source>
@@ -8794,7 +8794,7 @@ Download it now?</source>
     </message>
     <message>
         <source>Speech from %1 converted to a voice cloned from %2 with Chatterbox in Montage, %3; the speaker&apos;s consent was confirmed by the editor.</source>
-        <translation type="unfinished">Выступление %1 преобразован в голос, клонированный из %2 с &quot;Частербоксом&quot; в Монтаже, %3; согласие оратора было подтверждено редактором.</translation>
+        <translation type="unfinished">Выступление %1 преобразован в голос, клонированный из %2 с &quot;Частербоксом&quot; в Montage, %3; согласие оратора было подтверждено редактором.</translation>
     </message>
     <message>
         <source>No sequence</source>
@@ -9022,7 +9022,7 @@ Download it now?</source>
     </message>
     <message>
         <source>Montage could not reach %1 to download the %2: this computer seems to be offline. What was downloaded is kept, and the download carries on from there once you are connected and try again.</source>
-        <translation type="unfinished">Монтаж не смог достичь %1 для загрузки %2: этот компьютер, кажется, был выключен. То, что было загружено, сохранено, и скачание происходит оттуда, как только вы подключены и попробуете снова.</translation>
+        <translation type="unfinished">Montage не смог достичь %1 для загрузки %2: этот компьютер, кажется, был выключен. То, что было загружено, сохранено, и скачание происходит оттуда, как только вы подключены и попробуете снова.</translation>
     </message>
     <message>
         <source>%1 of %2</source>
@@ -9070,6 +9070,10 @@ Download it now?</source>
     </message>
     <message>
         <source>Downloading the %1 speech model: %2</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The speech model %1 was not found</source>
         <translation type="unfinished"></translation>
     </message>
 </context>
@@ -12283,7 +12287,7 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Merge another picture over the picked node: a bin item, another track, a title, a 3D model or a colour</source>
-        <translation type="unfinished">Объединить другую картинку по выбранному узлу: мусорный бак, другой трек, название, трехмерная модель или цвет</translation>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Merge</source>
@@ -12562,7 +12566,7 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>This sequence has no shots from media to check.</source>
-        <translation type="unfinished">В этой последовательности нет снимков от СМИ, чтобы проверить.</translation>
+        <translation type="unfinished">В этой последовательности нет снимков от медиа, чтобы проверить.</translation>
     </message>
     <message numerus="yes">
         <source>All %n shot(s) match the reference.</source>
@@ -13286,9 +13290,9 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     <message numerus="yes">
         <source>Montage stopped %n time(s) while this ran: it was not taken up again</source>
         <translation type="unfinished">
-            <numerusform>Монтаж остановился %n время, когда это происходило: оно не было принято снова</numerusform>
-            <numerusform>Монтаж остановился %n время, когда это происходило: оно не было принято снова</numerusform>
-            <numerusform>Монтаж остановился %n время, когда это происходило: оно не было принято снова</numerusform>
+            <numerusform>Montage остановился %n время, когда это происходило: оно не было принято снова</numerusform>
+            <numerusform>Montage остановился %n время, когда это происходило: оно не было принято снова</numerusform>
+            <numerusform>Montage остановился %n время, когда это происходило: оно не было принято снова</numerusform>
         </translation>
     </message>
     <message>
@@ -13616,7 +13620,7 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Opened read-only: a newer version of Montage saved this project, and saving it here would lose what this version does not know (%1). Save As keeps a copy without it.</source>
-        <translation type="unfinished">Открыт только для чтения: новая версия Монтаж сохранила этот проект, и сохранение его здесь потеряет то, что эта версия не знает (%1).</translation>
+        <translation type="unfinished">Открыт только для чтения: новая версия Montage сохранила этот проект, и сохранение его здесь потеряет то, что эта версия не знает (%1).</translation>
     </message>
 </context>
 <context>
@@ -14448,7 +14452,7 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     <message>
         <source>Deliver in another colour space: an HDR sequence delivered in Rec.709 is tone mapped.
 HDR output is 10-bit and tagged; PQ carries HDR10 metadata.</source>
-        <translation type="unfinished">Оказывается другая цветовая область: последовательность составления ДРЧ, представленная в документе Rec.709, тонируется.</translation>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Colour:</source>
@@ -14468,7 +14472,7 @@ HDR output is 10-bit and tagged; PQ carries HDR10 metadata.</source>
     </message>
     <message>
         <source>How an HDR sequence is made into SDR (a sequence graded scene-referred goes through its output transform)</source>
-        <translation type="unfinished">Как последовательность составления ДРЧ в СДР (последовательность, отсортированная сцена, проходит через преобразование ее выпуска)</translation>
+        <translation type="unfinished">Как последовательность составления HDR в SDR (последовательность, отсортированная сцена, проходит через преобразование ее выпуска)</translation>
     </message>
     <message>
         <source>Tone mapping:</source>
@@ -14484,11 +14488,11 @@ HDR output is 10-bit and tagged; PQ carries HDR10 metadata.</source>
     </message>
     <message>
         <source>Adaptive HDR metadata (ST 2094-50, any display&apos;s headroom)</source>
-        <translation type="unfinished">Адаптивные метаданные по ДРЧ (ST 2094-50, верхняя комната любого дисплея)</translation>
+        <translation type="unfinished">Адаптивные метаданные по HDR (ST 2094-50, верхняя комната любого дисплея)</translation>
     </message>
     <message>
         <source>Each scene&apos;s reference white, headroom and the gain curve to its SDR rendition (the sequence&apos;s SDR trim, else Montage&apos;s own mapping), so phones, browsers and displays of any brightness tone it down as the grade did: carried in HEVC and AV1 video. Uses Analyse HDR Light Levels&apos; fit while the cut still matches it.</source>
-        <translation type="unfinished">В каждой сцене белые, верхняя и кривая выигранья для передачи SDR (последовательность стрижки SDR, а в остальном и само картирование Монтаж), так что телефоны, браузеры и экспонаты любой яркости тон вниз, как это было в классе: были в виде видео HEVC и AV1. Использует анализ уровней света ДРЧ, пока их совпадают.</translation>
+        <translation type="unfinished">В каждой сцене белые, верхняя и кривая выигранья для передачи SDR (последовательность стрижки SDR, а в остальном и само картирование Montage), так что телефоны, браузеры и экспонаты любой яркости тон вниз, как это было в классе: были в виде видео HEVC и AV1. Использует анализ уровней света HDR, пока их совпадают.</translation>
     </message>
     <message>
         <source>How OpenEXR frames are compressed: ZIP, PIZ, Zstandard and HTJ2K keep every value; PXR24, B44 and DWA are smaller and lossy</source>
@@ -14588,7 +14592,7 @@ HDR output is 10-bit and tagged; PQ carries HDR10 metadata.</source>
     </message>
     <message>
         <source>Measures the mix over its speech (speech-gated loudness, from Montage&apos;s own speech detection; over everything when speech is under 15 %), then sets its level to the target</source>
-        <translation type="unfinished">Измеряют смесь на своей речи (звуковая громкость, от самого Монтажского распознавания речи; во всем, когда речь меньше 15%), затем устанавливают уровень до цели</translation>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Measures the whole mix first, then sets its level to the target, with a limiter keeping peaks under the ceiling</source>
@@ -14871,7 +14875,7 @@ The certificate must be issued by a certificate authority (not signed by itself)
     </message>
     <message>
         <source>Frames that are one untouched clip already in this ProRes or DNxHR flavour, size and rate are copied from the source instead of being encoded again: faster, and exactly the original pictures</source>
-        <translation type="unfinished">Рамки, которые уже нетронуты в этом вкусе, размера и скорости, копируются из источника, а не снова кодируются: быстрее, и точно оригинальные фотографии</translation>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Chapters can be written into MP4, MOV and MKV files</source>
@@ -15190,7 +15194,7 @@ Do you want to replace it?</source>
     </message>
     <message>
         <source>ProRes 4444 and 4444 XQ hold 12 bits a sample; choose 10 for tools that read no more</source>
-        <translation type="unfinished">Проре 4444 и 4444 XQ содержат 12 бит образцов; 10 для инструментов, которые не читают больше</translation>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>ProRes depth:</source>
@@ -15419,7 +15423,7 @@ rather than by the scaler&apos;s faster fixed-point arithmetic (planar Y′CbCr 
     </message>
     <message>
         <source>Content Credentials</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Content Credentials</translation>
     </message>
     <message>
         <source>What the export is for</source>
@@ -15807,7 +15811,7 @@ Grabbed %4
         <source>
 HDR kept as OpenEXR</source>
         <translation type="unfinished">
-Доклад о развитии человеческого потенциала, сохраняющийся в качестве OpenEXR</translation>
+HDR, сохраняющийся в качестве OpenEXR</translation>
     </message>
     <message>
         <source>Select two or more stills (up to %1) for a split screen</source>
@@ -16479,7 +16483,7 @@ Projects it was inserted into play its pictures from there, so they would need r
     <name>montage::HdrSurface</name>
     <message>
         <source>HDR viewing needs a desktop display (this one is &quot;%1&quot;)</source>
-        <translation type="unfinished">Для просмотра ДРЧ требуется настольное отображение (этот сайт — «%1))</translation>
+        <translation type="unfinished">Для просмотра HDR требуется настольное отображение (этот сайт — «%1))</translation>
     </message>
     <message>
         <source>No graphics device for HDR viewing</source>
@@ -16495,7 +16499,7 @@ Projects it was inserted into play its pictures from there, so they would need r
     </message>
     <message>
         <source>On Windows, HDR viewing also needs the main display to show HDR</source>
-        <translation type="unfinished">В Windows просмотр ДРЧ также должен быть главным дисплеем для показа ДРЧ</translation>
+        <translation type="unfinished">В Windows просмотр HDR также должен быть главным дисплеем для показа HDR</translation>
     </message>
     <message>
         <source>The graphics device was reset</source>
@@ -16503,11 +16507,11 @@ Projects it was inserted into play its pictures from there, so they would need r
     </message>
     <message>
         <source>HDR viewing on Linux needs a Wayland session (this one is X11)</source>
-        <translation type="unfinished">Взгляд на Linux в ДРЧ требует сессии Wailand (этот ушёл X11)</translation>
+        <translation type="unfinished">Взгляд на Linux в HDR требует сессии Wailand (этот ушёл X11)</translation>
     </message>
     <message>
         <source>HDR viewing on Linux needs a Wayland session (this display is &quot;%1&quot;)</source>
-        <translation type="unfinished">Посмотр ДРЧ на Linux требует сеанс Wailand (это отображение &quot;%1&quot;)</translation>
+        <translation type="unfinished">Посмотр HDR на Linux требует сеанс Wailand (это отображение &quot;%1&quot;)</translation>
     </message>
     <message>
         <source>This compositor does not take HDR pictures (it has no Wayland colour management)</source>
@@ -16515,15 +16519,15 @@ Projects it was inserted into play its pictures from there, so they would need r
     </message>
     <message>
         <source>This compositor&apos;s colour management cannot describe HDR pictures (%1)</source>
-        <translation type="unfinished">Управление цветом этого композитора не может описать картинки, полученные в рамках ДРЧ (%1)</translation>
+        <translation type="unfinished">Управление цветом этого композитора не может описать картинки, полученные в рамках HDR (%1)</translation>
     </message>
     <message>
         <source>This build cannot describe HDR pictures to Wayland (it needs wayland-protocols 1.41 or later, or Qt 6.10.2)</source>
-        <translation type="unfinished">В этом документе не могут быть описаны фотографии ДРЧ в Вейленде (для этого нужны протоколы 1,41 или более поздние, или Qt 6.10.2)</translation>
+        <translation type="unfinished">В этом документе не могут быть описаны фотографии HDR в Вейленде (для этого нужны протоколы 1,41 или более поздние, или Qt 6.10.2)</translation>
     </message>
     <message>
         <source>HDR viewing is available on macOS (EDR displays), Windows (with HDR switched on) and Wayland on Linux</source>
-        <translation type="unfinished">С просмотром ДРЧ можно ознакомиться на macOS (показателях ERD), Windows (с включением ДРЧ) и Wayland на Linux</translation>
+        <translation type="unfinished">С просмотром HDR можно ознакомиться на macOS (показателях ERD), Windows (с включением HDR) и Wayland на Linux</translation>
     </message>
     <message>
         <source>The graphics device cannot draw into half-float textures</source>
@@ -16539,7 +16543,7 @@ Projects it was inserted into play its pictures from there, so they would need r
     </message>
     <message>
         <source>The compositor did not take the HDR picture&apos;s description (%1)</source>
-        <translation type="unfinished">Композитор не использовал описание ДРЧ (%1)</translation>
+        <translation type="unfinished">Композитор не использовал описание HDR (%1)</translation>
     </message>
     <message>
         <source>The Wayland compositor went away</source>
@@ -19029,11 +19033,11 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Expanded, BT.2446 Method A (SDR white at 1000 nits)</source>
-        <translation type="unfinished">Расширенный метод, BT.2446 (белый СПЗ при 1000 гнили)</translation>
+        <translation type="unfinished">Расширенный метод, BT.2446 (белый SDR при 1000 гнили)</translation>
     </message>
     <message>
         <source>Expanded, BT.2446 Method C (SDR white at about 330 nits)</source>
-        <translation type="unfinished">Расширенный метод, BT.2446 (полная СПЗ)</translation>
+        <translation type="unfinished">Расширенный метод, BT.2446 (полная SDR)</translation>
     </message>
     <message>
         <source>How the picture is shown in an HDR sequence. Expanded brings its highlights up so they look like HDR; titles and graphics made in Montage stay at reference white.</source>
@@ -20141,7 +20145,7 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Dialogue loudness: integrated over speech only (LKFS), as Netflix measures it. Speech-gated loudness from Montage&apos;s own speech detection: the Dialogue clips (or transcribed words) playing. Live, whole Dialogue clips count, pauses too; Quality Check and exports measure only where they sound</source>
-        <translation type="unfinished">Громкость диалога: интегрируется только над речью (LKFS), как Netflix измеряет ее. Говорит громкость от самого Монтаж: игровые ролики диалога (или транскрипированные слова). В прямом эфире, целые клипы диалога тоже считаются, паузы; Проверка качества и экспорт измеряют только там, где они говорят</translation>
+        <translation type="unfinished">Громкость диалога: интегрируется только над речью (LKFS), как Netflix измеряет ее. Говорит громкость от самого Montage: игровые ролики диалога (или транскрипированные слова). В прямом эфире, целые клипы диалога тоже считаются, паузы; Проверка качества и экспорт измеряют только там, где они говорят</translation>
     </message>
     <message>
         <source>D</source>
@@ -22008,7 +22012,7 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Decode H.264, HEVC, VP9, AV1 and ProRes on the GPU or media engine (VideoToolbox, D3D11, NVDEC, VAAPI) where supported</source>
-        <translation type="unfinished">Декод Н.264, ГЭВЦ, VP9, AV1 и ProRes на двигателе GPU или медийном двигателе (VideoToolbox, D3D11, NVDEC, VAAPI), где поддерживается</translation>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>turned off because Montage closed while starting it last time; turn it on again in the Playback menu</source>
@@ -22056,7 +22060,7 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Show HDR sequences as HDR on an HDR display (macOS EDR, Windows with HDR switched on) instead of tone mapped to SDR</source>
-        <translation type="unfinished">Показать последовательности ДРЧ как ДРЧ на дисплее ДРЧ (MacOS ER, Windows with ДРЧ включены), а не тон, отображаемый на СДР</translation>
+        <translation type="unfinished">Показать последовательности HDR как HDR на дисплее HDR (MacOS ER, Windows with HDR включены), а не тон, отображаемый на SDR</translation>
     </message>
     <message>
         <source>This build has no HDR viewer (it needs Qt 6.7 or later)</source>
@@ -22640,7 +22644,7 @@ Open it read-only? You can watch, play and export it; it follows their saves, an
         <source>“%2” was left open by %1, who has not been heard from since %3 (Montage closed unexpectedly, or the computer went to sleep).
 
 Take it over and edit it?</source>
-        <translation type="unfinished">“%2Δ был оставлен открытым %1, о которых не было слышно с тех пор %3 (Монтедж неожиданно закрылся, или компьютер уснул)?</translation>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Take Over</source>
@@ -22740,19 +22744,19 @@ Take it over and edit it?</source>
     </message>
     <message>
         <source>PNG for SDR screens (*.png)</source>
-        <translation type="unfinished">PNG для экранов СПЗ (*.png)</translation>
+        <translation type="unfinished">PNG для экранов SDR (*.png)</translation>
     </message>
     <message>
         <source>HDR PNG, 16-bit (*.png)</source>
-        <translation type="unfinished">ДРЧ, 16-битный (*.png)</translation>
+        <translation type="unfinished">HDR, 16-битный (*.png)</translation>
     </message>
     <message>
         <source>AVIF for SDR screens (*.avif)</source>
-        <translation type="unfinished">АВИФ для экранов СДР (*.avif)</translation>
+        <translation type="unfinished">АВИФ для экранов SDR (*.avif)</translation>
     </message>
     <message>
         <source>HDR AVIF, 10-bit (*.avif)</source>
-        <translation type="unfinished">ДРЧ, 10 бит (*.avif)</translation>
+        <translation type="unfinished">HDR, 10 бит (*.avif)</translation>
     </message>
     <message>
         <source>HDR JPEG with gain map (*.jpg)</source>
@@ -22760,7 +22764,7 @@ Take it over and edit it?</source>
     </message>
     <message>
         <source>HDR AVIF with gain map (*.avif)</source>
-        <translation type="unfinished">ДРЧ, АВИФ с картой роста (*.avif)</translation>
+        <translation type="unfinished">HDR, АВИФ с картой роста (*.avif)</translation>
     </message>
     <message>
         <source>HEIF for SDR screens (*.heic)</source>
@@ -22776,7 +22780,7 @@ Take it over and edit it?</source>
     </message>
     <message>
         <source>JPEG for SDR screens (*.jpg)</source>
-        <translation type="unfinished">JPEG для экранов СДР (*.jpg)</translation>
+        <translation type="unfinished">JPEG для экранов SDR (*.jpg)</translation>
     </message>
     <message>
         <source>TIFF for SDR screens (*.tif)</source>
@@ -23212,7 +23216,7 @@ Take it over and edit it?</source>
     </message>
     <message>
         <source>ALE: %1 of %2 rows matched media</source>
-        <translation type="unfinished">ALE: %1 из %2 рядов совпадающих со СМИ</translation>
+        <translation type="unfinished">ALE: %1 из %2 рядов совпадающих со медиа</translation>
     </message>
     <message numerus="yes">
         <source>, %n CDL(s)</source>
@@ -23552,7 +23556,7 @@ Take it over and edit it?</source>
     </message>
     <message>
         <source>With the agent link on, Claude and other MCP clients use Montage&apos;s tools on the project open here. Each change they make is one undo step named &quot;Assistant: …&quot;, and they can read and move the playhead and selection. Only programs on this computer that have the key can connect.</source>
-        <translation type="unfinished">С агентом, Клод и другие клиенты MCP используют инструменты Монтажа на открытом проекте. Каждое изменение, которое они делают, является одним из отменённых шагов под названием &quot;помощник: ...&quot;, и они могут читать и перемещать игровую голову и выбор. Только программы на этом компьютере, у которых есть ключ, могут подключаться.</translation>
+        <translation type="unfinished">С агентом, Клод и другие клиенты MCP используют инструменты Montage на открытом проекте. Каждое изменение, которое они делают, является одним из отменённых шагов под названием &quot;помощник: ...&quot;, и они могут читать и перемещать игровую голову и выбор. Только программы на этом компьютере, у которых есть ключ, могут подключаться.</translation>
     </message>
     <message>
         <source>Let AI agents edit the project open in Montage</source>
@@ -23828,7 +23832,7 @@ Take it over and edit it?</source>
     </message>
     <message>
         <source>Collecting the project&apos;s media…</source>
-        <translation type="unfinished">Собираю СМИ проекта…</translation>
+        <translation type="unfinished">Собираю медиа проекта…</translation>
     </message>
     <message numerus="yes">
         <source>Copied the project to %1: %n file(s) copied</source>
@@ -23908,7 +23912,7 @@ Take it over and edit it?</source>
     </message>
     <message>
         <source>Select the takes in the Media bin, or open one in the Source monitor</source>
-        <translation type="unfinished">Выберите в корзине для СМИ или откройте один из них в мониторе источника</translation>
+        <translation type="unfinished">Выберите в корзине для медиа или откройте один из них в мониторе источника</translation>
     </message>
     <message>
         <source>Add Takes</source>
@@ -24730,7 +24734,7 @@ Export the stereo bed anyway?</source>
     </message>
     <message>
         <source>An IMF (Interoperable Master Format) package of %1: a delivery master (Application #2E) as streaming services and broadcasters ask for, JPEG 2000 pictures (lossless by default), or an archival master (Application #5), the pictures in ACES; 24-bit sound with channel labels, checked when it is done.</source>
-        <translation type="unfinished">Пакет МВФ (интероперабельный Мастер Формат) %1: мастер доставки (Применение #2E) как ретрансляторные услуги и теле- и телевещания просят, JPEG 2000 фотографии (бесполезные по умолчанию) или архивный мастер (Применение #5), фотографии в ACES; 24-битный звук с лейблами канала, проверяемый при выполнении.</translation>
+        <translation type="unfinished">Пакет IMF (интероперабельный Мастер Формат) %1: мастер доставки (Применение #2E) как ретрансляторные услуги и теле- и телевещания просят, JPEG 2000 фотографии (бесполезные по умолчанию) или архивный мастер (Применение #5), фотографии в ACES; 24-битный звук с лейблами канала, проверяемый при выполнении.</translation>
     </message>
     <message>
         <source>Title:</source>
@@ -25274,7 +25278,7 @@ Export the stereo bed anyway?</source>
     </message>
     <message>
         <source>Any program that can send to the port could then run Montage&apos;s agent tools on the open project, including ones that write files (renders, exports)</source>
-        <translation type="unfinished">Любая программа, которая может отправить в порт, может затем запустить инструменты агента Монтаж на открытом проекте, включая те, которые пишут файлы (ценники, экспорт)</translation>
+        <translation type="unfinished">Любая программа, которая может отправить в порт, может затем запустить инструменты агента Montage на открытом проекте, включая те, которые пишут файлы (ценники, экспорт)</translation>
     </message>
     <message>
         <source>Addresses…</source>
@@ -25450,7 +25454,7 @@ Export the stereo bed anyway?</source>
     </message>
     <message>
         <source>Light levels are measured on HDR sequences (PQ or HLG); see Sequence Settings</source>
-        <translation type="unfinished">Уровни света измеряются по последовательности ДРЧ (PQ или HLG); см. параметры последовательности</translation>
+        <translation type="unfinished">Уровни света измеряются по последовательности HDR (PQ или HLG); см. параметры последовательности</translation>
     </message>
     <message>
         <source>Measuring light levels...</source>
@@ -25480,7 +25484,7 @@ MaxFALL %3 нит: самый яркий в среднем кадр (на %4)</t
     </message>
     <message>
         <source>Saved with the sequence: HDR10 exports state them (MP4 and MOV also measure what they render).</source>
-        <translation type="unfinished">Освобождён последовательности: экспорт ДРЧ10 указывает их (МП4 и МДВ также измеряют, что они дают).</translation>
+        <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
         <source>
@@ -25489,13 +25493,13 @@ Dynamic HDR metadata (ST 2094-40): %n scene(s) measured, used by exports with it
         <translation type="unfinished">
             <numerusform>
 
-Датированные метаданные по ДРЧ (ST 2094-40): %n сцен, измеряемые, используемые для экспорта, пока их срезают.</numerusform>
+Датированные метаданные по HDR (ST 2094-40): %n сцен, измеряемые, используемые для экспорта, пока их срезают.</numerusform>
             <numerusform>
 
-Датированные метаданные по ДРЧ (ST 2094-40): %n сцен, измеряемые, используемые для экспорта, пока их срезают.</numerusform>
+Датированные метаданные по HDR (ST 2094-40): %n сцен, измеряемые, используемые для экспорта, пока их срезают.</numerusform>
             <numerusform>
 
-Датированные метаданные по ДРЧ (ST 2094-40): %n сцен, измеряемые, используемые для экспорта, пока их срезают.</numerusform>
+Датированные метаданные по HDR (ST 2094-40): %n сцен, измеряемые, используемые для экспорта, пока их срезают.</numerusform>
         </translation>
     </message>
     <message numerus="yes">
@@ -25503,15 +25507,9 @@ Dynamic HDR metadata (ST 2094-40): %n scene(s) measured, used by exports with it
 
 Adaptive HDR metadata (ST 2094-50): %n scene(s) fitted to their SDR renditions, used by exports with it and by the HDR viewer at the display&apos;s headroom while the cut still matches them.</source>
         <translation type="unfinished">
-            <numerusform>
-
-Адаптивные метаданные ДРЧ (ST 2094-50): %n Сцены, которые были установлены для их выдачи в СДР, используются экспортируемыми с ними и зрителем ДРЧ в верхнем этаже, пока их срезают.</numerusform>
-            <numerusform>
-
-Адаптивные метаданные ДРЧ (ST 2094-50): %n Сцены, которые были установлены для их выдачи в СДР, используются экспортируемыми с ними и зрителем ДРЧ в верхнем этаже, пока их срезают.</numerusform>
-            <numerusform>
-
-Адаптивные метаданные ДРЧ (ST 2094-50): %n Сцены, которые были установлены для их выдачи в СДР, используются экспортируемыми с ними и зрителем ДРЧ в верхнем этаже, пока их срезают.</numerusform>
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+            <numerusform></numerusform>
         </translation>
     </message>
     <message>
@@ -26004,7 +26002,7 @@ Adaptive HDR metadata (ST 2094-50): %n scene(s) fitted to their SDR renditions, 
     </message>
     <message>
         <source>Exporting AAF and its media...</source>
-        <translation type="unfinished">Экспорт AAF и его СМИ...</translation>
+        <translation type="unfinished">Экспорт AAF и его медиа...</translation>
     </message>
     <message>
         <source>Exporting AAF and its audio files...</source>
@@ -26028,7 +26026,7 @@ Adaptive HDR metadata (ST 2094-50): %n scene(s) fitted to their SDR renditions, 
     </message>
     <message>
         <source> Media</source>
-        <translation type="unfinished"> СМИ</translation>
+        <translation type="unfinished"> медиа</translation>
     </message>
     <message>
         <source>; %1 video tracks, %2 clips, %3 dissolves linked to the original files</source>
@@ -26040,11 +26038,11 @@ Adaptive HDR metadata (ST 2094-50): %n scene(s) fitted to their SDR renditions, 
     </message>
     <message>
         <source>Export AAF with Media</source>
-        <translation type="unfinished">Экспорт AAF с СМИ</translation>
+        <translation type="unfinished">Экспорт AAF с медиа</translation>
     </message>
     <message>
         <source>The cut&apos;s media is written as Media Composer keeps its own, MXF OP-Atom files in a new numbered folder of &quot;Avid MediaFiles/MXF&quot; on the drive, with an AAF linked to them: the sequence opens with its media, nothing to link or import. The picture is at the sequence&apos;s size and rate.</source>
-        <translation type="unfinished">Сюжет на сетке написан по мере того, как Media Computer держит свои собственные файлы MXF OP-Atom в новой папке &quot;Avid MediaFils/MXF&quot; на диске, с AAF, связанной с ними: последовательность открывается с его СМИ, нечего связывать или импортировать. Картина находится на уровне и скорости последовательности.</translation>
+        <translation type="unfinished">Сюжет на сетке написан по мере того, как Media Computer держит свои собственные файлы MXF OP-Atom в новой папке &quot;Avid MediaFils/MXF&quot; на диске, с AAF, связанной с ними: последовательность открывается с его медиа, нечего связывать или импортировать. Картина находится на уровне и скорости последовательности.</translation>
     </message>
     <message>
         <source>Bake grades, effects and titles in (each clip a file of its own)</source>
@@ -26540,7 +26538,7 @@ Adaptive HDR metadata (ST 2094-50): %n scene(s) fitted to their SDR renditions, 
     </message>
     <message>
         <source>Show the framing chosen for the footage (its Framing Decision List: File &gt; Import FDL) over the monitors</source>
-        <translation type="unfinished">Показать строку, выбранную для записи (его список решений: файл &gt; импорт ФРЛ) на мониторах</translation>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Write Framing Decision Lists (the plate&apos;s framing, and what the cut shows of it)</source>
@@ -26992,7 +26990,7 @@ Adaptive HDR metadata (ST 2094-50): %n scene(s) fitted to their SDR renditions, 
     </message>
     <message>
         <source>ProRes 422 HQ at 1920 x 1080 or 3840 x 2160, progressive, in Rec.709, Rec.2020 PQ or HLG (4444 in Rec.2020 PQ or HLG), as UK and North American broadcasters&apos; IMF delivery specifications ask</source>
-        <translation type="unfinished">Проре 422 штаб-квартира по адресу 1920 x 1080 или 3840 x 2160, прогрессивная, в Рек.709, Рек.2020 PQ или HLG (4444 в Rec.2020 PQ или HLG), как запрашивают спецификации поставок в МВФ Великобритании и североамериканских вещательных компаний</translation>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>ST 2067-21:2026</source>
@@ -27128,7 +27126,7 @@ Adaptive HDR metadata (ST 2094-50): %n scene(s) fitted to their SDR renditions, 
 %2
 
 Trust a root only once the cinema or the device&apos;s maker has confirmed its thumbprint. KDMs are made for whoever holds these certificates.</source>
-        <translation type="unfinished">Сертификаты %1 из корней Монтаж еще не доверяют: %2 доверяют корню только после того, как кинотеатр или создатель устройства подтвердили отпечаток пальца. KDM сделаны для тех, кто имеет эти сертификаты.</translation>
+        <translation type="unfinished">Сертификаты %1 из корней Montage еще не доверяют: %2 доверяют корню только после того, как кинотеатр или создатель устройства подтвердили отпечаток пальца. KDM сделаны для тех, кто имеет эти сертификаты.</translation>
     </message>
     <message>
         <source>Trust and Read</source>
@@ -27522,7 +27520,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>OSC (button panels, control-surface apps, show-control software and lighting desks)</source>
-        <translation type="unfinished">ОК (кабинетные панели, приложения для контроля поверхности, программное обеспечение для контроля за показом и осветительные столы)</translation>
+        <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
         <source>, %n note(s)</source>
@@ -27822,7 +27820,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>DCI defines stereoscopic DCPs at 2K. Ticked, a 4K 3D package is made anyway, each eye held to half the DCI rate.</source>
-        <translation type="unfinished">ДКН определяет стереоскопические ДХП при 2K. Взятая, 4K 3D пакет в любом случае, каждый глаз удерживается на половину скорости ДКН.</translation>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>asked for as Montage started</source>
@@ -27947,6 +27945,10 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message>
         <source>Marker Colour</source>
         <translation type="unfinished">Цвет маркера</translation>
+    </message>
+    <message>
+        <source>Refused a message from %1: %2</source>
+        <translation type="unfinished"></translation>
     </message>
 </context>
 <context>
@@ -28747,11 +28749,11 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Refresh All Media Lengths Now</source>
-        <translation type="unfinished">Обновить все протяженности СМИ</translation>
+        <translation type="unfinished">Обновить все протяженности медиа</translation>
     </message>
     <message>
         <source>Read again the length of files still being written, or of every media file when none is seen growing</source>
-        <translation type="unfinished">Повтори, сколько еще написаны файлы или каждый файл СМИ, если не видно роста</translation>
+        <translation type="unfinished">Повтори, сколько еще написаны файлы или каждый файл медиа, если не видно роста</translation>
     </message>
     <message>
         <source>Every 5 Seconds</source>
@@ -28815,7 +28817,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>APV 10-bit (intra-frame, keeps HDR)</source>
-        <translation type="unfinished">APV 10-бит (внутренняя структура, ведение ДРЧ)</translation>
+        <translation type="unfinished">APV 10-бит (внутренняя структура, ведение HDR)</translation>
     </message>
     <message>
         <source>Quarter size</source>
@@ -29864,29 +29866,6 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
 </context>
 <context>
-    <name>montage::ModelDownload</name>
-    <message>
-        <source>Cannot write to %1</source>
-        <translation type="unfinished">Невозможно записать в %1</translation>
-    </message>
-    <message>
-        <source>The download failed: %1</source>
-        <translation type="unfinished">Ошибка загрузки: %1</translation>
-    </message>
-    <message>
-        <source>The download failed (HTTP %1)</source>
-        <translation type="unfinished">Ошибка загрузки (HTTP %1)</translation>
-    </message>
-    <message>
-        <source>The downloaded file is not a speech model</source>
-        <translation type="unfinished">Файл скачан не модель речи</translation>
-    </message>
-    <message>
-        <source>Cannot save %1</source>
-        <translation type="unfinished">Невозможно сохранить %1</translation>
-    </message>
-</context>
-<context>
     <name>montage::ModelManager</name>
     <message>
         <source>Pictures</source>
@@ -30333,7 +30312,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Done: the new ideas appear as your media is looked through.</source>
-        <translation type="unfinished">Сделано: новые идеи появляются, когда ваши СМИ просматриваются.</translation>
+        <translation type="unfinished">Сделано: новые идеи появляются, когда ваши медиа просматриваются.</translation>
     </message>
     <message>
         <source>Stopped. What was downloaded is kept.</source>
@@ -30374,6 +30353,22 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
         <source>The download of %1 stopped early. What was downloaded is kept, and the download carries on from there when you try again.</source>
         <translation type="unfinished">Загрузка %1 прекратилась раньше. То, что было скачано, сохраняется, и скачание происходит оттуда, когда вы снова попробуете.</translation>
     </message>
+    <message>
+        <source>The disk is full: there is no room in %1 for the rest of the %2. What was downloaded is kept, and the download carries on from there when you try again.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Cannot write to %1 (%2). What was downloaded is kept, and the download carries on from there when you try again.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The %1 is already being downloaded, here or by another Montage. Try again once that is done.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>There is not enough room in %1 for the %2: %3 are still to come, and %4 are free.</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>montage::MonitorCalibrationDialog</name>
@@ -30403,7 +30398,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Calibration software measures a display through Montage: set it to drive a network pattern generator, start it listening, then start here. Patches fill the chosen display (Esc stops) or go out on the reference output.</source>
-        <translation type="unfinished">Программное обеспечение калибровки измеряет дисплей через Монтаж: настраивает его для управления генератором сетевого шаблона, запускает его, затем начинает здесь. Патчи заполняют выбранный дисплей (Esc stopes) или выводят из исходного вывода.</translation>
+        <translation type="unfinished">Программное обеспечение калибровки измеряет дисплей через Montage: настраивает его для управления генератором сетевого шаблона, запускает его, затем начинает здесь. Патчи заполняют выбранный дисплей (Esc stopes) или выводят из исходного вывода.</translation>
     </message>
     <message>
         <source>The computer running the calibration software</source>
@@ -30499,7 +30494,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Montage shows patches on the chosen screen and reads each through your measuring program (one that reads the probe once when run with -e -O and prints “Result is XYZ”), then makes a calibration LUT for Rec. 709, D65 and BT.1886 and sets it as the screen&apos;s.</source>
-        <translation type="unfinished">Монтаж показывает пятна на выбранном экране и читает каждый из них по вашей программе измерений (который читает зонд один раз при прогоне -e -O и отпечатки .Reval - XYZ ), затем делает калибровку LUT для Rec. 709, D65 и BT.1886 и устанавливает его как экран.</translation>
+        <translation type="unfinished">Montage показывает пятна на выбранном экране и читает каждый из них по вашей программе измерений (который читает зонд один раз при прогоне -e -O и отпечатки .Reval - XYZ ), затем делает калибровку LUT для Rec. 709, D65 и BT.1886 и устанавливает его как экран.</translation>
     </message>
     <message>
         <source>The measuring program, installed separately</source>
@@ -30515,7 +30510,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Your own arguments for it, put before Montage&apos;s (a display type, a correction file)</source>
-        <translation type="unfinished">Ваши аргументы, показанные перед Монтажем (тип дисплея, корректировочный файл)</translation>
+        <translation type="unfinished">Ваши аргументы, показанные перед Montage (тип дисплея, корректировочный файл)</translation>
     </message>
     <message>
         <source>Arguments</source>
@@ -30742,7 +30737,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Showing HDR: this display goes to %1 times SDR white</source>
-        <translation type="unfinished">Показать ДРЧ: эта показка попадает в %1 умножить на SDR</translation>
+        <translation type="unfinished">Показать HDR: эта показка попадает в %1 умножить на SDR</translation>
     </message>
     <message>
         <source>Look Around</source>
@@ -31581,9 +31576,9 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message numerus="yes">
         <source>%n camera angle(s), in the media bin&apos;s order; every clip with sound gets an audio track.</source>
         <translation type="unfinished">
-            <numerusform>%n Углы камеры, в соответствии с заказом СМИ, каждый клип с звуком получает аудио-путеводитель.</numerusform>
-            <numerusform>%n Углы камеры, в соответствии с заказом СМИ, каждый клип с звуком получает аудио-путеводитель.</numerusform>
-            <numerusform>%n Углы камеры, в соответствии с заказом СМИ, каждый клип с звуком получает аудио-путеводитель.</numerusform>
+            <numerusform>%n Углы камеры, в соответствии с заказом медиа, каждый клип с звуком получает аудио-путеводитель.</numerusform>
+            <numerusform>%n Углы камеры, в соответствии с заказом медиа, каждый клип с звуком получает аудио-путеводитель.</numerusform>
+            <numerusform>%n Углы камеры, в соответствии с заказом медиа, каждый клип с звуком получает аудио-путеводитель.</numerusform>
         </translation>
     </message>
     <message>
@@ -31818,7 +31813,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Import the copied media into a bin named after the card</source>
-        <translation type="unfinished">Импортировать копированные СМИ в корзину, названную в честь карточки</translation>
+        <translation type="unfinished">Импортировать копированные медиа в корзину, названную в честь карточки</translation>
     </message>
     <message>
         <source>Who offloaded it (in the hash list)</source>
@@ -32021,6 +32016,10 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message>
         <source>That is not this computer&apos;s OSC key</source>
         <translation type="unfinished">Это не ключ OSC этого компьютера</translation>
+    </message>
+    <message>
+        <source>Send /montage/key with this computer&apos;s OSC key again (nothing came from this address for a day)</source>
+        <translation type="unfinished"></translation>
     </message>
 </context>
 <context>
@@ -32547,7 +32546,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Plug-ins run in plug-in host processes of their own, so one that crashes, stops responding or uses too much memory is bypassed and started again instead of closing Montage. ARA plug-ins always run in Montage&apos;s own process.</source>
-        <translation type="unfinished">Подача включённых в систему хостинговых процессов, так что, когда происходит авария, останавливается реакция или используется слишком много памяти, происходит обход и начинается снова, а не закрытие монтаж.</translation>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Each plug-in in a host of its own (recommended)</source>
@@ -32627,7 +32626,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>The plug-in host program is missing from this installation: plug-ins run in Montage&apos;s own process.</source>
-        <translation type="unfinished">Программа ввода не работает: встроенная в процесс Монтаж.</translation>
+        <translation type="unfinished">Программа ввода не работает: встроенная в процесс Montage.</translation>
     </message>
     <message>
         <source>Changes apply to plug-ins loaded from now on.</source>
@@ -32644,9 +32643,9 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message numerus="yes">
         <source>%n plugin(s) found, %1 ready to use, %2 blocked. Plugins are loaded in a separate process while scanning, so one that crashes is blocked instead of closing Montage, and run in plug-in hosts of their own while you work (Hosting…).</source>
         <translation type="unfinished">
-            <numerusform>%n figins найден, %1 готов к использованию, %2 заблокирован. Провода загружаются в отдельный процесс при сканировании, так что, если они срабатывают, то они блокируются вместо закрытия Монтаж и работают в своих собственных встроенных хост-компаниях (Hosting...).</numerusform>
-            <numerusform>%n figins найден, %1 готов к использованию, %2 заблокирован. Провода загружаются в отдельный процесс при сканировании, так что, если они срабатывают, то они блокируются вместо закрытия Монтаж и работают в своих собственных встроенных хост-компаниях (Hosting...).</numerusform>
-            <numerusform>%n figins найден, %1 готов к использованию, %2 заблокирован. Провода загружаются в отдельный процесс при сканировании, так что, если они срабатывают, то они блокируются вместо закрытия Монтаж и работают в своих собственных встроенных хост-компаниях (Hosting...).</numerusform>
+            <numerusform>%n figins найден, %1 готов к использованию, %2 заблокирован. Провода загружаются в отдельный процесс при сканировании, так что, если они срабатывают, то они блокируются вместо закрытия Montage и работают в своих собственных встроенных хост-компаниях (Hosting...).</numerusform>
+            <numerusform>%n figins найден, %1 готов к использованию, %2 заблокирован. Провода загружаются в отдельный процесс при сканировании, так что, если они срабатывают, то они блокируются вместо закрытия Montage и работают в своих собственных встроенных хост-компаниях (Hosting...).</numerusform>
+            <numerusform>%n figins найден, %1 готов к использованию, %2 заблокирован. Провода загружаются в отдельный процесс при сканировании, так что, если они срабатывают, то они блокируются вместо закрытия Montage и работают в своих собственных встроенных хост-компаниях (Hosting...).</numerusform>
         </translation>
     </message>
     <message>
@@ -33014,7 +33013,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>The sound library&apos;s catalogue file; one in Montage&apos;s data folder unless one is chosen.</source>
-        <translation type="unfinished">Файл каталога звуковой библиотеки, один в папке данных Монтаж, если только он не выбран.</translation>
+        <translation type="unfinished">Файл каталога звуковой библиотеки, один в папке данных Montage, если только он не выбран.</translation>
     </message>
     <message>
         <source>Graphics templates</source>
@@ -33365,11 +33364,11 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Names a program Montage runs or an address it uses, or lets other programs drive Montage: tick it only if you trust where this file came from.</source>
-        <translation type="unfinished">Имена программы Монтаж или адреса, которые она использует, или позволяет другим программам управлять Монтаж: отметьте ее только если вы доверяете этому файлу.</translation>
+        <translation type="unfinished">Имена программы Montage или адреса, которые она использует, или позволяет другим программам управлять Montage: отметьте ее только если вы доверяете этому файлу.</translation>
     </message>
     <message>
         <source>Settings in bold name a program Montage runs or an address it uses, or let other programs drive Montage. They are set only if you tick them.</source>
-        <translation type="unfinished">Параметры на жирным именем программы Монтаж или адрес, который она использует, или другие программы, которые могут управлять Монтаж. Они устанавливаются только если вы их пометите.</translation>
+        <translation type="unfinished">Параметры на жирным именем программы Montage или адрес, который она использует, или другие программы, которые могут управлять Montage. Они устанавливаются только если вы их пометите.</translation>
     </message>
     <message>
         <source>Passed over (locked here, or not Montage&apos;s settings): %1</source>
@@ -33455,7 +33454,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Media %1</source>
-        <translation type="unfinished">СМИ %1</translation>
+        <translation type="unfinished">медиа %1</translation>
     </message>
     <message>
         <source>Other changes</source>
@@ -33702,7 +33701,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Keep media nothing uses</source>
-        <translation type="unfinished">Не использовать СМИ</translation>
+        <translation type="unfinished">Не использовать медиа</translation>
     </message>
     <message>
         <source>Copy Project</source>
@@ -33762,7 +33761,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Cut without coding again where the format allows; other formats are transcoded to ProRes 422 HQ</source>
-        <translation type="unfinished">Вырезать снова без кодирования там, где это позволяет формат; другие форматы транскодируются в PRRes 422 HQ</translation>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Seconds</source>
@@ -34284,7 +34283,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Stretches of a shot well under its own best, shots well under the other angles of their scene (from Group Shots, else the media&apos;s scene and camera), and blur that ran one way. Each frame is measured at up to 960 pixels wide, so this takes longer than the other picture checks.</source>
-        <translation type="unfinished">Стрелки от выстрела, которые были сделаны в лучшем виде, выстрелы вдоль других углов их сцены (от групповых снимков, а также от сцены и камеры СМИ) и размытые, что двигалось в одном направлении. Каждая рама измеряется до 960 пикселей в ширину, так что это занимает больше времени, чем другие проверки.</translation>
+        <translation type="unfinished">Стрелки от выстрела, которые были сделаны в лучшем виде, выстрелы вдоль других углов их сцены (от групповых снимков, а также от сцены и камеры медиа) и размытые, что двигалось в одном направлении. Каждая рама измеряется до 960 пикселей в ширину, так что это занимает больше времени, чем другие проверки.</translation>
     </message>
     <message>
         <source>An H.264, HEVC or MPEG-2 file to check against its buffer model (optional)</source>
@@ -34308,7 +34307,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>VMAF (libvmaf %1, its v1 model) as well; HDR encodes only where libvmaf has an HDR model</source>
-        <translation type="unfinished">VMAF (libvmaf %1, его модель v1) также; DROD кодирует только в тех случаях, когда Libvmaf имеет модель ДРЧ</translation>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>; VMAF not measured: no HDR VMAF model</source>
@@ -34769,7 +34768,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>The Program sent to a broadcast monitor: SDI or HDMI through a Blackmagic DeckLink or UltraStudio, or over the network as an NDI® or Open Media Transport source or as SMPTE ST 2110 streams. 10-bit 4:2:2, HDR signalled, timecode and embedded sound.</source>
-        <translation type="unfinished">Программа направила на радио- и радиостанцию SDI или HDMI через Blackmagic DeckLink или UltraStudio, или через сеть как источник NDI, или Open Media Transport, или как поток SMPTE ST 2110. 10-бит 4:2:2, ДРЧ был указан, временные коды и встроенный звук.</translation>
+        <translation type="unfinished">Программа направила на радио- и радиостанцию SDI или HDMI через Blackmagic DeckLink или UltraStudio, или через сеть как источник NDI, или Open Media Transport, или как поток SMPTE ST 2110. 10-бит 4:2:2, HDR был указан, временные коды и встроенный звук.</translation>
     </message>
     <message>
         <source>Send the captions (CEA-608 and 708) while playing</source>
@@ -34793,7 +34792,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>The ancillary data stream&apos;s address and port: time code, captions and HDR metadata</source>
-        <translation type="unfinished">Адрес и порт вспомогательного потока данных: временные коды, субтитры и метаданные ДРЧ</translation>
+        <translation type="unfinished">Адрес и порт вспомогательного потока данных: временные коды, субтитры и метаданные HDR</translation>
     </message>
     <message>
         <source>Data stream:</source>
@@ -34809,7 +34808,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>The PTP clock the SDP files name (ts-refclk): &quot;ptp=IEEE1588-2008:traceable&quot;, or the grandmaster&apos;s &quot;ptp=IEEE1588-2008:&lt;id&gt;:&lt;domain&gt;&quot;. Montage reads PTP time from the system clock, which linuxptp (ptp4l and phc2sys) or the operating system keeps in step.</source>
-        <translation type="unfinished">PTP даёт имя SDP (t-refclk): &quot;ptp=IEEEE1588-2008:ttreaking&quot; или &quot;ptp=IEEE1588-2008&quot; (Grandmaster&apos;s ptp=IEEEE1588-2008):&lt;id&gt;:&lt;domain&gt;&quot;Монаж читает время PTP из системных часов, которые линоксптп (ptp4l и phc2sys) или операционная система держится в шаге.</translation>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>PTP reference:</source>
@@ -34972,7 +34971,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>The stream for missing media: %1</source>
-        <translation type="unfinished">Речок для недостающих СМИ: %1</translation>
+        <translation type="unfinished">Речок для недостающих медиа: %1</translation>
     </message>
     <message>
         <source>The colourist&apos;s project cannot be read here: %1</source>
@@ -35311,9 +35310,9 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message numerus="yes">
         <source>, %n in HDR</source>
         <translation type="unfinished">
-            <numerusform>, %n в ДРЧ</numerusform>
-            <numerusform>, %n в ДРЧ</numerusform>
-            <numerusform>, %n в ДРЧ</numerusform>
+            <numerusform>, %n в HDR</numerusform>
+            <numerusform>, %n в HDR</numerusform>
+            <numerusform>, %n в HDR</numerusform>
         </translation>
     </message>
     <message>
@@ -35529,7 +35528,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>The Program streamed live to reviewers elsewhere, with its sound and the timecode burnt in. They watch in Montage (File › Watch Remote Review…, which can send notes back as markers) or any player that reads SRT, such as FFmpeg&apos;s ffplay; or in any web browser, from a link to a page this computer serves, where they type notes and draw on the picture. Over SRT the stream is encrypted with the passphrase, and in a browser everything is (HTTPS and WebRTC). The passphrase is kept in Montage&apos;s settings on this computer.</source>
-        <translation type="unfinished">Программа была прямой трансляцией для рецензентов, с её звуком и сжег код времени. Они смотрят в Монтаж (File β Weat Dileting Review..., который может отправить ноты обратно в качестве маркеров) или любой игрок, который читает SRT, например FFmpeg&apos;s sechplay; или в любом веб-браузере, от ссылки на страницу, которую обслуживает этот компьютер, где они печатают ноты и рисуют на картинке. По SRT поток зашифрован парфоллом, и в браузере все (HTTPS и WebRTC). Переговорка хранится в настройках Монтаж на этом компьютере.</translation>
+        <translation type="unfinished">Программа была прямой трансляцией для рецензентов, с её звуком и сжег код времени. Они смотрят в Montage (File β Weat Dileting Review..., который может отправить ноты обратно в качестве маркеров) или любой игрок, который читает SRT, например FFmpeg&apos;s sechplay; или в любом веб-браузере, от ссылки на страницу, которую обслуживает этот компьютер, где они печатают ноты и рисуют на картинке. По SRT поток зашифрован парфоллом, и в браузере все (HTTPS и WebRTC). Переговорка хранится в настройках Montage на этом компьютере.</translation>
     </message>
     <message>
         <source>In Montage or an SRT player</source>
@@ -35549,7 +35548,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>A certificate (PEM) for this computer&apos;s name, such as one from your own domain, so browsers trust the page without a warning. Without one, reviewers accept Montage&apos;s own once.</source>
-        <translation type="unfinished">Сертификат (PEM) для имени этого компьютера, например, сертификат от вашего собственного домена, поэтому браузеры доверяют странице без предупреждения.</translation>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Certificate:</source>
@@ -35601,7 +35600,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source> The browser warns about Montage&apos;s own certificate the first time: they go on to the page.</source>
-        <translation type="unfinished"> Брокер предупреждает о собственном сертификате Монтаж в первый раз: они идут на страницу.</translation>
+        <translation type="unfinished"> Брокер предупреждает о собственном сертификате Montage в первый раз: они идут на страницу.</translation>
     </message>
     <message>
         <source>None</source>
@@ -35653,7 +35652,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>An HDR sequence (PQ or HLG) goes as 10-bit HDR to browsers that say they decode it, and tone mapped to Rec. 709 as the viewer shows it to the rest</source>
-        <translation type="unfinished">Последовательность ДРЧ (PQ или HLG) попадает в виде 10-битного ДРЧ-бюро браузера, который говорит, что они декодируют его, и тон, отображаемый на рек. 709, как зритель показывает его остальному</translation>
+        <translation type="unfinished">Последовательность HDR (PQ или HLG) попадает в виде 10-битного HDR-бюро браузера, который говорит, что они декодируют его, и тон, отображаемый на рек. 709, как зритель показывает его остальному</translation>
     </message>
     <message>
         <source>VP9, where the browser plays it</source>
@@ -35709,7 +35708,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>The secret your relay shares with Montage, for a relay set to make its logins from a shared secret. Each review then has a login of its own, which reviewers&apos; pages are given instead of one that lasts, and the review link and that login end after the time chosen: nobody new gets in, and anyone still watching is told the link has expired.</source>
-        <translation type="unfinished">Секрет, который вы делите с Монтажом, для реле, чтобы сделать его вход из общего секрета. Каждый обзор имеет свой собственный сайт, который даётся страницам рецензии, а не то, что длится, и ссылка для просмотра и что вход вход заканчивается после выбранного времени: никто не входит в новый сайт, и кто еще смотрит, сообщается, что ссылка истекла.</translation>
+        <translation type="unfinished">Секрет, который вы делите с Montage, для реле, чтобы сделать его вход из общего секрета. Каждый обзор имеет свой собственный сайт, который даётся страницам рецензии, а не то, что длится, и ссылка для просмотра и что вход вход заканчивается после выбранного времени: никто не входит в новый сайт, и кто еще смотрит, сообщается, что ссылка истекла.</translation>
     </message>
     <message>
         <source>A TURN relay you run (turn:host:3478, turn:host:3478?transport=tcp over TCP, or turns:host:5349 over TLS; an IPv6 address goes in square brackets), for viewers whose networks let nothing through directly. Reviewers&apos; pages are given it, with its user name and password, once they give the passphrase.</source>
@@ -35721,7 +35720,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>For a relay reached over TLS (turns:) with a certificate of its own making: the certificate&apos;s SHA-256 fingerprint. Montage then takes that certificate and no other, whoever signed it.</source>
-        <translation type="unfinished">Для реле, подаваемого через TLS (обратно:) с сертификатом, выданным самим сертификатом: отпечатки пальцев SHA-256.</translation>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Relay certificate:</source>
@@ -35797,7 +35796,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>srt://0.0.0.0:9000 listens on every network address of this computer; srt://server:port?streamid=… calls a relay; udp://host:port sends unencrypted on a local network; moqt://0.0.0.0:4443/montage/review serves the stream over Media over QUIC to any number of viewers</source>
-        <translation type="unfinished">srt:0,0.0,0:9000 слушает каждый сетевой адрес этого компьютера; srt://server:port?streid=... вызывает ретранслятор; udp://host:port посылает uneclarpted по местной сети; moqt://0,0.0,0:4443/montage/review обслуживает поток через СМИ по QIF для любого числа зрителей</translation>
+        <translation type="unfinished">srt:0,0.0,0:9000 слушает каждый сетевой адрес этого компьютера; srt://server:port?streid=... вызывает ретранслятор; udp://host:port посылает uneclarpted по местной сети; moqt://0,0.0,0:4443/montage/review обслуживает поток через медиа по QIF для любого числа зрителей</translation>
     </message>
 </context>
 <context>
@@ -37132,7 +37131,7 @@ Neither did I.</source>
     </message>
     <message>
         <source>Measures what this computer does with Montage: how fast each codec plays at the size chosen, what the HDR viewer shows on this display, the audio device&apos;s round trip and the control surfaces found. The report can be saved and attached to an issue.</source>
-        <translation type="unfinished">Измеряйте, что этот компьютер делает с Монтаж: как быстро каждый кодек играет в выбранном размере, что зритель ДРЧ показывает на этом дисплее, круглосуточный ход аудиоприбора и найденные контрольные поверхности. Отчет можно сохранить и прикрепить к номеру.</translation>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>UHD (3840 x 2160)</source>
@@ -37403,7 +37402,7 @@ Neither did I.</source>
     <message>
         <source>The space clips are converted into, effects work in and exports deliver.
 HDR sequences are previewed tone mapped to SDR.</source>
-        <translation type="unfinished">Спутники репортажей преобразуются в космический материал, результаты работы по изучению воздействия и экспортные поставки.</translation>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source> nits</source>
@@ -37411,7 +37410,7 @@ HDR sequences are previewed tone mapped to SDR.</source>
     </message>
     <message>
         <source>Mastering display peak: the brightest level exported, written into HDR10 metadata</source>
-        <translation type="unfinished">Освоение пикового уровня отображения: самый яркий экспортируемый уровень, написанный в метаданных ДРЧ10</translation>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>As delivered (the colour space)</source>
@@ -37434,7 +37433,7 @@ Titles and graphics come in through it, so they look as designed on every displa
     <message>
         <source>How scene light is shown on a display: Montage&apos;s filmic curve on each channel, or
 ACES 2.0 through OpenColorIO (2.5 and later)</source>
-        <translation type="unfinished">Как на экране показан сценический свет: киноизображения Монтаж на каждом канале, или ACES 2.0 через OpenColorIO (2,5 и позднее)</translation>
+        <translation type="unfinished">Как на экране показан сценический свет: киноизображения Montage на каждом канале, или ACES 2.0 через OpenColorIO (2,5 и позднее)</translation>
     </message>
     <message>
         <source>Stereo</source>
@@ -37639,7 +37638,7 @@ View › Stereo 3D chooses what the viewer shows; exports are side by side unles
     <message>
         <source>How a surround mix folds down to stereo: as Montage plays it in stereo, and as AC-3 and E-AC-3
 exports tell decoders to (with the downmix a decoder should prefer)</source>
-        <translation type="unfinished">Как окружающий смесь складывается в стерео: как Монтаж играет в стерео, и как экспорт AC-3 и E-AC-3 говорит декодерам (с сбавкой декодер должен быть более предпочтительным)</translation>
+        <translation type="unfinished">Как окружающий смесь складывается в стерео: как Montage играет в стерео, и как экспорт AC-3 и E-AC-3 говорит декодерам (с сбавкой декодер должен быть более предпочтительным)</translation>
     </message>
     <message>
         <source>Stereo downmix:</source>
@@ -38146,7 +38145,7 @@ of a frame (180° is open for half of it)</source>
     </message>
     <message>
         <source>Show media matching:</source>
-        <translation type="unfinished">Показать совпадение со СМИ:</translation>
+        <translation type="unfinished">Показать совпадение со медиа:</translation>
     </message>
     <message>
         <source>Add Rule</source>
@@ -41099,7 +41098,7 @@ so the jump in the picture morphs across instead of cutting</source>
     </message>
     <message>
         <source>&quot;%1&quot; has not been transcribed. Right-click it in the Media panel and choose Transcribe...</source>
-        <translation type="unfinished">&quot;%1&quot; не был транскрибирован. Скрутите правый в панели СМИ и выберите Транкрип...</translation>
+        <translation type="unfinished">&quot;%1&quot; не был транскрибирован. Скрутите правый в панели медиа и выберите Транкрип...</translation>
     </message>
     <message numerus="yes">
         <source>%n word(s)</source>
@@ -41397,7 +41396,7 @@ so the jump in the picture morphs across instead of cutting</source>
     </message>
     <message>
         <source>Measure each shot&apos;s light in the HDR master and give every shot with no trim of its own a starting trim for each target (the In to Out marks, else the whole sequence)</source>
-        <translation type="unfinished">Измерить свет каждого выстрела в мастере ДРЧ и дать каждый выстрел без своей собственной отделки для каждой цели (Вход в исходную точку, вся последовательность)</translation>
+        <translation type="unfinished">Измерить свет каждого выстрела в мастере HDR и дать каждый выстрел без своей собственной отделки для каждой цели (Вход в исходную точку, вся последовательность)</translation>
     </message>
     <message>
         <source>Master Beside</source>

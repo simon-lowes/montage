@@ -8684,7 +8684,7 @@ Download it now?</source>
     </message>
     <message>
         <source>Generated speech (%1) in a voice cloned from %2 with Chatterbox Multilingual in Montage, %3; the speaker&apos;s consent was confirmed by the editor.</source>
-        <translation type="unfinished">الكلام المولد (%1) في صوت مستنسخ من %2 مع chatterbox متعدد اللغات في مونتاج، %3؛ موافقة المتحدث أكدها المحرر.</translation>
+        <translation type="unfinished">الكلام المولد (%1) في صوت مستنسخ من %2 مع chatterbox متعدد اللغات في Montage، %3؛ موافقة المتحدث أكدها المحرر.</translation>
     </message>
     <message>
         <source>Voiceovers from text use Kokoro (Apache-2.0), a speech model that runs on this computer, with misaki&apos;s pronunciation dictionaries.</source>
@@ -8836,7 +8836,7 @@ Download it now?</source>
     </message>
     <message>
         <source>Speech from %1 converted to a voice cloned from %2 with Chatterbox in Montage, %3; the speaker&apos;s consent was confirmed by the editor.</source>
-        <translation type="unfinished">خطاب من %1 تم تحويله إلى صوت مستنسخ من %2 مع صندوق الشاتر في مونتاج %3؛ وصادق المحرر على موافقة المتكلم.</translation>
+        <translation type="unfinished">خطاب من %1 تم تحويله إلى صوت مستنسخ من %2 مع صندوق الشاتر في Montage %3؛ وصادق المحرر على موافقة المتكلم.</translation>
     </message>
     <message>
         <source>No sequence</source>
@@ -9070,7 +9070,7 @@ Download it now?</source>
     </message>
     <message>
         <source>Montage could not reach %1 to download the %2: this computer seems to be offline. What was downloaded is kept, and the download carries on from there once you are connected and try again.</source>
-        <translation type="unfinished">لم يتمكن مونتاج من الوصول إلى %1 لتحميل %2: يبدو أن هذا الحاسوب غير متصل. ما تم تنزيله تم الاحتفاظ به، والتنزيل يحمله من هناك بمجرد اتصالك به ومحاولة ذلك مرة أخرى.</translation>
+        <translation type="unfinished">لم يتمكن Montage من الوصول إلى %1 لتحميل %2: يبدو أن هذا الحاسوب غير متصل. ما تم تنزيله تم الاحتفاظ به، والتنزيل يحمله من هناك بمجرد اتصالك به ومحاولة ذلك مرة أخرى.</translation>
     </message>
     <message>
         <source>%1 of %2</source>
@@ -9127,6 +9127,10 @@ Download it now?</source>
     </message>
     <message>
         <source>Downloading the %1 speech model: %2</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The speech model %1 was not found</source>
         <translation type="unfinished"></translation>
     </message>
 </context>
@@ -12721,7 +12725,7 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>This sequence has no shots from media to check.</source>
-        <translation type="unfinished">هذه السلسلة لا تحتوي على صور من وسائل الإعلام للتحقق.</translation>
+        <translation type="unfinished">هذه السلسلة لا تحتوي على صور من الوسائط للتحقق.</translation>
     </message>
     <message numerus="yes">
         <source>All %n shot(s) match the reference.</source>
@@ -13460,12 +13464,12 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     <message numerus="yes">
         <source>Montage stopped %n time(s) while this ran: it was not taken up again</source>
         <translation type="unfinished">
-            <numerusform>توقف مونتاج %n في حين أن هذا يجري: لم يتم تناوله مرة أخرى</numerusform>
-            <numerusform>توقف مونتاج %n في حين أن هذا يجري: لم يتم تناوله مرة أخرى</numerusform>
-            <numerusform>توقف مونتاج %n في حين أن هذا يجري: لم يتم تناوله مرة أخرى</numerusform>
-            <numerusform>توقف مونتاج %n في حين أن هذا يجري: لم يتم تناوله مرة أخرى</numerusform>
-            <numerusform>توقف مونتاج %n في حين أن هذا يجري: لم يتم تناوله مرة أخرى</numerusform>
-            <numerusform>توقف مونتاج %n في حين أن هذا يجري: لم يتم تناوله مرة أخرى</numerusform>
+            <numerusform>توقف Montage %n في حين أن هذا يجري: لم يتم تناوله مرة أخرى</numerusform>
+            <numerusform>توقف Montage %n في حين أن هذا يجري: لم يتم تناوله مرة أخرى</numerusform>
+            <numerusform>توقف Montage %n في حين أن هذا يجري: لم يتم تناوله مرة أخرى</numerusform>
+            <numerusform>توقف Montage %n في حين أن هذا يجري: لم يتم تناوله مرة أخرى</numerusform>
+            <numerusform>توقف Montage %n في حين أن هذا يجري: لم يتم تناوله مرة أخرى</numerusform>
+            <numerusform>توقف Montage %n في حين أن هذا يجري: لم يتم تناوله مرة أخرى</numerusform>
         </translation>
     </message>
     <message>
@@ -13808,7 +13812,7 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Opened read-only: a newer version of Montage saved this project, and saving it here would lose what this version does not know (%1). Save As keeps a copy without it.</source>
-        <translation type="unfinished">تم فتح قراءة فقط: نسخة أحدث من مونتاج حفظ هذا المشروع، و حفظه هنا سيخسر ما لا تعرفه هذه النسخة (%1). احفظ كنسخة بدونها.</translation>
+        <translation type="unfinished">تم فتح قراءة فقط: نسخة أحدث من Montage حفظ هذا المشروع، و حفظه هنا سيخسر ما لا تعرفه هذه النسخة (%1). احفظ كنسخة بدونها.</translation>
     </message>
 </context>
 <context>
@@ -14643,7 +14647,7 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     <message>
         <source>Deliver in another colour space: an HDR sequence delivered in Rec.709 is tone mapped.
 HDR output is 10-bit and tagged; PQ carries HDR10 metadata.</source>
-        <translation type="unfinished">(أ) أن يكون تسلسل تقرير التنمية البشرية الوارد في الوثيقة Rec.709 هو مخطط لهجة.</translation>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Colour:</source>
@@ -14663,7 +14667,7 @@ HDR output is 10-bit and tagged; PQ carries HDR10 metadata.</source>
     </message>
     <message>
         <source>How an HDR sequence is made into SDR (a sequence graded scene-referred goes through its output transform)</source>
-        <translation type="unfinished">كيف يتم تحويل تسلسل تقرير التنمية البشرية إلى حقوق السحب الخاصة (تدرج تسلسلي يُشار إليه بالمشهد عبر تحويل مخرجاته)</translation>
+        <translation type="unfinished">كيف يتم تحويل تسلسل HDR إلى SDR (تدرج تسلسلي يُشار إليه بالمشهد عبر تحويل مخرجاته)</translation>
     </message>
     <message>
         <source>Tone mapping:</source>
@@ -14671,19 +14675,19 @@ HDR output is 10-bit and tagged; PQ carries HDR10 metadata.</source>
     </message>
     <message>
         <source>Dynamic HDR metadata (ST 2094-40, scene by scene)</source>
-        <translation type="unfinished">البيانات الوصفية الدينامية المتعلقة بتقرير التنمية البشرية (ST 2094-40، مسرحاً ومسرحاً)</translation>
+        <translation type="unfinished">البيانات الوصفية الدينامية المتعلقة بHDR (ST 2094-40، مسرحاً ومسرحاً)</translation>
     </message>
     <message>
         <source>Each scene&apos;s light measured (SMPTE ST 2094-40) so televisions that read dynamic HDR metadata tone map it scene by scene: carried in HEVC and AV1 video, and written beside the file as .hdr10plus.json for other formats. Uses Analyse HDR Light Levels&apos; measurements while the cut still matches them, else measures first.</source>
-        <translation type="unfinished">قام كل مشهد بقياس ضوءه (SMPTE ST 2094-40) بحيث تقوم أجهزة التلفزيون بقراءة البيانات الوصفية الديناميكية عن تقرير التنمية البشرية برسم خريطة له حسب المشهد: نُقل في فيديو HEVC و AV1، وكتب بجانب الملف كـ.hdr10plus.json للأشكال الأخرى. يستخدم قياسات مستويات الضوء في تحليل تقرير التنمية البشرية بينما لا يزال القطع يطابقها، وإلا فإن قياساته في المقام الأول.</translation>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Adaptive HDR metadata (ST 2094-50, any display&apos;s headroom)</source>
-        <translation type="unfinished">البيانات الوصفية المكيفة المتعلقة بتقرير التنمية البشرية (ST 2094-50، أي غرفة عرض)</translation>
+        <translation type="unfinished">البيانات الوصفية المكيفة المتعلقة بHDR (ST 2094-50، أي غرفة عرض)</translation>
     </message>
     <message>
         <source>Each scene&apos;s reference white, headroom and the gain curve to its SDR rendition (the sequence&apos;s SDR trim, else Montage&apos;s own mapping), so phones, browsers and displays of any brightness tone it down as the grade did: carried in HEVC and AV1 video. Uses Analyse HDR Light Levels&apos; fit while the cut still matches it.</source>
-        <translation type="unfinished">كل مشهد أبيض، غرفة رأس، منحنى الربح إلى تسليم حقوق السحب الخاصة (مُقَيِّم تسلسل sDR، و آخر رسم الخرائط مونتاج)، لذا الهواتف، المتصفحات و عروض أيّ إضاءة.</translation>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>How OpenEXR frames are compressed: ZIP, PIZ, Zstandard and HTJ2K keep every value; PXR24, B44 and DWA are smaller and lossy</source>
@@ -14783,7 +14787,7 @@ HDR output is 10-bit and tagged; PQ carries HDR10 metadata.</source>
     </message>
     <message>
         <source>Measures the mix over its speech (speech-gated loudness, from Montage&apos;s own speech detection; over everything when speech is under 15 %), then sets its level to the target</source>
-        <translation type="unfinished">قياس المزيج على خطابه (صوت الصوت المغلق، من كشف خطاب مونتاج نفسه؛ على كل شيء عندما يكون الكلام أقل من 15٪)، ثم تحديد مستواه إلى الهدف</translation>
+        <translation type="unfinished">قياس المزيج على خطابه (صوت الصوت المغلق، من كشف خطاب Montage نفسه؛ على كل شيء عندما يكون الكلام أقل من 15٪)، ثم تحديد مستواه إلى الهدف</translation>
     </message>
     <message>
         <source>Measures the whole mix first, then sets its level to the target, with a limiter keeping peaks under the ceiling</source>
@@ -15388,7 +15392,7 @@ Do you want to replace it?</source>
     </message>
     <message>
         <source>ProRes 4444 and 4444 XQ hold 12 bits a sample; choose 10 for tools that read no more</source>
-        <translation type="unfinished">PRRes 4444 و 4444 XQ يحتفظ بـ 12 بت من العينة؛ يختار 10 للأدوات التي لا تقرأ أكثر</translation>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>ProRes depth:</source>
@@ -15617,7 +15621,7 @@ rather than by the scaler&apos;s faster fixed-point arithmetic (planar Y′CbCr 
     </message>
     <message>
         <source>Content Credentials</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Content Credentials</translation>
     </message>
     <message>
         <source>What the export is for</source>
@@ -15984,7 +15988,7 @@ Grabbed %4
     </message>
     <message>
         <source>JPEG XL, 16-bit HDR (*.jxl)</source>
-        <translation type="unfinished">JPEG XL, 16 بت - تقرير التنمية البشرية (*.jxl)</translation>
+        <translation type="unfinished">JPEG XL, 16 بت - HDR (*.jxl)</translation>
     </message>
     <message>
         <source>OpenEXR, half float (*.exr)</source>
@@ -15992,7 +15996,7 @@ Grabbed %4
     </message>
     <message>
         <source>OpenEXR, half float HDR (*.exr)</source>
-        <translation type="unfinished">OpenEXR، نصف تقرير التنمية البشرية بالعوامة (*.exr)</translation>
+        <translation type="unfinished">OpenEXR، نصف HDR بالعوامة (*.exr)</translation>
     </message>
     <message>
         <source>A shared album: every project&apos;s Gallery lists it</source>
@@ -16002,7 +16006,7 @@ Grabbed %4
         <source>
 HDR kept as OpenEXR</source>
         <translation type="unfinished">
-بقي تقرير التنمية البشرية على أنه برنامج OpenEXR</translation>
+بقي HDR على أنه برنامج OpenEXR</translation>
     </message>
     <message>
         <source>Select two or more stills (up to %1) for a split screen</source>
@@ -16708,7 +16712,7 @@ Projects it was inserted into play its pictures from there, so they would need r
     </message>
     <message>
         <source>On Windows, HDR viewing also needs the main display to show HDR</source>
-        <translation type="unfinished">على ويندوز، يحتاج عرض تقرير التنمية البشرية أيضا إلى العرض الرئيسي لعرض تقرير التنمية البشرية</translation>
+        <translation type="unfinished">على ويندوز، يحتاج عرض HDR أيضا إلى العرض الرئيسي لعرض HDR</translation>
     </message>
     <message>
         <source>The graphics device was reset</source>
@@ -16720,23 +16724,23 @@ Projects it was inserted into play its pictures from there, so they would need r
     </message>
     <message>
         <source>HDR viewing on Linux needs a Wayland session (this display is &quot;%1&quot;)</source>
-        <translation type="unfinished">يحتاج عرض تقرير التنمية البشرية على لينكس جلسة لطريق لاند (هذا العرض هو &quot;%1&quot;)</translation>
+        <translation type="unfinished">يحتاج عرض HDR على لينكس جلسة لطريق لاند (هذا العرض هو &quot;%1&quot;)</translation>
     </message>
     <message>
         <source>This compositor does not take HDR pictures (it has no Wayland colour management)</source>
-        <translation type="unfinished">هذا المؤلف لا يلتقط صوراً لتقرير التنمية البشرية (لا يملك طريقة لإدارة لون الطريق)</translation>
+        <translation type="unfinished">هذا المؤلف لا يلتقط صوراً لHDR (لا يملك طريقة لإدارة لون الطريق)</translation>
     </message>
     <message>
         <source>This compositor&apos;s colour management cannot describe HDR pictures (%1)</source>
-        <translation type="unfinished">لا يمكن لإدارة ألوان المؤلف أن تصف صور تقرير التنمية البشرية (%1)</translation>
+        <translation type="unfinished">لا يمكن لإدارة ألوان المؤلف أن تصف صور HDR (%1)</translation>
     </message>
     <message>
         <source>This build cannot describe HDR pictures to Wayland (it needs wayland-protocols 1.41 or later, or Qt 6.10.2)</source>
-        <translation type="unfinished">لا يمكن لهذا البناء أن يصف صور تقرير التنمية البشرية لوايلاند (يحتاج إلى البروتوكول رقم 1-41 أو فيما بعد، أو Qt 6.10.2)</translation>
+        <translation type="unfinished">لا يمكن لهذا البناء أن يصف صور HDR لوايلاند (يحتاج إلى البروتوكول رقم 1-41 أو فيما بعد، أو Qt 6.10.2)</translation>
     </message>
     <message>
         <source>HDR viewing is available on macOS (EDR displays), Windows (with HDR switched on) and Wayland on Linux</source>
-        <translation type="unfinished">عرض تقرير التنمية البشرية متاح على عرض ماكوس (EDR)، وويندوز (مع تشغيل تقرير التنمية البشرية) ووايلاند على لينكس</translation>
+        <translation type="unfinished">عرض HDR متاح على عرض ماكوس (EDR)، وويندوز (مع تشغيل HDR) ووايلاند على لينكس</translation>
     </message>
     <message>
         <source>The graphics device cannot draw into half-float textures</source>
@@ -16752,7 +16756,7 @@ Projects it was inserted into play its pictures from there, so they would need r
     </message>
     <message>
         <source>The compositor did not take the HDR picture&apos;s description (%1)</source>
-        <translation type="unfinished">لم يأخذ المؤلف وصف صورة تقرير التنمية البشرية (%1)</translation>
+        <translation type="unfinished">لم يأخذ المؤلف وصف صورة HDR (%1)</translation>
     </message>
     <message>
         <source>The Wayland compositor went away</source>
@@ -18002,7 +18006,7 @@ Drag the corners onto it in the Program monitor first; the clip beneath this one
     </message>
     <message>
         <source>This clip&apos;s media has no Cryptomatte: it needs an OpenEXR render with one.</source>
-        <translation type="unfinished">وسائل الإعلام في هذا المقطع لا تحتوي على كريبتومات: تحتاج إلى OpenEXR مع واحد.</translation>
+        <translation type="unfinished">الوسائط في هذا المقطع لا تحتوي على كريبتومات: تحتاج إلى OpenEXR مع واحد.</translation>
     </message>
     <message>
         <source>This build of Montage can&apos;t read OpenEXR Cryptomattes.</source>
@@ -19331,7 +19335,7 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>How the picture is shown in an HDR sequence. Expanded brings its highlights up so they look like HDR; titles and graphics made in Montage stay at reference white.</source>
-        <translation type="unfinished">كيف تظهر الصورة في تسلسل تقرير التنمية البشرية. التوسع في هذا يسلط الضوء على أنها تبدو مثل تقرير التنمية البشرية؛ العناوين والرسومات التي تُصنع في مونتاج تبقى في مرجع أبيض.</translation>
+        <translation type="unfinished">كيف تظهر الصورة في تسلسل HDR. التوسع في هذا يسلط الضوء على أنها تبدو مثل HDR؛ العناوين والرسومات التي تُصنع في Montage تبقى في مرجع أبيض.</translation>
     </message>
     <message>
         <source>SDR in HDR:</source>
@@ -20090,7 +20094,7 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>&lt;h3&gt;Montage %1&lt;/h3&gt;&lt;p&gt;Montage is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.&lt;/p&gt;&lt;p&gt;Montage is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License (the next tab) for more details.&lt;/p&gt;&lt;p&gt;Its source code is at &lt;a href=&quot;https://github.com/simon-lowes/montage&quot;&gt;github.com/simon-lowes/montage&lt;/a&gt;, and the source for each release, including every library its packages bundle, is attached to the release.&lt;/p&gt;&lt;p&gt;This copy runs with FFmpeg %2 (%3) and Qt %4 (LGPL-3.0).&lt;/p&gt;&lt;p&gt;This product includes Gain Map technology under license by Adobe.&lt;/p&gt;</source>
-        <translation type="unfinished">&lt;h3&gt;مونتاج %1&lt;/h3&gt;&lt;p&gt;مونتاج هو برنامج مجاني: يمكنك إعادة توزيعه و/أو تعديله بموجب شروط رخصة GNU العامة كما نشرتها مؤسسة البرمجيات الحرة، إما النسخة 3 من الترخيص، أو أي نسخة لاحقة (حسب اختيارك).&lt;/p&gt;&lt;p&gt;يُوزَّع المونتاج على أمل أن يكون مفيدا ، ولكن دون أي ضمانات ؛ دون حتى الضمان الضمني للارتقاء أو الصراحة لغرض خاص . انظر رخصة جنو العامة (التبويب التالي) لمزيد من التفاصيل .&lt;/p&gt;&lt;p&gt;رمز المصدر هو &lt;a href=&quot;https://github.com/simon-lowes/montage&quot;&gt;غيثوب.com/simon-lowes/montage&lt;/a&gt;, ومصدر كل إصدار، بما في ذلك كل مكتبة حزمها، مرفق بالإصدار.&lt;/p&gt;&lt;p&gt;هذه النسخة تعمل مع FFmpeg %2 (%3) و Qt %4 (LGPL-3.0).&lt;/p&gt;&lt;p&gt;هذا المنتج يتضمن تقنية خريطة المكاسب تحت رخصة من أدوبي.&lt;/p&gt;</translation>
+        <translation type="unfinished">&lt;h3&gt;Montage %1&lt;/h3&gt;&lt;p&gt;Montage هو برنامج مجاني: يمكنك إعادة توزيعه و/أو تعديله بموجب شروط رخصة GNU العامة كما نشرتها مؤسسة البرمجيات الحرة، إما النسخة 3 من الترخيص، أو أي نسخة لاحقة (حسب اختيارك).&lt;/p&gt;&lt;p&gt;يُوزَّع Montage على أمل أن يكون مفيدا ، ولكن دون أي ضمانات ؛ دون حتى الضمان الضمني للارتقاء أو الصراحة لغرض خاص . انظر رخصة جنو العامة (التبويب التالي) لمزيد من التفاصيل .&lt;/p&gt;&lt;p&gt;رمز المصدر هو &lt;a href=&quot;https://github.com/simon-lowes/montage&quot;&gt;غيثوب.com/simon-lowes/montage&lt;/a&gt;, ومصدر كل إصدار، بما في ذلك كل مكتبة حزمها، مرفق بالإصدار.&lt;/p&gt;&lt;p&gt;هذه النسخة تعمل مع FFmpeg %2 (%3) و Qt %4 (LGPL-3.0).&lt;/p&gt;&lt;p&gt;هذا المنتج يتضمن تقنية خريطة المكاسب تحت رخصة من أدوبي.&lt;/p&gt;</translation>
     </message>
     <message>
         <source>Montage</source>
@@ -20106,7 +20110,7 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>This copy of Montage was not packaged: it uses the Qt, FFmpeg and other libraries installed on this computer, under their own licences.</source>
-        <translation type="unfinished">هذه النسخة من مونتاج لم تكن معبأة: إنها تستخدم Qt و FFmpeg والمكتبات الأخرى التي تم تركيبها على هذا الحاسوب، بموجب تراخيصها الخاصة.</translation>
+        <translation type="unfinished">هذه النسخة من Montage لم تكن معبأة: إنها تستخدم Qt و FFmpeg والمكتبات الأخرى التي تم تركيبها على هذا الحاسوب، بموجب تراخيصها الخاصة.</translation>
     </message>
     <message>
         <source>Bundled Libraries</source>
@@ -20465,7 +20469,7 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Dialogue loudness: integrated over speech only (LKFS), as Netflix measures it. Speech-gated loudness from Montage&apos;s own speech detection: the Dialogue clips (or transcribed words) playing. Live, whole Dialogue clips count, pauses too; Quality Check and exports measure only where they sound</source>
-        <translation type="unfinished">الحوار بصوت عال: دمج على الكلام فقط (LKFS)، كما يقيسه نتفليكس. الصوت المغلق على الكلمات من كشف خطاب مونتاج نفسه: مقاطع الحوار (أو الكلمات المترجمة) اللعب. مباشرة، كل مقاطع الحوار تعد، والتوقفات أيضا؛ التحقق من الجودة والصادرات فقط حيث الصوت</translation>
+        <translation type="unfinished">الحوار بصوت عال: دمج على الكلام فقط (LKFS)، كما يقيسه نتفليكس. الصوت المغلق على الكلمات من كشف خطاب Montage نفسه: مقاطع الحوار (أو الكلمات المترجمة) اللعب. مباشرة، كل مقاطع الحوار تعد، والتوقفات أيضا؛ التحقق من الجودة والصادرات فقط حيث الصوت</translation>
     </message>
     <message>
         <source>D</source>
@@ -21787,7 +21791,7 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Edit a sequence from the Source monitor or the bin as its own clips instead of one nested clip</source>
-        <translation type="unfinished">حرر تسلسل من شاشة المصدر أو سلة المهملات كمقاطع خاصة به بدلاً من مقطع واحد معشوق</translation>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>&amp;Match Frame</source>
@@ -22383,7 +22387,7 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Show HDR sequences as HDR on an HDR display (macOS EDR, Windows with HDR switched on) instead of tone mapped to SDR</source>
-        <translation type="unfinished">أظهر تسلسلات تقرير التنمية البشرية كتقرير للتنمية البشرية على عرض لتقرير التنمية البشرية (مكّس EDR، ويندوز مع تقرير التنمية البشرية مُشغّل) بدلاً من النغمة المرسومة إلى حقوق السحب الخاصة</translation>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>This build has no HDR viewer (it needs Qt 6.7 or later)</source>
@@ -22973,7 +22977,7 @@ Open it read-only? You can watch, play and export it; it follows their saves, an
         <source>“%2” was left open by %1, who has not been heard from since %3 (Montage closed unexpectedly, or the computer went to sleep).
 
 Take it over and edit it?</source>
-        <translation type="unfinished">&quot;%2&quot; تركت مفتوحة من قبل %1، من لم يسمع من منذ %3 (مونتاج مغلق بشكل غير متوقع، أو الكمبيوتر ذهب للنوم. خذها و حرّرها؟</translation>
+        <translation type="unfinished">&quot;%2&quot; تركت مفتوحة من قبل %1، من لم يسمع من منذ %3 (Montage مغلق بشكل غير متوقع، أو الكمبيوتر ذهب للنوم. خذها و حرّرها؟</translation>
     </message>
     <message>
         <source>Take Over</source>
@@ -23079,7 +23083,7 @@ Take it over and edit it?</source>
     </message>
     <message>
         <source>PNG for SDR screens (*.png)</source>
-        <translation type="unfinished">PNG لشاشات حقوق السحب الخاصة (*.png)</translation>
+        <translation type="unfinished">PNG لشاشات SDR (*.png)</translation>
     </message>
     <message>
         <source>HDR PNG, 16-bit (*.png)</source>
@@ -23087,7 +23091,7 @@ Take it over and edit it?</source>
     </message>
     <message>
         <source>AVIF for SDR screens (*.avif)</source>
-        <translation type="unfinished">AVIF لشاشات حقوق السحب الخاصة (*.avif)</translation>
+        <translation type="unfinished">AVIF لشاشات SDR (*.avif)</translation>
     </message>
     <message>
         <source>HDR AVIF, 10-bit (*.avif)</source>
@@ -23115,11 +23119,11 @@ Take it over and edit it?</source>
     </message>
     <message>
         <source>JPEG for SDR screens (*.jpg)</source>
-        <translation type="unfinished">JPEG لشاشات حقوق السحب الخاصة (*.jpg)</translation>
+        <translation type="unfinished">JPEG لشاشات SDR (*.jpg)</translation>
     </message>
     <message>
         <source>TIFF for SDR screens (*.tif)</source>
-        <translation type="unfinished">TIFF لشاشات حقوق السحب الخاصة (*.tif)</translation>
+        <translation type="unfinished">TIFF لشاشات SDR (*.tif)</translation>
     </message>
     <message>
         <source>Images (*.png *.jpg *.tif *.avif *.heic)</source>
@@ -23951,7 +23955,7 @@ Take it over and edit it?</source>
     </message>
     <message>
         <source>With the agent link on, Claude and other MCP clients use Montage&apos;s tools on the project open here. Each change they make is one undo step named &quot;Assistant: …&quot;, and they can read and move the playhead and selection. Only programs on this computer that have the key can connect.</source>
-        <translation type="unfinished">مع وصلة الوكيل، يستخدم كلود و عملاء MCP الآخرين أدوات مونتاج على المشروع المفتوح هنا. كل تغيير يقومون به هو خطوة واحدة غير ثابتة تسمى &quot;مساعد:...&quot; ، ويمكنهم قراءة ونقل رأس اللعبة والاختيار. فقط البرامج على هذا الكمبيوتر التي لديها المفتاح يمكن أن تصل.</translation>
+        <translation type="unfinished">مع وصلة الوكيل، يستخدم كلود و عملاء MCP الآخرين أدوات Montage على المشروع المفتوح هنا. كل تغيير يقومون به هو خطوة واحدة غير ثابتة تسمى &quot;مساعد:...&quot; ، ويمكنهم قراءة ونقل رأس اللعبة والاختيار. فقط البرامج على هذا الكمبيوتر التي لديها المفتاح يمكن أن تصل.</translation>
     </message>
     <message>
         <source>Let AI agents edit the project open in Montage</source>
@@ -24245,7 +24249,7 @@ Take it over and edit it?</source>
     </message>
     <message>
         <source>Collecting the project&apos;s media…</source>
-        <translation type="unfinished">جمع وسائل الإعلام للمشروع…</translation>
+        <translation type="unfinished">جمع الوسائط للمشروع…</translation>
     </message>
     <message numerus="yes">
         <source>Copied the project to %1: %n file(s) copied</source>
@@ -24510,12 +24514,12 @@ Take it over and edit it?</source>
     <message numerus="yes">
         <source>Integrated %1 LUFS, range %2 LU, true peak %3 dBTP, Leq(M) %4; %n stretch(es) over a limit%5</source>
         <translation type="unfinished">
-            <numerusform>الوظائف المتكاملة %1 معدل وفيات الرضع، المدى %2 &quot; لوت &quot; ، قمة حقيقية %3 DBTP, Leq( M) %4; %n يمتد على الحد%5</numerusform>
-            <numerusform>الوظائف المتكاملة %1 معدل وفيات الرضع، المدى %2 &quot; لوت &quot; ، قمة حقيقية %3 DBTP, Leq( M) %4; %n يمتد على الحد%5</numerusform>
-            <numerusform>الوظائف المتكاملة %1 معدل وفيات الرضع، المدى %2 &quot; لوت &quot; ، قمة حقيقية %3 DBTP, Leq( M) %4; %n يمتد على الحد%5</numerusform>
-            <numerusform>الوظائف المتكاملة %1 معدل وفيات الرضع، المدى %2 &quot; لوت &quot; ، قمة حقيقية %3 DBTP, Leq( M) %4; %n يمتد على الحد%5</numerusform>
-            <numerusform>الوظائف المتكاملة %1 معدل وفيات الرضع، المدى %2 &quot; لوت &quot; ، قمة حقيقية %3 DBTP, Leq( M) %4; %n يمتد على الحد%5</numerusform>
-            <numerusform>الوظائف المتكاملة %1 معدل وفيات الرضع، المدى %2 &quot; لوت &quot; ، قمة حقيقية %3 DBTP, Leq( M) %4; %n يمتد على الحد%5</numerusform>
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+            <numerusform></numerusform>
         </translation>
     </message>
     <message>
@@ -25083,7 +25087,7 @@ Take it over and edit it?</source>
     </message>
     <message>
         <source>DCP %1 made and checked (%2 fps, %3 x %4, %5 channels): copy the folder to a drive for the cinema.</source>
-        <translation type="unfinished">برنامج تنسيق التنمية %1 تم صنعها وفحصها (%2 &quot; إف بي إس &quot; %3 10 %4, %5 نسخ المجلد إلى محرك الأقراص للسينما.</translation>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Making the IMF master of %1...</source>
@@ -25219,7 +25223,7 @@ Export the stereo bed anyway?</source>
     </message>
     <message>
         <source>An IMF (Interoperable Master Format) package of %1: a delivery master (Application #2E) as streaming services and broadcasters ask for, JPEG 2000 pictures (lossless by default), or an archival master (Application #5), the pictures in ACES; 24-bit sound with channel labels, checked when it is done.</source>
-        <translation type="unfinished">صندوق النقد الدولي (الشكل الرئيسي القابل للتشغيل التبادلي) حزمة من %1: معلم توصيل (التطبيق رقم 2E) كخدمات البث الإذاعي والإذاعات تطلب صور JPEG 2000 (بدون خسارة بالافتراض)، أو معلم أرشيف (التطبيق رقم 5)، الصور في ACES؛ الصوت 24 بت مع بطاقات القناة، تم التحقق منه عند القيام به.</translation>
+        <translation type="unfinished">IMF (الشكل الرئيسي القابل للتشغيل التبادلي) حزمة من %1: معلم توصيل (التطبيق رقم 2E) كخدمات البث الإذاعي والإذاعات تطلب صور JPEG 2000 (بدون خسارة بالافتراض)، أو معلم أرشيف (التطبيق رقم 5)، الصور في ACES؛ الصوت 24 بت مع بطاقات القناة، تم التحقق منه عند القيام به.</translation>
     </message>
     <message>
         <source>Title:</source>
@@ -25335,7 +25339,7 @@ Export the stereo bed anyway?</source>
     </message>
     <message>
         <source>Automatic (10-bit SDR, 12-bit HDR)</source>
-        <translation type="unfinished">آلية (10 بت من حقوق السحب الخاصة، 12 بت من تقرير التنمية البشرية)</translation>
+        <translation type="unfinished">آلية (10 بت من SDR، 12 بت من HDR)</translation>
     </message>
     <message>
         <source>10-bit</source>
@@ -25766,7 +25770,7 @@ Export the stereo bed anyway?</source>
     </message>
     <message>
         <source>Any program that can send to the port could then run Montage&apos;s agent tools on the open project, including ones that write files (renders, exports)</source>
-        <translation type="unfinished">أي برنامج يمكن إرساله إلى الميناء يمكن أن يدير أدوات وكيل مونتاج على المشروع المفتوح، بما في ذلك تلك التي تكتب الملفات (الواردات، الصادرات)</translation>
+        <translation type="unfinished">أي برنامج يمكن إرساله إلى الميناء يمكن أن يدير أدوات وكيل Montage على المشروع المفتوح، بما في ذلك تلك التي تكتب الملفات (الواردات، الصادرات)</translation>
     </message>
     <message>
         <source>Addresses…</source>
@@ -25945,7 +25949,7 @@ Export the stereo bed anyway?</source>
     </message>
     <message>
         <source>Light levels are measured on HDR sequences (PQ or HLG); see Sequence Settings</source>
-        <translation type="unfinished">تقاس مستويات الضوء على تسلسلات تقرير التنمية البشرية (PQ أو HLG)؛ انظر إعدادات التسلسل</translation>
+        <translation type="unfinished">تقاس مستويات الضوء على تسلسلات HDR (PQ أو HLG)؛ انظر إعدادات التسلسل</translation>
     </message>
     <message>
         <source>Measuring light levels...</source>
@@ -25975,7 +25979,7 @@ MaxFALL ‏%3 nit، أسطع إطار في المتوسط (عند %4)</translati
     </message>
     <message>
         <source>Saved with the sequence: HDR10 exports state them (MP4 and MOV also measure what they render).</source>
-        <translation type="unfinished">MEP4 و MOV يقيسان ما يجعلهما.</translation>
+        <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
         <source>
@@ -25984,22 +25988,22 @@ Dynamic HDR metadata (ST 2094-40): %n scene(s) measured, used by exports with it
         <translation type="unfinished">
             <numerusform>
 
-البيانات الوصفية الدينامية المتعلقة بتقرير التنمية البشرية (ST 2094-40): %n المشاهد التي تم قياسها، تستخدم من خلال الصادرات معها بينما لا يزال القطع يطابقها.</numerusform>
+البيانات الوصفية الدينامية المتعلقة بHDR (ST 2094-40): %n المشاهد التي تم قياسها، تستخدم من خلال الصادرات معها بينما لا يزال القطع يطابقها.</numerusform>
             <numerusform>
 
-البيانات الوصفية الدينامية المتعلقة بتقرير التنمية البشرية (ST 2094-40): %n المشاهد التي تم قياسها، تستخدم من خلال الصادرات معها بينما لا يزال القطع يطابقها.</numerusform>
+البيانات الوصفية الدينامية المتعلقة بHDR (ST 2094-40): %n المشاهد التي تم قياسها، تستخدم من خلال الصادرات معها بينما لا يزال القطع يطابقها.</numerusform>
             <numerusform>
 
-البيانات الوصفية الدينامية المتعلقة بتقرير التنمية البشرية (ST 2094-40): %n المشاهد التي تم قياسها، تستخدم من خلال الصادرات معها بينما لا يزال القطع يطابقها.</numerusform>
+البيانات الوصفية الدينامية المتعلقة بHDR (ST 2094-40): %n المشاهد التي تم قياسها، تستخدم من خلال الصادرات معها بينما لا يزال القطع يطابقها.</numerusform>
             <numerusform>
 
-البيانات الوصفية الدينامية المتعلقة بتقرير التنمية البشرية (ST 2094-40): %n المشاهد التي تم قياسها، تستخدم من خلال الصادرات معها بينما لا يزال القطع يطابقها.</numerusform>
+البيانات الوصفية الدينامية المتعلقة بHDR (ST 2094-40): %n المشاهد التي تم قياسها، تستخدم من خلال الصادرات معها بينما لا يزال القطع يطابقها.</numerusform>
             <numerusform>
 
-البيانات الوصفية الدينامية المتعلقة بتقرير التنمية البشرية (ST 2094-40): %n المشاهد التي تم قياسها، تستخدم من خلال الصادرات معها بينما لا يزال القطع يطابقها.</numerusform>
+البيانات الوصفية الدينامية المتعلقة بHDR (ST 2094-40): %n المشاهد التي تم قياسها، تستخدم من خلال الصادرات معها بينما لا يزال القطع يطابقها.</numerusform>
             <numerusform>
 
-البيانات الوصفية الدينامية المتعلقة بتقرير التنمية البشرية (ST 2094-40): %n المشاهد التي تم قياسها، تستخدم من خلال الصادرات معها بينما لا يزال القطع يطابقها.</numerusform>
+البيانات الوصفية الدينامية المتعلقة بHDR (ST 2094-40): %n المشاهد التي تم قياسها، تستخدم من خلال الصادرات معها بينما لا يزال القطع يطابقها.</numerusform>
         </translation>
     </message>
     <message numerus="yes">
@@ -26009,22 +26013,22 @@ Adaptive HDR metadata (ST 2094-50): %n scene(s) fitted to their SDR renditions, 
         <translation type="unfinished">
             <numerusform>
 
-البيانات الوصفية المكيفة المتعلقة بتقرير التنمية البشرية (ST 2094-50): %n مشاهد مُهيأة لعمليات تسليم حقوق السحب الخاصة، وتستخدمها الصادرات معها ومشاهدة تقرير التنمية البشرية في قاعة العرض بينما لا يزال القطع يطابقها.</numerusform>
+البيانات الوصفية المكيفة المتعلقة بHDR (ST 2094-50): %n مشاهد مُهيأة لعمليات تسليم SDR، وتستخدمها الصادرات معها ومشاهدة HDR في قاعة العرض بينما لا يزال القطع يطابقها.</numerusform>
             <numerusform>
 
-البيانات الوصفية المكيفة المتعلقة بتقرير التنمية البشرية (ST 2094-50): %n مشاهد مُهيأة لعمليات تسليم حقوق السحب الخاصة، وتستخدمها الصادرات معها ومشاهدة تقرير التنمية البشرية في قاعة العرض بينما لا يزال القطع يطابقها.</numerusform>
+البيانات الوصفية المكيفة المتعلقة بHDR (ST 2094-50): %n مشاهد مُهيأة لعمليات تسليم SDR، وتستخدمها الصادرات معها ومشاهدة HDR في قاعة العرض بينما لا يزال القطع يطابقها.</numerusform>
             <numerusform>
 
-البيانات الوصفية المكيفة المتعلقة بتقرير التنمية البشرية (ST 2094-50): %n مشاهد مُهيأة لعمليات تسليم حقوق السحب الخاصة، وتستخدمها الصادرات معها ومشاهدة تقرير التنمية البشرية في قاعة العرض بينما لا يزال القطع يطابقها.</numerusform>
+البيانات الوصفية المكيفة المتعلقة بHDR (ST 2094-50): %n مشاهد مُهيأة لعمليات تسليم SDR، وتستخدمها الصادرات معها ومشاهدة HDR في قاعة العرض بينما لا يزال القطع يطابقها.</numerusform>
             <numerusform>
 
-البيانات الوصفية المكيفة المتعلقة بتقرير التنمية البشرية (ST 2094-50): %n مشاهد مُهيأة لعمليات تسليم حقوق السحب الخاصة، وتستخدمها الصادرات معها ومشاهدة تقرير التنمية البشرية في قاعة العرض بينما لا يزال القطع يطابقها.</numerusform>
+البيانات الوصفية المكيفة المتعلقة بHDR (ST 2094-50): %n مشاهد مُهيأة لعمليات تسليم SDR، وتستخدمها الصادرات معها ومشاهدة HDR في قاعة العرض بينما لا يزال القطع يطابقها.</numerusform>
             <numerusform>
 
-البيانات الوصفية المكيفة المتعلقة بتقرير التنمية البشرية (ST 2094-50): %n مشاهد مُهيأة لعمليات تسليم حقوق السحب الخاصة، وتستخدمها الصادرات معها ومشاهدة تقرير التنمية البشرية في قاعة العرض بينما لا يزال القطع يطابقها.</numerusform>
+البيانات الوصفية المكيفة المتعلقة بHDR (ST 2094-50): %n مشاهد مُهيأة لعمليات تسليم SDR، وتستخدمها الصادرات معها ومشاهدة HDR في قاعة العرض بينما لا يزال القطع يطابقها.</numerusform>
             <numerusform>
 
-البيانات الوصفية المكيفة المتعلقة بتقرير التنمية البشرية (ST 2094-50): %n مشاهد مُهيأة لعمليات تسليم حقوق السحب الخاصة، وتستخدمها الصادرات معها ومشاهدة تقرير التنمية البشرية في قاعة العرض بينما لا يزال القطع يطابقها.</numerusform>
+البيانات الوصفية المكيفة المتعلقة بHDR (ST 2094-50): %n مشاهد مُهيأة لعمليات تسليم SDR، وتستخدمها الصادرات معها ومشاهدة HDR في قاعة العرض بينما لا يزال القطع يطابقها.</numerusform>
         </translation>
     </message>
     <message>
@@ -26978,7 +26982,7 @@ Adaptive HDR metadata (ST 2094-50): %n scene(s) fitted to their SDR renditions, 
     </message>
     <message>
         <source>An ADMAudioSequence (SMPTE ST 2067-204): the sound with its ADM description (ITU-R BS.2076), as a BW64 master holds it</source>
-        <translation type="unfinished">نتيجة أدماديو (SMPTE ST 2067-204): الصوت مع وصفه ADM (ITU-R BS.2076)، كما يحمله سيد BW64</translation>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>There is no video clip to detect shot changes in</source>
@@ -27181,11 +27185,11 @@ Adaptive HDR metadata (ST 2094-50): %n scene(s) fitted to their SDR renditions, 
     </message>
     <message>
         <source>Composite and grade on the GPU: the Program monitor, Render In to Out and exports; effects it has no GPU form for render on the CPU</source>
-        <translation type="unfinished">تركيبة ودرجة على وحدة المعالجة الجنسانية: مراقب البرنامج، تحويل إلى الخارج والصادرات؛ آثار ليس لديها استمارة وحدة المعالجة الجنسانية لتقديمها على وحدة المعالجة المركزية</translation>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Stream the Program live to reviewers elsewhere, over SRT or to any web browser, with a passphrase; their notes come back as markers</source>
-        <translation type="unfinished">لف البرنامج مباشرة إلى المستعرضين في مكان آخر، أو على شبكة الإنترنت، مع عبارة مرور؛ ملاحظاتهم تعود كعلامات</translation>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Sampler</source>
@@ -27297,7 +27301,7 @@ Adaptive HDR metadata (ST 2094-50): %n scene(s) fitted to their SDR renditions, 
     </message>
     <message>
         <source>JPEG XL for SDR screens, lossless (*.jxl)</source>
-        <translation type="unfinished">JPEG XL لشاشات حقوق السحب الخاصة، غير خاسرة (*.jxl)</translation>
+        <translation type="unfinished">JPEG XL لشاشات SDR، غير خاسرة (*.jxl)</translation>
     </message>
     <message>
         <source>HDR JPEG XL, 16-bit lossless (*.jxl)</source>
@@ -27437,7 +27441,7 @@ Adaptive HDR metadata (ST 2094-50): %n scene(s) fitted to their SDR renditions, 
     </message>
     <message>
         <source>Not marked: the feed is watched, not recorded, or its recording is not in the bin yet</source>
-        <translation type="unfinished">غير معلم: البث مراقب، غير مسجل، أو تسجيله ليس في سلة المهملات بعد</translation>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>An edit is insert, overwrite, append or place_on_top</source>
@@ -27485,7 +27489,7 @@ Adaptive HDR metadata (ST 2094-50): %n scene(s) fitted to their SDR renditions, 
     </message>
     <message>
         <source>Needs VMAF (libvmaf %1), and for HDR an HDR VMAF model</source>
-        <translation type="unfinished">يحتاج إلى VMAF (libvmaf %1)، وبالنسبة لتقرير التنمية البشرية نموذج VMAF تقرير التنمية البشرية</translation>
+        <translation type="unfinished">يحتاج إلى VMAF (libvmaf %1)، وبالنسبة لHDR نموذج VMAF HDR</translation>
     </message>
     <message>
         <source>Rates:</source>
@@ -27565,7 +27569,7 @@ Adaptive HDR metadata (ST 2094-50): %n scene(s) fitted to their SDR renditions, 
     </message>
     <message>
         <source>ProRes 422 HQ at 1920 x 1080 or 3840 x 2160, progressive, in Rec.709, Rec.2020 PQ or HLG (4444 in Rec.2020 PQ or HLG), as UK and North American broadcasters&apos; IMF delivery specifications ask</source>
-        <translation type="unfinished">PRRes 422 المقر في 1920 x 1080 أو 3840 x 2160، تدريجيا، في Rec.709، Rec.2020 PQ أو HLG (4444 في Rec.2020 PQ أو HLG)، كما تطلب مواصفات الإيصال من جانب الإذاعات في المملكة المتحدة وأمريكا الشمالية</translation>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>ST 2067-21:2026</source>
@@ -27625,7 +27629,7 @@ Adaptive HDR metadata (ST 2094-50): %n scene(s) fitted to their SDR renditions, 
     </message>
     <message>
         <source>Keys for cinema servers to play an encrypted DCP, valid between the times given: one KDM for each screen ticked below and each server certificate given. Cinemas send their screens as Facility List Messages (FLMs) or as certificates; the DKDM is the file Montage kept when it made the DCP.</source>
-        <translation type="unfinished">مفاتيح لخادمات السينما لتشغل جهاز فيديو مشفر، صالح بين الأوقات المعطاة: جهاز اتصال كيديمتر لكل شاشة مؤكّد أسفل و شهادة خادم مُعطى. ترسل سينماسات الشاشات الخاصة بها كرسائل مرفق قائمة أو كشهادات؛ جهاز DKDM هو الملف الذي احتفظ به في مونتاج عندما قام بعمل جهاز الاتصال DCP.</translation>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>The facility list cannot be read: %1</source>
@@ -27701,7 +27705,7 @@ Adaptive HDR metadata (ST 2094-50): %n scene(s) fitted to their SDR renditions, 
 %2
 
 Trust a root only once the cinema or the device&apos;s maker has confirmed its thumbprint. KDMs are made for whoever holds these certificates.</source>
-        <translation type="unfinished">شهادات %1 تأتي من جذور مونتاج لا تثق بعد: %2 ثِق بجذر فقط عندما تؤكد السينما أو صانع الجهاز بصمة إبهامها. صنع KDM لمن يحمل هذه الشهادات.</translation>
+        <translation type="unfinished">شهادات %1 تأتي من جذور Montage لا تثق بعد: %2 ثِق بجذر فقط عندما تؤكد السينما أو صانع الجهاز بصمة إبهامها. صنع KDM لمن يحمل هذه الشهادات.</translation>
     </message>
     <message>
         <source>Trust and Read</source>
@@ -27791,7 +27795,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>A screen&apos;s KDM gives the window in its cinema&apos;s time zone when its FLM names one.</source>
-        <translation type="unfinished">شاشة الـ KDM تعطي النافذة في منطقة السينما عندما FM.</translation>
+        <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
         <source>Made %n KDM(s) in %1, a folder and a zip for each of %2 cinema(s): send each its zip</source>
@@ -27875,7 +27879,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Each shot (between cuts and marked shot changes, or scene changes where there are none; a second at the least) starts a segment and is first encoded at several qualities on each rung, then scored by VMAF at the size it is shown at: longer to make</source>
-        <translation type="unfinished">كل طلقة (بين الجروح والتغييرات الملحوظة للطلقة، أو تغيرات المشهد حيث لا يوجد أي منها؛ ثانية على الأقل) تبدأ جزء وتُشفّر أولاً بعدة صفات على كل درجة، ثم يسجلها في الحجم الذي يظهر فيه</translation>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Scored at the largest rung&apos;s size</source>
@@ -28194,12 +28198,12 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message numerus="yes">
         <source>Each trim target (%n pass(es); HDR as 10-bit HEVC when H.264 is chosen)</source>
         <translation type="unfinished">
-            <numerusform>كل هدف مُقَذَّف (%n تمرير؛ تقرير التنمية البشرية كـ 10 بت HEVC عند اختيار H.264)</numerusform>
-            <numerusform>كل هدف مُقَذَّف (%n تمرير؛ تقرير التنمية البشرية كـ 10 بت HEVC عند اختيار H.264)</numerusform>
-            <numerusform>كل هدف مُقَذَّف (%n تمرير؛ تقرير التنمية البشرية كـ 10 بت HEVC عند اختيار H.264)</numerusform>
-            <numerusform>كل هدف مُقَذَّف (%n تمرير؛ تقرير التنمية البشرية كـ 10 بت HEVC عند اختيار H.264)</numerusform>
-            <numerusform>كل هدف مُقَذَّف (%n تمرير؛ تقرير التنمية البشرية كـ 10 بت HEVC عند اختيار H.264)</numerusform>
-            <numerusform>كل هدف مُقَذَّف (%n تمرير؛ تقرير التنمية البشرية كـ 10 بت HEVC عند اختيار H.264)</numerusform>
+            <numerusform>كل هدف مُقَذَّف (%n تمرير؛ HDR كـ 10 بت HEVC عند اختيار H.264)</numerusform>
+            <numerusform>كل هدف مُقَذَّف (%n تمرير؛ HDR كـ 10 بت HEVC عند اختيار H.264)</numerusform>
+            <numerusform>كل هدف مُقَذَّف (%n تمرير؛ HDR كـ 10 بت HEVC عند اختيار H.264)</numerusform>
+            <numerusform>كل هدف مُقَذَّف (%n تمرير؛ HDR كـ 10 بت HEVC عند اختيار H.264)</numerusform>
+            <numerusform>كل هدف مُقَذَّف (%n تمرير؛ HDR كـ 10 بت HEVC عند اختيار H.264)</numerusform>
+            <numerusform>كل هدف مُقَذَّف (%n تمرير؛ HDR كـ 10 بت HEVC عند اختيار H.264)</numerusform>
         </translation>
     </message>
     <message>
@@ -28438,7 +28442,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>DCI defines stereoscopic DCPs at 2K. Ticked, a 4K 3D package is made anyway, each eye held to half the DCI rate.</source>
-        <translation type="unfinished">DCI يعرف أجهزة الـ دي سي بي في 2K. تيك، حزمة رباعية الأبعاد مصنوعة على أي حال، كل عين مثبتة بنصف معدل الـ DCI.</translation>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>asked for as Montage started</source>
@@ -28563,6 +28567,10 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message>
         <source>Marker Colour</source>
         <translation type="unfinished">لون العلامة</translation>
+    </message>
+    <message>
+        <source>Refused a message from %1: %2</source>
+        <translation type="unfinished"></translation>
     </message>
 </context>
 <context>
@@ -29374,7 +29382,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Repair Media…</source>
-        <translation type="unfinished">إصلاح وسائل الإعلام…</translation>
+        <translation type="unfinished">إصلاح الوسائط…</translation>
     </message>
     <message>
         <source>Hover Scrub</source>
@@ -29449,7 +29457,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>ProRes 422 Proxy (keeps HDR)</source>
-        <translation type="unfinished">ProRes 422 Proxy (يبقي على تقرير التنمية البشرية)</translation>
+        <translation type="unfinished">ProRes 422 Proxy (يبقي على HDR)</translation>
     </message>
     <message>
         <source>DNxHR LB</source>
@@ -29457,11 +29465,11 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>HEVC 10-bit (smallest, keeps HDR)</source>
-        <translation type="unfinished">HEVC 10 بت (أصغر، يبقي على تقرير التنمية البشرية)</translation>
+        <translation type="unfinished">HEVC 10 بت (أصغر، يبقي على HDR)</translation>
     </message>
     <message>
         <source>APV 10-bit (intra-frame, keeps HDR)</source>
-        <translation type="unfinished">APV 10 بت (في الإطار الداخلي، يحتفظ بتقرير التنمية البشرية)</translation>
+        <translation type="unfinished">APV 10 بت (في الإطار الداخلي، يحتفظ بHDR)</translation>
     </message>
     <message>
         <source>Quarter size</source>
@@ -29528,7 +29536,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Creating proxy media...</source>
-        <translation type="unfinished">إنشاء وسيط وسائل الإعلام...</translation>
+        <translation type="unfinished">إنشاء وسيط الوسائط...</translation>
     </message>
     <message>
         <source>Proxy Media</source>
@@ -30540,29 +30548,6 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
 </context>
 <context>
-    <name>montage::ModelDownload</name>
-    <message>
-        <source>Cannot write to %1</source>
-        <translation type="unfinished">لا يمكن الكتابة إلى %1</translation>
-    </message>
-    <message>
-        <source>The download failed: %1</source>
-        <translation type="unfinished">فشل التحميل: %1</translation>
-    </message>
-    <message>
-        <source>The download failed (HTTP %1)</source>
-        <translation type="unfinished">فشل التحميل (HTTP %1)</translation>
-    </message>
-    <message>
-        <source>The downloaded file is not a speech model</source>
-        <translation type="unfinished">الملف المُنَزّل ليس نموذج خطاب</translation>
-    </message>
-    <message>
-        <source>Cannot save %1</source>
-        <translation type="unfinished">لا يمكن حفظ %1</translation>
-    </message>
-</context>
-<context>
     <name>montage::ModelManager</name>
     <message>
         <source>Pictures</source>
@@ -31009,7 +30994,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Done: the new ideas appear as your media is looked through.</source>
-        <translation type="unfinished">تم: الأفكار الجديدة تظهر كما يتم النظر في وسائل الإعلام الخاصة بك.</translation>
+        <translation type="unfinished">تم: الأفكار الجديدة تظهر كما يتم النظر في الوسائط الخاصة بك.</translation>
     </message>
     <message>
         <source>Stopped. What was downloaded is kept.</source>
@@ -31050,6 +31035,22 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
         <source>The download of %1 stopped early. What was downloaded is kept, and the download carries on from there when you try again.</source>
         <translation type="unfinished">تنزيلات %1 ما تم تحميله تم الاحتفاظ به، والتنزيل يستمر من هناك عندما تحاول مرة أخرى.</translation>
     </message>
+    <message>
+        <source>The disk is full: there is no room in %1 for the rest of the %2. What was downloaded is kept, and the download carries on from there when you try again.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Cannot write to %1 (%2). What was downloaded is kept, and the download carries on from there when you try again.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The %1 is already being downloaded, here or by another Montage. Try again once that is done.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>There is not enough room in %1 for the %2: %3 are still to come, and %4 are free.</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>montage::MonitorCalibrationDialog</name>
@@ -31063,7 +31064,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>A display&apos;s calibration LUT (.cube, .3dl or .clf, made by calibration software) corrects the pictures shown on it, after the viewer&apos;s colour transform. It never goes into renders, exports or exported LUTs.</source>
-        <translation type="unfinished">يتم تصحيح الصور المعروضة عليه بعد تحويل لون المشاهد. لا يتم تحويله أبداً إلى تحويلات أو صادرات أو صادرات ل. ت.</translation>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Bypass all calibration</source>
@@ -31079,7 +31080,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Calibration software measures a display through Montage: set it to drive a network pattern generator, start it listening, then start here. Patches fill the chosen display (Esc stops) or go out on the reference output.</source>
-        <translation type="unfinished">المعايرة البرامجيّة تقيس العرض من خلال مونتاج: ضبطه لقيادة مولد نمط الشبكة، تشغيله الاستماع، ثمّ بدء هنا. البراكين تملأ العرض المختار (توقف Esc) أو الخروج على المخرج المرجعي.</translation>
+        <translation type="unfinished">المعايرة البرامجيّة تقيس العرض من خلال Montage: ضبطه لقيادة مولد نمط الشبكة، تشغيله الاستماع، ثمّ بدء هنا. البراكين تملأ العرض المختار (توقف Esc) أو الخروج على المخرج المرجعي.</translation>
     </message>
     <message>
         <source>The computer running the calibration software</source>
@@ -31175,7 +31176,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Montage shows patches on the chosen screen and reads each through your measuring program (one that reads the probe once when run with -e -O and prints “Result is XYZ”), then makes a calibration LUT for Rec. 709, D65 and BT.1886 and sets it as the screen&apos;s.</source>
-        <translation type="unfinished">يظهر مونتاج رقع على الشاشة المختارة ويقرأ كل من خلال برنامج القياس الخاص بك (واحد يقرأ المسبار مرة واحدة عندما تشغيل مع - E-O وطبعات &quot;النتيجة هي XYZ&quot;)، ثم يجعل المعايرة LUT لRes. 709, D65 وBT.1886 ويجعله شاشة.</translation>
+        <translation type="unfinished">يظهر Montage رقع على الشاشة المختارة ويقرأ كل من خلال برنامج القياس الخاص بك (واحد يقرأ المسبار مرة واحدة عندما تشغيل مع - E-O وطبعات &quot;النتيجة هي XYZ&quot;)، ثم يجعل المعايرة LUT لRes. 709, D65 وBT.1886 ويجعله شاشة.</translation>
     </message>
     <message>
         <source>The measuring program, installed separately</source>
@@ -31191,7 +31192,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Your own arguments for it, put before Montage&apos;s (a display type, a correction file)</source>
-        <translation type="unfinished">حججك الخاصة، ضع قبل مونتاج (نوع عرض، ملف تصحيح)</translation>
+        <translation type="unfinished">حججك الخاصة، ضع قبل Montage (نوع عرض، ملف تصحيح)</translation>
     </message>
     <message>
         <source>Arguments</source>
@@ -31498,7 +31499,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>%1 cannot be marked live: it is only watched, or its recording comes into the bin when it ends</source>
-        <translation type="unfinished">%1 لا يمكن أن يكون حياً: هو فقط مراقب، أو تسجيله يأتي إلى سلة المهملات عندما ينتهي</translation>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Ended</source>
@@ -31577,7 +31578,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Speakers, Listen As, Dim, Mono, Mute, monitor solos, calibration and the cue mix, after the mix in playback alone (exports never hear them)</source>
-        <translation type="unfinished">المتحدثون، استمعوا إلى (أ) ، (ديم) ، (مونو) ، (موت) ، (مراقب المنفردات) ، (المعايرة) و (مزيج الإشارة) ، بعد المزيج في اللعب فقط (الصادرات لا تسمعهم أبداً)</translation>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>System default</source>
@@ -32175,7 +32176,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>No recording in this multicam clip has speaker labels yet. In the Media panel, choose Transcribe… with Label speakers on one recording of everyone, then come back here.</source>
-        <translation type="unfinished">لا تسجيل في هذا المقطع المُتعدّد الكاميرات له مُسميات مُسمّرة بعد. في لوحة وسائل الإعلام، اختر الترجمة.</translation>
+        <translation type="unfinished">لا تسجيل في هذا المقطع المُتعدّد الكاميرات له مُسميات مُسمّرة بعد. في لوحة الوسائط، اختر الترجمة.</translation>
     </message>
     <message>
         <source>Choose the angle that shows each person. The clip is cut to whoever is speaking, by the transcript&apos;s speaker labels; the wide angle covers pauses and people talking over each other.</source>
@@ -32737,6 +32738,10 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
         <source>That is not this computer&apos;s OSC key</source>
         <translation type="unfinished">هذا ليس مفتاح OSC لهذا الكمبيوتر</translation>
     </message>
+    <message>
+        <source>Send /montage/key with this computer&apos;s OSC key again (nothing came from this address for a day)</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>montage::OverflowBar</name>
@@ -33274,7 +33279,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Plug-ins run in plug-in host processes of their own, so one that crashes, stops responding or uses too much memory is bypassed and started again instead of closing Montage. ARA plug-ins always run in Montage&apos;s own process.</source>
-        <translation type="unfinished">يتم تشغيل المزامنة في عمليات المضيف الخاصة بهم، بحيث يتم تجاوز عملية التحطم، أو التوقف عن الاستجابة أو استخدام الكثير من الذاكرة، ثم تبدأ مرة أخرى بدلا من إغلاق مونتاج.</translation>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Each plug-in in a host of its own (recommended)</source>
@@ -33354,7 +33359,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>The plug-in host program is missing from this installation: plug-ins run in Montage&apos;s own process.</source>
-        <translation type="unfinished">البرنامج المضيف الملحق مفقود من هذا التركيب: الملحقات تعمل في عملية مونتاج الخاصة.</translation>
+        <translation type="unfinished">البرنامج المضيف الملحق مفقود من هذا التركيب: الملحقات تعمل في عملية Montage الخاصة.</translation>
     </message>
     <message>
         <source>Changes apply to plug-ins loaded from now on.</source>
@@ -33371,12 +33376,12 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message numerus="yes">
         <source>%n plugin(s) found, %1 ready to use, %2 blocked. Plugins are loaded in a separate process while scanning, so one that crashes is blocked instead of closing Montage, and run in plug-in hosts of their own while you work (Hosting…).</source>
         <translation type="unfinished">
-            <numerusform>%n ملحقات وجدت، %1 جاهزة للاستخدام، %2 مغلقة. الملحقات مُحمّلة في عملية منفصلة أثناء المسح، بحيث يتم منع الاصطدامات بدلاً من إغلاق مونتاج، وتشغيلها في مضيفات ملحقات خاصة بها أثناء عملك (Hosting...).</numerusform>
-            <numerusform>%n ملحقات وجدت، %1 جاهزة للاستخدام، %2 مغلقة. الملحقات مُحمّلة في عملية منفصلة أثناء المسح، بحيث يتم منع الاصطدامات بدلاً من إغلاق مونتاج، وتشغيلها في مضيفات ملحقات خاصة بها أثناء عملك (Hosting...).</numerusform>
-            <numerusform>%n ملحقات وجدت، %1 جاهزة للاستخدام، %2 مغلقة. الملحقات مُحمّلة في عملية منفصلة أثناء المسح، بحيث يتم منع الاصطدامات بدلاً من إغلاق مونتاج، وتشغيلها في مضيفات ملحقات خاصة بها أثناء عملك (Hosting...).</numerusform>
-            <numerusform>%n ملحقات وجدت، %1 جاهزة للاستخدام، %2 مغلقة. الملحقات مُحمّلة في عملية منفصلة أثناء المسح، بحيث يتم منع الاصطدامات بدلاً من إغلاق مونتاج، وتشغيلها في مضيفات ملحقات خاصة بها أثناء عملك (Hosting...).</numerusform>
-            <numerusform>%n ملحقات وجدت، %1 جاهزة للاستخدام، %2 مغلقة. الملحقات مُحمّلة في عملية منفصلة أثناء المسح، بحيث يتم منع الاصطدامات بدلاً من إغلاق مونتاج، وتشغيلها في مضيفات ملحقات خاصة بها أثناء عملك (Hosting...).</numerusform>
-            <numerusform>%n ملحقات وجدت، %1 جاهزة للاستخدام، %2 مغلقة. الملحقات مُحمّلة في عملية منفصلة أثناء المسح، بحيث يتم منع الاصطدامات بدلاً من إغلاق مونتاج، وتشغيلها في مضيفات ملحقات خاصة بها أثناء عملك (Hosting...).</numerusform>
+            <numerusform>%n ملحقات وجدت، %1 جاهزة للاستخدام، %2 مغلقة. الملحقات مُحمّلة في عملية منفصلة أثناء المسح، بحيث يتم منع الاصطدامات بدلاً من إغلاق Montage، وتشغيلها في مضيفات ملحقات خاصة بها أثناء عملك (Hosting...).</numerusform>
+            <numerusform>%n ملحقات وجدت، %1 جاهزة للاستخدام، %2 مغلقة. الملحقات مُحمّلة في عملية منفصلة أثناء المسح، بحيث يتم منع الاصطدامات بدلاً من إغلاق Montage، وتشغيلها في مضيفات ملحقات خاصة بها أثناء عملك (Hosting...).</numerusform>
+            <numerusform>%n ملحقات وجدت، %1 جاهزة للاستخدام، %2 مغلقة. الملحقات مُحمّلة في عملية منفصلة أثناء المسح، بحيث يتم منع الاصطدامات بدلاً من إغلاق Montage، وتشغيلها في مضيفات ملحقات خاصة بها أثناء عملك (Hosting...).</numerusform>
+            <numerusform>%n ملحقات وجدت، %1 جاهزة للاستخدام، %2 مغلقة. الملحقات مُحمّلة في عملية منفصلة أثناء المسح، بحيث يتم منع الاصطدامات بدلاً من إغلاق Montage، وتشغيلها في مضيفات ملحقات خاصة بها أثناء عملك (Hosting...).</numerusform>
+            <numerusform>%n ملحقات وجدت، %1 جاهزة للاستخدام، %2 مغلقة. الملحقات مُحمّلة في عملية منفصلة أثناء المسح، بحيث يتم منع الاصطدامات بدلاً من إغلاق Montage، وتشغيلها في مضيفات ملحقات خاصة بها أثناء عملك (Hosting...).</numerusform>
+            <numerusform>%n ملحقات وجدت، %1 جاهزة للاستخدام، %2 مغلقة. الملحقات مُحمّلة في عملية منفصلة أثناء المسح، بحيث يتم منع الاصطدامات بدلاً من إغلاق Montage، وتشغيلها في مضيفات ملحقات خاصة بها أثناء عملك (Hosting...).</numerusform>
         </translation>
     </message>
     <message>
@@ -33468,7 +33473,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>How often media that is still being recorded is looked at again for what was added; 0 to look only when asked.</source>
-        <translation type="unfinished">كم عدد وسائل الإعلام التي لا تزال مسجلة يتم النظر إليها مرة أخرى لما أضيف؛ صفر للنظر فقط عندما يُسأل.</translation>
+        <translation type="unfinished">كم عدد الوسائط التي لا تزال مسجلة يتم النظر إليها مرة أخرى لما أضيف؛ صفر للنظر فقط عندما يُسأل.</translation>
     </message>
     <message>
         <source>ms</source>
@@ -33744,7 +33749,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>The sound library&apos;s catalogue file; one in Montage&apos;s data folder unless one is chosen.</source>
-        <translation type="unfinished">ملف المكتبة الصوتية، واحد في مجلد بيانات مونتاج ما لم يتم اختيار واحد.</translation>
+        <translation type="unfinished">ملف المكتبة الصوتية، واحد في مجلد بيانات Montage ما لم يتم اختيار واحد.</translation>
     </message>
     <message>
         <source>Graphics templates</source>
@@ -34095,11 +34100,11 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Names a program Montage runs or an address it uses, or lets other programs drive Montage: tick it only if you trust where this file came from.</source>
-        <translation type="unfinished">اسم برنامج مونتاج يعمل أو عنوان يستخدم أو يسمح برامج أخرى بقيادة مونتاج: قم بضبطه فقط إذا وثقت من أين جاء هذا الملف.</translation>
+        <translation type="unfinished">اسم برنامج Montage يعمل أو عنوان يستخدم أو يسمح برامج أخرى بقيادة Montage: قم بضبطه فقط إذا وثقت من أين جاء هذا الملف.</translation>
     </message>
     <message>
         <source>Settings in bold name a program Montage runs or an address it uses, or let other programs drive Montage. They are set only if you tick them.</source>
-        <translation type="unfinished">إعدادات بوصة اسم a برنامج مونتاج أو a عنوان الإيطالية أو دع برامج آخر قيادة مونتاج هم set IF n.</translation>
+        <translation type="unfinished">إعدادات بوصة اسم a برنامج Montage أو a عنوان الإيطالية أو دع برامج آخر قيادة Montage هم set IF n.</translation>
     </message>
     <message>
         <source>Passed over (locked here, or not Montage&apos;s settings): %1</source>
@@ -34408,7 +34413,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Media:</source>
-        <translation type="unfinished">وسائل الإعلام:</translation>
+        <translation type="unfinished">الوسائط:</translation>
     </message>
     <message>
         <source> s</source>
@@ -35037,7 +35042,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Runs the file&apos;s pictures through the buffer its stream states (the HRD of H.264 and HEVC, the VBV of MPEG-2), at a constant or a variable rate, and reports each frame where it would run dry or overflow, as broadcast ingest checks. A stream that states none is checked against its level&apos;s limits.</source>
-        <translation type="unfinished">يعمل ملفّ s صورة من IF IF IF IF IF IF IF IF IF IF IF H H 264 و HVC VB من MPEG 2 ، بثبات أو a متغير معدل ، و يُبلّغ كل إطار حيث هو جاف أو زائد ، كـ a بثّ جاري الـ a جدول ليس إلى IF IF.</translation>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Buffer Model</source>
@@ -35053,7 +35058,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>VMAF (libvmaf %1, its v1 model) as well; HDR encodes only where libvmaf has an HDR model</source>
-        <translation type="unfinished">VMAF (النموذج libvmaf %1، نموذج v1) وكذلك; رموز تقرير التنمية البشرية فقط حيث يكون libvmaf نموذج تقرير التنمية البشرية</translation>
+        <translation type="unfinished">VMAF (النموذج libvmaf %1، نموذج v1) وكذلك; رموز HDR فقط حيث يكون libvmaf نموذج HDR</translation>
     </message>
     <message>
         <source>; VMAF not measured: no HDR VMAF model</source>
@@ -35069,7 +35074,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>VMAF scored on every fourth frame only, which takes less time; the frames between still count towards its motion, and the other measures are of every frame</source>
-        <translation type="unfinished">سجل فيماد في كل إطار رابع فقط، وهذا يستغرق وقتا أقل؛ الإطارات بين ما يزال يُحسب نحو حركته، والتدابير الأخرى هي من كل إطار</translation>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>VMAF: about %1 s</source>
@@ -35427,7 +35432,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>The sequence&apos;s (HDR as HDR)</source>
-        <translation type="unfinished">التسلسل (تقرير التنمية البشرية بوصفه تقرير التنمية البشرية)</translation>
+        <translation type="unfinished">التسلسل (HDR بوصفه HDR)</translation>
     </message>
     <message>
         <source>Rec. 709, as the viewer shows it</source>
@@ -35527,7 +35532,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>The Program sent to a broadcast monitor: SDI or HDMI through a Blackmagic DeckLink or UltraStudio, or over the network as an NDI® or Open Media Transport source or as SMPTE ST 2110 streams. 10-bit 4:2:2, HDR signalled, timecode and embedded sound.</source>
-        <translation type="unfinished">أرسل البرنامج إلى جهاز بث: جهاز اتصال لاسلكي أو جهاز اتصال هاتفي عالي الجودة عن طريق جهاز بلاك ماجيكي أو جهاز اتصال هاتفي أو عبر الشبكة كمصدر لنقل وسائط الإعلام المفتوحة أو كجهاز نقل تابع للنظام ST 2110.</translation>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Send the captions (CEA-608 and 708) while playing</source>
@@ -35551,7 +35556,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>The ancillary data stream&apos;s address and port: time code, captions and HDR metadata</source>
-        <translation type="unfinished">عنوان وميناء تدفق البيانات الفرعية: رمز الوقت والشرح والبيانات الوصفية المتعلقة بتقرير التنمية البشرية</translation>
+        <translation type="unfinished">عنوان وميناء تدفق البيانات الفرعية: رمز الوقت والشرح والبيانات الوصفية المتعلقة بHDR</translation>
     </message>
     <message>
         <source>Data stream:</source>
@@ -35567,7 +35572,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>The PTP clock the SDP files name (ts-refclk): &quot;ptp=IEEE1588-2008:traceable&quot;, or the grandmaster&apos;s &quot;ptp=IEEE1588-2008:&lt;id&gt;:&lt;domain&gt;&quot;. Montage reads PTP time from the system clock, which linuxptp (ptp4l and phc2sys) or the operating system keeps in step.</source>
-        <translation type="unfinished">PTP ساعة SDP ملفات الاسم (ts-refclk): &quot;ptp=IEEE1588-2008: يمكن تعقبه&quot;، أو &quot;ptp=IEEE1588-2008&quot;:&lt;id&gt;:&lt;domain&gt;&quot; مونتاج: وقت PTP من ساعة النظام، الذي يظل ممتداً على خطوه.</translation>
+        <translation type="unfinished">PTP ساعة SDP ملفات الاسم (ts-refclk): &quot;ptp=IEEE1588-2008: يمكن تعقبه&quot;، أو &quot;ptp=IEEE1588-2008&quot;:&lt;id&gt;:&lt;domain&gt;&quot; Montage: وقت PTP من ساعة النظام، الذي يظل ممتداً على خطوه.</translation>
     </message>
     <message>
         <source>PTP reference:</source>
@@ -36108,12 +36113,12 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message numerus="yes">
         <source>, %n in HDR</source>
         <translation type="unfinished">
-            <numerusform>, %n في تقرير التنمية البشرية</numerusform>
-            <numerusform>, %n في تقرير التنمية البشرية</numerusform>
-            <numerusform>, %n في تقرير التنمية البشرية</numerusform>
-            <numerusform>, %n في تقرير التنمية البشرية</numerusform>
-            <numerusform>, %n في تقرير التنمية البشرية</numerusform>
-            <numerusform>, %n في تقرير التنمية البشرية</numerusform>
+            <numerusform>, %n في HDR</numerusform>
+            <numerusform>, %n في HDR</numerusform>
+            <numerusform>, %n في HDR</numerusform>
+            <numerusform>, %n في HDR</numerusform>
+            <numerusform>, %n في HDR</numerusform>
+            <numerusform>, %n في HDR</numerusform>
         </translation>
     </message>
     <message>
@@ -36262,7 +36267,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>The sequence&apos;s own (HDR as HDR)</source>
-        <translation type="unfinished">التسلسل نفسه (تقرير التنمية البشرية بوصفه تقرير التنمية البشرية)</translation>
+        <translation type="unfinished">التسلسل نفسه (HDR بوصفه HDR)</translation>
     </message>
     <message>
         <source>Colour:</source>
@@ -36358,7 +36363,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>A certificate (PEM) for this computer&apos;s name, such as one from your own domain, so browsers trust the page without a warning. Without one, reviewers accept Montage&apos;s own once.</source>
-        <translation type="unfinished">شهادة (PEM) باسم هذا الحاسوب، مثل شهادة من مجالك الخاص، لذا المتصفحات تثق في الصفحة دون تحذير. بدون واحد، يقبل المستعرضون اسم مونتاج مرة.</translation>
+        <translation type="unfinished">شهادة (PEM) باسم هذا الحاسوب، مثل شهادة من مجالك الخاص، لذا المتصفحات تثق في الصفحة دون تحذير. بدون واحد، يقبل المستعرضون اسم Montage مرة.</translation>
     </message>
     <message>
         <source>Certificate:</source>
@@ -36410,7 +36415,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source> The browser warns about Montage&apos;s own certificate the first time: they go on to the page.</source>
-        <translation type="unfinished"> المتصفح يحذر من شهادة مونتاج في المرة الأولى.</translation>
+        <translation type="unfinished"> المتصفح يحذر من شهادة Montage في المرة الأولى.</translation>
     </message>
     <message>
         <source>None</source>
@@ -36462,7 +36467,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>An HDR sequence (PQ or HLG) goes as 10-bit HDR to browsers that say they decode it, and tone mapped to Rec. 709 as the viewer shows it to the rest</source>
-        <translation type="unfinished">تسلسل تقرير التنمية البشرية (PQ أو HLG) يذهب كـ 10 بتات DR إلى المتصفحات التي تقول أنها فك تشفيرها، و نغمة المرسومة إلى الـ Rec. 709 كما يعرضها المستعرض للباقي</translation>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>VP9, where the browser plays it</source>
@@ -36521,7 +36526,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>The secret your relay shares with Montage, for a relay set to make its logins from a shared secret. Each review then has a login of its own, which reviewers&apos; pages are given instead of one that lasts, and the review link and that login end after the time chosen: nobody new gets in, and anyone still watching is told the link has expired.</source>
-        <translation type="unfinished">السر الذي تشارك به جهاز التتابع مع مونتاج، لـ a set إلى make logins from a conference. كل مراجعة لديها تسجيل دخول خاص بها.</translation>
+        <translation type="unfinished">السر الذي تشارك به جهاز التتابع مع Montage، لـ a set إلى make logins from a conference. كل مراجعة لديها تسجيل دخول خاص بها.</translation>
     </message>
     <message>
         <source>A TURN relay you run (turn:host:3478, turn:host:3478?transport=tcp over TCP, or turns:host:5349 over TLS; an IPv6 address goes in square brackets), for viewers whose networks let nothing through directly. Reviewers&apos; pages are given it, with its user name and password, once they give the passphrase.</source>
@@ -36533,7 +36538,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>For a relay reached over TLS (turns:) with a certificate of its own making: the certificate&apos;s SHA-256 fingerprint. Montage then takes that certificate and no other, whoever signed it.</source>
-        <translation type="unfinished">لـ a Translated out TMLS (يدور:) مع شهادة من صنعها الخاص: الشهادة Sha 256 بصمات. مونتاج يأخذ الشهادة ولا غيرها، أيا كان من وقعها.</translation>
+        <translation type="unfinished">لـ a Translated out TMLS (يدور:) مع شهادة من صنعها الخاص: الشهادة Sha 256 بصمات. Montage يأخذ الشهادة ولا غيرها، أيا كان من وقعها.</translation>
     </message>
     <message>
         <source>Relay certificate:</source>
@@ -37974,7 +37979,7 @@ Neither did I.</source>
     </message>
     <message>
         <source>Measures what this computer does with Montage: how fast each codec plays at the size chosen, what the HDR viewer shows on this display, the audio device&apos;s round trip and the control surfaces found. The report can be saved and attached to an issue.</source>
-        <translation type="unfinished">قياس ما يفعله هذا الحاسوب مع مونتاج: مدى سرعة كل رمز في الحجم المختار، ما يعرضه مُشاهد تقرير التنمية البشرية على هذا العرض، رحلة ذهاب وإياب الجهاز الصوتي وسطح التحكم. يمكن حفظ التقرير وربطه بمسألة.</translation>
+        <translation type="unfinished">قياس ما يفعله هذا الحاسوب مع Montage: مدى سرعة كل رمز في الحجم المختار، ما يعرضه مُشاهد HDR على هذا العرض، رحلة ذهاب وإياب الجهاز الصوتي وسطح التحكم. يمكن حفظ التقرير وربطه بمسألة.</translation>
     </message>
     <message>
         <source>UHD (3840 x 2160)</source>
@@ -38245,7 +38250,7 @@ Neither did I.</source>
     <message>
         <source>The space clips are converted into, effects work in and exports deliver.
 HDR sequences are previewed tone mapped to SDR.</source>
-        <translation type="unfinished">وتُحوَّل مقاطع الفضاء إلى مقاطع، وتُستخدم فيها الآثار وتُنفَّذ فيها الصادرات، وتُعد سلاسل تقارير التنمية البشرية معاينة لهجة مُعَدَّة إلى حقوق السحب الخاصة.</translation>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source> nits</source>
@@ -38253,7 +38258,7 @@ HDR sequences are previewed tone mapped to SDR.</source>
     </message>
     <message>
         <source>Mastering display peak: the brightest level exported, written into HDR10 metadata</source>
-        <translation type="unfinished">أتقن عرض الذروة: المستوى الأذكى الذي تم تصديره، والذي كتب في بيانات فوقية عن تقرير التنمية البشرية(10)</translation>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>As delivered (the colour space)</source>
@@ -38276,7 +38281,7 @@ Titles and graphics come in through it, so they look as designed on every displa
     <message>
         <source>How scene light is shown on a display: Montage&apos;s filmic curve on each channel, or
 ACES 2.0 through OpenColorIO (2.5 and later)</source>
-        <translation type="unfinished">كيف يظهر ضوء المشهد على العرض: منحنى مونتاج السينمائي على كل قناة، أو ACES 2.0 عبر OpenColoreo (2.5 وما بعد)</translation>
+        <translation type="unfinished">كيف يظهر ضوء المشهد على العرض: منحنى Montage السينمائي على كل قناة، أو ACES 2.0 عبر OpenColoreo (2.5 وما بعد)</translation>
     </message>
     <message>
         <source>Stereo</source>
@@ -38481,7 +38486,7 @@ View › Stereo 3D chooses what the viewer shows; exports are side by side unles
     <message>
         <source>How a surround mix folds down to stereo: as Montage plays it in stereo, and as AC-3 and E-AC-3
 exports tell decoders to (with the downmix a decoder should prefer)</source>
-        <translation type="unfinished">كيف يطوي المزيج المحيط إلى الستيريو: كما يعزفه مونتاج في الستيريو، وكما تصدر AC-3 و E-AC-3</translation>
+        <translation type="unfinished">كيف يطوي المزيج المحيط إلى الستيريو: كما يعزفه Montage في الستيريو، وكما تصدر AC-3 و E-AC-3</translation>
     </message>
     <message>
         <source>Stereo downmix:</source>
@@ -42326,7 +42331,7 @@ so the jump in the picture morphs across instead of cutting</source>
     </message>
     <message>
         <source>Measure each shot&apos;s light in the HDR master and give every shot with no trim of its own a starting trim for each target (the In to Out marks, else the whole sequence)</source>
-        <translation type="unfinished">قياس ضوء كل طلقة في سيد تقرير التنمية البشرية وإعطاء كل طلقة دون أي تزييف من تلقاء نفسها</translation>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Master Beside</source>
@@ -42342,7 +42347,7 @@ so the jump in the picture morphs across instead of cutting</source>
     </message>
     <message>
         <source>Render every target into a folder (the render queue): HDR ones as 10-bit HEVC with dynamic HDR metadata (ST 2094-40), SDR as H.264</source>
-        <translation type="unfinished">:: إدراج كل هدف في مجلد (الصف التالي): أرقام تقرير التنمية البشرية كبيانات فوقية عن تقرير التنمية البشرية ذات 10 بت (ST 2094-40)، حقوق السحب الخاصة بوصفها H.264</translation>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Tone Mapping</source>
@@ -42663,7 +42668,7 @@ so the jump in the picture morphs across instead of cutting</source>
     </message>
     <message>
         <source>SDR: this display does not take HDR</source>
-        <translation type="unfinished">حقوق السحب الخاصة: هذا العرض لا يأخذ تقرير التنمية البشرية</translation>
+        <translation type="unfinished">SDR: هذا العرض لا يأخذ HDR</translation>
     </message>
     <message>
         <source>SDR: %1</source>

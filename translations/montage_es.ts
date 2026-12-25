@@ -8636,7 +8636,7 @@ Download it now?</source>
     </message>
     <message>
         <source>Generated speech (%1) in a voice cloned from %2 with Chatterbox Multilingual in Montage, %3; the speaker&apos;s consent was confirmed by the editor.</source>
-        <translation type="unfinished">Habla generada (%1) en una voz clonada de %2 con Chatterbox Multilingual en Montaje, %3; el consentimiento del orador fue confirmado por el editor.</translation>
+        <translation type="unfinished">Habla generada (%1) en una voz clonada de %2 con Chatterbox Multilingual en Montage, %3; el consentimiento del orador fue confirmado por el editor.</translation>
     </message>
     <message>
         <source>Voiceovers from text use Kokoro (Apache-2.0), a speech model that runs on this computer, with misaki&apos;s pronunciation dictionaries.</source>
@@ -9051,6 +9051,10 @@ Download it now?</source>
     </message>
     <message>
         <source>Downloading the %1 speech model: %2</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The speech model %1 was not found</source>
         <translation type="unfinished"></translation>
     </message>
 </context>
@@ -13228,8 +13232,8 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     <message numerus="yes">
         <source>Montage stopped %n time(s) while this ran: it was not taken up again</source>
         <translation type="unfinished">
-            <numerusform>Montaje se detuvo %n veces mientras esto corría: no se retomó</numerusform>
-            <numerusform>Montaje se detuvo %n veces mientras esto corría: no se retomó</numerusform>
+            <numerusform>Montage se detuvo %n veces mientras esto corría: no se retomó</numerusform>
+            <numerusform>Montage se detuvo %n veces mientras esto corría: no se retomó</numerusform>
         </translation>
     </message>
     <message>
@@ -14423,7 +14427,7 @@ HDR output is 10-bit and tagged; PQ carries HDR10 metadata.</source>
     </message>
     <message>
         <source>Each scene&apos;s reference white, headroom and the gain curve to its SDR rendition (the sequence&apos;s SDR trim, else Montage&apos;s own mapping), so phones, browsers and displays of any brightness tone it down as the grade did: carried in HEVC and AV1 video. Uses Analyse HDR Light Levels&apos; fit while the cut still matches it.</source>
-        <translation type="unfinished">Cada escena tiene una referencia blanca, un espacio y la curva de ganancia a su versión SDR (el ajuste SDR de la secuencia, sino la propia cartografía de Montage), por lo que los teléfonos, navegadores y pantallas de cualquier brillo lo tonifican como lo hizo la calificación: llevado en vídeo HEVC y AV1.</translation>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>How OpenEXR frames are compressed: ZIP, PIZ, Zstandard and HTJ2K keep every value; PXR24, B44 and DWA are smaller and lossy</source>
@@ -15353,7 +15357,7 @@ rather than by the scaler&apos;s faster fixed-point arithmetic (planar Y′CbCr 
     </message>
     <message>
         <source>Content Credentials</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Credenciales de contenido</translation>
     </message>
     <message>
         <source>What the export is for</source>
@@ -22643,7 +22647,7 @@ Take it over and edit it?</source>
     </message>
     <message>
         <source>HEIF for SDR screens (*.heic)</source>
-        <translation type="unfinished">HEIF para pantallas de DEG (*.heic)</translation>
+        <translation type="unfinished">HEIF para pantallas de SDR (*.heic)</translation>
     </message>
     <message>
         <source>HDR HEIF, 10-bit (*.heic)</source>
@@ -24675,7 +24679,7 @@ Export the stereo bed anyway?</source>
     </message>
     <message>
         <source>Automatic (10-bit SDR, 12-bit HDR)</source>
-        <translation type="unfinished">Automático (DEG de 10 bits, HDR de 12 bits)</translation>
+        <translation type="unfinished">Automático (SDR de 10 bits, HDR de 12 bits)</translation>
     </message>
     <message>
         <source>10-bit</source>
@@ -26792,7 +26796,7 @@ Metadatos HDR adaptativos (ST 2094-50): %n escenas ajustadas a sus versiones SDR
     </message>
     <message>
         <source>ProRes 422 HQ at 1920 x 1080 or 3840 x 2160, progressive, in Rec.709, Rec.2020 PQ or HLG (4444 in Rec.2020 PQ or HLG), as UK and North American broadcasters&apos; IMF delivery specifications ask</source>
-        <translation type="unfinished">ProRes 422 HQ a 1920 x 1080 o 3840 x 2160, progresivo, en Rec.709, Rec.2020 PQ o HLG (4444 en Rec.20 PQ o HLG), como lo piden las especificaciones de entrega del FMI de los organismos de radiodifusión del Reino Unido y de América del Norte</translation>
+        <translation type="unfinished">ProRes 422 HQ a 1920 x 1080 o 3840 x 2160, progresivo, en Rec.709, Rec.2020 PQ o HLG (4444 en Rec.20 PQ o HLG), como lo piden las especificaciones de entrega del IMF de los organismos de radiodifusión del Reino Unido y de América del Norte</translation>
     </message>
     <message>
         <source>ST 2067-21:2026</source>
@@ -27733,6 +27737,10 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message>
         <source>Marker Colour</source>
         <translation type="unfinished">Color del marcador</translation>
+    </message>
+    <message>
+        <source>Refused a message from %1: %2</source>
+        <translation type="unfinished"></translation>
     </message>
 </context>
 <context>
@@ -29630,29 +29638,6 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
 </context>
 <context>
-    <name>montage::ModelDownload</name>
-    <message>
-        <source>Cannot write to %1</source>
-        <translation type="unfinished">No se puede escribir en %1</translation>
-    </message>
-    <message>
-        <source>The download failed: %1</source>
-        <translation type="unfinished">La descarga falló: %1</translation>
-    </message>
-    <message>
-        <source>The download failed (HTTP %1)</source>
-        <translation type="unfinished">La descarga ha fallado (HTTP %1)</translation>
-    </message>
-    <message>
-        <source>The downloaded file is not a speech model</source>
-        <translation type="unfinished">El archivo descargado no es un modelo de voz</translation>
-    </message>
-    <message>
-        <source>Cannot save %1</source>
-        <translation type="unfinished">No se puede guardar %1</translation>
-    </message>
-</context>
-<context>
     <name>montage::ModelManager</name>
     <message>
         <source>Pictures</source>
@@ -30140,6 +30125,22 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
         <source>The download of %1 stopped early. What was downloaded is kept, and the download carries on from there when you try again.</source>
         <translation type="unfinished">La descarga de %1 se detuvo temprano. Lo que se ha descargado se mantiene, y la descarga continúa desde allí cuando intenta de nuevo.</translation>
     </message>
+    <message>
+        <source>The disk is full: there is no room in %1 for the rest of the %2. What was downloaded is kept, and the download carries on from there when you try again.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Cannot write to %1 (%2). What was downloaded is kept, and the download carries on from there when you try again.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The %1 is already being downloaded, here or by another Montage. Try again once that is done.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>There is not enough room in %1 for the %2: %3 are still to come, and %4 are free.</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>montage::MonitorCalibrationDialog</name>
@@ -30588,7 +30589,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>%1 cannot be marked live: it is only watched, or its recording comes into the bin when it ends</source>
-        <translation type="unfinished">%1 no se puede marcar en vivo: sólo se observa, o su grabación entra en la papelera cuando termina</translation>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Ended</source>
@@ -31341,8 +31342,8 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message numerus="yes">
         <source>%n camera angle(s), in the media bin&apos;s order; every clip with sound gets an audio track.</source>
         <translation type="unfinished">
-            <numerusform>%n ángulos de cámara, en el orden de la papelera de medios; cada clip con sonido obtiene una pista de audio.</numerusform>
-            <numerusform>%n ángulos de cámara, en el orden de la papelera de medios; cada clip con sonido obtiene una pista de audio.</numerusform>
+            <numerusform></numerusform>
+            <numerusform></numerusform>
         </translation>
     </message>
     <message>
@@ -31774,6 +31775,10 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message>
         <source>That is not this computer&apos;s OSC key</source>
         <translation type="unfinished">Esa no es la clave OSC de este ordenador</translation>
+    </message>
+    <message>
+        <source>Send /montage/key with this computer&apos;s OSC key again (nothing came from this address for a day)</source>
+        <translation type="unfinished"></translation>
     </message>
 </context>
 <context>
@@ -41095,7 +41100,7 @@ so the jump in the picture morphs across instead of cutting</source>
     </message>
     <message>
         <source>Render every target into a folder (the render queue): HDR ones as 10-bit HEVC with dynamic HDR metadata (ST 2094-40), SDR as H.264</source>
-        <translation type="unfinished">Renderizar cada objetivo en una carpeta (la cola de renderización): HDR como HÉVC de 10 bits con metadatos dinámicos HDR (ST 2094-40), SDR como H.264</translation>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Tone Mapping</source>

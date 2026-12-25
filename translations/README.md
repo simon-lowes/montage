@@ -46,6 +46,13 @@ accelerator, the whitespace around the text, its ending punctuation, its place m
 `--fix` puts the drafts right where that can be done mechanically and takes out those it cannot (the text is then in
 English until translated). A test runs the checks on every file here.
 
+It also holds each text to two rules of Montage's own, which a draft, a correction and a row of the table have to
+keep as well. A name stays as it is in every language: Montage itself, and formats, standards and quantities such as
+HDR, IMF or LUT, which drafts had turned into "human development report" and "monetary fund". And some words are never
+said: for each language there is a short list of words a machine draft chose that insult people or are absurd here,
+each with the English it was chosen for (`neverSaid` in `src/media/InterfaceDrafts.cpp`; German "der Farbige" for the
+colourist). Add to it when you find another.
+
 ## Review by a speaker
 
 Without Qt Linguist, a review sheet works in any spreadsheet:
@@ -68,6 +75,7 @@ spreadsheet from working it out; it is not part of the text.
 
 - Placeholders: `%1`, `%L1` (a number in the reader's own format), `%n` (a count: give each plural form).
 - The `&` before a letter marks the key for Alt+letter; keep one in each menu entry, on a letter of the translation.
+- The name Montage.
 - Keyboard shortcuts after a tab, file format names (ProRes, EXR, IMF), timecodes, and the names of the agent link's
   tools and parameters (`montage_…`), which are not translated.
 

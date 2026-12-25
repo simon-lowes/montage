@@ -8359,7 +8359,7 @@ Download it now?</source>
     </message>
     <message>
         <source>Lip Sync redraws the speaker&apos;s mouth to say another track&apos;s sound (a dub) with MuseTalk 1.5 (MIT), whisper-tiny (Apache-2.0) and sd-vae-ft-mse (MIT), which run on this computer. Signed exports&apos; Content Credentials name it as AI-generated. It takes about 4 s a frame on four cores, so the monitors show it once the frames are rendered (Sequence ‚Ä∫ Render In to Out); exports always include it.</source>
-        <translation type="unfinished">Lip Sync zeichnet den Mund des Lautsprechers neu, um den Sound eines anderen Tracks (eine Dub) mit MuseTalk 1.5 (MIT), Fl√ºstertiny (Apache-2.0) und sd-vae-ft-mse (MIT) zu sagen, die auf diesem Computer laufen. Signed Exports&apos; Content Credentials nennen es als KI-generiert. Es dauert etwa 4 s ein Frame auf vier Kernen, so dass die Monitore es zeigen, sobald die Frames gerendert werden (Sequence ‚Ä∫ Render In to Out); Exporte beinhalten es immer.</translation>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Lens Correction</source>
@@ -9051,6 +9051,10 @@ Download it now?</source>
     </message>
     <message>
         <source>Downloading the %1 speech model: %2</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The speech model %1 was not found</source>
         <translation type="unfinished"></translation>
     </message>
 </context>
@@ -15353,7 +15357,7 @@ rather than by the scaler&apos;s faster fixed-point arithmetic (planar Y‚Ä≤CbCr 
     </message>
     <message>
         <source>Content Credentials</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Content Credentials</translation>
     </message>
     <message>
         <source>What the export is for</source>
@@ -22627,7 +22631,7 @@ Take it over and edit it?</source>
     </message>
     <message>
         <source>HEIF for SDR screens (*.heic)</source>
-        <translation type="unfinished">HEIF f√ºr SZR-Bildschirme (*.heic)</translation>
+        <translation type="unfinished">HEIF f√ºr SDR-Bildschirme (*.heic)</translation>
     </message>
     <message>
         <source>HDR HEIF, 10-bit (*.heic)</source>
@@ -26792,7 +26796,7 @@ Adaptive HDR-Metadaten (ST 2094-50): %n-Szenen, die an die SDR-Wiedergabeungen a
     </message>
     <message>
         <source>ProRes 422 HQ at 1920 x 1080 or 3840 x 2160, progressive, in Rec.709, Rec.2020 PQ or HLG (4444 in Rec.2020 PQ or HLG), as UK and North American broadcasters&apos; IMF delivery specifications ask</source>
-        <translation type="unfinished">ProRes 422 HQ bei 1920 x 1080 oder 3840 x 2160, progressiv, in Rec.709, Rec.2020 PQ oder HLG (4444 in Rec.2020 PQ oder HLG), wie UK und Nordamerika Sender liefern IWF Spezifikationen fragen</translation>
+        <translation type="unfinished">ProRes 422 HQ bei 1920 x 1080 oder 3840 x 2160, progressiv, in Rec.709, Rec.2020 PQ oder HLG (4444 in Rec.2020 PQ oder HLG), wie UK und Nordamerika Sender liefern IMF Spezifikationen fragen</translation>
     </message>
     <message>
         <source>ST 2067-21:2026</source>
@@ -27737,6 +27741,10 @@ Vertraue einem Wurzelzertifikat erst, wenn das Kino oder der Hersteller des Ger√
     <message>
         <source>Marker Colour</source>
         <translation type="unfinished">Markerfarbe</translation>
+    </message>
+    <message>
+        <source>Refused a message from %1: %2</source>
+        <translation type="unfinished"></translation>
     </message>
 </context>
 <context>
@@ -29634,29 +29642,6 @@ Vertraue einem Wurzelzertifikat erst, wenn das Kino oder der Hersteller des Ger√
     </message>
 </context>
 <context>
-    <name>montage::ModelDownload</name>
-    <message>
-        <source>Cannot write to %1</source>
-        <translation type="unfinished">Es kann nicht nach %1 geschrieben werden</translation>
-    </message>
-    <message>
-        <source>The download failed: %1</source>
-        <translation type="unfinished">Der Download ist fehlgeschlagen: %1</translation>
-    </message>
-    <message>
-        <source>The download failed (HTTP %1)</source>
-        <translation type="unfinished">Der Download ist fehlgeschlagen (HTTP %1)</translation>
-    </message>
-    <message>
-        <source>The downloaded file is not a speech model</source>
-        <translation type="unfinished">Die heruntergeladene Datei ist kein Sprachmodell</translation>
-    </message>
-    <message>
-        <source>Cannot save %1</source>
-        <translation type="unfinished">%1 kann nicht gespeichert werden</translation>
-    </message>
-</context>
-<context>
     <name>montage::ModelManager</name>
     <message>
         <source>Pictures</source>
@@ -30143,6 +30128,22 @@ Vertraue einem Wurzelzertifikat erst, wenn das Kino oder der Hersteller des Ger√
     <message>
         <source>The download of %1 stopped early. What was downloaded is kept, and the download carries on from there when you try again.</source>
         <translation type="unfinished">Der Download von %1 ist vorzeitig beendet. Was heruntergeladen wurde, wird beibehalten, und der Download wird von dort aus fortgesetzt, wenn Sie es erneut versuchen.</translation>
+    </message>
+    <message>
+        <source>The disk is full: there is no room in %1 for the rest of the %2. What was downloaded is kept, and the download carries on from there when you try again.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Cannot write to %1 (%2). What was downloaded is kept, and the download carries on from there when you try again.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The %1 is already being downloaded, here or by another Montage. Try again once that is done.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>There is not enough room in %1 for the %2: %3 are still to come, and %4 are free.</source>
+        <translation type="unfinished"></translation>
     </message>
 </context>
 <context>
@@ -31778,6 +31779,10 @@ Vertraue einem Wurzelzertifikat erst, wenn das Kino oder der Hersteller des Ger√
     <message>
         <source>That is not this computer&apos;s OSC key</source>
         <translation type="unfinished">Das ist nicht der OSC-Schl√ºssel dieses Computers</translation>
+    </message>
+    <message>
+        <source>Send /montage/key with this computer&apos;s OSC key again (nothing came from this address for a day)</source>
+        <translation type="unfinished"></translation>
     </message>
 </context>
 <context>
@@ -41099,7 +41104,7 @@ so the jump in the picture morphs across instead of cutting</source>
     </message>
     <message>
         <source>Render every target into a folder (the render queue): HDR ones as 10-bit HEVC with dynamic HDR metadata (ST 2094-40), SDR as H.264</source>
-        <translation type="unfinished">Render jedes Ziel in einen Ordner (die Renderqueue): HDR-Ziele als 10-Bit-HIVC mit dynamischen HDR-Metadaten (ST 2094-40), SDR als H.264</translation>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Tone Mapping</source>

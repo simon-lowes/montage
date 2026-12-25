@@ -8636,7 +8636,7 @@ Download it now?</source>
     </message>
     <message>
         <source>Generated speech (%1) in a voice cloned from %2 with Chatterbox Multilingual in Montage, %3; the speaker&apos;s consent was confirmed by the editor.</source>
-        <translation type="unfinished">Generato il discorso (%1) in una voce clonata da %2 con Chatterbox Multilingual in Montaggio, %3; il consenso dell&apos;oratore è stato confermato dall&apos; editor.</translation>
+        <translation type="unfinished">Generato il discorso (%1) in una voce clonata da %2 con Chatterbox Multilingual in Montage, %3; il consenso dell&apos;oratore è stato confermato dall&apos; editor.</translation>
     </message>
     <message>
         <source>Voiceovers from text use Kokoro (Apache-2.0), a speech model that runs on this computer, with misaki&apos;s pronunciation dictionaries.</source>
@@ -9006,7 +9006,7 @@ Download it now?</source>
     </message>
     <message>
         <source>Montage could not reach %1 to download the %2: this computer seems to be offline. What was downloaded is kept, and the download carries on from there once you are connected and try again.</source>
-        <translation type="unfinished">Il montaggio non è riuscito a raggiungere %1 per scaricare %2: questo computer sembra essere offline. Ciò che è stato scaricato viene mantenuto e il download continua da lì una volta connesso e riprova.</translation>
+        <translation type="unfinished">Montage non è riuscito a raggiungere %1 per scaricare %2: questo computer sembra essere offline. Ciò che è stato scaricato viene mantenuto e il download continua da lì una volta connesso e riprova.</translation>
     </message>
     <message>
         <source>%1 of %2</source>
@@ -9051,6 +9051,10 @@ Download it now?</source>
     </message>
     <message>
         <source>Downloading the %1 speech model: %2</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The speech model %1 was not found</source>
         <translation type="unfinished"></translation>
     </message>
 </context>
@@ -11171,7 +11175,7 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Records a live feed (a network stream or a camera, capture card or sound card on this computer) with its timecode. A QuickTime recording is in the Captures bin a second after it starts and grows there as it records, so it can be cut in straight away.</source>
-        <translation type="unfinished">Registra un feed dal vivo (un flusso di rete o una fotocamera, una scheda di cattura o una scheda audio su questo computer) con il suo timecode. Una registrazione QuickTime è nel cestino Captures un secondo dopo che inizia e cresce lì come registra, in modo che possa essere tagliato subito.</translation>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Network stream (SRT, RIST, UDP, RTMP...)</source>
@@ -13228,8 +13232,8 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     <message numerus="yes">
         <source>Montage stopped %n time(s) while this ran: it was not taken up again</source>
         <translation type="unfinished">
-            <numerusform>Montaggio interrotto %n volte durante il funzionamento: non è stato ripreso</numerusform>
-            <numerusform>Montaggio interrotto %n volte durante il funzionamento: non è stato ripreso</numerusform>
+            <numerusform>Montage interrotto %n volte durante il funzionamento: non è stato ripreso</numerusform>
+            <numerusform>Montage interrotto %n volte durante il funzionamento: non è stato ripreso</numerusform>
         </translation>
     </message>
     <message>
@@ -15353,7 +15357,7 @@ rather than by the scaler&apos;s faster fixed-point arithmetic (planar Y′CbCr 
     </message>
     <message>
         <source>Content Credentials</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Content Credentials</translation>
     </message>
     <message>
         <source>What the export is for</source>
@@ -22619,7 +22623,7 @@ Take it over and edit it?</source>
     </message>
     <message>
         <source>PNG for SDR screens (*.png)</source>
-        <translation type="unfinished">PNG per schermi DSP (*.png)</translation>
+        <translation type="unfinished">PNG per schermi SDR (*.png)</translation>
     </message>
     <message>
         <source>HDR PNG, 16-bit (*.png)</source>
@@ -22627,7 +22631,7 @@ Take it over and edit it?</source>
     </message>
     <message>
         <source>AVIF for SDR screens (*.avif)</source>
-        <translation type="unfinished">AVIF per schermi DSP (*.avif)</translation>
+        <translation type="unfinished">AVIF per schermi SDR (*.avif)</translation>
     </message>
     <message>
         <source>HDR AVIF, 10-bit (*.avif)</source>
@@ -22643,7 +22647,7 @@ Take it over and edit it?</source>
     </message>
     <message>
         <source>HEIF for SDR screens (*.heic)</source>
-        <translation type="unfinished">HEIF per schermi DSP (*.heic)</translation>
+        <translation type="unfinished">HEIF per schermi SDR (*.heic)</translation>
     </message>
     <message>
         <source>HDR HEIF, 10-bit (*.heic)</source>
@@ -22655,11 +22659,11 @@ Take it over and edit it?</source>
     </message>
     <message>
         <source>JPEG for SDR screens (*.jpg)</source>
-        <translation type="unfinished">JPEG per schermi DSP (*.jpg)</translation>
+        <translation type="unfinished">JPEG per schermi SDR (*.jpg)</translation>
     </message>
     <message>
         <source>TIFF for SDR screens (*.tif)</source>
-        <translation type="unfinished">TIFF per gli schermi DSP (*.tif)</translation>
+        <translation type="unfinished">TIFF per gli schermi SDR (*.tif)</translation>
     </message>
     <message>
         <source>Images (*.png *.jpg *.tif *.avif *.heic)</source>
@@ -24559,7 +24563,7 @@ Export the stereo bed anyway?</source>
     </message>
     <message>
         <source>An IMF (Interoperable Master Format) package of %1: a delivery master (Application #2E) as streaming services and broadcasters ask for, JPEG 2000 pictures (lossless by default), or an archival master (Application #5), the pictures in ACES; 24-bit sound with channel labels, checked when it is done.</source>
-        <translation type="unfinished">Un pacchetto di %1 del formato master interoperabile (Fmi) (Application #2E) come servizi di streaming e emittenti richiedono, JPEG 2000 immagini (senza perdita di valore predefinito), o un master di archivio (Application #5), le immagini in ACES; suono a 24 bit con etichette di canale, controllato quando è fatto.</translation>
+        <translation type="unfinished">Un pacchetto di %1 del formato master interoperabile (IMF) (Application #2E) come servizi di streaming e emittenti richiedono, JPEG 2000 immagini (senza perdita di valore predefinito), o un master di archivio (Application #5), le immagini in ACES; suono a 24 bit con etichette di canale, controllato quando è fatto.</translation>
     </message>
     <message>
         <source>Title:</source>
@@ -26524,7 +26528,7 @@ metadati HDR adattivi (ST 2094-50): %n scene montate sulle loro consegne SDR, ut
     </message>
     <message>
         <source>JPEG XL for SDR screens, lossless (*.jxl)</source>
-        <translation type="unfinished">JPEG XL per schermi DSP, senza perdita (*.jxl)</translation>
+        <translation type="unfinished">JPEG XL per schermi SDR, senza perdita (*.jxl)</translation>
     </message>
     <message>
         <source>HDR JPEG XL, 16-bit lossless (*.jxl)</source>
@@ -26664,7 +26668,7 @@ metadati HDR adattivi (ST 2094-50): %n scene montate sulle loro consegne SDR, ut
     </message>
     <message>
         <source>Not marked: the feed is watched, not recorded, or its recording is not in the bin yet</source>
-        <translation type="unfinished">Non marcato: il feed è osservato, non registrato, o la sua registrazione non è ancora nel cestino</translation>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>An edit is insert, overwrite, append or place_on_top</source>
@@ -26792,7 +26796,7 @@ metadati HDR adattivi (ST 2094-50): %n scene montate sulle loro consegne SDR, ut
     </message>
     <message>
         <source>ProRes 422 HQ at 1920 x 1080 or 3840 x 2160, progressive, in Rec.709, Rec.2020 PQ or HLG (4444 in Rec.2020 PQ or HLG), as UK and North American broadcasters&apos; IMF delivery specifications ask</source>
-        <translation type="unfinished">ProRes 422 HQ a 1920 x 1080 o 3840 x 2160, progressivo, in Rec.709, Rec.2020 PQ o HLG (4444 in Rec.2020 PQ o HLG), come le specifiche di consegna delle emittenti britanniche e nordamericane dell&apos;FMI chiedere</translation>
+        <translation type="unfinished">ProRes 422 HQ a 1920 x 1080 o 3840 x 2160, progressivo, in Rec.709, Rec.2020 PQ o HLG (4444 in Rec.2020 PQ o HLG), come le specifiche di consegna delle emittenti britanniche e nordamericane dell&apos;IMF chiedere</translation>
     </message>
     <message>
         <source>ST 2067-21:2026</source>
@@ -26928,7 +26932,7 @@ metadati HDR adattivi (ST 2094-50): %n scene montate sulle loro consegne SDR, ut
 %2
 
 Trust a root only once the cinema or the device&apos;s maker has confirmed its thumbprint. KDMs are made for whoever holds these certificates.</source>
-        <translation type="unfinished">I certificati di %1 provengono da radici Il montaggio non si fida ancora: %2 Fidati di una radice solo una volta che il cinema o il creatore del dispositivo ha confermato la sua impronta. I KDM sono fatti per chiunque abbia questi certificati.</translation>
+        <translation type="unfinished">I certificati di %1 provengono da radici Montage non si fida ancora: %2 Fidati di una radice solo una volta che il cinema o il creatore del dispositivo ha confermato la sua impronta. I KDM sono fatti per chiunque abbia questi certificati.</translation>
     </message>
     <message>
         <source>Trust and Read</source>
@@ -27733,6 +27737,10 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message>
         <source>Marker Colour</source>
         <translation type="unfinished">Colore del marcatore</translation>
+    </message>
+    <message>
+        <source>Refused a message from %1: %2</source>
+        <translation type="unfinished"></translation>
     </message>
 </context>
 <context>
@@ -29630,29 +29638,6 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
 </context>
 <context>
-    <name>montage::ModelDownload</name>
-    <message>
-        <source>Cannot write to %1</source>
-        <translation type="unfinished">Impossibile scrivere a %1</translation>
-    </message>
-    <message>
-        <source>The download failed: %1</source>
-        <translation type="unfinished">Il download non è riuscito: %1</translation>
-    </message>
-    <message>
-        <source>The download failed (HTTP %1)</source>
-        <translation type="unfinished">Il download non riuscito (HTTP %1)</translation>
-    </message>
-    <message>
-        <source>The downloaded file is not a speech model</source>
-        <translation type="unfinished">Il file scaricato non è un modello vocale</translation>
-    </message>
-    <message>
-        <source>Cannot save %1</source>
-        <translation type="unfinished">Impossibile salvare %1</translation>
-    </message>
-</context>
-<context>
     <name>montage::ModelManager</name>
     <message>
         <source>Pictures</source>
@@ -30140,6 +30125,22 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
         <source>The download of %1 stopped early. What was downloaded is kept, and the download carries on from there when you try again.</source>
         <translation type="unfinished">Il download di %1 si è fermato presto. Ciò che è stato scaricato viene mantenuto e il download continua da lì quando si prova di nuovo.</translation>
     </message>
+    <message>
+        <source>The disk is full: there is no room in %1 for the rest of the %2. What was downloaded is kept, and the download carries on from there when you try again.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Cannot write to %1 (%2). What was downloaded is kept, and the download carries on from there when you try again.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The %1 is already being downloaded, here or by another Montage. Try again once that is done.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>There is not enough room in %1 for the %2: %3 are still to come, and %4 are free.</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>montage::MonitorCalibrationDialog</name>
@@ -30265,7 +30266,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Montage shows patches on the chosen screen and reads each through your measuring program (one that reads the probe once when run with -e -O and prints “Result is XYZ”), then makes a calibration LUT for Rec. 709, D65 and BT.1886 and sets it as the screen&apos;s.</source>
-        <translation type="unfinished">Montaggio mostra patch sullo schermo scelto e legge ciascuno attraverso il programma di misura (uno che legge la sonda una volta quando viene eseguito con -e -O e stampe .Result è XYZMJ), quindi fa una calibrazione LUT per Rec. 709, D65 e BT.1886 e imposta come schermo.</translation>
+        <translation type="unfinished">Montage mostra patch sullo schermo scelto e legge ciascuno attraverso il programma di misura (uno che legge la sonda una volta quando viene eseguito con -e -O e stampe .Result è XYZMJ), quindi fa una calibrazione LUT per Rec. 709, D65 e BT.1886 e imposta come schermo.</translation>
     </message>
     <message>
         <source>The measuring program, installed separately</source>
@@ -31398,7 +31399,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Record the inputs chosen (Rec on their tiles), each into the folder and the Captures bin</source>
-        <translation type="unfinished">Registrare gli ingressi scelti (Ricorrere sulle loro tessere), ciascuno nella cartella e nel cestino Captures</translation>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Into:</source>
@@ -31774,6 +31775,10 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message>
         <source>That is not this computer&apos;s OSC key</source>
         <translation type="unfinished">Non e&apos; la chiave OSC di questo computer</translation>
+    </message>
+    <message>
+        <source>Send /montage/key with this computer&apos;s OSC key again (nothing came from this address for a day)</source>
+        <translation type="unfinished"></translation>
     </message>
 </context>
 <context>
