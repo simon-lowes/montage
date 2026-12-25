@@ -9057,6 +9057,10 @@ Download it now?</source>
         <source>The speech model %1 was not found</source>
         <translation type="unfinished"></translation>
     </message>
+    <message>
+        <source>%1, checking it</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>montage::AdrPanel</name>
@@ -13558,6 +13562,29 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
         <source>Opened read-only: a newer version of Montage saved this project, and saving it here would lose what this version does not know (%1). Save As keeps a copy without it.</source>
         <translation type="unfinished">En lecture seule : une version plus récente de Montage a enregistré ce projet, et l&apos;enregistrer ici perdrait ce que cette version ne sait pas (%1).</translation>
     </message>
+    <message>
+        <source>Sequence settings changed to match %1, its colour space to %2</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>A newer version of Montage saved %1. What this version does not know of it is left out%2</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message numerus="yes">
+        <source>%1 and %n more</source>
+        <translation type="unfinished">
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Shown as this project had them, not mirrored as their files ask: %1. Interpret Footage changes it.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Heard as this project had them, their sound end to end and not at the times their files give: %1. Interpret Footage changes it.</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>montage::EffectsBrowser</name>
@@ -16399,6 +16426,14 @@ Projects it was inserted into play its pictures from there, so they would need r
         <source>The template could not be inserted</source>
         <translation type="unfinished">Le modèle n&apos;a pas pu être inséré</translation>
     </message>
+    <message>
+        <source>A newer version of Montage saved this template: update Montage to use it.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1  (a newer version of Montage&apos;s)</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>montage::HdrSurface</name>
@@ -19093,6 +19128,38 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
         <source>Anamorphic 2x</source>
         <translation type="unfinished">Anamorphique 2x</translation>
     </message>
+    <message>
+        <source>As the file asks (mirrored)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Turned, not mirrored</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The file asks for its picture to be mirrored. Projects made before Montage did that keep showing it as it was</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Orientation:</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>At the times the file gives</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>End to end from its start</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Where a recording has gaps, its sound stays with the picture at the file&apos;s times, or closes up when laid end to end. Projects made before Montage read those times keep it end to end</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Sound timing:</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>montage::KeyframePanel</name>
@@ -20829,8 +20896,8 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     <message numerus="yes">
         <source>Split by speaker: %n people, each on their own track</source>
         <translation type="unfinished">
-            <numerusform>Réparti par personnage : %n personnes, chacune sur sa piste</numerusform>
-            <numerusform>Réparti par personnage : %n personnes, chacune sur sa piste</numerusform>
+            <numerusform>Réparti par personnage&#xa0;: %n personnes, chacune sur sa piste</numerusform>
+            <numerusform>Réparti par personnage&#xa0;: %n personnes, chacune sur sa piste</numerusform>
         </translation>
     </message>
     <message>
@@ -24476,8 +24543,8 @@ Take it over and edit it?</source>
     <message numerus="yes">
         <source>Immersive master %1 written: a %2 bed and %n object(s)</source>
         <translation type="unfinished">
-            <numerusform>Master immersif %1 écrit : lit %2 et %n objet(s)</numerusform>
-            <numerusform>Master immersif %1 écrit : lit %2 et %n objet(s)</numerusform>
+            <numerusform>Master immersif %1 écrit&#xa0;: lit %2 et %n objet(s)</numerusform>
+            <numerusform>Master immersif %1 écrit&#xa0;: lit %2 et %n objet(s)</numerusform>
         </translation>
     </message>
     <message>
@@ -27742,6 +27809,38 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
         <source>Refused a message from %1: %2</source>
         <translation type="unfinished"></translation>
     </message>
+    <message>
+        <source>A newer version of Montage saved this project, and what goes out from here is without what this version does not know of it.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Left out: %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The picture or sound may differ from the project&apos;s own. Update Montage to have all of it.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Go On Without It</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>A newer version of Montage closed unexpectedly, with unsaved changes to “%1” from %2.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The newer version recovers all of it. This version can only open a copy, without what it does not know; the unsaved work stays for the newer version. Discard deletes it, for the newer version too.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Open a Copy</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Not now</source>
+        <translation type="unfinished">Pas maintenant</translation>
+    </message>
 </context>
 <context>
     <name>montage::MaskOverlay</name>
@@ -28573,8 +28672,8 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message numerus="yes">
         <source>Super Scale: %n copy/copies added to the bin</source>
         <translation type="unfinished">
-            <numerusform>Super Scale : %n copie(s) ajoutée(s) au chutier</numerusform>
-            <numerusform>Super Scale : %n copie(s) ajoutée(s) au chutier</numerusform>
+            <numerusform>Super Scale&#xa0;: %n copie(s) ajoutée(s) au chutier</numerusform>
+            <numerusform>Super Scale&#xa0;: %n copie(s) ajoutée(s) au chutier</numerusform>
         </translation>
     </message>
     <message>
@@ -31777,7 +31876,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
         <translation type="unfinished">Ce n&apos;est pas la clé OSC de cet ordinateur</translation>
     </message>
     <message>
-        <source>Send /montage/key with this computer&apos;s OSC key again (nothing came from this address for a day)</source>
+        <source>Send /montage/key with this computer&apos;s OSC key again (nothing came from this address for four days)</source>
         <translation type="unfinished"></translation>
     </message>
 </context>
@@ -33378,6 +33477,10 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
         <source>Changed</source>
         <translation type="unfinished">Modifié</translation>
     </message>
+    <message>
+        <source>A newer version of Montage saved the version of %1: what this one does not know of it is not compared.</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>montage::ProjectManagerDialog</name>
@@ -34707,6 +34810,18 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
         <source>On Linux, with the network capability (CAP_NET_RAW), packets go straight onto the network card&apos;s queue (AF_XDP), which keeps narrow timing at high rates; elsewhere they go through the system&apos;s sockets as usual</source>
         <translation type="unfinished">Sur Linux, avec la capacité réseau (CAP_NET_RAW), les paquets vont directement sur la file d&apos;attente de la carte réseau (AF_XDP), qui maintient un timing étroit à des taux élevés; ailleurs, ils passent par les sockets du système comme d&apos;habitude</translation>
     </message>
+    <message>
+        <source>Those on the local network</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Controllers used in a web browser from elsewhere, such as over a VPN or from another subnet, that may also change where the streams go: their pages&apos; addresses, apart by spaces, such as https://controller.example:8443. Any person or page at such an address can then do so.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Allowed controllers:</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>montage::RemoteGradeController</name>
@@ -34762,8 +34877,8 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message numerus="yes">
         <source>Following the colourist: %n change(s)</source>
         <translation type="unfinished">
-            <numerusform>Suivi du coloriste : %n modification(s)</numerusform>
-            <numerusform>Suivi du coloriste : %n modification(s)</numerusform>
+            <numerusform>Suivi du coloriste&#xa0;: %n modification(s)</numerusform>
+            <numerusform>Suivi du coloriste&#xa0;: %n modification(s)</numerusform>
         </translation>
     </message>
     <message numerus="yes">
@@ -34799,8 +34914,8 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message numerus="yes">
         <source> (%n the colourist also changed: yours shown)</source>
         <translation type="unfinished">
-            <numerusform> (%n aussi modifié(s) par le coloriste : le vôtre est affiché)</numerusform>
-            <numerusform> (%n aussi modifié(s) par le coloriste : le vôtre est affiché)</numerusform>
+            <numerusform> (%n aussi modifié(s) par le coloriste&#xa0;: le vôtre est affiché)</numerusform>
+            <numerusform> (%n aussi modifié(s) par le coloriste&#xa0;: le vôtre est affiché)</numerusform>
         </translation>
     </message>
     <message numerus="yes">
@@ -34817,6 +34932,14 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message>
         <source>action is status, host, join, note, take_theirs or stop</source>
         <translation type="unfinished">action est statut, hôte, joint, note, take_their ou stop</translation>
+    </message>
+    <message>
+        <source>The colourist&apos;s Montage is newer than this one, so what you see may differ from what they see%1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>; a newer version of Montage saved this project, and what this one does not know of it is not sent</source>
+        <translation type="unfinished"></translation>
     </message>
 </context>
 <context>
@@ -39387,6 +39510,10 @@ Right-click: width, LFE, height and audio object.</source>
         <source>%1 could not be deleted</source>
         <translation type="unfinished">%1 n&apos;a pas pu être supprimé</translation>
     </message>
+    <message>
+        <source>%1 was saved by a newer version of Montage: update Montage to use it</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>montage::TemplatesDialog</name>
@@ -39433,6 +39560,10 @@ Right-click: width, LFE, height and audio object.</source>
     <message>
         <source>Delete the template “%1”?</source>
         <translation type="unfinished">Supprimer le modèle -%1--?</translation>
+    </message>
+    <message>
+        <source>A newer version of Montage saved this template: update Montage to use it.</source>
+        <translation type="unfinished"></translation>
     </message>
 </context>
 <context>
@@ -40032,10 +40163,6 @@ Right-click: width, LFE, height and audio object.</source>
     <message>
         <source>Overwrite</source>
         <translation type="unfinished">Écraser</translation>
-    </message>
-    <message>
-        <source>Sequence settings changed to match %1</source>
-        <translation type="unfinished">Les paramètres de séquence ont été modifiés pour correspondre à %1</translation>
     </message>
     <message>
         <source>%1 runs at another frame rate, so it went in nested</source>
