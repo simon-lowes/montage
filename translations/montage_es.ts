@@ -7494,10 +7494,6 @@ Download it now?</source>
         <translation type="unfinished">Descargando el %1…</translation>
     </message>
     <message>
-        <source>Downloading the %1: %2 of %3</source>
-        <translation type="unfinished">Descargando el %1: %2 de %3</translation>
-    </message>
-    <message>
         <source>Object Mask</source>
         <translation type="unfinished">Máscara de objeto</translation>
     </message>
@@ -7931,10 +7927,6 @@ Download it now?</source>
         <translation type="unfinished">Descargando el modelo de discurso…</translation>
     </message>
     <message>
-        <source>Downloading the %1 speech model: %2 of %3</source>
-        <translation type="unfinished">Descargando el modelo de voz %1: %2 de %3</translation>
-    </message>
-    <message>
         <source>?</source>
         <translation type="unfinished">?</translation>
     </message>
@@ -8191,6 +8183,51 @@ Download it now?</source>
     <message>
         <source>Montage could not reach %1 to download the %2: this computer seems to be offline. What was downloaded is kept, and the download carries on from there once you are connected and try again.</source>
         <translation type="unfinished">Montage no pudo llegar a %1 para descargar el %2: este equipo parece estar desconectado. Lo que se ha descargado se mantiene, y la descarga continúa desde allí una vez que está conectado e intenta de nuevo.</translation>
+    </message>
+    <message>
+        <source>%1 of %2</source>
+        <translation type="unfinished">%1 de %2</translation>
+    </message>
+    <message>
+        <source>%1, waiting for the server</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1, %2/s</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message numerus="yes">
+        <source>about %n second(s) left</source>
+        <translation type="unfinished">
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>about %n minute(s) left</source>
+        <translation type="unfinished">
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>about %n hour(s) left</source>
+        <translation type="unfinished">
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>%1, %2/s, %3</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Downloading the %1: %2</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Downloading the %1 speech model: %2</source>
+        <translation type="unfinished"></translation>
     </message>
 </context>
 <context>
@@ -15182,6 +15219,92 @@ HDR mantenido como OpenEXR</translation>
     </message>
 </context>
 <context>
+    <name>montage::GradePanel</name>
+    <message>
+        <source>Bypass</source>
+        <translation type="unfinished">Omitir</translation>
+    </message>
+    <message>
+        <source>See the shot without what this panel does to it</source>
+        <translation type="unfinished">Ver el plano sin lo que le hace este panel</translation>
+    </message>
+    <message>
+        <source>Keyframe</source>
+        <translation type="unfinished">Fotograma clave</translation>
+    </message>
+    <message>
+        <source>Changes add keyframes at the playhead (a control with keyframes always does)</source>
+        <translation type="unfinished">Los cambios añaden fotogramas clave en el cabezal (un control que ya los tiene lo hace siempre)</translation>
+    </message>
+    <message>
+        <source>Reset</source>
+        <translation type="unfinished">Restablecer</translation>
+    </message>
+    <message>
+        <source>Put every control here back to where it changes nothing</source>
+        <translation type="unfinished">Devolver todos los controles a su posición neutra</translation>
+    </message>
+    <message>
+        <source>%1: double-click its name or the slider to put it back</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Change %1</source>
+        <translation type="unfinished">Cambiar %1</translation>
+    </message>
+    <message>
+        <source>Lift</source>
+        <translation type="unfinished">Lift</translation>
+    </message>
+    <message>
+        <source>Gamma</source>
+        <translation type="unfinished">Gamma</translation>
+    </message>
+    <message>
+        <source>Gain</source>
+        <translation type="unfinished">Gain</translation>
+    </message>
+    <message>
+        <source>%1 Balance</source>
+        <translation type="unfinished">Balance de %1</translation>
+    </message>
+    <message>
+        <source>Curve: %1</source>
+        <translation type="unfinished">Curva: %1</translation>
+    </message>
+    <message>
+        <source>No clip at the playhead to grade</source>
+        <translation type="unfinished">No hay clip en el cabezal para etalonar</translation>
+    </message>
+    <message>
+        <source>Change Curve</source>
+        <translation type="unfinished">Cambiar curva</translation>
+    </message>
+    <message>
+        <source>Reset Grade</source>
+        <translation type="unfinished">Restablecer etalonaje</translation>
+    </message>
+    <message>
+        <source>Bypass Grade</source>
+        <translation type="unfinished">Omitir etalonaje</translation>
+    </message>
+    <message>
+        <source>Grade On</source>
+        <translation type="unfinished">Activar etalonaje</translation>
+    </message>
+    <message>
+        <source>No clip at the playhead</source>
+        <translation type="unfinished">No hay clip en el cabezal</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n clip(s) picked</source>
+        <translation type="unfinished">
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+        </translation>
+    </message>
+</context>
+<context>
     <name>montage::GraphicFieldsDialog</name>
     <message>
         <source>Graphic Fields</source>
@@ -16768,7 +16891,7 @@ Drag the corners onto it in the Program monitor first; the clip beneath this one
     </message>
     <message>
         <source>%1 Balance</source>
-        <translation type="unfinished">%1 Saldo</translation>
+        <translation type="unfinished">Balance de %1</translation>
     </message>
     <message>
         <source>Lift</source>
@@ -26530,6 +26653,26 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
         <source>&lt;p&gt;Beta. Build %1.&lt;/p&gt;</source>
         <translation type="unfinished">&lt;p&gt;Beta. Construir %1.&lt;/p&gt;</translation>
     </message>
+    <message>
+        <source>Grade</source>
+        <translation type="unfinished">Etalonaje</translation>
+    </message>
+    <message>
+        <source>Show Playback Figures</source>
+        <translation type="unfinished">Mostrar datos de reproducción</translation>
+    </message>
+    <message>
+        <source>Show over the Program monitor how many frames playback showed late or not at all, and the resolution it plays at</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Finishing saving %1…</source>
+        <translation type="unfinished">Terminando de guardar %1…</translation>
+    </message>
+    <message>
+        <source>Saving %1…</source>
+        <translation type="unfinished">Guardando %1…</translation>
+    </message>
 </context>
 <context>
     <name>montage::MaskOverlay</name>
@@ -28627,10 +28770,6 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
         <translation type="unfinished">Sonido binual de ambisonics, para auriculares.</translation>
     </message>
     <message>
-        <source>Speech recognition model (Whisper base)</source>
-        <translation type="unfinished">Modelo de reconocimiento de voz (base de whisper)</translation>
-    </message>
-    <message>
         <source>Transcripts and captions from speech in 99 languages; Simple mode&apos;s ideas.</source>
         <translation type="unfinished">Transcripciones y subtítulos de discurso en 99 idiomas; Ideas del modo simple.</translation>
     </message>
@@ -28814,6 +28953,22 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
         <source>Some of the %1&apos;s files could not be removed.</source>
         <translation type="unfinished">No se pudieron eliminar algunos archivos del %1.</translation>
     </message>
+    <message>
+        <source>Speech recognition model (Whisper %1)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Transcripts and captions from speech in English.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Transcripts and captions from speech in 99 languages.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Downloading the %1: %2</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>montage::ModelOfferDialog</name>
@@ -28880,6 +29035,10 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message>
         <source>Stopped. What was downloaded is kept.</source>
         <translation type="unfinished">Lo que se ha descargado se mantiene.</translation>
+    </message>
+    <message>
+        <source>Downloading the %1: %2</source>
+        <translation type="unfinished"></translation>
     </message>
 </context>
 <context>
@@ -29251,10 +29410,6 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
         <translation type="unfinished">1/8</translation>
     </message>
     <message>
-        <source>Playback resolution (paused frames always render at full quality)</source>
-        <translation type="unfinished">Resolución de reproducción (marcos en pausa siempre renderizados a plena calidad)</translation>
-    </message>
-    <message>
         <source>Exposure: Off</source>
         <translation type="unfinished">Exposición: no</translation>
     </message>
@@ -29377,6 +29532,34 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message>
         <source>Reference</source>
         <translation type="unfinished">Referencia</translation>
+    </message>
+    <message>
+        <source>Playback figures: press play</source>
+        <translation type="unfinished">Datos de reproducción: pulsa reproducir</translation>
+    </message>
+    <message>
+        <source>%1 of %2 frames a second, resolution %3</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 of %2 frames late, %3 not shown</source>
+        <translation type="unfinished">%1 de %2 fotogramas tarde, %3 no mostrados</translation>
+    </message>
+    <message>
+        <source>%1 ms to draw a frame</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 ms from play to the first picture</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Automatic</source>
+        <translation type="unfinished">Automática</translation>
+    </message>
+    <message>
+        <source>Playback resolution (paused frames always render at full quality). Automatic lowers it while frames are late, and raises it again when there is time to spare</source>
+        <translation type="unfinished">Resolución de reproducción (en pausa, siempre a calidad completa). Automática la baja mientras los fotogramas llegan tarde y la vuelve a subir cuando sobra tiempo</translation>
     </message>
 </context>
 <context>
@@ -35096,7 +35279,7 @@ montage-cli farm-server --database FILE, which prints its address with its key</
     <name>montage::ScopeGrading</name>
     <message>
         <source>No clip at the playhead to grade</source>
-        <translation type="unfinished">No hay clip en el cabezal de juego para calificar</translation>
+        <translation type="unfinished">No hay clip en el cabezal para etalonar</translation>
     </message>
     <message>
         <source>Grade on the Scopes</source>
@@ -39564,7 +39747,7 @@ so the jump in the picture morphs across instead of cutting</source>
     </message>
     <message>
         <source>Changes add keyframes at the playhead (a control with keyframes always does)</source>
-        <translation type="unfinished">Cambios añaden fotogramas clave en el cabezal de reproducción (un control con fotogramas clave siempre lo hace)</translation>
+        <translation type="unfinished">Los cambios añaden fotogramas clave en el cabezal (un control que ya los tiene lo hace siempre)</translation>
     </message>
     <message>
         <source>Reset</source>

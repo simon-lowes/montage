@@ -7530,10 +7530,6 @@ Download it now?</source>
         <translation type="unfinished">جاري التنزيل %1…</translation>
     </message>
     <message>
-        <source>Downloading the %1: %2 of %3</source>
-        <translation type="unfinished">جاري التنزيل %1: %2 من %3</translation>
-    </message>
-    <message>
         <source>Object Mask</source>
         <translation type="unfinished">قناع الكائن</translation>
     </message>
@@ -7987,10 +7983,6 @@ Download it now?</source>
         <translation type="unfinished">جاري تنزيل نموذج الكلام…</translation>
     </message>
     <message>
-        <source>Downloading the %1 speech model: %2 of %3</source>
-        <translation type="unfinished">تنزيل نموذج الكلام %1: %2 من %3</translation>
-    </message>
-    <message>
         <source>?</source>
         <translation type="unfinished">؟</translation>
     </message>
@@ -8255,6 +8247,63 @@ Download it now?</source>
     <message>
         <source>Montage could not reach %1 to download the %2: this computer seems to be offline. What was downloaded is kept, and the download carries on from there once you are connected and try again.</source>
         <translation type="unfinished">لم يتمكن مونتاج من الوصول إلى %1 لتحميل %2: يبدو أن هذا الحاسوب غير متصل. ما تم تنزيله تم الاحتفاظ به، والتنزيل يحمله من هناك بمجرد اتصالك به ومحاولة ذلك مرة أخرى.</translation>
+    </message>
+    <message>
+        <source>%1 of %2</source>
+        <translation type="unfinished">%1 من %2</translation>
+    </message>
+    <message>
+        <source>%1, waiting for the server</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1, %2/s</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message numerus="yes">
+        <source>about %n second(s) left</source>
+        <translation type="unfinished">
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>about %n minute(s) left</source>
+        <translation type="unfinished">
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>about %n hour(s) left</source>
+        <translation type="unfinished">
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>%1, %2/s, %3</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Downloading the %1: %2</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Downloading the %1 speech model: %2</source>
+        <translation type="unfinished"></translation>
     </message>
 </context>
 <context>
@@ -15454,6 +15503,96 @@ HDR kept as OpenEXR</source>
     </message>
 </context>
 <context>
+    <name>montage::GradePanel</name>
+    <message>
+        <source>Bypass</source>
+        <translation type="unfinished">تجاوز</translation>
+    </message>
+    <message>
+        <source>See the shot without what this panel does to it</source>
+        <translation type="unfinished">عرض اللقطة دون ما تفعله هذه اللوحة بها</translation>
+    </message>
+    <message>
+        <source>Keyframe</source>
+        <translation type="unfinished">إطار مفتاحي</translation>
+    </message>
+    <message>
+        <source>Changes add keyframes at the playhead (a control with keyframes always does)</source>
+        <translation type="unfinished">تضيف التغييرات إطارات مفتاحية عند المؤشر (عنصر التحكم الذي له إطارات مفتاحية يفعل ذلك دائمًا)</translation>
+    </message>
+    <message>
+        <source>Reset</source>
+        <translation type="unfinished">إعادة ضبط</translation>
+    </message>
+    <message>
+        <source>Put every control here back to where it changes nothing</source>
+        <translation type="unfinished">إعادة كل عناصر التحكم هنا إلى وضع لا يغيّر شيئًا</translation>
+    </message>
+    <message>
+        <source>%1: double-click its name or the slider to put it back</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Change %1</source>
+        <translation type="unfinished">تغيير %1</translation>
+    </message>
+    <message>
+        <source>Lift</source>
+        <translation type="unfinished">رفع الظلال</translation>
+    </message>
+    <message>
+        <source>Gamma</source>
+        <translation type="unfinished">غاما</translation>
+    </message>
+    <message>
+        <source>Gain</source>
+        <translation type="unfinished">رفع الإضاءات</translation>
+    </message>
+    <message>
+        <source>%1 Balance</source>
+        <translation type="unfinished">توازن %1</translation>
+    </message>
+    <message>
+        <source>Curve: %1</source>
+        <translation type="unfinished">المنحنى: %1</translation>
+    </message>
+    <message>
+        <source>No clip at the playhead to grade</source>
+        <translation type="unfinished">لا مقطع عند المؤشر لتلوينه</translation>
+    </message>
+    <message>
+        <source>Change Curve</source>
+        <translation type="unfinished">تغيير المنحنى</translation>
+    </message>
+    <message>
+        <source>Reset Grade</source>
+        <translation type="unfinished">إعادة ضبط التلوين</translation>
+    </message>
+    <message>
+        <source>Bypass Grade</source>
+        <translation type="unfinished">تجاوز التلوين</translation>
+    </message>
+    <message>
+        <source>Grade On</source>
+        <translation type="unfinished">تفعيل التلوين</translation>
+    </message>
+    <message>
+        <source>No clip at the playhead</source>
+        <translation type="unfinished">لا مقطع عند المؤشر</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n clip(s) picked</source>
+        <translation type="unfinished">
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+        </translation>
+    </message>
+</context>
+<context>
     <name>montage::GraphicFieldsDialog</name>
     <message>
         <source>Graphic Fields</source>
@@ -17116,7 +17255,7 @@ Drag the corners onto it in the Program monitor first; the clip beneath this one
     </message>
     <message>
         <source>%1 Balance</source>
-        <translation type="unfinished">%1 الرصيد</translation>
+        <translation type="unfinished">توازن %1</translation>
     </message>
     <message>
         <source>Lift</source>
@@ -17216,7 +17355,7 @@ Drag the corners onto it in the Program monitor first; the clip beneath this one
     </message>
     <message>
         <source>Change %1</source>
-        <translation type="unfinished">غيّر %1</translation>
+        <translation type="unfinished">تغيير %1</translation>
     </message>
     <message>
         <source>Reset %1</source>
@@ -27342,6 +27481,26 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
         <source>&lt;p&gt;Beta. Build %1.&lt;/p&gt;</source>
         <translation type="unfinished">&lt;p&gt;بيتا. بناء %1.&lt;/p&gt;</translation>
     </message>
+    <message>
+        <source>Grade</source>
+        <translation type="unfinished">التلوين</translation>
+    </message>
+    <message>
+        <source>Show Playback Figures</source>
+        <translation type="unfinished">إظهار أرقام التشغيل</translation>
+    </message>
+    <message>
+        <source>Show over the Program monitor how many frames playback showed late or not at all, and the resolution it plays at</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Finishing saving %1…</source>
+        <translation type="unfinished">جارٍ إنهاء حفظ %1…</translation>
+    </message>
+    <message>
+        <source>Saving %1…</source>
+        <translation type="unfinished">جارٍ حفظ %1…</translation>
+    </message>
 </context>
 <context>
     <name>montage::MaskOverlay</name>
@@ -29519,10 +29678,6 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
         <translation type="unfinished">صوت بيناورال من الـ أمبيسونيك للسماعات.</translation>
     </message>
     <message>
-        <source>Speech recognition model (Whisper base)</source>
-        <translation type="unfinished">نموذج التعرف على الكلمات (قاعدة الهمس)</translation>
-    </message>
-    <message>
         <source>Transcripts and captions from speech in 99 languages; Simple mode&apos;s ideas.</source>
         <translation type="unfinished">مخطوطات و مقتطفات من الكلمات بـ 99 لغة؛ أفكار بسيطة.</translation>
     </message>
@@ -29706,6 +29861,22 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
         <source>Some of the %1&apos;s files could not be removed.</source>
         <translation type="unfinished">بعض ملفات %1 لم يمكن إزالتها.</translation>
     </message>
+    <message>
+        <source>Speech recognition model (Whisper %1)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Transcripts and captions from speech in English.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Transcripts and captions from speech in 99 languages.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Downloading the %1: %2</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>montage::ModelOfferDialog</name>
@@ -29772,6 +29943,10 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message>
         <source>Stopped. What was downloaded is kept.</source>
         <translation type="unfinished">تم إيقافه، ما تم تحميله تم الاحتفاظ به.</translation>
+    </message>
+    <message>
+        <source>Downloading the %1: %2</source>
+        <translation type="unfinished"></translation>
     </message>
 </context>
 <context>
@@ -30143,10 +30318,6 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
         <translation type="unfinished">1/8</translation>
     </message>
     <message>
-        <source>Playback resolution (paused frames always render at full quality)</source>
-        <translation type="unfinished">دقة إعادة التشغيل (تعطي الأطر المتوقفة دائماً الجودة الكاملة)</translation>
-    </message>
-    <message>
         <source>Exposure: Off</source>
         <translation type="unfinished">التعريض: متوقف</translation>
     </message>
@@ -30269,6 +30440,34 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message>
         <source>Reference</source>
         <translation type="unfinished">المرجع</translation>
+    </message>
+    <message>
+        <source>Playback figures: press play</source>
+        <translation type="unfinished">أرقام التشغيل: اضغط تشغيل</translation>
+    </message>
+    <message>
+        <source>%1 of %2 frames a second, resolution %3</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 of %2 frames late, %3 not shown</source>
+        <translation type="unfinished">%1 من %2 إطارات متأخرة، %3 لم تُعرض</translation>
+    </message>
+    <message>
+        <source>%1 ms to draw a frame</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 ms from play to the first picture</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Automatic</source>
+        <translation type="unfinished">تلقائي</translation>
+    </message>
+    <message>
+        <source>Playback resolution (paused frames always render at full quality). Automatic lowers it while frames are late, and raises it again when there is time to spare</source>
+        <translation type="unfinished">دقة التشغيل (تُعرض الإطارات المتوقفة دائمًا بالجودة الكاملة). الوضع التلقائي يخفضها حين تتأخر الإطارات ويرفعها ثانيةً حين يتوفر الوقت</translation>
     </message>
 </context>
 <context>
@@ -31322,7 +31521,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Change %1</source>
-        <translation type="unfinished">غيّر %1</translation>
+        <translation type="unfinished">تغيير %1</translation>
     </message>
     <message>
         <source>Adjust %1</source>
@@ -36197,7 +36396,7 @@ montage-cli farm-server --database FILE, which prints its address with its key</
     <name>montage::ScopeGrading</name>
     <message>
         <source>No clip at the playhead to grade</source>
-        <translation type="unfinished">لا يوجد مقطع في لعبة الرأس للصف</translation>
+        <translation type="unfinished">لا مقطع عند المؤشر لتلوينه</translation>
     </message>
     <message>
         <source>Grade on the Scopes</source>
@@ -40793,7 +40992,7 @@ so the jump in the picture morphs across instead of cutting</source>
     </message>
     <message>
         <source>Changes add keyframes at the playhead (a control with keyframes always does)</source>
-        <translation type="unfinished">التغييرات تضيف أطراً رئيسية في رأس اللعبة (يفعل التحكم بأطر المفاتيح دائماً)</translation>
+        <translation type="unfinished">تضيف التغييرات إطارات مفتاحية عند المؤشر (عنصر التحكم الذي له إطارات مفتاحية يفعل ذلك دائمًا)</translation>
     </message>
     <message>
         <source>Reset</source>

@@ -4,7 +4,7 @@ What this beta of Montage does not do yet, or does only in part, as each part of
 concern other companies' products (cameras, cards, services) are left out here; the project's PROGRESS.md has
 them all. Anything else that goes wrong: see the release notes for how to report it.
 
-282 issues in all.
+284 issues in all.
 
 ## Phase 2: rival the market leaders
 
@@ -563,3 +563,7 @@ them all. Anything else that goes wrong: see the release notes for how to report
   - dialogs (item 10); a window narrower than 1,280 pixels is not tested.
 - **3. Controls that can be seen**
   - in right-to-left languages the arrow of a button with a menu has its room on the right.
+- **5. The Colour workspace opens ready to grade**
+  - the other grading effects (HDR Palette, Hue Curves, Colour Slice, qualifiers) stay in the Inspector.
+- **6. Playback told and kept smooth**
+  - effects whose work does not depend on the picture's size are not helped.

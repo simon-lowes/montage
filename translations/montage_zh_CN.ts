@@ -7487,10 +7487,6 @@ Download it now?</source>
         <translation type="unfinished">正在下载 %1…</translation>
     </message>
     <message>
-        <source>Downloading the %1: %2 of %3</source>
-        <translation type="unfinished">正在下载 %1：%2 / %3</translation>
-    </message>
-    <message>
         <source>Object Mask</source>
         <translation type="unfinished">物体遮罩</translation>
     </message>
@@ -7921,10 +7917,6 @@ Download it now?</source>
         <translation type="unfinished">正在下载语音模型…</translation>
     </message>
     <message>
-        <source>Downloading the %1 speech model: %2 of %3</source>
-        <translation type="unfinished">正在下载 %1 语音模型：%2 / %3</translation>
-    </message>
-    <message>
         <source>?</source>
         <translation type="unfinished">?</translation>
     </message>
@@ -8179,6 +8171,48 @@ Download it now?</source>
     <message>
         <source>Montage could not reach %1 to download the %2: this computer seems to be offline. What was downloaded is kept, and the download carries on from there once you are connected and try again.</source>
         <translation type="unfinished">蒙太奇无法到达 %1 下载 %2:这台计算机似乎离线。下载的内容被保存,一旦连接并尝试,下载就会继续。</translation>
+    </message>
+    <message>
+        <source>%1 of %2</source>
+        <translation type="unfinished">%1 / %2</translation>
+    </message>
+    <message>
+        <source>%1, waiting for the server</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1, %2/s</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message numerus="yes">
+        <source>about %n second(s) left</source>
+        <translation type="unfinished">
+            <numerusform></numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>about %n minute(s) left</source>
+        <translation type="unfinished">
+            <numerusform></numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>about %n hour(s) left</source>
+        <translation type="unfinished">
+            <numerusform></numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>%1, %2/s, %3</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Downloading the %1: %2</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Downloading the %1 speech model: %2</source>
+        <translation type="unfinished"></translation>
     </message>
 </context>
 <context>
@@ -15128,6 +15162,91 @@ HDR kept as OpenEXR</source>
     </message>
 </context>
 <context>
+    <name>montage::GradePanel</name>
+    <message>
+        <source>Bypass</source>
+        <translation type="unfinished">旁通</translation>
+    </message>
+    <message>
+        <source>See the shot without what this panel does to it</source>
+        <translation type="unfinished">查看未经此面板处理的镜头</translation>
+    </message>
+    <message>
+        <source>Keyframe</source>
+        <translation type="unfinished">关键帧</translation>
+    </message>
+    <message>
+        <source>Changes add keyframes at the playhead (a control with keyframes always does)</source>
+        <translation type="unfinished">更改会在播放头处添加关键帧（已有关键帧的控件始终如此）</translation>
+    </message>
+    <message>
+        <source>Reset</source>
+        <translation type="unfinished">重置</translation>
+    </message>
+    <message>
+        <source>Put every control here back to where it changes nothing</source>
+        <translation type="unfinished">将此处所有控件恢复为中性值</translation>
+    </message>
+    <message>
+        <source>%1: double-click its name or the slider to put it back</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Change %1</source>
+        <translation type="unfinished">更改%1</translation>
+    </message>
+    <message>
+        <source>Lift</source>
+        <translation type="unfinished">暗部</translation>
+    </message>
+    <message>
+        <source>Gamma</source>
+        <translation type="unfinished">中间调</translation>
+    </message>
+    <message>
+        <source>Gain</source>
+        <translation type="unfinished">亮部</translation>
+    </message>
+    <message>
+        <source>%1 Balance</source>
+        <translation type="unfinished">%1平衡</translation>
+    </message>
+    <message>
+        <source>Curve: %1</source>
+        <translation type="unfinished">曲线：%1</translation>
+    </message>
+    <message>
+        <source>No clip at the playhead to grade</source>
+        <translation type="unfinished">播放头处没有可调色的片段</translation>
+    </message>
+    <message>
+        <source>Change Curve</source>
+        <translation type="unfinished">更改曲线</translation>
+    </message>
+    <message>
+        <source>Reset Grade</source>
+        <translation type="unfinished">重置调色</translation>
+    </message>
+    <message>
+        <source>Bypass Grade</source>
+        <translation type="unfinished">旁通调色</translation>
+    </message>
+    <message>
+        <source>Grade On</source>
+        <translation type="unfinished">启用调色</translation>
+    </message>
+    <message>
+        <source>No clip at the playhead</source>
+        <translation type="unfinished">播放头处没有片段</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n clip(s) picked</source>
+        <translation type="unfinished">
+            <numerusform></numerusform>
+        </translation>
+    </message>
+</context>
+<context>
     <name>montage::GraphicFieldsDialog</name>
     <message>
         <source>Graphic Fields</source>
@@ -16699,7 +16818,7 @@ Drag the corners onto it in the Program monitor first; the clip beneath this one
     </message>
     <message>
         <source>%1 Balance</source>
-        <translation type="unfinished">%1 平衡</translation>
+        <translation type="unfinished">%1平衡</translation>
     </message>
     <message>
         <source>Lift</source>
@@ -16799,7 +16918,7 @@ Drag the corners onto it in the Program monitor first; the clip beneath this one
     </message>
     <message>
         <source>Change %1</source>
-        <translation type="unfinished">更改 %1</translation>
+        <translation type="unfinished">更改%1</translation>
     </message>
     <message>
         <source>Reset %1</source>
@@ -26359,6 +26478,26 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
         <source>&lt;p&gt;Beta. Build %1.&lt;/p&gt;</source>
         <translation type="unfinished"></translation>
     </message>
+    <message>
+        <source>Grade</source>
+        <translation type="unfinished">调色</translation>
+    </message>
+    <message>
+        <source>Show Playback Figures</source>
+        <translation type="unfinished">显示播放数据</translation>
+    </message>
+    <message>
+        <source>Show over the Program monitor how many frames playback showed late or not at all, and the resolution it plays at</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Finishing saving %1…</source>
+        <translation type="unfinished">正在完成保存 %1…</translation>
+    </message>
+    <message>
+        <source>Saving %1…</source>
+        <translation type="unfinished">正在保存 %1…</translation>
+    </message>
 </context>
 <context>
     <name>montage::MaskOverlay</name>
@@ -28436,10 +28575,6 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
         <translation type="unfinished">双音音响来自双音音响,耳机。</translation>
     </message>
     <message>
-        <source>Speech recognition model (Whisper base)</source>
-        <translation type="unfinished">语音识别模式(低语)</translation>
-    </message>
-    <message>
         <source>Transcripts and captions from speech in 99 languages; Simple mode&apos;s ideas.</source>
         <translation type="unfinished">99种语言的演讲稿和说明; 简单模式的构想。</translation>
     </message>
@@ -28623,6 +28758,22 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
         <source>Some of the %1&apos;s files could not be removed.</source>
         <translation type="unfinished">无法删除 %1 中的一些文件 。</translation>
     </message>
+    <message>
+        <source>Speech recognition model (Whisper %1)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Transcripts and captions from speech in English.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Transcripts and captions from speech in 99 languages.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Downloading the %1: %2</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>montage::ModelOfferDialog</name>
@@ -28689,6 +28840,10 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message>
         <source>Stopped. What was downloaded is kept.</source>
         <translation type="unfinished">停止,下载的东西被保存。</translation>
+    </message>
+    <message>
+        <source>Downloading the %1: %2</source>
+        <translation type="unfinished"></translation>
     </message>
 </context>
 <context>
@@ -29060,10 +29215,6 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
         <translation type="unfinished">1/8</translation>
     </message>
     <message>
-        <source>Playback resolution (paused frames always render at full quality)</source>
-        <translation type="unfinished">播放分辨率，暂停时始终以完整质量渲染</translation>
-    </message>
-    <message>
         <source>Exposure: Off</source>
         <translation type="unfinished">曝光：关</translation>
     </message>
@@ -29186,6 +29337,34 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message>
         <source>Reference</source>
         <translation type="unfinished">参考</translation>
+    </message>
+    <message>
+        <source>Playback figures: press play</source>
+        <translation type="unfinished">播放数据：请按播放</translation>
+    </message>
+    <message>
+        <source>%1 of %2 frames a second, resolution %3</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 of %2 frames late, %3 not shown</source>
+        <translation type="unfinished">%2 帧中 %1 帧延迟，%3 帧未显示</translation>
+    </message>
+    <message>
+        <source>%1 ms to draw a frame</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 ms from play to the first picture</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Automatic</source>
+        <translation type="unfinished">自动</translation>
+    </message>
+    <message>
+        <source>Playback resolution (paused frames always render at full quality). Automatic lowers it while frames are late, and raises it again when there is time to spare</source>
+        <translation type="unfinished">播放分辨率（暂停时始终以全质量渲染）。“自动”会在帧延迟时降低分辨率，有余量时再提高</translation>
     </message>
 </context>
 <context>
@@ -30174,7 +30353,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Change %1</source>
-        <translation type="unfinished">更改 %1</translation>
+        <translation type="unfinished">更改%1</translation>
     </message>
     <message>
         <source>Adjust %1</source>
@@ -34858,7 +35037,7 @@ montage-cli farm-server --database FILE, which prints its address with its key</
     <name>montage::ScopeGrading</name>
     <message>
         <source>No clip at the playhead to grade</source>
-        <translation type="unfinished">玩家没有弹夹</translation>
+        <translation type="unfinished">播放头处没有可调色的片段</translation>
     </message>
     <message>
         <source>Grade on the Scopes</source>
@@ -39318,7 +39497,7 @@ so the jump in the picture morphs across instead of cutting</source>
     </message>
     <message>
         <source>Changes add keyframes at the playhead (a control with keyframes always does)</source>
-        <translation type="unfinished">修改时在播放头处添加关键帧，已有关键帧的参数始终如此</translation>
+        <translation type="unfinished">更改会在播放头处添加关键帧（已有关键帧的控件始终如此）</translation>
     </message>
     <message>
         <source>Reset</source>
