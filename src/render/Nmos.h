@@ -26,6 +26,7 @@
 #include <QStringList>
 #include <QUuid>
 #include <functional>
+#include <map>
 #include <memory>
 #include <vector>
 
@@ -46,9 +47,17 @@ QString taiText(int64_t ns);
 bool parseTai(const QString& text, int64_t& ns);
 
 // Whether a page a browser shows from `origin` ("http://host[:port]", as its Origin header has it) is one of the local
-// network's: from a private, link-local or loopback address, a name without dots or in .local, or a name in `domain`
-// (the facility's own). A routing controller's page is; one on the internet is not, whatever its name leads to.
-bool localNetworkOrigin(const QByteArray& origin, const QString& domain);
+// network's: from a private, link-local or loopback address, "localhost" or a name in .local (multicast DNS, which
+// leaves no network), or a name without dots or in `domain` (the search domain) all of whose `addresses` are on the
+// local network (onLocalNetwork). A routing controller's page is; one on the internet is not. The name alone is not
+// enough: an organisation's search domain is often its public one, with pages by many hands on its web servers, which a
+// name without dots reaches too.
+bool localNetworkOrigin(const QByteArray& origin, const QString& domain, const QList<QHostAddress>& addresses = {});
+// The host whose addresses that needs ("" when the origin is judged without: an address, .local, or refused anyway).
+QString originNameToLookUp(const QByteArray& origin, const QString& domain);
+// An address of the local network: private, link-local or loopback, or on a subnet this computer is on itself (a
+// facility that numbers its machines from its public range).
+bool onLocalNetwork(const QHostAddress& a);
 
 struct NodeOptions {
     QString label = QStringLiteral("Montage");
@@ -150,6 +159,9 @@ public:
     // second leg alone, its interface is the first path's).
     QStringList receiverInterfaces(int stream = 0) const;
     std::function<void(bool registered)> onRegistered;
+    // Finds a name's addresses without holding this thread up, handing them (none: not found) to its second argument
+    // (null: the system's resolver; tests give their own).
+    std::function<void(const QString& name, std::function<void(const QList<QHostAddress>&)>)> lookUp;
 
 private:
     struct Leg {
@@ -254,7 +266,17 @@ private:
 
     NodeOptions o_;
     QTcpServer* server_ = nullptr;
-    QString pageDomain_;  // the facility's domain, whose pages may change connections (localNetworkOrigin)
+    QString pageDomain_;  // the search domain, whose local pages may change connections (localNetworkOrigin)
+    // The names pages came from, and their addresses: asked for once and kept a minute.
+    struct Named {
+        bool known = false;
+        QList<QHostAddress> addresses;
+        qint64 askedMs = 0;
+        std::vector<std::function<void()>> waiting;  // (requests held until they are known)
+    };
+    std::map<QString, Named> named_;
+    // `name`'s addresses once known; until then null, and `then` called when they are (never, once the run ends).
+    const QList<QHostAddress>* addressesOf(const QString& name, std::function<void()> then);
     QTcpServer* here_ = nullptr;  // the same APIs on 127.0.0.1, for a controller on this computer (null: server_ is there)
     std::function<int()> clientCount_;
     QNetworkAccessManager* net_ = nullptr;
