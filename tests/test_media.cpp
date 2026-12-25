@@ -38319,7 +38319,7 @@ private slots:
         // be): it is counted and given back once the farm answers, and rendered again. (Its claim stayed, for a watcher to
         // find it silent, while the log said that it waits to be rendered again.)
         std::string fourth, fourthOut;
-        QVERIFY2(submit("Fourth", fourth, fourthOut, 2), err.c_str());
+        QVERIFY2(submit("Fourth", fourth, fourthOut, 2, 1000), err.c_str());  // (long enough to be under way still)
         onLine = {};
         {
             Node failing;
@@ -38331,11 +38331,15 @@ private slots:
                 if (j.group == fourth && j.state == FarmState::Rendering) segment = j.id;
             QVERIFY(!segment.empty());
             QVERIFY(QDir().rename(jobs, aside));
-            int taken = 0;
-            QDirIterator it(dir.path() + "/out", QDir::Files | QDir::Hidden, QDirIterator::Subdirectories);
-            while (it.hasNext())
-                if (it.next().contains("/.montage-farm-")) taken += QFile::remove(it.filePath());
-            QVERIFY(taken > 0);
+            // (the render's own thread opens it when it gets there)
+            auto take = [&] {
+                int taken = 0;
+                QDirIterator it(dir.path() + "/out", QDir::Files | QDir::Hidden, QDirIterator::Subdirectories);
+                while (it.hasNext())
+                    if (it.next().contains("/.montage-farm-")) taken += QFile::remove(it.filePath());
+                return taken;
+            };
+            QTRY_VERIFY_WITH_TIMEOUT(take() > 0, 60000);
             failing.hold = false;
             QTRY_VERIFY2_WITH_TIMEOUT(log().contains(QString::fromStdString("how " + segment + " failed waits for it")), qPrintable(log()), 60000);
             QVERIFY(QDir(jobs).removeRecursively() && QDir().rename(aside, jobs));
