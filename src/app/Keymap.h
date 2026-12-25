@@ -76,7 +76,7 @@ QStringList presets();
 QJsonObject presetKeys(const QString& preset);
 bool applyPreset(QWidget* window, const QString& preset);
 
-// The whole layout as JSON ({"montage-keymap": 1, "keys": {id: key}}), and back.
+// The whole layout as JSON ({"montage-keymap": 1, "keys": {id: key}, "more": {id: its other keys}}), and back.
 QJsonObject save(const QWidget* window);
 bool restore(QWidget* window, const QJsonObject& json, QString* error = nullptr);
 

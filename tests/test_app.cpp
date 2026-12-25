@@ -21057,6 +21057,37 @@ const auto seq = [this] { return state()->sequence(); };
         QVERIFY(keymap::restore(w, layout));
         QCOMPARE(marker->shortcut(), QKeySequence(Qt::Key_Q));
         QVERIFY(!keymap::restore(w, QJsonObject{{"something", 1}}));
+        // Nightly 25 Dec: a command's other keys are kept too (only its first was, so a layout saved and read back took
+        // Backspace from Clear and Ctrl+Y from Redo): in the file, and in the settings when one of three is given away.
+        const auto redoKeys = redo->shortcuts();
+        QCOMPARE(redoKeys.size(), qsizetype(2));
+        QVERIFY(!settings.contains("keymap/Edit/Redo"));
+        QJsonObject before = layout;  // (a file from an earlier Montage says only each command's first)
+        before.remove("more");
+        keymap::resetAll(w);
+        QVERIFY(keymap::restore(w, before));
+        QCOMPARE(redo->shortcuts(), redoKeys);
+        QVERIFY(keymap::assign(w, "Sequence/Add Marker", redoKeys[1], true));
+        QCOMPARE(redo->shortcuts(), QList<QKeySequence>{redoKeys[0]});
+        const QJsonObject given = keymap::save(w);
+        before = given;
+        before.remove("more");
+        for (const QJsonObject& file : {given, before}) {
+            keymap::resetAll(w);
+            QCOMPARE(redo->shortcuts(), redoKeys);
+            QVERIFY(keymap::restore(w, file));
+            QCOMPARE(redo->shortcuts(), QList<QKeySequence>{redoKeys[0]});  // (the marker's still)
+            QCOMPARE(marker->shortcut(), redoKeys[1]);
+        }
+        settings.setValue("keymap/Edit/Redo", "Ctrl+Alt+Shift+F9; Ctrl+Alt+Shift+F10; Ctrl+Alt+Shift+F11");
+        keymap::load(w);
+        QCOMPARE(redo->shortcuts().size(), qsizetype(3));
+        QVERIFY(keymap::assign(w, "Sequence/Add Marker", redo->shortcuts()[0], true));
+        const auto left = redo->shortcuts();
+        QCOMPARE(left.size(), qsizetype(2));
+        redo->setShortcuts({});
+        keymap::load(w);
+        QCOMPARE(redo->shortcuts(), left);
         // The dialog: search, pick, set (taking the key over).
         keymap::resetAll(w);
         {
