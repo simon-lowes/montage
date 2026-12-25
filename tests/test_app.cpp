@@ -36082,18 +36082,29 @@ print("added " + ui["name"])
         first.kill();
         QVERIFY(first.waitForFinished(30000));
         QCOMPARE(job().claim, killedClaim);  // (left rendering)
+        // (Its claim open in another program for the first seconds, as a virus scanner or a backup may have it: Windows
+        // renames no such file, and a node that tried once left the job for the minute.)
+        QFile claimed(farm + "/jobs/" + QString::fromStdString(id) + "/claim");
+        QVERIFY(claimed.open(QIODevice::ReadOnly));
         QProcess again;
+        again.setProcessChannelMode(QProcess::MergedChannels);
+        QByteArray againSaid;
+        connect(&again, &QProcess::readyRead, &again, [&] { againSaid += again.readAll(); });
         again.start(QStringLiteral(MONTAGE_CLI), args);
         QElapsedTimer back;
         back.start();
-        QTRY_VERIFY_WITH_TIMEOUT(job().state == FarmState::Rendering && job().claim != killedClaim && job().progress > 0, 60000);
+        QTest::qWait(4000);
+        claimed.close();
+        const bool renders = QTest::qWaitFor([&] { return job().state == FarmState::Rendering && job().claim != killedClaim && job().progress > 0; }, 60000);
+        QVERIFY2(renders, (againSaid + "\nafter " + QByteArray::number(back.elapsed()) + " ms").constData());
         QVERIFY2(back.elapsed() < 45000, qPrintable(QString::number(back.elapsed())));  // (well within the minute)
         QCOMPARE(job().node, std::string("Restarted"));
         QVERIFY(cancelFarmJob(farm.toStdString(), id, &err));
         QTRY_VERIFY_WITH_TIMEOUT(job().state == FarmState::Cancelled, 30000);
         again.kill();
         QVERIFY(again.waitForFinished(30000));
-        const QString log = QString::fromUtf8(again.readAllStandardOutput());
+        againSaid += again.readAll();
+        const QString log = QString::fromUtf8(againSaid);
         QVERIFY2(log.contains("Gave back " + QString::fromStdString(id)), qPrintable(log));
         QVERIFY(removeFarmJob(farm.toStdString(), id));
     }
@@ -42041,7 +42052,10 @@ print("added " + ui["name"])
         // files ask is found once: not again at every change (told here by another file in its place).
         const std::vector<Id> mine = state()->importFiles({QString::fromStdString(added)});
         QCOMPARE(mine.size(), size_t(1));
-        QVERIFY(QFile::remove(QString::fromStdString(shot)));
+        // (A file open for its frames is not removed on Windows: those kept to be read again are let go, and a thumbnail or
+        // the monitor may hold one a moment longer.)
+        bool removed = false;
+        QTRY_VERIFY_WITH_TIMEOUT(removed || (MediaPool::instance().clear(), removed = QFile::remove(QString::fromStdString(shot))), 10000);
         QCOMPARE(make("older-colourist/their-shot.mov", false), shot);
         theirs.name = "Older colourist's, later";
         host.publish(theirs);

@@ -1910,22 +1910,34 @@ struct Node {
     // restarted), handed back at once rather than once a watcher finds them silent. A claim is this node's when its
     // token is this node's name and a number; only those whose heartbeat stays still for two seconds go, so a second
     // node wrongly given the same name keeps the job it is rendering.
-    void giveBackLeftovers() {
+    std::vector<FarmJob> leftovers;  // those still to hand back
+    void findLeftovers() {
         auto leftover = [&](const std::string& claim) {
             const std::string mine = name + "-";
             if (claim.size() <= mine.size() || claim.compare(0, mine.size(), mine) != 0 || claim == token) return false;
             return std::all_of(claim.begin() + long(mine.size()), claim.end(), [](char c) { return c >= '0' && c <= '9'; });
         };
-        std::vector<FarmJob> left;
         for (const FarmJob& j : farmJobs(o.farm))
-            if (j.state == FarmState::Rendering && leftover(j.claim)) left.push_back(j);
-        if (left.empty()) return;
+            if (j.state == FarmState::Rendering && leftover(j.claim)) leftovers.push_back(j);
+        if (leftovers.empty()) return;
         for (int waited = 0; waited < 2000 && !stopped(); waited += 100) std::this_thread::sleep_for(std::chrono::milliseconds(100));
-        for (const FarmJob& j : left) {
+        giveBackLeftovers();
+    }
+    // (Tried again each time this node looks for work: on Windows, and on a share, a file another program has open that
+    // moment can be neither read nor renamed, and a job tried once stayed rendering for the minute after which its node
+    // counts as gone.)
+    void giveBackLeftovers() {
+        std::vector<FarmJob> still;
+        for (const FarmJob& j : leftovers) {
             const FarmJob now = readJob(fs, j.id);
-            if (now.claim != j.claim || now.beat != j.beat) continue;
-            if (releaseClaim(fs, jobDir(j.id), j.claim)) log("Gave back " + j.id + ", left rendering by this node's last run");
+            if (now.claim.empty() ? !jobExists(fs, j.id) || !fs.exists(in(jobDir(j.id), "claim")) : now.claim != j.claim) continue;  // (given back, or another's)
+            if (now.beat > j.beat || ended(now.state)) continue;  // (a node of this name renders it, or it ended)
+            if (now.claim == j.claim && now.beat == j.beat && releaseClaim(fs, jobDir(j.id), j.claim))
+                log("Gave back " + j.id + ", left rendering by this node's last run");
+            else
+                still.push_back(j);
         }
+        leftovers = std::move(still);
     }
 
     // Claims the oldest waiting job this node may take; its id, or "".
@@ -2537,9 +2549,10 @@ bool runFarmNode(const FarmNodeOptions& options, int* rendered, std::string* err
     if (options.outputs.empty())
         n.log("It writes wherever its jobs say, as far as this account may: name the folders it writes in (--output-folder) to keep them there");
     n.heartbeat("idle");
-    n.giveBackLeftovers();
+    n.findLeftovers();
     while (!n.stopped()) {
         n.heartbeat("idle");
+        n.giveBackLeftovers();
         n.takeBackStale();
         const std::string id = n.claim();
         if (!id.empty()) {

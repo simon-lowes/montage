@@ -31,9 +31,9 @@ int64_t clockMs() { return QDateTime::currentMSecsSinceEpoch(); }
 
 // ---- A folder every computer reaches.
 // On Windows, and on a share Windows serves, a file another program has open (a node or a window reading the farm just
-// then, for a moment) cannot be renamed, replaced or removed: `change` is tried again for up to half a second while
-// `again` says it is still worth it. A claim that could not be released so left its job rendering for the minute after
-// which its node counts as gone.
+// then, for a moment) cannot be renamed, replaced or removed, nor one being changed read: `change` is tried again for up
+// to half a second while `again` says it is still worth it. A claim that could not be released so left its job rendering
+// for the minute after which its node counts as gone.
 template <class Change, class Again>
 bool overReaders(const Change& change, const Again& again) {
     for (int tries = 0;; ++tries) {
@@ -61,10 +61,19 @@ public:
         return true;
     }
     bool read(const QString& key, QByteArray* data) override {
-        QFile f(path(key));
-        if (!f.open(QIODevice::ReadOnly)) return false;
-        const QByteArray all = f.readAll();
-        if (f.error() != QFileDevice::NoError) return false;  // (the share gone in the middle of it)
+        const QString p = path(key);
+        QByteArray all;
+        // (One being renamed or replaced that moment cannot be opened either, and a claim that could not be read was
+        // taken for no claim.)
+        if (!overReaders(
+                [&] {
+                    QFile f(p);
+                    if (!f.open(QIODevice::ReadOnly)) return false;
+                    all = f.readAll();
+                    return f.error() == QFileDevice::NoError;  // (the share gone in the middle of it)
+                },
+                [&] { return QFileInfo(p).isFile() && QFileInfo(p).isReadable(); }))
+            return false;
         if (data) *data = all;
         return true;
     }
