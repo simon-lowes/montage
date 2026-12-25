@@ -19,6 +19,7 @@
 
 #include "EditorState.h"
 #include "PlaybackController.h"
+#include "Theme.h"
 #include "ThumbnailCache.h"
 
 namespace montage {
@@ -300,8 +301,7 @@ void IdeaCard::drawThumbs() {
             painter.drawImage(r, img.scaled(r.size(), Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation));
         } else {
             painter.fillRect(r, palette().color(QPalette::Mid));
-            painter.setPen(palette().color(QPalette::Text));
-            painter.drawText(r, Qt::AlignCenter, item && !item->hasVideo ? QStringLiteral("♪") : QString());
+            if (item && !item->hasVideo) theme::paintIcon(painter, QRectF(r).adjusted(4, 4, -4, -4), "sound", palette().color(QPalette::Text));
         }
     }
     painter.end();

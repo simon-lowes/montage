@@ -42637,6 +42637,39 @@ print("added " + ui["name"])
 
     // ---- Phase 10 #14: screen readers and the keyboard
 
+    // A control's picture is drawn, never a character of a font: a Linux desktop may have no font with it, and shows an
+    // empty box in its place.
+    void controlsArePicturedWithoutAFont() {
+        loadDemo();
+        const Id clip = clipNamed(*state()->sequence(), "Blue")->id;
+        state()->setSelection({clip});
+        QStringList written, blank;
+        int seen = 0;
+        for (const QString& workspace : MainWindow::builtInWorkspaces()) {
+            QVERIFY(win_->applyWorkspace(workspace));
+            QCoreApplication::processEvents();
+            for (const auto* b : win_->findChildren<QAbstractButton*>()) {
+                for (const uint c : b->text().toUcs4())  // (a minus sign is in every font)
+                    if (((c >= 0x2190 && c < 0x2c00) || c >= 0x1f000) && c != 0x2212) written << b->text() + " (" + b->toolTip() + ")";
+                if (!qobject_cast<const QToolButton*>(b) || !b->isVisible() || !b->text().isEmpty() || b->icon().isNull()) continue;
+                ++seen;
+                const QImage drawn = b->icon().pixmap(b->iconSize()).toImage().convertToFormat(QImage::Format_ARGB32);
+                bool any = false;
+                for (int y = 0; y < drawn.height(); ++y)
+                    for (int x = 0; x < drawn.width(); ++x) any |= qAlpha(drawn.pixel(x, y)) > 128;
+                if (!any) blank << b->toolTip();
+            }
+        }
+        written.removeDuplicates();
+        QVERIFY2(written.isEmpty(), qPrintable(written.join("; ")));
+        QVERIFY2(blank.isEmpty(), qPrintable(blank.join("; ")));
+        QVERIFY2(seen > 20, qPrintable(QString::number(seen)));
+        for (const char* view : {"iconViewButton", "listViewButton"}) {
+            const auto* b = win_->findChild<QToolButton*>(view);
+            QVERIFY2(b && !b->icon().isNull(), view);
+        }
+    }
+
     void everyControlNamed() {
         // In each workspace, every control the keyboard can reach has a name and a role for a screen reader (with a clip
         // selected, so the Inspector shows its rows).

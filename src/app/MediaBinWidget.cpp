@@ -274,11 +274,14 @@ MediaBinWidget::MediaBinWidget(EditorState* state, QWidget* parent) : QWidget(pa
     binMenu->addAction(tr("New Smart Bin…"), this, [this] { newSmartBinDialog(); });
     binBtn->setMenu(binMenu);
     binBtn->setPopupMode(QToolButton::MenuButtonPopup);
-    iconsBtn_ = addButton(QStringLiteral("▦"), tr("Icon view"), 1);
-    listBtn_ = addButton(QStringLiteral("☰"), tr("List view, with metadata columns"), 1);
-    boardBtn_ = addButton(QStringLiteral("⊞"), tr("Board view: arrange thumbnails anywhere as a storyboard, then drag or assemble them in that order"), 1);
+    iconsBtn_ = addButton(QString(), tr("Icon view"), 1);
+    listBtn_ = addButton(QString(), tr("List view, with metadata columns"), 1);
+    boardBtn_ = addButton(QString(), tr("Board view: arrange thumbnails anywhere as a storyboard, then drag or assemble them in that order"), 1);
+    iconsBtn_->setIcon(theme::icon("view-icons"));
     iconsBtn_->setObjectName(QStringLiteral("iconViewButton"));
+    listBtn_->setIcon(theme::icon("view-list"));
     listBtn_->setObjectName(QStringLiteral("listViewButton"));
+    boardBtn_->setIcon(theme::icon("view-board"));
     boardBtn_->setObjectName(QStringLiteral("boardViewButton"));
     iconsBtn_->setCheckable(true);
     listBtn_->setCheckable(true);

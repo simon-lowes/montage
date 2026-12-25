@@ -2070,7 +2070,8 @@ void TimelineWidget::paintHeaders(QPainter& p, const std::vector<Row>& rs, bool 
         p.setBrush(on ? onColor.darker(160) : theme::kPanelAlt);
         p.drawRoundedRect(r, 3, 3);
         p.setPen(on ? Qt::white : theme::kTextDim);
-        p.drawText(r, Qt::AlignCenter, text);
+        if (text == QLatin1String("eye")) theme::paintIcon(p, QRectF(r).adjusted(1, 1, -1, -1), "eye", p.pen().color());
+        else p.drawText(r, Qt::AlignCenter, text);
     };
     if (!band) {
         int y = scrollTop();
@@ -2106,7 +2107,7 @@ void TimelineWidget::paintHeaders(QPainter& p, const std::vector<Row>& rs, bool 
         if (beside) p.setPen(theme::kText), p.drawText(nameR, Qt::AlignLeft | Qt::AlignVCenter, p.fontMetrics().elidedText(name, Qt::ElideRight, nameR.width()));
         button(headerButtonRect(r, HeaderButton::Lock), QStringLiteral("L"), t->locked, QColor(0xc8, 0x8a, 0x3c));
         if (video) {
-            button(headerButtonRect(r, HeaderButton::Visible), t->muted ? QStringLiteral("—") : QStringLiteral("◉"), !t->muted,
+            button(headerButtonRect(r, HeaderButton::Visible), t->muted ? QStringLiteral("—") : QStringLiteral("eye"), !t->muted,
                    QColor(0x4a, 0x80, 0xc8));
         } else {
             button(headerButtonRect(r, HeaderButton::Mute), QStringLiteral("M"), t->muted, QColor(0xc8, 0x46, 0x46));
@@ -2135,7 +2136,7 @@ void TimelineWidget::paintHeaders(QPainter& p, const std::vector<Row>& rs, bool 
         }
         const Row fake{{f.kind, 0}, f.y, f.h};
         if (f.kind == TrackKind::Video) {
-            button(headerButtonRect(fake, HeaderButton::Visible), muted ? QStringLiteral("—") : QStringLiteral("◉"), !muted, QColor(0x4a, 0x80, 0xc8));
+            button(headerButtonRect(fake, HeaderButton::Visible), muted ? QStringLiteral("—") : QStringLiteral("eye"), !muted, QColor(0x4a, 0x80, 0xc8));
         } else {
             button(headerButtonRect(fake, HeaderButton::Mute), QStringLiteral("M"), muted, QColor(0xc8, 0x46, 0x46));
             button(headerButtonRect(fake, HeaderButton::Solo), QStringLiteral("S"), solo, QColor(0xd8, 0xc2, 0x3a));
@@ -2209,7 +2210,7 @@ void TimelineWidget::paintFolderRow(QPainter& p, const FolderRow& f, bool header
         const QRect hr(0, f.y, kHeaderW, f.h);
         p.fillRect(hr, band.lighter(115));
         p.setPen(QColor(0xd8, 0xa8, 0x5a));
-        p.drawText(QRect(6, f.y, 18, f.h), Qt::AlignCenter, f.collapsed ? QStringLiteral("▸") : QStringLiteral("▾"));
+        theme::paintIcon(p, QRectF(8, f.y + f.h / 2.0 - 7, 14, 14), f.collapsed ? "next" : "down", p.pen().color());
         p.setPen(theme::kText);
         const QString label = tr("%1 (%2)").arg(QString::fromStdString(f.name)).arg(f.tracks.size());
         p.drawText(QRect(26, f.y, kHeaderW - 30 - 3 * kBtn, f.h), Qt::AlignVCenter | Qt::AlignLeft,

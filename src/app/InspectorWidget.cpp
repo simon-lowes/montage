@@ -130,6 +130,12 @@ QToolButton* smallButton(QWidget* parent, const QString& text, const QString& ti
     return b;
 }
 
+QToolButton* iconButton(QWidget* parent, const char* icon, const QString& tip) {
+    auto* b = smallButton(parent, QString(), tip);
+    b->setIcon(theme::icon(icon));
+    return b;
+}
+
 QIcon colorIcon(const QColor& c) {
     QPixmap pm(28, 14);
     pm.fill(c);
@@ -636,7 +642,7 @@ void InspectorWidget::buildClip(const Clip& clip, TrackKind kind) {
     // ---- Fixed attributes ----------------------------------------------------
     if (kind == TrackKind::Video) {
         if (const EffectInfo* info = findEffectInfo("transform")) {
-            auto* reset = smallButton(nullptr, QStringLiteral("↺"), tr("Reset Transform"));
+            auto* reset = iconButton(nullptr, "reset", tr("Reset Transform"));
             QFormLayout* t = addSection(tr("Transform"), reset);
             addParamRows(t, *info, target(clip.motion.id));
             // Follow: the clip moves with what is under its position in the footage beneath
@@ -645,11 +651,16 @@ void InspectorWidget::buildClip(const Clip& clip, TrackKind kind) {
             auto* rh = new QHBoxLayout(row);
             rh->setContentsMargins(0, 0, 0, 0);
             auto* back = new QToolButton(row);
-            back->setText(tr("◀ Follow"));
+            back->setText(tr("◀ Follow").remove(QStringLiteral("◀")).trimmed());
+            back->setIcon(theme::icon("play-back"));
+            back->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
             back->setObjectName(QStringLiteral("followBack"));
             back->setToolTip(tr("Move this clip with the footage beneath it, backwards from the playhead"));
             auto* fwd = new QToolButton(row);
-            fwd->setText(tr("Follow ▶"));
+            fwd->setText(tr("Follow ▶").remove(QStringLiteral("▶")).trimmed());
+            fwd->setIcon(theme::icon("play"));
+            fwd->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+            fwd->setLayoutDirection(isRightToLeft() ? Qt::LeftToRight : Qt::RightToLeft);  // (the arrow after the word)
             fwd->setObjectName(QStringLiteral("followForward"));
             fwd->setToolTip(tr("Move this clip with the footage beneath it, from the playhead on.\n"
                                "Put its Position on what it should follow first; Anchor then offsets it from that point."));
@@ -762,7 +773,7 @@ void InspectorWidget::buildClip(const Clip& clip, TrackKind kind) {
                         k->timing.id = keep;
                     }
             };
-            auto* reset = smallButton(nullptr, QStringLiteral("↺"), tr("Back to constant speed"));
+            auto* reset = iconButton(nullptr, "reset", tr("Back to constant speed"));
             QFormLayout* tf = addSection(tr("Time Remapping"), reset, !clip.ramped());
             addParamRows(tf, *info, tt);
             if (!clip.timing.empty() && std::lround(clip.timing.p("sampling", 0)) == 3 && rifeAvailable() && !rifeModel().installed()) {
@@ -1073,10 +1084,10 @@ void InspectorWidget::buildEffectStack(Id owner, TrackKind kind, const std::vect
         auto* on = new QCheckBox(tools);
         on->setChecked(e.enabled);
         on->setToolTip(tr("Enable / bypass effect"));
-        auto* up = smallButton(tools, QStringLiteral("▲"), tr("Move Up"));
-        auto* down = smallButton(tools, QStringLiteral("▼"), tr("Move Down"));
-        auto* reset = smallButton(tools, QStringLiteral("↺"), tr("Reset"));
-        auto* del = smallButton(tools, QStringLiteral("✕"), tr("Remove Effect"));
+        auto* up = iconButton(tools, "up", tr("Move Up"));
+        auto* down = iconButton(tools, "down", tr("Move Down"));
+        auto* reset = iconButton(tools, "reset", tr("Reset"));
+        auto* del = iconButton(tools, "remove", tr("Remove Effect"));
         QToolButton* editor = nullptr;
         if (e.type == "plugin" || e.type == "ara") {
             editor = smallButton(tools, tr("Editor"), tr("Open the plugin's own editor"));
@@ -2653,7 +2664,7 @@ void InspectorWidget::addGraphicSection(const Clip& clip) {
                 spin->setValue(valueOf(f).toDouble());
             });
         }
-        auto* undoBtn = smallButton(row, QStringLiteral("↺"), tr("Back to the template's own setting"));
+        auto* undoBtn = iconButton(row, "reset", tr("Back to the template's own setting"));
         h->addWidget(undoBtn);
         connect(undoBtn, &QToolButton::clicked, this, [reset, f] { reset(f); });
         form->addRow(label, row);
@@ -2831,12 +2842,12 @@ void InspectorWidget::addParamRow(QFormLayout* form, const ParamInfo& pi, const 
 
     // Keyframe controls: stopwatch (animate), previous, add/remove, next.
     if (target.keyframes && pi.keyframeable) {
-        auto* watch = smallButton(row, QStringLiteral("◷"), tr("Toggle animation (keyframes)"));
+        auto* watch = iconButton(row, "stopwatch", tr("Toggle animation (keyframes)"));
         watch->setCheckable(true);
-        auto* prev = smallButton(row, QStringLiteral("◂"), tr("Previous keyframe"));
-        auto* key = smallButton(row, QStringLiteral("◇"), tr("Add / remove keyframe at the playhead"));
+        auto* prev = iconButton(row, "previous", tr("Previous keyframe"));
+        auto* key = iconButton(row, "no-key", tr("Add / remove keyframe at the playhead"));
         key->setCheckable(true);
-        auto* next = smallButton(row, QStringLiteral("▸"), tr("Next keyframe"));
+        auto* next = iconButton(row, "next", tr("Next keyframe"));
         for (QToolButton* b : {watch, prev, key, next}) h->addWidget(b);
         // An expression drives it (a clip's own settings; one value each, so not colours).
         QToolButton* formula = nullptr;
@@ -2918,7 +2929,7 @@ void InspectorWidget::addParamRow(QFormLayout* form, const ParamInfo& pi, const 
             QSignalBlocker b1(watch), b2(key);
             watch->setChecked(animated);
             key->setChecked(onKey);
-            key->setText(onKey ? QStringLiteral("◆") : QStringLiteral("◇"));
+            key->setIcon(theme::icon(onKey ? "key" : "no-key"));
             key->setEnabled(animated);
             prev->setEnabled(animated);
             next->setEnabled(animated);
@@ -3098,7 +3109,7 @@ void InspectorWidget::addTextAnimations(const Clip& clip, const Target& target) 
     }
     const std::string type = clip.generator.type;
     if (!titleAxes(clip.generator).empty()) {
-        auto* remove = smallButton(nullptr, QStringLiteral("✕"), tr("Remove the Font Axes"));
+        auto* remove = iconButton(nullptr, "remove", tr("Remove the Font Axes"));
         QFormLayout* section = addSection(tr("Font Axes"), remove);
         connect(remove, &QToolButton::clicked, this, [this, target] {
             state_->edit(tr("Remove Font Axes"), [target](Project&, Sequence& s) {
@@ -3115,7 +3126,7 @@ void InspectorWidget::addTextAnimations(const Clip& clip, const Target& target) 
     }
     // Text animations: each a range of the text and what it changes there, with its own settings.
     for (int k : textAnimators(clip.generator)) {
-        auto* remove = smallButton(nullptr, QStringLiteral("✕"), tr("Remove Text Animation"));
+        auto* remove = iconButton(nullptr, "remove", tr("Remove Text Animation"));
         QFormLayout* section = addSection(tr("Text Animation %1").arg(k), remove);
         connect(remove, &QToolButton::clicked, this, [this, target, k] {
             state_->edit(tr("Remove Text Animation"), [target, k](Project&, Sequence& s) {
@@ -3234,13 +3245,13 @@ void InspectorWidget::addShapeContents(QFormLayout* form, const Clip& clip, cons
     }
     add->setMenu(menu);
     h->addWidget(add);
-    auto* remove = smallButton(row, QStringLiteral("✕"), tr("Remove the Picked Item"));
+    auto* remove = iconButton(row, "remove", tr("Remove the Picked Item"));
     remove->setObjectName(QStringLiteral("removeShapeItem"));
     remove->setAccessibleName(remove->toolTip());
-    auto* up = smallButton(row, QStringLiteral("▲"), tr("Move the Picked Item Up"));
+    auto* up = iconButton(row, "up", tr("Move the Picked Item Up"));
     up->setObjectName(QStringLiteral("shapeItemUp"));
     up->setAccessibleName(up->toolTip());
-    auto* down = smallButton(row, QStringLiteral("▼"), tr("Move the Picked Item Down"));
+    auto* down = iconButton(row, "down", tr("Move the Picked Item Down"));
     down->setObjectName(QStringLiteral("shapeItemDown"));
     down->setAccessibleName(down->toolTip());
     for (QToolButton* b : {remove, up, down}) {
@@ -4066,7 +4077,7 @@ void InspectorWidget::addOGrafFields(QFormLayout* form, const Clip& clip, const 
                         on = std::any_of(list.begin(), list.end(), [t](const OGrafDataKey& k) { return k.frame == t; });
             QSignalBlocker b(keyButton);
             keyButton->setChecked(on);
-            keyButton->setText(on ? QStringLiteral("◆") : QStringLiteral("◇"));
+            keyButton->setIcon(theme::icon(on ? "key" : "no-key"));
             keyButton->setToolTip(on ? tr("Remove the key at the playhead") : keyed(key) ? tr("Key at the playhead") : tr("Key over the clip, starting at the playhead"));
         });
         form->addRow(label, row);
