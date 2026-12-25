@@ -35186,6 +35186,8 @@ print("added " .. ui.name)
         SimpleMode* mode = win_->simpleMode();
         mode->analyseMedia = false;  // (the ideas come from the source below; nothing lands in the project meanwhile)
         auto back = qScopeGuard([&] {
+            // (its own source again: the one below ends with this test, and the panel asks it whenever it is shown)
+            if (mode->view()) mode->view()->ideas()->setSource(mode->view()->ideaSource()->source());
             mode->setSimple(false);
             mode->analyseMedia = true;
             appSettings().remove("simple");
