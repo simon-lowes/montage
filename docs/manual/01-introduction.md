@@ -40,6 +40,6 @@ Some features use a model that runs on this computer: masks that follow objects,
 they show, separating stems, translation and more. Montage works without any of them. A feature that needs one says
 which, how large it is and its licence, and offers to download it the first time; **Edit › Preferences › Models** lists
 them all (the model manager) to download, stop, carry on or remove. A download says how fast it goes and how long is
-left. One that stops (Stop, a lost connection, quitting) keeps what came and carries on from there the next time; every
+left. One that stops (Stop, a lost connection, quitting) keeps what came and carries on from there the next time; a disk without room is said before the download begins; every
 file is checked against its published checksum before it is used. Offline, the manager says so rather than failing
 silently.
