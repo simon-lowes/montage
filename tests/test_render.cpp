@@ -48593,11 +48593,9 @@ colorspaces:
             double worst = 0;
             for (size_t i = 0; i < cpu.px.size(); ++i)
                 worst = std::max(worst, std::fabs(double(cpu.px[i]) - onGpu.px[i]) / std::max(1.0, std::fabs(double(cpu.px[i]))));
-            // (the LUTs on every device, Metal too: 32-bit floats read texel by texel and interpolated in the shader; but
-            // Metal compiles shaders with fast maths, and ACES's output, all arithmetic (logs, powers, an arctangent and
-            // splines), comes within about 1e-3 there)
-            const bool metal = QString::fromStdString(gpu::deviceName()).startsWith("Metal");
-            const double bound = metal && QByteArray(c.config) == "aces.ocio" ? 2e-3 : 1e-4;
+            // (on every device: the LUTs are read texel by texel as 32-bit floats and interpolated in the shader, and the
+            // CPU's logarithms and powers are the exact ones, not OpenColorIO's faster ones, which are right to 15 bits)
+            const double bound = 1e-4;
             QVERIFY2(worst <= bound, qPrintable(QStringLiteral("%1: differs by %2").arg(c.name).arg(worst)));
             qInfo("%s: GPU within %.2g of OpenColorIO's CPU processor", c.name, worst);
         }

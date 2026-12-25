@@ -63,6 +63,13 @@ OCIO::ConstConfigRcPtr loadConfig(const std::string& name, std::string* error) {
 
 std::atomic<long> gProcessorsBuilt{0};  // (ocioProcessorsBuilt)
 
+// OCIO's processor for the CPU, without its faster logarithms and powers: right to 15 bits only, in ACES's output (which
+// takes one light from another after them) a thousandth out in dark strong colours, on the builds of OCIO that have them.
+// So every computer renders the same, and as the GPU draws.
+OCIO::ConstCPUProcessorRcPtr cpuProcessor(const OCIO::Processor& p) {
+    return p.getOptimizedCPUProcessor(OCIO::OptimizationFlags(OCIO::OPTIMIZATION_DEFAULT & ~OCIO::OPTIMIZATION_FAST_LOG_EXP_POW));
+}
+
 OCIO::ConstProcessorRcPtr processorOf(const Effect& e, std::string* error, bool dynamic = false, FrameTime t = 0, bool lent = false);
 
 OCIO::ConstCPUProcessorRcPtr processorFor(const Effect& e, FrameTime t, std::string* error) {
@@ -74,7 +81,7 @@ OCIO::ConstCPUProcessorRcPtr processorFor(const Effect& e, FrameTime t, std::str
         if (auto it = cache.find(proc.get()); it != cache.end()) return it->second.second;
     }
     try {
-        OCIO::ConstCPUProcessorRcPtr cpu = proc->getDefaultCPUProcessor();
+        OCIO::ConstCPUProcessorRcPtr cpu = cpuProcessor(*proc);
         std::lock_guard lock(ocioMutex());
         if (cache.size() > 64) cache.clear();
         cache[proc.get()] = {proc, cpu};  // (the processor held, so its address is not taken again)
@@ -219,7 +226,7 @@ void liveProcessor(const Effect& e, FrameTime t, LiveLoan& loan) {
         }
     }
     try {
-        if (!cpu) cpu = proc->getDefaultCPUProcessor();
+        if (!cpu) cpu = cpuProcessor(*proc);
         const std::pair<OCIO::DynamicPropertyType, double> values[] = {{OCIO::DYNAMIC_PROPERTY_EXPOSURE, e.p("exposure", t, 0)},
                                                                       {OCIO::DYNAMIC_PROPERTY_CONTRAST, e.p("contrast", t, 1)},
                                                                       {OCIO::DYNAMIC_PROPERTY_GAMMA, e.p("gamma", t, 1)}};
@@ -494,7 +501,7 @@ bool applyOcioBuiltin(const std::string& style, float* rgb, size_t count, bool i
         t->setStyle(style.c_str());
         OCIO::ConstConfigRcPtr raw = OCIO::Config::CreateRaw();
         OCIO::ConstCPUProcessorRcPtr cpu =
-            raw->getProcessor(t, inverse ? OCIO::TRANSFORM_DIR_INVERSE : OCIO::TRANSFORM_DIR_FORWARD)->getDefaultCPUProcessor();
+            cpuProcessor(*raw->getProcessor(t, inverse ? OCIO::TRANSFORM_DIR_INVERSE : OCIO::TRANSFORM_DIR_FORWARD));
         OCIO::PackedImageDesc desc(rgb, long(count), 1, 3);
         cpu->apply(desc);
         return true;
@@ -540,7 +547,7 @@ bool applyAces2Output(const std::string& display, const std::string& view, float
             t->setSrc("ACES2065-1");
             t->setDisplay(display.c_str());
             t->setView(view.c_str());
-            cpu = cfg->getProcessor(t, inverse ? OCIO::TRANSFORM_DIR_INVERSE : OCIO::TRANSFORM_DIR_FORWARD)->getDefaultCPUProcessor();
+            cpu = cpuProcessor(*cfg->getProcessor(t, inverse ? OCIO::TRANSFORM_DIR_INVERSE : OCIO::TRANSFORM_DIR_FORWARD));
             std::lock_guard lock(ocioMutex());
             cache[key] = cpu;
         }
@@ -568,7 +575,7 @@ bool applyOcioFile(const std::string& path, float* rgb, size_t count, std::strin
         t->setSrc(path.c_str());
         t->setInterpolation(OCIO::INTERP_BEST);
         OCIO::ConstConfigRcPtr raw = OCIO::Config::CreateRaw();
-        OCIO::ConstCPUProcessorRcPtr cpu = raw->getProcessor(t)->getDefaultCPUProcessor();
+        OCIO::ConstCPUProcessorRcPtr cpu = cpuProcessor(*raw->getProcessor(t));
         OCIO::PackedImageDesc desc(rgb, long(count), 1, 3);
         cpu->apply(desc);
         return true;
