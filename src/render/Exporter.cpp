@@ -963,6 +963,7 @@ private:
         AVRational tb{1, 1};
         int64_t start = 0;
         int64_t ticksPerFrame = 1;  // in tb
+        double early = 0.25;        // how much of a frame before its time a picture is shown (media/FrameTiming.h)
         int64_t next = -1;          // the frame index a plain read returns next
         bool usable = false;
     };
@@ -995,7 +996,9 @@ private:
         // Shown as coded: not turned or mirrored, its pixels square.
         if (shownTurned(st) || (par->sample_aspect_ratio.num > 0 && par->sample_aspect_ratio.num != par->sample_aspect_ratio.den)) return nullptr;
         src.tb = st->time_base;
-        src.start = st->start_time != AV_NOPTS_VALUE ? st->start_time : 0;
+        // (frames counted from the file's start, as the decoder counts them: the earliest of its streams)
+        src.start = src.fmt->start_time != AV_NOPTS_VALUE ? av_rescale_q(src.fmt->start_time, AV_TIME_BASE_Q, src.tb) : 0;
+        src.early = std::clamp(0.25 + m->frameLead * av_q2d(rate), 0.0, 1.0);
         src.ticksPerFrame = av_rescale_q(1, av_inv_q(rate), src.tb);
         if (src.ticksPerFrame <= 0) return nullptr;
         if (!pkt_) pkt_ = av_packet_alloc();
@@ -1021,8 +1024,9 @@ private:
             if (pkt_->stream_index != src.stream) continue;
             const int64_t ts = pkt_->pts != AV_NOPTS_VALUE ? pkt_->pts : pkt_->dts;
             if (ts == AV_NOPTS_VALUE) return false;
-            if (ts + src.ticksPerFrame / 2 < want) continue;  // before the frame (after a backward seek)
-            if (ts - src.ticksPerFrame / 2 > want) return false;  // a gap in the source
+            const double after = double(ts - want) / double(src.ticksPerFrame);  // in frames
+            if (after <= src.early - 1) continue;  // before the frame (after a backward seek)
+            if (after > src.early) return false;   // a gap in the source
             src.next = index + 1;
             return true;
         }

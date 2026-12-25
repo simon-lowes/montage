@@ -89,6 +89,8 @@ public:
     bool isStill() const { return still_; }
     // Media time of the most recently decoded frame (for pool scheduling).
     double position() const { return curPts_ / timeScale_; }
+    // How far `t` is from what it has decoded, reading on (0: a frame it holds, however long that is shown); -1 before that.
+    double ahead(double t) const;
     // The hardware device decoding this stream ("videotoolbox", "d3d11va"...), or "" for software.
     const std::string& hardware() const { return hwName_; }
     const std::string& path() const { return path_; }
@@ -116,6 +118,7 @@ private:
     double curPts_ = -1;
     double nextPts_ = -1;
     bool eof_ = false;
+    bool ended_ = false;     // cur_ is the last frame: nothing was left to decode after it
     int stream_ = -1;
     double timeBase_ = 0;
     double origin_ = 0;      // file start time, seconds

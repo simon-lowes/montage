@@ -52,6 +52,7 @@ void takeDetails(MediaItem& m, const MediaItem& n, bool replace) {
     m.width = n.width;
     m.height = n.height;
     m.fps = n.fps;
+    m.slowestFps = n.slowestFps, m.fastestFps = n.fastestFps, m.frameLead = n.frameLead;
     m.hasVideo = n.hasVideo;
     m.hasAudio = n.hasAudio;
     m.sampleRate = n.sampleRate;

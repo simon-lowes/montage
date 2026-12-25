@@ -26,6 +26,7 @@
 #include "core/Interpretation.h"
 #include "core/Numbers.h"
 #include "media/DepthMap.h"
+#include "media/FrameTiming.h"
 #include "media/VideoDepth.h"
 #include "media/CameraSolve.h"
 #include "media/DeepImage.h"
@@ -172,7 +173,7 @@ struct PullLayers {
             const Clip& c = *clip;
             const FrameTime lt = FrameTime(std::llround(c.localForSource(sec * s.fpsValue())));
             const int mw = std::max(1, m.width), mh = std::max(1, m.height);
-            Frame16Ptr frame = MediaPool::instance().videoFrame(c.layer.empty() ? m.path : layerPath(m.path, c.layer), sec, mw, mh);
+            Frame16Ptr frame = MediaPool::instance().videoFrame(c.layer.empty() ? m.path : layerPath(m.path, c.layer), pictureMoment(m, m.path, sec), mw, mh);
             if (!frame) {
                 error = "Cannot read the frame at " + std::to_string(sec) + " s of " + m.path;
                 return false;

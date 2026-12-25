@@ -3,6 +3,7 @@
 #include "Decoder.h"
 
 #include "FieldRecorder.h"
+#include "FrameTiming.h"
 #include "Exr.h"
 #include "Jxl.h"
 #include "Av2.h"
@@ -567,6 +568,7 @@ void copyProbedFacts(MediaItem& to, const MediaItem& from, bool length) {
     to.sampleRate = from.sampleRate, to.channels = from.channels, to.audioStreams = from.audioStreams;
     to.videoCodec = from.videoCodec, to.audioCodec = from.audioCodec;
     to.stereo = from.stereo;
+    to.slowestFps = from.slowestFps, to.fastestFps = from.fastestFps, to.frameLead = from.frameLead;
     if (length) to.duration = from.duration;
 }
 
@@ -1005,6 +1007,36 @@ bool probeMedia(const std::string& path, MediaItem& out, std::string* error) {
             m.width = hi.hdrWidth, m.height = hi.hdrHeight;
         AVRational fr = av_guess_frame_rate(fmt, st, nullptr);
         if (fr.num > 0 && fr.den > 0) m.fps = Rational{fr.num, fr.den};
+        // When its frames are shown, as the file has them (media/FrameTiming.h): the rate they keep to where the header's is
+        // an average of a varying one, or a guess; and a length for a file whose header has none.
+        m.slowestFps = m.fastestFps = m.frameLead = 0;
+        if (!isStillFormat(fmt) && !in.conformed() && in.pulldown.empty()) {
+            const FrameTiming timing = readFrameTiming(fmt, v, file, dur <= 0);
+            const Rational decoded = decodingRate(fmt, v, file);
+            if (timing.rate.valid()) m.fps = timing.rate, fr = AVRational{m.fps.num, m.fps.den};
+            if (timing.variable) m.slowestFps = timing.slowest, m.fastestFps = timing.fastest;
+            if (dur <= 0) dur = timing.length;
+            const double first = st->start_time != AV_NOPTS_VALUE ? double(st->start_time) * av_q2d(st->time_base) - fileOrigin(fmt) : 0;
+            if (std::strstr(fmt->iformat->name, "mov")) {
+                // As long as its pictures and its sound: a telemetry track can run on after both (or the clip would hold
+                // its last picture until it ends). And sound comes in packets of about 21 ms, so a camera's runs on past
+                // its last picture by part of one: the clip is then as long as its pictures (or that last one would be
+                // held a frame longer, seen at every join of a recording split at 4 GB).
+                double heard = 0;
+                bool told = false;  // (a track of another kind, and every sound's length known)
+                for (unsigned i = 0; i < fmt->nb_streams; ++i)
+                    if (const AVStream* o = fmt->streams[i]; o->codecpar->codec_type == AVMEDIA_TYPE_DATA) told = true;
+                for (unsigned i = 0; i < fmt->nb_streams; ++i)
+                    if (const AVStream* o = fmt->streams[i]; int(i) != v && o->codecpar->codec_type == AVMEDIA_TYPE_AUDIO) {
+                        if (o->duration <= 0) told = false;
+                        else heard = std::max(heard, double(o->duration + (o->start_time != AV_NOPTS_VALUE ? o->start_time : 0)) * av_q2d(o->time_base) - fileOrigin(fmt));
+                    }
+                const double seen = st->duration > 0 ? first + double(st->duration) * av_q2d(st->time_base) : 0;
+                if (told && seen > 0 && std::max(seen, heard) < dur - 0.001) dur = std::max(seen, heard);
+                if (!timing.variable && dur > seen && dur - seen < 0.025 && seen > 0) dur = seen;
+            }
+            m.frameLead = frameLeadFor(m.fps, decoded, timing.variable, first * m.fps.toDouble());
+        }
         // Conformed: each frame shown for 1 / the new rate, and the start timecode still names the same frame.
         if (in.conformed()) {
             m.fps = in.fps;
@@ -1622,8 +1654,8 @@ bool VideoDecoder::open(const std::string& path, std::string* error) {
     next_ = av_frame_alloc();
     timeBase_ = av_q2d(st->time_base);
     origin_ = fileOrigin(fmt_);
-    AVRational fr = av_guess_frame_rate(fmt_, st, nullptr);
-    fps_ = (fr.num > 0 && fr.den > 0) ? av_q2d(fr) : 25.0;
+    const Rational fr = decodingRate(fmt_, stream_, path);
+    fps_ = fr.valid() ? fr.toDouble() : 25.0;
     duration_ = fmt_->duration > 0 ? double(fmt_->duration) / AV_TIME_BASE : 0;
     if (std::vector<PulldownStretch> stretches; !in.pulldown.empty() && parsePulldown(in.pulldown, stretches)) {
         // Pulldown removed: four frames for each five of the file's, as its cadence gives them; the video's own length
@@ -1797,7 +1829,7 @@ bool VideoDecoder::seek(double t) {
     if (rc < 0) rc = av_seek_frame(fmt_, -1, int64_t((t + origin_) * AV_TIME_BASE), AVSEEK_FLAG_BACKWARD);
     avcodec_flush_buffers(ctx_);
     eof_ = false;
-    haveCur_ = haveNext_ = false;
+    haveCur_ = haveNext_ = ended_ = false;
     curPts_ = nextPts_ = -1;
     return rc >= 0;
 }
@@ -2684,6 +2716,15 @@ Frame16Ptr VideoDecoder::frameAt(double t, int targetW, int targetH, bool highQu
     return f ? convert(f, pts, targetW, targetH, highQuality, planes) : nullptr;
 }
 
+double VideoDecoder::ahead(double t) const {
+    if (!ctx_ || pulldown_) return position() >= 0 && position() <= t + 0.05 && t - position() < 2.0 ? std::max(0.0, t - position()) : -1;
+    const double at = std::max(0.0, t) * timeScale_, eps = 0.25 / std::max(1.0, fps_);
+    if (!haveCur_ || curPts_ > at + eps) return -1;
+    if (haveNext_ ? nextPts_ > at + eps : ended_) return 0;
+    const double from = haveNext_ ? nextPts_ : curPts_;
+    return at - from < 2.0 ? std::max(0.0, at - from) / timeScale_ : -1;
+}
+
 const AVFrame* VideoDecoder::decodedAt(double t, double* pts) {
     const double fd = 1.0 / std::max(1.0, fps_);
     const double eps = fd * 0.25;
@@ -2695,13 +2736,13 @@ const AVFrame* VideoDecoder::decodedAt(double t, double* pts) {
         return double(ts) * timeBase_ - origin_;
     };
 
-    // Same frame as last time?
-    if (haveCur_ && curPts_ <= t + eps && haveNext_ && nextPts_ > t + eps) {
+    // Same frame as last time? (However long it is held: a screen recording's last for seconds, the file's last for good.)
+    if (haveCur_ && curPts_ <= t + eps && (haveNext_ ? nextPts_ > t + eps : ended_)) {
         if (pts) *pts = curPts_;
         return cur_;
     }
 
-    bool sequential = haveCur_ && t + eps >= curPts_ && t - curPts_ < 2.0;
+    bool sequential = haveCur_ && t + eps >= curPts_ && t - (haveNext_ ? nextPts_ : curPts_) < 2.0;
     if (!sequential) {
         auto isKey = [](const AVFrame* f) {
 #ifdef AV_FRAME_FLAG_KEY
@@ -2736,7 +2777,10 @@ const AVFrame* VideoDecoder::decodedAt(double t, double* pts) {
 
     for (;;) {
         if (!haveNext_) {
-            if (!decodeNext(next_)) break;
+            if (!decodeNext(next_)) {
+                ended_ = eof_;
+                break;
+            }
             haveNext_ = true;
             nextPts_ = ptsOf(next_, haveCur_ ? curPts_ : -1);
         }

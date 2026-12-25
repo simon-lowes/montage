@@ -190,6 +190,12 @@ struct MediaItem {
     int width = 0;
     int height = 0;
     Rational fps{0, 1};
+    // Footage whose frame rate varies (a phone's, a screen recording's: media/FrameTiming.h): how many frames a second it
+    // has at its slowest and its fastest; 0 = steady. `fps` is then the rate its frames keep to at their fastest.
+    double slowestFps = 0, fastestFps = 0;
+    // How long before its own time a frame may be shown, on top of the decoder's quarter of a frame, so that each is shown
+    // nearest it (seconds); 0 for footage whose frames come on the beat of its rate, and in projects saved before it.
+    double frameLead = 0;
     bool hasVideo = false;
     bool hasAudio = false;
     int sampleRate = 0;

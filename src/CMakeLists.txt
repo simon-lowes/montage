@@ -107,6 +107,7 @@ add_library(montage_engine STATIC
   media/Image.h media/Image.cpp
   media/YcbcrExact.h media/YcbcrExact.cpp
   media/Decoder.h media/Decoder.cpp
+  media/FrameTiming.h media/FrameTiming.cpp
   media/DeepImage.h media/DeepImage.cpp
   media/Model3D.h media/Model3D.cpp media/OpenPbr.h
   media/Usd.h media/Usd.cpp media/UsdModel.cpp media/Splats.h media/Splats.cpp

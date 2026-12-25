@@ -7,6 +7,7 @@
 #include "core/ColorGroups.h"
 #include "core/EditOps.h"
 #include "core/Effects.h"
+#include "media/FrameTiming.h"
 #include "media/MediaPool.h"
 #include "render/Processing.h"
 
@@ -498,7 +499,7 @@ Image chartFrame(const Project& p, const Sequence& s, const Clip& c, FrameTime a
     const double sec = m->kind == MediaKind::Video ? std::max(0.0, c.sourceFrameAt(t) / s.fpsValue()) : 0.0;
     const int mw = std::max(1, m->width), mh = std::max(1, m->height);
     const double scale = std::min(1.0, 1280.0 / std::max(mw, mh));
-    Frame16Ptr f = MediaPool::instance().videoFrame(m->path, sec, std::max(1, int(std::lround(mw * scale))), std::max(1, int(std::lround(mh * scale))));
+    Frame16Ptr f = MediaPool::instance().videoFrame(m->path, pictureMoment(*m, m->path, sec), std::max(1, int(std::lround(mw * scale))), std::max(1, int(std::lround(mh * scale))));
     if (!f) return {};
     Image img = toImage(*f);
     // As the compositor takes it to the clip's effects: an on-set CDL in the camera's own space, the input transform,

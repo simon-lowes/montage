@@ -91,13 +91,13 @@ MediaPool& MediaPool::instance() {
 VideoDecoder* MediaPool::acquire(const std::string& path, double t) {
     std::unique_lock lock(m_);
     auto& slots = decoders_[path];
-    // Prefer an idle decoder positioned just before t (cheap sequential decode).
+    // Prefer an idle decoder holding the frame shown at t, or positioned just before it (cheap sequential decode).
     Slot* best = nullptr;
     double bestScore = 1e18;
     for (auto& s : slots) {
         if (s.busy) continue;
-        double pos = s.dec->position();
-        double score = (pos >= 0 && pos <= t + 0.05 && t - pos < 2.0) ? (t - pos) : 1e9 + std::fabs(t - pos);
+        const double ahead = s.dec->ahead(t);
+        const double score = ahead >= 0 ? ahead : 1e9 + std::fabs(t - s.dec->position());
         if (score < bestScore) {
             bestScore = score;
             best = &s;

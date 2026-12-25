@@ -11,6 +11,7 @@
 #include "core/EditOps.h"
 #include "core/Effects.h"
 #include "core/GradeGraph.h"
+#include "media/FrameTiming.h"
 #include "media/MediaPool.h"
 
 namespace montage {
@@ -78,7 +79,7 @@ std::vector<float> matteKey(const Sequence& s, const GradeNode& n, FrameTime lt,
     if (!m || m->path.empty() || (!m->hasVideo && m->kind != MediaKind::Image)) return k;
     const double fps = s.fpsValue() > 0 ? s.fpsValue() : 25;
     const double seconds = m->kind == MediaKind::Image ? 0 : std::max(0.0, (double(lt) + n.offset) / fps);
-    const Frame16Ptr f = MediaPool::instance().videoFrame(m->path, seconds, w, h);
+    const Frame16Ptr f = MediaPool::instance().videoFrame(m->path, pictureMoment(*m, m->path, seconds), w, h);
     if (!f || f->width <= 0 || f->height <= 0) return k;
     const Image img = toImage(*f);
     const bool alpha = n.channel == "alpha";

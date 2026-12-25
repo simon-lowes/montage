@@ -99,7 +99,12 @@ Result interpretFootage(Project& p, Id media, Interpretation i) {
     // New media seconds per old one, so everything keeps to the same frame.
     // (Pulldown removed plays four frames for each five over the same time.)
     auto pace = [](const MediaItem& x, const Interpretation& in) { return x.fps.toDouble() * (in.pulldown.empty() ? 1.0 : 1.25); };
-    const double ratio = !still && m->fps.valid() && probe.fps.valid() ? pace(*m, interpretationOf(*m)) / pace(probe, i) : 1.0;
+    // (By the file's own rate where no pulldown is involved: a varying rate read before Montage told them apart was an
+    // average, and is not a change of speed.)
+    const Interpretation before = interpretationOf(*m);
+    const double ratio = still || !m->fps.valid() || !probe.fps.valid()     ? 1.0
+                         : before.pulldown.empty() && i.pulldown.empty() ? before.timeScale() / i.timeScale()
+                                                                         : pace(*m, before) / pace(probe, i);
     m->path = path;
     m->proxyPath.clear();
     m->width = probe.width;
@@ -107,6 +112,7 @@ Result interpretFootage(Project& p, Id media, Interpretation i) {
     m->stereo = probe.stereo;
     if (!still) {
         m->fps = probe.fps;
+        m->slowestFps = probe.slowestFps, m->fastestFps = probe.fastestFps, m->frameLead = probe.frameLead;
         m->duration = probe.duration;
         for (double* tc : {&m->timecode, &m->ltcTimecode, &m->fileTimecode})
             if (*tc >= 0) *tc *= ratio;
@@ -156,6 +162,7 @@ Result interpretFootage(Project& p, Id media, Interpretation i) {
         sub.stereo = m->stereo;
         if (!still) {
             sub.fps = m->fps;
+            sub.slowestFps = m->slowestFps, sub.fastestFps = m->fastestFps, sub.frameLead = m->frameLead;
             sub.duration = sub.subclipOut - sub.subclipIn;
             if (m->timecode >= 0) sub.timecode = m->timecode + sub.subclipIn;
             sub.ltcTimecode = m->ltcTimecode >= 0 ? m->ltcTimecode + sub.subclipIn : -1;

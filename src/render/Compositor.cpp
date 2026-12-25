@@ -59,6 +59,7 @@
 #include "Particles.h"
 #include "Retime.h"
 #include "media/Tracking.h"
+#include "media/FrameTiming.h"
 #include "Shapes.h"
 #include "Title3D.h"
 #include "ShapeLayers.h"
@@ -1578,7 +1579,7 @@ bool clipSource(const Project& p, const Sequence& seq, const Clip& c, FrameTime 
             // uploading it whole then costs more than the decoder's scaling it down.)
             const bool planes = leave && gpu::takesPlanes() && std::max(m->width, m->height) <= gpu::maxTextureSize() &&
                                 (w <= 0 || 2 * w >= m->width) && (h <= 0 || 2 * h >= m->height);
-            Frame16Ptr f = MediaPool::instance().videoFrame(path, sec, w, h, o.highQuality, planes);
+            Frame16Ptr f = MediaPool::instance().videoFrame(path, pictureMoment(*m, path, sec), w, h, o.highQuality, planes);
             if (!f && original && isOffline(*m)) f = offlineSlate(w, h);
             if (!f) return false;
             if (m->kind == MediaKind::Video) sourceSeconds = sec;
@@ -1602,12 +1603,12 @@ bool clipSource(const Project& p, const Sequence& seq, const Clip& c, FrameTime 
                 const std::optional<SceneGrading> grading = currentSceneGrading() ? std::optional(*currentSceneGrading()) : std::nullopt;
                 MediaItem media;  // (what the neighbours' adaptive HDR metadata needs)
                 media.kind = m->kind, media.path = m->path, media.colorSpace = m->colorSpace, media.colorOverride = m->colorOverride;
-                media.fps = m->fps, media.adaptiveHdr = m->adaptiveHdr;
+                media.fps = m->fps, media.adaptiveHdr = m->adaptiveHdr, media.proxyPath = m->proxyPath, media.frameLead = m->frameLead;
                 ofxFetch = [path, w, h, hq, clipCopy, duration, frameSeconds, seqFps, from, to, peak, media, grading](double at, Image& out) {
                     const FrameTime local = FrameTime(std::floor(at + 1e-6));
                     if (local < 0 || local >= clipCopy.duration) return false;
                     const double s = std::clamp(clipCopy.sourceFrameAt(clipCopy.start + local) / seqFps, 0.0, std::max(0.0, duration - frameSeconds * 0.5));
-                    Frame16Ptr frame = MediaPool::instance().videoFrame(path, s, w, h, hq);
+                    Frame16Ptr frame = MediaPool::instance().videoFrame(path, pictureMoment(media, path, s), w, h, hq);
                     if (!frame) return false;
                     out = toImage(*frame);
                     const AdaptiveHdr* md = path == media.path && media.colorOverride.empty() ? adaptiveHdrAt(media, s) : nullptr;
@@ -4932,7 +4933,7 @@ Image clipPictureAt(const Project& p, const Sequence& s, const Clip& c, FrameTim
     const double sec = m->kind == MediaKind::Video ? std::max(0.0, c.sourceFrameAt(t) / s.fpsValue()) : 0.0;
     const double mw = m->width > 0 ? m->width : s.width, mh = m->height > 0 ? m->height : s.height;
     const double k = std::min(1.0, 2048 / std::max(mw, mh));
-    Frame16Ptr f = MediaPool::instance().videoFrame(path, sec, std::max(1, int(std::lround(mw * k))), std::max(1, int(std::lround(mh * k))), true);
+    Frame16Ptr f = MediaPool::instance().videoFrame(path, pictureMoment(*m, path, sec), std::max(1, int(std::lround(mw * k))), std::max(1, int(std::lround(mh * k))), true);
     if (!f) return {};
     if (transfer) *transfer = pictureColorSpace(*m, path).transfer;
     return toImage(*f);
@@ -5152,7 +5153,7 @@ Image renderMediaFrame(const Project& p, const MediaItem& m, double seconds, int
     double mw = m.width > 0 ? m.width : w, mh = m.height > 0 ? m.height : h;
     double fit = std::min(w / mw, h / mh);
     int dw = std::max(1, int(std::lround(mw * fit))), dh = std::max(1, int(std::lround(mh * fit)));
-    Frame16Ptr f = MediaPool::instance().videoFrame(m.path, std::max(0.0, seconds), dw, dh);
+    Frame16Ptr f = MediaPool::instance().videoFrame(m.path, pictureMoment(m, m.path, std::max(0.0, seconds)), dw, dh);
     if (!f) return out;
     Image img = toImage(*f);
     // The source monitor shows SDR (by the frame's own adaptive HDR curves when it has them).

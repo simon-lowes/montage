@@ -1527,6 +1527,8 @@ static QJsonObject projectToObject(const Project& p, const std::string& projectP
                       {"audioCodec", qs(m.audioCodec)}};
         if (!m.path.empty() && !projectPath.empty()) o["relPath"] = base.relativeFilePath(qs(m.path));
         if (!m.proxyPath.empty()) o["proxy"] = qs(m.proxyPath);
+        if (m.fastestFps > 0) o["variableFps"] = QJsonArray{m.slowestFps, m.fastestFps};
+        if (m.frameLead != 0) o["frameLead"] = m.frameLead;
         if (m.sequenceId) o["sequence"] = double(m.sequenceId);
         if (!m.bin.empty()) o["bin"] = qs(m.bin);
         if (!m.colorSpace.empty()) o["colorSpace"] = qs(m.colorSpace);
@@ -1842,6 +1844,11 @@ bool projectFromJson(const std::string& json, Project& out, std::string* error, 
         m.height = o.value("height").toInt();
         QJsonArray fps = o.value("fps").toArray();
         if (fps.size() == 2) m.fps = Rational{fps.at(0).toInt(), fps.at(1).toInt(1)};
+        if (const QJsonArray v = o.value("variableFps").toArray(); v.size() == 2) {
+            m.slowestFps = std::max(0.0, v.at(0).toDouble());
+            m.fastestFps = std::max(m.slowestFps, v.at(1).toDouble());
+        }
+        m.frameLead = std::clamp(o.value("frameLead").toDouble(), -1.0, 1.0);
         m.hasVideo = o.value("hasVideo").toBool();
         m.hasAudio = o.value("hasAudio").toBool();
         m.sampleRate = o.value("sampleRate").toInt();
