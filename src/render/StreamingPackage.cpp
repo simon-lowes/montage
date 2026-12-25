@@ -888,7 +888,7 @@ bool streamingRenditionFolder(const std::string& path) { return holdsOnlyRenditi
 
 bool streamingPackageFolder(const std::string& path) {
     const QDir d(QString::fromStdString(path));
-    static const QRegularExpression file(QStringLiteral("^((master\\.m3u8|manifest\\.mpd|chapters\\.vtt|ladder\\.csv)(\\.tmp)?|\\.DS_Store|Thumbs\\.db|desktop\\.ini)$"));
+    static const QRegularExpression file(QStringLiteral("^((master\\.m3u8|manifest\\.mpd|chapters\\.vtt|ladder\\.csv)(\\.tmp)?|\\.montage-package|\\.DS_Store|Thumbs\\.db|desktop\\.ini)$"));
     for (const QFileInfo& f : d.entryInfoList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden | QDir::System)) {
         if (f.isSymLink()) return false;
         if (f.isDir() ? !holdsOnlyRenditionFiles(f.absoluteFilePath()) : !file.match(f.fileName()).hasMatch()) return false;

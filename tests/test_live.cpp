@@ -1599,6 +1599,8 @@ private slots:
             QVERIFY(streamingPackageFolder(root.filePath("not-there").toStdString()));
             for (const char* name : {"master.m3u8", "manifest.mpd", "video_0/init.mp4", "video_0/seg1.m4s", "video_0/playlist.m3u8"}) QVERIFY(put(name));
             QVERIFY(streamingPackageFolder(used.path().toStdString()));
+            QVERIFY(put(".montage-package"));  // (the record an exported package keeps beside its files)
+            QVERIFY(streamingPackageFolder(used.path().toStdString()));
             QVERIFY(put("video_0/notes.txt"));
             QVERIFY(!streamingPackageFolder(used.path().toStdString()));
             QVERIFY(QFile::remove(used.filePath("video_0/notes.txt")) && put("secret.txt"));
@@ -1611,6 +1613,55 @@ private slots:
                     .value("isError")
                     .toBool());
     }
+
+#ifndef _WIN32
+    // A file of the package changed for a link to another file between being looked at and being read (by anything that
+    // can write in the folder, a shared one's other users say): what the link leads to is never sent.
+    void liveOriginFollowsNoLinkPutThereSince() {
+        QTemporaryDir root, outside;
+        QVERIFY(root.isValid() && outside.isValid());
+        auto writeFile = [](const QString& p, const QByteArray& data) {
+            QFile f(p);
+            return f.open(QIODevice::WriteOnly) && f.write(data) == data.size();
+        };
+        const QByteArray own = "#EXTM3U\n" + QByteArray(2000, 'o');
+        const QString secret = outside.filePath("secret"), served = root.filePath("video/seg1.m4s");
+        QVERIFY(QDir(root.path()).mkpath("video") && writeFile(secret, "top-secret"));
+        QVERIFY(writeFile(served, own));
+        LiveOrigin origin;
+        std::string err;
+        QVERIFY2(origin.start(root.path().toStdString(), 0, nullptr, &err, "127.0.0.1", 0.05), err.c_str());
+        // The file and a link in turn under one name, as fast as they can be.
+        std::atomic<bool> stop{false}, swapped{true};
+        std::thread swapper([&, name = QFile::encodeName(served), to = QFile::encodeName(secret), next = QFile::encodeName(root.filePath("video/.next"))] {
+            while (!stop && swapped) {
+                swapped = ::symlink(to.constData(), next.constData()) == 0 && ::rename(next.constData(), name.constData()) == 0 &&
+                          writeFile(QString::fromLocal8Bit(next), own) && ::rename(next.constData(), name.constData()) == 0;
+                std::this_thread::yield();
+            }
+        });
+        int got = 0, leaked = 0, asked = 0;
+        QElapsedTimer t;
+        t.start();
+        while ((t.elapsed() < 4000 || got == 0) && t.elapsed() < 30000 && !leaked) {
+            QTcpSocket s;
+            s.connectToHost(QHostAddress::LocalHost, quint16(origin.port()));
+            if (!s.waitForConnected(5000)) break;
+            s.write("GET /video/seg1.m4s HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n");
+            ++asked;
+            QByteArray in;
+            while (s.state() == QAbstractSocket::ConnectedState && s.waitForReadyRead(5000)) in += s.readAll();
+            in += s.readAll();
+            got += in.startsWith("HTTP/1.1 200") && in.endsWith(own);
+            leaked += in.contains("top-secret");
+        }
+        stop = true;
+        swapper.join();
+        origin.stop();
+        QVERIFY(swapped);
+        QVERIFY2(leaked == 0 && got > 0, qPrintable(QStringLiteral("%1 of %2 answers held the other file, %3 the package's").arg(leaked).arg(asked).arg(got)));
+    }
+#endif
 
     // H-4: NMOS omits wildcard CORS on mutating endpoints/preflights, blocks cross-origin writes,
     // and rejects Transfer-Encoding and duplicate Content-Length request smuggling.
