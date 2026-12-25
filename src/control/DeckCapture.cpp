@@ -300,7 +300,8 @@ std::vector<BatchClip> batchCapture(ninepin::Deck& deck, const std::vector<LogEn
         else if (first != from)
             clip.error = "The recording began at " + st.timecode + ", not " + formatTimecode(from, base, drop) +
                          " (the deck rolled late, or the feed's timecode does not match the deck's)";
-        else if (st.frames < to - from) clip.error = "The deck's picture stopped short of the clip's end";
+        else if (st.frames < to - from)
+            clip.error = "The deck's picture stopped short of the clip's end" + (st.warning.empty() ? std::string() : ". " + st.warning);
         clip.ok = clip.error.empty();
         say(i, clip.ok ? "Captured" : clip.error);
         out.push_back(clip);

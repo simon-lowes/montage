@@ -856,7 +856,7 @@ std::vector<std::string> captureDeviceKinds() {
     if (omt::vmxAvailable()) out.push_back("omt");
 #endif
     out.push_back("st2110");
-    if (!output::deckLinkInputs().empty()) out.push_back("decklink");
+    if (output::anyDeckLinkInput()) out.push_back("decklink");
 #ifdef MONTAGE_WITH_AVDEVICE
     avdevice_register_all();
     for (const char* name : {"v4l2", "alsa", "pulse", "avfoundation", "dshow", "lavfi"})
@@ -2376,12 +2376,44 @@ void Recorder::run() {
     };
 #endif
 
+    // A signal's format as a person reads it: "1920x1080i, 25 frames a second", its colour where it is not plain SDR.
+    auto described = [](const st2110::VideoFormat& v) {
+        char b[96];
+        std::snprintf(b, sizeof b, "%dx%d%s, %.4g frames a second", v.width, v.height, v.interlaced ? "i" : "p",
+                      v.fps.den > 0 ? double(v.fps.num) / double(v.fps.den) : 0.0);
+        std::string s = b;
+        if (v.tcs != "SDR") s += ", " + v.tcs;
+        else if (v.colorimetry != "BT709") s += ", " + v.colorimetry;
+        return s;
+    };
+
     // An ST 2110 frame: its picture, with the colour its SDP gave and the time code its ancillary data carried, then its
     // sound (the samples of its own time span).
     auto decodeSt2110 = [&](Item& item, bool soundOnly) -> bool {
         Input& in = inputs[item.input];
         const st2110::InputFrame& f = *item.st2110;
         const int64_t pts = f.ptpNs / 100;
+        // A card's signal that is no longer what it was when the file (or the watching) began: its size, frame rate,
+        // fields or colour. One file holds one format, so the recording ends whole at the last picture before, and says
+        // so; a feed only watched is watched on as it is now.
+        if (f.video && !soundOnly && in.videoStream >= 0) {
+            const st2110::VideoFormat was = in.st2110Video, &now = *f.video;
+            if (was.width != now.width || was.height != now.height || was.fps != now.fps || was.interlaced != now.interlaced ||
+                was.colorimetry != now.colorimetry || was.tcs != now.tcs) {
+                in.st2110Video = now;
+                in.rate = {now.fps.num, now.fps.den};
+                if (headerWritten && (!watchOnly || cs.onPicture)) {
+                    warning = "The feed's format changed (from " + described(was) + ", to " + described(now) +
+                              "), so the recording ended there. Record again to go on in the new format";
+                    timedOut = true;
+                    return true;
+                }
+                if (headerWritten) {
+                    endFile();
+                    setFile({});
+                }
+            }
+        }
         // (a feed decoded smaller for a tile while it is only watched: at its own size again while a viewer shows it
         // whole, as the Source monitor does a feed taken live; from the next codestream on)
         if (watchOnly && in.st2110Proxy > 0 && in.st2110) in.st2110->setJpegXsProxy(cs.live && cs.live->wholeWanted() ? 0 : in.st2110Proxy);

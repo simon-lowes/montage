@@ -24,6 +24,8 @@ struct DeckLinkInputDevice {
 };
 // The cards with inputs (none, with `why`, when Desktop Video is not installed).
 std::vector<DeckLinkInputDevice> deckLinkInputs(std::string* why = nullptr);
+// Whether there is a card with an input, without asking any card for its modes.
+bool anyDeckLinkInput();
 
 struct DeckLinkInputOptions {
     std::string device;  // its id, its name, or its number ("" the first)

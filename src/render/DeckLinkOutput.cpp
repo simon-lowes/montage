@@ -799,6 +799,8 @@ public:
         f->ptpNs = int64_t(at);
         f->rtpTimestamp = uint32_t(int64_t(at) / 1000 * 9 / 100);
         std::lock_guard lock(m_);
+        f->video = video_;
+        f->video->width = f->picture.width, f->video->height = f->picture.height;
         f->number = number_++;
         f->audio = std::move(carried_);
         carried_.clear();
@@ -858,6 +860,11 @@ private:
 }  // namespace
 
 std::shared_ptr<Backend> makeDeckLinkBackend() { return std::make_shared<DeckLinkBackend>(); }
+
+bool anyDeckLinkInput() {
+    comHere();
+    return !cards(true).empty();
+}
 
 std::vector<DeckLinkInputDevice> deckLinkInputs(std::string* why) {
     comHere();
@@ -938,6 +945,8 @@ public:
 }  // namespace
 
 std::shared_ptr<Backend> makeDeckLinkBackend() { return std::make_shared<DeckLinkBackend>(); }
+
+bool anyDeckLinkInput() { return false; }
 
 std::vector<DeckLinkInputDevice> deckLinkInputs(std::string* why) {
     if (why) *why = "DeckLink cards are not supported on this system";

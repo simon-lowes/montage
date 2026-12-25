@@ -28083,6 +28083,113 @@ colorspaces:
         QVERIFY2(QString::fromStdString(none.status().error).contains("No DeckLink input"), none.status().error.c_str());
     }
 
+    // Nightly 25 Dec #20: a card's signal that changes format while it is recorded. The card starts its input again in the
+    // new mode, and every picture after was let go when its width differed (taken for one of an ST 2110-22 feed's smaller
+    // ones), with only the sound going on, or was recorded at the first format's rate and size; neither was said. Now the
+    // recording ends at the last picture before the change, picture and sound alike, and says so.
+    void deckLinkFormatChange_data() {
+        QTest::addColumn<QString>("to");
+        QTest::addColumn<QString>("described");
+        QTest::newRow("another width") << "720p50" << "1280x720p, 50 frames a second";
+        QTest::newRow("the same width, another rate") << "NTSC" << "720x486i, 29.97 frames a second";
+    }
+    void deckLinkFormatChange() {
+#ifndef MONTAGE_TEST_DECKLINK_LIBRARY
+        QSKIP("built without the DeckLink stand-in");
+#else
+        QFETCH(QString, to);
+        QFETCH(QString, described);
+        std::string why;
+        plugins::DynLib fake;
+        QVERIFY2(fake.open(MONTAGE_TEST_DECKLINK_LIBRARY, &why), why.c_str());
+        auto signal = reinterpret_cast<int (*)(const char*, int)>(fake.symbol("fake_decklink_signal"));
+        auto reset = reinterpret_cast<void (*)()>(fake.symbol("fake_decklink_reset"));
+        QVERIFY(signal && reset);
+#ifdef _WIN32
+        auto registered = reinterpret_cast<int (*)(int)>(fake.symbol("fake_decklink_register"));
+        QVERIFY(registered && registered(1) == 0);
+        auto undo = qScopeGuard([&] { registered(0); });
+#else
+        qputenv("MONTAGE_DECKLINK_LIBRARY", MONTAGE_TEST_DECKLINK_LIBRARY);
+        auto undo = qScopeGuard([] { qunsetenv("MONTAGE_DECKLINK_LIBRARY"); });
+#endif
+        reset();
+        QCOMPARE(signal("PAL", 1), 0);
+        // (whether there is a card to offer is told without asking it for its modes: nightly 25 Dec, minor)
+        const std::vector<std::string> kinds = captureDeviceKinds();
+        QVERIFY(std::find(kinds.begin(), kinds.end(), "decklink") != kinds.end());
+        {
+            auto info = reinterpret_cast<int (*)(char*, int)>(fake.symbol("fake_decklink_info"));
+            QVERIFY(info);
+            char kept[2048] = {};
+            info(kept, sizeof kept);
+            QVERIFY2(QByteArray(kept).split(' ').contains("modelists=0"), kept);
+        }
+        QTemporaryDir dir;
+        CaptureSettings cs;
+        cs.video.device = "decklink";
+        cs.video.options["mode"] = "auto";
+        cs.path = dir.filePath("card.mov").toStdString();
+        Recorder r;
+        std::mutex m;
+        std::string said;
+        bool ok = false;
+        r.onFinished = [&](bool fine, const std::string& message) {
+            std::lock_guard lock(m);
+            ok = fine, said = message;
+        };
+        QVERIFY2(r.start(cs, &why), why.c_str());
+        QTRY_VERIFY_WITH_TIMEOUT(r.status().frames >= 15 || !r.recording(), 60000);
+        QVERIFY(r.recording());
+        QCOMPARE(signal(to.toUtf8().constData(), 1), 0);
+        QTRY_VERIFY_WITH_TIMEOUT(!r.recording(), 60000);
+        r.stop();
+        const CaptureStatus st = r.status();
+        QVERIFY2(st.error.empty(), st.error.c_str());
+        {
+            std::lock_guard lock(m);
+            QVERIFY(ok);
+            QCOMPARE(QString::fromStdString(said), QString::fromStdString(st.warning));
+        }
+        const QString warning = QString::fromStdString(st.warning);
+        QVERIFY2(warning.contains("format changed") && warning.contains("720x576i, 25 frames a second") && warning.contains(described), st.warning.c_str());
+        // The file: PAL to its end, its sound as long as its pictures.
+        QVERIFY(st.width == 720 && st.height == 576 && std::fabs(st.fps - 25) < 1e-6);
+        MediaItem item;
+        QVERIFY2(probeMedia(cs.path, item, &why), why.c_str());
+        QVERIFY(item.hasVideo && item.hasAudio && item.width == 720 && item.height == 576);
+        AVFormatContext* fmt = nullptr;
+        QVERIFY(avformat_open_input(&fmt, cs.path.c_str(), nullptr, nullptr) >= 0);
+        const auto close = qScopeGuard([&] { avformat_close_input(&fmt); });
+        QVERIFY(avformat_find_stream_info(fmt, nullptr) >= 0);
+        double lengths[2] = {0, 0};
+        for (unsigned k = 0; k < fmt->nb_streams; ++k) {
+            const AVStream* s = fmt->streams[k];
+            if (s->codecpar->codec_type == AVMEDIA_TYPE_VIDEO) lengths[0] = double(s->duration) * av_q2d(s->time_base);
+            if (s->codecpar->codec_type == AVMEDIA_TYPE_AUDIO) lengths[1] = double(s->duration) * av_q2d(s->time_base);
+        }
+        QVERIFY2(std::fabs(lengths[0] - double(st.frames) / 25) < 1e-3 && std::fabs(lengths[0] - lengths[1]) < 1e-3,
+                 qPrintable(QStringLiteral("%1 s of pictures (%2), %3 s of sound").arg(lengths[0]).arg(st.frames).arg(lengths[1])));
+
+        // Only watched, it is watched on in the new format.
+        reset();
+        QCOMPARE(signal("PAL", 1), 0);
+        cs.path.clear();
+        cs.live = std::make_shared<LiveFeed>();
+        Recorder w;
+        QVERIFY2(w.start(cs, &why), why.c_str());
+        QTRY_VERIFY_WITH_TIMEOUT(cs.live->look().pictures >= 5, 60000);
+        QCOMPARE(cs.live->look().height, 576);
+        QCOMPARE(signal(to.toUtf8().constData(), 1), 0);
+        const int tall = to == "NTSC" ? 486 : 720;
+        QTRY_VERIFY_WITH_TIMEOUT(cs.live->look().height == tall, 60000);
+        QTRY_VERIFY_WITH_TIMEOUT(cs.live->look().frame >= 5, 60000);
+        QVERIFY(w.recording());
+        QVERIFY(std::fabs(cs.live->look().fps - (to == "NTSC" ? 30000.0 / 1001 : 50.0)) < 0.01);
+        w.stop();
+#endif
+    }
+
     void moqPublishAndPlay() {
         using namespace montage::output;
         // The draft's variable-length integers: its example encodings both ways (each the shortest form), and one cut
