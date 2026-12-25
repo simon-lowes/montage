@@ -15181,6 +15181,7 @@ private slots:
         ConsolidateOptions o;
         o.name = "Copy";
         o.folder = dir_.filePath("older-consolidated").toStdString();
+        o.trim = true, o.trimSound = true, o.handles = 0;  // (its sound read and written anew)
         QVERIFY(win_->runProjectManager(o));
         r = {};
         for (const jobs::Record& one : jobs::all("app"))

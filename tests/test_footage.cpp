@@ -1448,8 +1448,9 @@ private slots:
         QVERIFY(QFile::copy(QString::fromStdString(gaps.path), QString::fromStdString(path("at-more.mkv"))));
         Interpretation joined;
         joined.sound = "joined";
-        more.id = theirs.newId(), more.name = "at-more.mkv", more.path = interpretedPath(path("at-more.mkv"), joined);
-        QVERIFY(mine.nextId > more.id);
+        more.id = mine.active()->videoTracks[0].clips.back().id, more.name = "at-more.mkv", more.path = interpretedPath(path("at-more.mkv"), joined);
+        QVERIFY(more.id >= theirs.nextId);
+        while (theirs.newId() < more.id) {}
         theirs.media.push_back(more);
         theirs.footageToLookAt.insert(more.id);
         QVERIFY(edit::placeMedia(theirs, *theirs.active(), more.id, 300, 0, -1, {TrackKind::Video, 0}, {TrackKind::Audio, 0}, false).ok);
