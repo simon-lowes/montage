@@ -38331,9 +38331,9 @@ private slots:
                 if (j.group == fourth && j.state == FarmState::Rendering) segment = j.id;
             QVERIFY(!segment.empty());
             QVERIFY(QDir().rename(jobs, aside));
-            // (the render's own thread opens it when it gets there)
+            // (the render's own thread opens it when it gets there; asked again once it is taken, as the check does)
+            int taken = 0;
             auto take = [&] {
-                int taken = 0;
                 QDirIterator it(dir.path() + "/out", QDir::Files | QDir::Hidden, QDirIterator::Subdirectories);
                 while (it.hasNext())
                     if (it.next().contains("/.montage-farm-")) taken += QFile::remove(it.filePath());
