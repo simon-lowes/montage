@@ -252,6 +252,33 @@ std::string bypassAlone() {
         for (int k = 0; k < 5000; ++k)
             if (q.send(route, payload, sizeof payload) != bp::Queue::Result::Sent) return "packet " + std::to_string(k) + " did not go";
         if (gone() != before + 5004 || q.sent() != 5004) return "5004 packets sent, " + std::to_string(gone() - before) + " gone";
+        // Put down in the middle of sending, many times: each time the first packet after it is up again goes, and the
+        // packet memory's frames all come back, each once.
+        std::string trouble;
+        for (int round = 0; round < 40 && trouble.empty(); ++round) {
+            std::atomic<bool> started{false};
+            bp::Queue::Result last = bp::Queue::Result::Sent;
+            std::thread sending([&] {
+                const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+                while (last != bp::Queue::Result::Failed && std::chrono::steady_clock::now() < until) last = q.send(route, payload, sizeof payload), started = true;
+            });
+            while (!started) std::this_thread::yield();
+            std::this_thread::sleep_for(std::chrono::microseconds(100 + 37 * round));
+            const bool down = up("lo", false);
+            sending.join();
+            const long long then = gone();
+            if (!down || !up("lo", true)) trouble = "the interface could not be put down and up again";
+            else if (last != bp::Queue::Result::Failed) trouble = "a packet was said to go with the interface down";
+            else if (q.send(route, payload, sizeof payload) != bp::Queue::Result::Sent) trouble = "the first packet with the interface up again did not go";
+            else if (gone() != then + 1) trouble = "the first packet with the interface up again was said to go, and " + std::to_string(gone() - then) + " went";
+            std::vector<uint64_t> frames;
+            for (int k = 0; k < 500 && (frames = q.freeFrames()).size() < 2048; ++k) std::this_thread::sleep_for(std::chrono::milliseconds(2));
+            std::sort(frames.begin(), frames.end());
+            if (trouble.empty() && (frames.size() != 2048 || std::adjacent_find(frames.begin(), frames.end()) != frames.end()))
+                trouble = "of 2048 frames " + std::to_string(frames.size()) + " came back, " +
+                          std::to_string(std::unique(frames.begin(), frames.end()) - frames.begin()) + " of them different";
+        }
+        if (!trouble.empty()) return trouble;
     }
     // An interface whose other end is this test: it answers who has an address, and sees what is sent.
     const int tap = ::open("/dev/net/tun", O_RDWR | O_CLOEXEC);
@@ -657,6 +684,19 @@ private slots:
     }
 
 #ifdef __linux__
+    // What a send the system refused leaves in the transmit ring is taken back; what the system had read and dropped
+    // before it refused is not, though some kernels leave the ring's index where it was: its frame has come back.
+    void st2110BypassTakesBackOnlyWhatIsStillQueued() {
+        using st::bypass::stillQueued;
+        const std::vector<uint64_t> free{0, 4096, 8192};
+        QVERIFY(stillQueued(10, 9, free, 2048));                    // (not read)
+        QVERIFY(stillQueued(0, 0xffffffff, free, 2048));            // (nor across the index's end)
+        QVERIFY(!stillQueued(10, 10, free, 2048));                  // (read, and still in flight)
+        QVERIFY(!stillQueued(10, 9, free, 4096));                   // (read and dropped, the index not moved on)
+        QVERIFY(!stillQueued(10, 10, free, 4096));
+        QVERIFY(stillQueued(10, 9, {}, 4096));
+    }
+
     // Kernel bypass, in a network of this test's own (a process of its own, with interfaces nothing else uses):
     //  - packets for an interface that is down fail, and do not go out late when it is up again;
     //  - finding the next hop's address sends the receiver nothing on the stream's port.

@@ -32,6 +32,10 @@
 
 namespace montage::st2110::bypass {
 
+bool stillQueued(uint32_t producer, uint32_t consumer, const std::vector<uint64_t>& free, uint64_t frame) {
+    return consumer != producer && std::find(free.begin(), free.end(), frame) == free.end();
+}
+
 #ifndef MONTAGE_AF_XDP
 
 bool supported(std::string* why) {
@@ -50,6 +54,7 @@ Queue::Result Queue::send(int, const uint8_t*, size_t) { return Result::Failed; 
 std::string Queue::interfaceName() const { return {}; }
 bool Queue::zeroCopy() const { return false; }
 int64_t Queue::sent() const { return 0; }
+std::vector<uint64_t> Queue::freeFrames() const { return {}; }
 size_t Queue::maxPayload() const { return 0; }
 
 #else
@@ -402,15 +407,16 @@ Queue::Result Queue::send(int route, const uint8_t* payload, size_t size) {
     __atomic_store_n(d.tx.producer, d.txCached, __ATOMIC_RELEASE);
     if (!d.kick()) {
         // (the interface cannot send. A packet left in the ring would go when it can again, late and after being counted
-        // lost: taken back when the copy mode, which reads the ring only within the call that failed, has not read it.
+        // lost: taken back when the copy mode, which reads the ring only within the calls that failed, has not read it.
         // With no copy the driver reads it when it likes, so there it stays.)
         if (d.zc) return Result::Failed;
-        if (__atomic_load_n(d.tx.consumer, __ATOMIC_ACQUIRE) != d.txCached) {
+        d.reclaim();
+        if (stillQueued(d.txCached, __atomic_load_n(d.tx.consumer, __ATOMIC_ACQUIRE), d.free, at)) {
             --d.txCached;
             __atomic_store_n(d.tx.producer, d.txCached, __ATOMIC_RELEASE);
             d.free.push_back(at);
-            return Result::Failed;
         }
+        return Result::Failed;
     }
     ++d.sentCount;
     return Result::Sent;
@@ -419,6 +425,11 @@ Queue::Result Queue::send(int route, const uint8_t* payload, size_t size) {
 std::string Queue::interfaceName() const { return d_ ? d_->name : std::string(); }
 bool Queue::zeroCopy() const { return d_ && d_->zc; }
 int64_t Queue::sent() const { return d_ ? d_->sentCount : 0; }
+std::vector<uint64_t> Queue::freeFrames() const {
+    if (!d_) return {};
+    d_->reclaim();
+    return d_->free;
+}
 size_t Queue::maxPayload() const { return d_ ? std::min<size_t>(kFrameSize - kHeaders, d_->mtu - 28) : 0; }
 
 #endif
