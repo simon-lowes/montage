@@ -1814,7 +1814,6 @@ bool exportImf(const Project& p, const Sequence& s, const ImfSettings& settings,
         // where it is taken to be. Found there and nowhere else, the segments after are where they were; found only a few
         // frames off, they are not (as above). Alike at more than one place, the next such frame is tried.
         if (newAfterStart >= 0 && newAfterStart < programme && !wholeSamples(1)) {
-            constexpr int64_t kLookThrough = 600;  // (frames of the earlier package looked through for those told apart)
             constexpr int kTold = 8;  // (those looked for a few frames either side)
             const int64_t oldFrames = oldPicture->length();
             std::map<int64_t, size_t> hashes;  // (the earlier frames' codestreams, by frame: the last few)
@@ -1831,7 +1830,9 @@ bool exportImf(const Project& p, const Sequence& s, const ImfSettings& settings,
                 return true;
             };
             int told = 0;
-            for (int64_t i = 0; i < kLookThrough && told < kTold; ++i) {
+            // (however long the frames alike go on: a reel may open on a minute of black)
+            for (int64_t i = 0; told < kTold; ++i) {
+                if (i % 32 == 31 && progress && !progress(0.05)) return fail("Stopped");
                 const int64_t j = oldAfterStart + i, k = newAfterStart + i;
                 size_t h = 0, other = 0;
                 if (k + 4 >= programme || j + 4 >= oldFrames || !hashAt(j, h)) break;
