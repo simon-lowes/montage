@@ -51,6 +51,7 @@ public:
         QString recoveryFile;  // empty if nothing unsaved
         QDateTime lastSave;
         bool pluginsUsed = false;
+        bool newer = false;    // its unsaved work is a newer Montage's (core/ProjectCompat.h)
     };
 
     // `baseDir` empty = the user's app data folder (or $MONTAGE_RECOVERY_DIR).
@@ -62,7 +63,8 @@ public:
     // beginSession() at startup; their locks are taken over (and released).
     std::vector<Session> crashedSessions();
     // Loads a crashed session's unsaved work into the editor, keeping the
-    // original project path and marking it modified. Removes the session.
+    // original project path and marking it modified. Removes the session, unless a newer Montage's: this build opens
+    // that without what it does not know, so the whole of it is left for the newer one.
     bool recover(const Session& s, QString* error = nullptr);
     void discard(const Session& s);
 

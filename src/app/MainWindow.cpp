@@ -12581,16 +12581,24 @@ void MainWindow::newSequence() {
 
 void MainWindow::offerRecovery(const std::vector<RecoveryManager::Session>& crashed) {
     const bool pluginsUsed = std::any_of(crashed.begin(), crashed.end(), [](const auto& s) { return s.pluginsUsed; });
-    auto unsaved = std::find_if(crashed.begin(), crashed.end(), [](const auto& s) { return !s.recoveryFile.isEmpty(); });
+    // A newer Montage's stays when it has been recovered (as a copy without what this version does not know), and is offered
+    // again: this version's own come first, or it would hide them.
+    auto unsaved = std::find_if(crashed.begin(), crashed.end(), [](const auto& s) { return !s.recoveryFile.isEmpty() && !s.newer; });
+    if (unsaved == crashed.end()) unsaved = std::find_if(crashed.begin(), crashed.end(), [](const auto& s) { return !s.recoveryFile.isEmpty(); });
     bool safeMode = false;
     if (unsaved != crashed.end()) {
         QMessageBox box(QMessageBox::Warning, tr("Recover Unsaved Work"),
-                        tr("Montage closed unexpectedly. Unsaved changes to “%1” from %2 can be recovered.")
+                        (unsaved->newer ? tr("A newer version of Montage closed unexpectedly, with unsaved changes to “%1” from %2.")
+                                        : tr("Montage closed unexpectedly. Unsaved changes to “%1” from %2 can be recovered."))
                             .arg(unsaved->projectName.isEmpty() ? tr("Untitled") : unsaved->projectName,
                                  QLocale().toString(unsaved->lastSave.toLocalTime(), QLocale::ShortFormat)),
                         QMessageBox::NoButton, this);
-        QPushButton* recover = box.addButton(tr("Recover"), QMessageBox::AcceptRole);
-        box.addButton(tr("Discard"), QMessageBox::DestructiveRole);
+        if (unsaved->newer)
+            box.setInformativeText(tr("The newer version recovers all of it. This version can only open a copy, without what it does not know; the "
+                                      "unsaved work stays for the newer version. Discard deletes it, for the newer version too."));
+        QPushButton* recover = box.addButton(unsaved->newer ? tr("Open a Copy") : tr("Recover"), QMessageBox::AcceptRole);
+        QPushButton* discard = box.addButton(tr("Discard"), QMessageBox::DestructiveRole);
+        if (unsaved->newer) box.addButton(tr("Not now"), QMessageBox::RejectRole);
         box.setDefaultButton(recover);
         auto* safe = new QCheckBox(tr("Start with audio plugins disabled (safe mode)"), &box);
         safe->setChecked(pluginsUsed);
@@ -12602,11 +12610,12 @@ void MainWindow::offerRecovery(const std::vector<RecoveryManager::Session>& cras
             QString err;
             if (recovery_->recover(*unsaved, &err)) {
                 timeline_->zoomToFit();
-                statusBar()->showMessage(tr("Recovered unsaved changes; save to keep them"), 8000);
+                // (a newer Montage's: the editor's notice that it is read-only, and that Save As keeps a copy, stays)
+                if (!state_->fromNewerMontage()) statusBar()->showMessage(tr("Recovered unsaved changes; save to keep them"), 8000);
             } else {
                 QMessageBox::warning(this, tr("Recover Unsaved Work"), err);
             }
-        } else {
+        } else if (box.clickedButton() == discard || !unsaved->newer) {
             recovery_->discard(*unsaved);
         }
     } else if (pluginsUsed) {

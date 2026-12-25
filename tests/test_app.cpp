@@ -42657,6 +42657,106 @@ print("added " + ui["name"])
         state()->newProject();
     }
 
+    void newerSessionIsKeptWhenRecovered() {
+        // Review of 3a4dea7: the unsaved work a newer Montage left when it crashed was opened here without what this build
+        // does not know, and then deleted, so nothing had the rest any more. It stays as it was for the newer one, and
+        // does not keep this build's own crashed session from being offered.
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        auto crash = [&](const QString& name) {
+            loadDemo();
+            RecoveryManager rm(state(), dir.path());
+            rm.beginSession();
+            const Id red = clipNamed(*state()->sequence(), "Red")->id;
+            state()->edit("Rename", [&](Project& p, Sequence& s) {
+                p.name = edit::clipById(s, red)->name = name.toStdString();
+                return true;
+            });
+            rm.saveNow();
+            rm.abandonSession();
+            state()->newProject();
+        };
+        crash(QStringLiteral("Ours"));
+        RecoveryManager rm(state(), dir.path());
+        std::vector<RecoveryManager::Session> found = rm.crashedSessions();
+        QCOMPARE(found.size(), size_t(1));
+        QVERIFY(!found[0].newer);
+        const QString ours = found[0].dir;
+        crash(QStringLiteral("Theirs"));
+        found = rm.crashedSessions();
+        QCOMPARE(found.size(), size_t(2));
+        const QString theirs = found[found[0].dir == ours ? 1 : 0].dir, file = theirs + QStringLiteral("/recovery.montage"),
+                      info = theirs + QStringLiteral("/session.json");
+        auto json = [](const QString& path) {
+            QFile f(path);
+            return f.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(f.readAll()).object() : QJsonObject();
+        };
+        auto write = [](const QString& path, const QJsonObject& o) {
+            QFile f(path);
+            return f.open(QIODevice::WriteOnly) && f.write(QJsonDocument(o).toJson()) > 0;
+        };
+        QJsonObject root = json(file), said = json(info);
+        root[QStringLiteral("level")] = kProjectLevel + 1;
+        root[QStringLiteral("futureLibrary")] = QJsonArray{1, 2};
+        said[QStringLiteral("saved")] = QDateTime::currentDateTimeUtc().addSecs(60).toString(Qt::ISODate);  // (the newest)
+        QVERIFY(write(file, root) && write(info, said));
+        QFile was(file);
+        QVERIFY(was.open(QIODevice::ReadOnly));
+        const QByteArray before = was.readAll();
+        was.close();
+        auto unchanged = [&] {
+            QFile f(file);
+            return f.open(QIODevice::ReadOnly) && f.readAll() == before;
+        };
+
+        found = rm.crashedSessions();
+        QCOMPARE(found.size(), size_t(2));
+        QCOMPARE(found[0].dir, theirs);
+        QVERIFY(found[0].newer && !found[1].newer);
+        QString why;
+        QVERIFY2(rm.recover(found[0], &why), qPrintable(why));
+        QVERIFY(state()->fromNewerMontage() && state()->readOnly());
+        QVERIFY(clipNamed(*state()->sequence(), "Theirs"));
+        QVERIFY(unchanged());
+        state()->newProject();
+
+        // The window offers this build's own first, then the newer one's, as a copy that leaves it where it is.
+        QString asked, button;
+        auto offer = [&](QMessageBox::ButtonRole role) {
+            asked.clear();
+            QTimer::singleShot(0, this, [&, role] {
+                auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                if (!box) return;
+                asked = box->text() + '\n' + box->informativeText();
+                for (QAbstractButton* b : box->buttons())
+                    if (box->buttonRole(b) == role) {
+                        button = b->text();
+                        return b->click();
+                    }
+                box->reject();
+            });
+            win_->offerRecovery(rm.crashedSessions());
+        };
+        offer(QMessageBox::AcceptRole);
+        QVERIFY2(!asked.contains(QStringLiteral("newer version")), qPrintable(asked));
+        QVERIFY(clipNamed(*state()->sequence(), "Ours") && !state()->readOnly());
+        QVERIFY(!QFileInfo::exists(ours) && unchanged());
+        state()->newProject();
+        offer(QMessageBox::AcceptRole);
+        QVERIFY2(asked.contains(QStringLiteral("newer version")), qPrintable(asked));
+        QVERIFY2(button.contains(QStringLiteral("Copy")), qPrintable(button));
+        QVERIFY(clipNamed(*state()->sequence(), "Theirs") && state()->readOnly());
+        QVERIFY2(win_->statusBar()->currentMessage().contains(QStringLiteral("Save As")), qPrintable(win_->statusBar()->currentMessage()));
+        QVERIFY(unchanged());
+        state()->newProject();
+        // Left for later it stays too; only Discard, which says so, deletes it.
+        offer(QMessageBox::RejectRole);
+        QVERIFY(!asked.isEmpty() && unchanged());
+        offer(QMessageBox::DestructiveRole);
+        QVERIFY(!QFileInfo::exists(theirs));
+        QVERIFY(rm.crashedSessions().empty());
+    }
+
     void farmServerKeyKeptBesideNoRegistryName() {
         // Nightly 25 Dec: with the settings in the Windows registry, whose name (\HKEY_CURRENT_USER...) was taken for a
         // file's, a farm server's key went into a folder of that name on whichever drive Montage was started from, and

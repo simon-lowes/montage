@@ -17,6 +17,7 @@
 #include "EditorState.h"
 #include "ProjectWriter.h"
 #include "audio/Plugins.h"
+#include "core/ProjectCompat.h"
 #include "core/ProjectIO.h"
 #include "core/WorkCount.h"
 #include "media/Decoder.h"
@@ -159,6 +160,7 @@ std::vector<RecoveryManager::Session> RecoveryManager::crashedSessions() {
         }
         lock.unlock();
         if (s.lastSave.isNull()) s.lastSave = d.lastModified();
+        s.newer = !s.recoveryFile.isEmpty() && projectFileIsNewer(s.recoveryFile.toStdString());
         if (s.recoveryFile.isEmpty() && !s.pluginsUsed) {
             QDir(dir).removeRecursively();  // crashed with nothing to recover or report
             continue;
@@ -175,7 +177,7 @@ bool RecoveryManager::recover(const Session& s, QString* error) {
         return false;
     }
     if (!state_->recover(s.recoveryFile, s.projectPath, error)) return false;
-    discard(s);
+    if (!state_->fromNewerMontage()) discard(s);
     return true;
 }
 

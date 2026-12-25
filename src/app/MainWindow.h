@@ -707,13 +707,15 @@ public:
     // The crash reports kept since the last start (core/CrashReport.h; paths, newest first): offered to show or copy,
     // the newest; then not offered again. (Asked once the window is up as Montage starts.)
     void offerCrashReports(const QStringList& reports);
+    // The sessions that ended without a clean exit (RecoveryManager::crashedSessions): their unsaved work is offered, one
+    // at a time, this version's own before a newer Montage's.
+    void offerRecovery(const std::vector<RecoveryManager::Session>& crashed);
 private:
     void newSequence();
     void openInSource(Id media);
     Id makeSubclip();
     void applyFromBrowser(const QString& type, EffectCategory category);
     void scanPluginsInBackground();
-    void offerRecovery(const std::vector<RecoveryManager::Session>& crashed);
     void openSnapshot();
     void showShortcuts();
     void showReferenceOutput();
