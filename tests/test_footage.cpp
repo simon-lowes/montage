@@ -5,7 +5,12 @@
 // together in the export from first to last, and in one that copies the footage instead of encoding it again. The files
 // are made here (Footage.h).
 #include <QtTest>
+#include <QDir>
 #include <QFile>
+#include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QTemporaryDir>
 #include <algorithm>
 #include <cmath>
@@ -14,15 +19,20 @@
 #include <tuple>
 
 #include "Footage.h"
+#include "automation/McpServer.h"
 #include "core/EditOps.h"
+#include "core/Effects.h"
+#include "core/Interpretation.h"
 #include "core/Model.h"
 #include "core/ProjectIO.h"
 #include "media/Decoder.h"
 #include "media/FrameTiming.h"
 #include "media/MediaPool.h"
 #include "media/Proxy.h"
+#include "media/Relink.h"
 #include "render/Compositor.h"
 #include "render/Exporter.h"
+#include "render/FrameRepair.h"
 
 using namespace montage;
 using footage::seconds;
@@ -56,6 +66,28 @@ struct Wanted {
     bool copies = false;      // an export of the same kind copies its frames
     double tick = 0.0001;     // how exactly the file says its times
     bool heldBack = false;    // its pictures start late by the ones the encoder held back
+};
+
+// Frame numbers written short: "0-21 21-25 59*18".
+std::vector<int> numbersOf(const QString& text) {
+    std::vector<int> out;
+    for (const QString& part : text.split(' ', Qt::SkipEmptyParts)) {
+        const QStringList run = part.split('-'), same = part.split('*');
+        if (same.size() == 2) out.insert(out.end(), size_t(same[1].toInt()), same[0].toInt());
+        else for (int n = run.front().toInt(); n <= run.back().toInt(); ++n) out.push_back(n);
+    }
+    return out;
+}
+
+// A project file as an earlier Montage saved one of these clips in it, and what that Montage showed and played of it.
+struct Old {
+    Spec spec;
+    Rational fps{0, 1};       // as the header says
+    double duration = 0;      // as the container says
+    Rational conformed{0, 1}, sequence{30, 1};
+    QString shows;            // the file's frame at each frame of the timeline
+    bool upsideDown = false;  // a clip filmed mirrored was turned over instead
+    std::vector<double> clicks;
 };
 
 struct Made {
@@ -163,6 +195,7 @@ class TestFootage : public QObject {
             QVERIFY2(now - to <= room, qPrintable(QString("frame %1 still shows the file's %2, %3 of a frame late").arg(k).arg(r.number).arg((now - to) * fps)));
             forwards.push_back(r.number);
         }
+        QCOMPARE(forwards.front(), 0);
         // Backwards, and sought at random: the same frames.
         MediaPool::instance().clear();
         for (int k = frames - 1; k >= 0; --k) QVERIFY2(shown(made, k).number == forwards[size_t(k)], qPrintable(QString("frame %1, played backwards").arg(k)));
@@ -246,6 +279,17 @@ private slots:
         // A screen that stands still for eight seconds and is then moved about.
         QTest::newRow("a screen recording") << join(std::vector<double>{8, 0.5, 6}, n(100, 30)) << 5.9 << "30/1" << "0.3 to 30";
         // One frame in two hundred lost: still a steady clip.
+        // A clock of 30 exactly whose ticks a phone's frames miss by up to 3 ms either way: 30, not 29.97.
+        for (const int seed : {1, 2, 3, 4}) {
+            std::vector<double> between;
+            Wander wander{std::mt19937(unsigned(seed))};
+            double was = 0;
+            for (int i = 1; i <= 900; ++i) {
+                const double now = i / 30. + wander(-0.003, 0.003);
+                between.push_back(now - was), was = now;
+            }
+            QTest::addRow("a phone about an exact 30, %d", seed) << between << 30. << "30/1" << "29 to 31";
+        }
         QTest::newRow("a frame lost") << join(join(n(150, 60), n(1, 30)), n(150, 60)) << 60. << "" << "";
     }
     void ratesFromFrameTimes() {
@@ -383,6 +427,20 @@ private slots:
             w.fps = {30, 1}, w.variable = true, w.tick = 0.001;
             add(name, s, w);
         }
+        for (const char* file : {"sudden.mkv", "sudden.mp4"}) {
+            // Moving from its first frame, then hardly: the header has the average, a seventh of what it starts with.
+            Spec s = base;
+            std::vector<double> each(12, 1 / 60.);
+            for (int burst = 0; burst < 5; ++burst) {
+                each.insert(each.end(), {.7, .9, .6});
+                each.insert(each.end(), 12, 1 / 60.);
+            }
+            s.path = file, s.rate = {60, 1}, s.times = timesOf(each), s.last = 1500, s.bFrames = 0, s.flashes = {13, 28, 43, 58};
+            if (std::string(file) == "sudden.mkv") s.muxer = {{"live", "1"}};
+            Wanted w;
+            w.fps = {60, 1}, w.variable = true, w.tick = 0.0011;
+            add(file, s, w);
+        }
         for (const auto& [name, file, sound] : {std::tuple<const char*, const char*, const char*>{"a browser's recording", "browser.webm", "libopus"},
                                                 {"a recording cut off", "cut.mkv", "aac"}}) {
             // No length in the header and no rate: frames when something moved.
@@ -517,6 +575,26 @@ private slots:
         scene.workingSpace = "acescct";
         edit::matchSequenceToMedia(scene, m);
         QCOMPARE(scene.colorSpace, std::string("rec709"));
+        // Rec.709 that was asked for is kept too, and still is once saved. In a project that cannot say it was asked for (an
+        // older one), it counts as having been.
+        Project asked = makeDefaultProject();
+        QVERIFY(!asked.active()->colorSpaceChosen);
+        asked.active()->colorSpaceChosen = true;
+        std::string err;
+        Project back;
+        QVERIFY2(projectFromJson(projectToJson(asked), back, &err), err.c_str());
+        edit::matchSequenceToMedia(*back.active(), m);
+        QCOMPARE(back.active()->colorSpace, std::string("rec709"));
+        Project fresh;
+        QVERIFY2(projectFromJson(projectToJson(makeDefaultProject()), fresh, &err), err.c_str());
+        edit::matchSequenceToMedia(*fresh.active(), m);
+        QCOMPARE(fresh.active()->colorSpace, std::string("rec2100hlg"));
+        QJsonObject old = QJsonDocument::fromJson(QByteArray::fromStdString(projectToJson(makeDefaultProject()))).object();
+        old.remove("footageReading");
+        Project older;
+        QVERIFY2(projectFromJson(QJsonDocument(old).toJson().toStdString(), older, &err), err.c_str());
+        edit::matchSequenceToMedia(*older.active(), m);
+        QCOMPARE(older.active()->colorSpace, std::string("rec709"));
     }
 
     // What was read of a clip's frame times is kept in the project; a project saved before any was read shows its clips as
@@ -542,7 +620,7 @@ private slots:
     void oddSizesStaySharp() {
         Spec s;
         s.path = path("odd.mkv"), s.encoder = "libx264rgb", s.format = AV_PIX_FMT_BGR24, s.matrix = AVCOL_SPC_RGB, s.width = 486, s.height = 267;
-        s.times = steady(3, {30, 1}), s.sound.clear(), s.bFrames = 0, s.lines = true, s.coder = {{"crf", "0"}};
+        s.times = steady(3, {30, 1}), s.sound.clear(), s.bFrames = 0, s.picture = Spec::Lines, s.coder = {{"crf", "0"}};
         if (!needs(s)) QSKIP("This FFmpeg lacks x264's RGB");
         std::string err;
         QVERIFY2(footage::make(s, &err), err.c_str());
@@ -555,6 +633,373 @@ private slots:
         float least = 1, most = 0;
         for (int y = 100; y < 160; ++y) least = std::min(least, img.at(200, y)[1]), most = std::max(most, img.at(200, y)[1]);
         QVERIFY2(least < 0.02f && most > 0.98f, qPrintable(QString("%1 to %2").arg(least).arg(most)));
+    }
+
+    // A drive that does not answer once: every frame after it is still the right one, played and exported. One that never
+    // answers again leaves the last frame standing, and the export says that it is not whole.
+    void aReadThatFailsIsNotTheEnd() {
+        Spec s;
+        s.path = path("unread.mp4"), s.times = steady(240, {30, 1}), s.sound.clear();
+        std::string err;
+        QVERIFY2(footage::make(s, &err), err.c_str());
+        Made made;
+        place(s.path, made);
+        if (QTest::currentTestFailed()) return;
+        struct Reset {
+            ~Reset() { failReadsForTesting(0, 0), MediaPool::instance().clear(); }
+        } reset;
+        MediaPool::instance().clear();
+        failReadsForTesting(70, 1);
+        for (int k = 0; k < 240; ++k) QCOMPARE(shown(made, k).number, k);
+        ExportSettings e;
+        e.path = path("unread-export.mp4"), e.preset = "ultrafast", e.crf = 14, e.smartRender = false;
+        MediaPool::instance().clear();
+        failReadsForTesting(100, 1);
+        QVERIFY2(exportSequence(made.project, made.seq(), e, {}, nullptr, &err), err.c_str());
+        int k = 0;
+        for (const auto& [at, r] : footage::readAll(e.path)) QCOMPARE(r.number, k++);
+        QCOMPARE(k, 240);
+        MediaPool::instance().clear();
+        failReadsForTesting(100, 1 << 30);
+        err.clear();
+        QVERIFY(!exportSequence(made.project, made.seq(), e, {}, nullptr, &err));
+        QVERIFY2(err.find(s.path) != std::string::npos, err.c_str());
+        // Back again: what stood in for the frames that could not be read was not kept.
+        failReadsForTesting(0, 0);
+        for (int i : {60, 150, 239}) QTRY_COMPARE_WITH_TIMEOUT(shown(made, i).number, i, 10000);
+    }
+
+    // A file cut off in the middle (a copy that stopped) shows what is there and then its last frame, and that is no error.
+    void aFileCutOffEndsThere() {
+        Spec s;
+        s.path = path("whole.mp4"), s.times = steady(240, {30, 1}), s.sound.clear(), s.bFrames = 0, s.muxer = {{"movflags", "faststart"}};
+        std::string err;
+        QVERIFY2(footage::make(s, &err), err.c_str());
+        Made made;
+        place(s.path, made);
+        if (QTest::currentTestFailed()) return;
+        MediaPool::instance().clear();
+        QVERIFY(QFile::resize(QString::fromStdString(s.path), QFileInfo(QString::fromStdString(s.path)).size() * 2 / 3));
+        int last = 0;
+        for (int k = 0; k < 240; ++k) {
+            const int n = shown(made, k).number;
+            QVERIFY2(n == k || (k > 90 && n == last), qPrintable(QString("frame %1 shows %2").arg(k).arg(n)));
+            last = n;
+        }
+        QVERIFY(last > 90 && last < 239);
+        ExportSettings e;
+        e.path = path("cut-export.mp4"), e.preset = "ultrafast", e.crf = 14, e.smartRender = false;
+        QVERIFY2(exportSequence(made.project, made.seq(), e, {}, nullptr, &err), err.c_str());
+        QCOMPARE(footage::readAll(e.path).back().second.number, last);
+        MediaPool::instance().clear();
+    }
+
+    // Slow motion of a clip whose header says far less than its frames come at: what is made between two frames is between
+    // them, never a step back.
+    void slowMotionGoesForwards() {
+        std::vector<double> each;
+        for (int burst = 0; burst < 6; ++burst) each.push_back(.5), each.insert(each.end(), 12, 1 / 60.);
+        for (const char* file : {"bursts.mp4", "bursts.mkv"}) {
+            Spec s;
+            s.path = path(file), s.rate = {60, 1}, s.times = timesOf(each), s.last = 1500, s.sound.clear(), s.bFrames = 0, s.picture = Spec::Greys;
+            std::string err;
+            QVERIFY2(footage::make(s, &err), err.c_str());
+            Made made;
+            place(s.path, made);
+            if (QTest::currentTestFailed()) return;
+            QVERIFY(made.media().frameLead != 0);
+            QVERIFY(made.seq().fps == (Rational{60, 1}));
+            Clip& c = made.seq().videoTracks[0].clips[0];
+            QVERIFY(edit::setSpeed(made.project, made.seq(), c.id, 0.5, true).ok);
+            for (const int sampling : {0, 1, 2}) {
+                Clip& slow = made.seq().videoTracks[0].clips[0];
+                if (slow.timing.empty()) slow.timing = makeEffect("time", made.project.newId());
+                slow.timing.params["sampling"].value = sampling;
+                float was = 0, first = 0;
+                for (int k = 0; k < 300; ++k) {
+                    const Image img = renderProgramFrame(made.project, made.seq(), k, {});
+                    const float now = img.at(img.width / 2, img.height / 2)[1];
+                    if (k == 0) first = now;
+                    QVERIFY2(now > was - 0.002f, qPrintable(QString("%1, sampling %2: frame %3 is %4 after %5").arg(file).arg(sampling).arg(k).arg(now).arg(was)));
+                    was = now;
+                }
+                QVERIFY(was > first + 0.08f);
+            }
+            MediaPool::instance().clear();
+        }
+    }
+
+    // What is measured frame by frame is looked up by the frame the picture shows: black frames are found at the numbers
+    // the timeline shows them at, and an analyser reads the frames the timeline does.
+    void analysersReadTheFramesShown() {
+        Spec s;
+        std::vector<double> each;
+        for (int i = 0; i < 150; ++i) each.push_back(1 / (45 + 15 * std::sin(i / 12.)));
+        s.path = path("analysed.mp4"), s.rate = {60, 1}, s.times = timesOf(each), s.last = 1500, s.sound.clear();
+        std::string err;
+        QVERIFY2(footage::make(s, &err), err.c_str());
+        Made made;
+        place(s.path, made);
+        if (QTest::currentTestFailed()) return;
+        const MediaItem m = made.media();
+        QVERIFY(m.frameLead != 0);
+        const FramesOf frames(m);
+        VideoDecoder dec;
+        QVERIFY2(dec.open(frames.path, &err), err.c_str());
+        const double rate = frames.rate(dec.fps());
+        QCOMPARE(rate, m.fps.toDouble());
+        const double fps = made.seq().fpsValue();
+        for (int k = 0; k < int(made.seq().duration()) - 1; ++k) {
+            const int n = shown(made, k).number;
+            const auto one = dec.frameAt(frames.frame(std::floor(k / fps * rate + 1e-6), rate)), other = dec.frameAt(frames.at(k / fps));
+            QVERIFY(one && other);
+            QCOMPARE(footage::read(toImage(*one)).number, n);
+            QCOMPARE(footage::read(toImage(*other)).number, n);
+        }
+        s.path = path("damaged.mp4"), s.picture = Spec::Lines, s.black = {31, 77, 120};
+        QVERIFY2(footage::make(s, &err), err.c_str());
+        Made broken;
+        place(s.path, broken);
+        if (QTest::currentTestFailed()) return;
+        std::set<int64_t> dark, found;  // (a black frame held for a second one of the timeline is found once)
+        int64_t last = -2;
+        for (int k = 0; k < int(broken.seq().duration()); ++k) {
+            const Image img = renderProgramFrame(broken.project, broken.seq(), k, {});
+            float most = 0;
+            for (int y = 60; y < 70; ++y) most = std::max(most, img.at(160, y)[1]);
+            if (most > 0.1f) continue;
+            const int64_t n = int64_t(std::floor(k / broken.seq().fpsValue() * broken.media().fps.toDouble() + 1e-6));
+            if (n > last + 1) dark.insert(n);
+            last = n;
+        }
+        QCOMPARE(dark.size(), size_t(3));
+        for (const DamagedFrame& d : findDamagedFrames(broken.media(), 0, -1, {}, nullptr, &err))
+            if (d.kind == FrameDamage::Black) found.insert(d.frame);
+        QCOMPARE(QString::fromStdString([&] { std::string t; for (int64_t f : found) t += std::to_string(f) + ' '; return t; }()),
+                 QString::fromStdString([&] { std::string t; for (int64_t f : dark) t += std::to_string(f) + ' '; return t; }()));
+        MediaPool::instance().clear();
+    }
+
+    // A recorder whose sound clock is off: over a minute and a half the sound stays with the picture.
+    void aClockThatIsOff() {
+        for (const double clock : {1.001, 1.003, 0.997, 1.006}) {
+            Spec s;
+            s.path = path("clock.mkv"), s.width = 64, s.height = 64, s.rate = {1, 1}, s.times = steady(90, {1, 1}), s.last = 90000, s.bFrames = 0;
+            s.soundClock = clock;
+            for (int i = 1; i < 89; ++i) s.flashes.insert(i);
+            std::string err;
+            QVERIFY2(footage::make(s, &err), err.c_str());
+            const auto sound = decodeAudio(s.path, 48000, &err);
+            QVERIFY2(sound, err.c_str());
+            const std::vector<double> clicks = footage::clicks(*sound);
+            QCOMPARE(clicks.size(), size_t(88));
+            const double start = footage::readAll(s.path).front().first;  // (the picture's, after the sound its encoder starts with)
+            double worst = 0;
+            for (size_t i = 0; i < clicks.size(); ++i) worst = std::max(worst, std::fabs(clicks[i] - start - double(i + 1)));
+            QVERIFY2(worst < 0.025, qPrintable(QString("a clock %1 off: a click is %2 ms from its flash").arg(clock - 1).arg(1000 * worst)));
+        }
+    }
+
+    // A steady file whose picture is so heavy that only its start is read for its frame times is still steady (the last
+    // frames read have others, stored after them, missing between them), and its length is found from its end.
+    void heavyFilesAreSteady() {
+        Spec s;
+        s.path = path("heavy.mkv"), s.width = 1280, s.height = 720, s.rate = {24000, 1001}, s.times = steady(90, {24000, 1001}), s.last = 3754;
+        s.sound.clear(), s.picture = Spec::Noise, s.bFrames = 3, s.muxer = {{"live", "1"}}, s.coder = {{"crf", "1"}, {"b-pyramid", "normal"}};
+        std::string err;
+        QVERIFY2(footage::make(s, &err), err.c_str());
+        const qint64 size = QFileInfo(QString::fromStdString(s.path)).size();
+        QVERIFY2(size > (qint64(66) << 20), qPrintable(QString::number(size)));
+        MediaItem m;
+        const bool read = probeMedia(s.path, m, &err);
+        QFile::remove(QString::fromStdString(s.path));
+        QVERIFY2(read, err.c_str());
+        QCOMPARE(QString("%1/%2").arg(m.fps.num).arg(m.fps.den), QString("24000/1001"));
+        QCOMPARE(m.fastestFps, 0.0);
+        QVERIFY2(std::fabs(m.duration - 90 * 1001 / 24000.) < 0.05, qPrintable(QString::number(m.duration)));
+    }
+
+    // How long before its time a frame may be shown is counted from what the decoder allows by the header's rate: a header
+    // that has the clock of the file for a rate allows next to nothing, one that is right all there is to allow.
+    void leadsMakeUpForTheHeader() {
+        QCOMPARE(frameLeadFor({30, 1}, {30, 1}, false, 0), 0.0);
+        QVERIFY(std::fabs(frameLeadFor({30, 1}, {1000, 1}, false, 0) - (0.25 / 30 - 0.25 / 1000)) < 1e-9);
+        QVERIFY(std::fabs(frameLeadFor({60, 1}, {8, 1}, true, 0) - (0.5 / 60 - 0.25 / 8)) < 1e-9);
+        MediaItem m;
+        m.kind = MediaKind::Video, m.fps = {60, 1}, m.frameLead = -0.02;
+        QCOMPARE(pictureMoment(m, "clip.mkv", 0), -0.02);  // (before the start, for the decoder to allow its own from)
+        QCOMPARE(frameMoment(m, "clip.mkv", 3), 0.05 - 0.02);
+        m.frameLead = 0;
+        QCOMPARE(frameMoment(m, "clip.mkv", 3), 3.25 / 60);
+    }
+
+    // Projects saved before Montage read footage as it does now open and render as they did: the frames, the way up and the
+    // clicks are what the Montage before these changes gave of the same files (its numbers are written out here). Their
+    // clips are found again when their files move, and nothing about files that never changed is taken for a change.
+    void olderProjectsStayAsTheyWere_data() {
+        QTest::addColumn<Old>("old");
+        auto add = [](const char* name, const Old& o) { QTest::newRow(name) << o; };
+        Spec base;
+        base.width = 320, base.height = 180;
+        {
+            Old o;
+            o.spec = base, o.spec.path = "mirrored.mov", o.spec.times = steady(12, {30, 1}), o.spec.sound.clear(), o.spec.turned = true;
+            av_display_rotation_set(o.spec.display, 0);
+            av_display_matrix_flip(o.spec.display, 1, 0);
+            o.fps = {30, 1}, o.duration = 0.4, o.shows = "0-11", o.upsideDown = true;
+            add("filmed mirrored", o);
+        }
+        Wander wander;
+        std::vector<double> each;
+        for (int i = 0; i < 60; ++i) each.push_back(i >= 20 && i < 30 ? 1 / 24. : 1 / 30. + wander(-.003, .003));
+        for (const bool conformed : {false, true}) {
+            Old o;
+            o.spec = base, o.spec.path = "varying.mp4", o.spec.times = timesOf(each), o.spec.sound.clear();
+            o.fps = {360000, 12553}, o.duration = 2.092033;
+            o.shows = conformed ? "0-9 11-21 21-26 26-54 56-58" : "0-21 21-25 25-29 29-58";
+            if (conformed) o.conformed = o.sequence = {24, 1};
+            add(conformed ? "varying, played at 24" : "varying", o);
+        }
+        {
+            Old o;
+            o.spec = base, o.spec.path = "slow.mp4", o.spec.rate = {120, 1}, o.spec.times = steady(48, {120, 1}), o.spec.last = 750, o.spec.sound.clear();
+            o.fps = {120, 1}, o.duration = 0.4, o.conformed = o.sequence = {24, 1}, o.shows = "0-47";
+            add("120 played at 24", o);
+        }
+        {
+            Old o;
+            o.spec = base, o.spec.path = "tail.mp4", o.spec.times = steady(60, {30, 1}), o.spec.dataTracks = 1, o.spec.dataTo = 2.6;
+            o.fps = {30, 1}, o.duration = 2.6, o.shows = "0-59 59*18";
+            add("telemetry past the picture", o);
+        }
+        {
+            Old o;
+            o.spec = base, o.spec.path = "gap.mp4", o.spec.times = steady(120, {30, 1}), o.spec.soundGaps = {{1.5, 2.5}}, o.spec.flashes = {15, 90};
+            o.fps = {30, 1}, o.duration = 4, o.shows = "0-119", o.clicks = {0.5, 1.9973};
+            add("a gap in the sound", o);
+        }
+        {
+            Old o;
+            o.spec = base, o.spec.path = "still.mkv", o.spec.times = timesOf({1.0, 1.99, 1 / 30., 1 / 30., 2.01, 1 / 30., 1 / 30., 1.5}), o.spec.last = 135000;
+            o.spec.sound.clear(), o.spec.bFrames = 0;
+            o.fps = {1000, 1}, o.duration = 6.633, o.shows = "0*30 1*60 2-4 4*60 6-7 7*43";
+            add("a header that has the clock for a rate", o);
+        }
+    }
+    void olderProjectsStayAsTheyWere() {
+        QFETCH(Old, old);
+        const std::string folder = path(QString("older-%1").arg(QTest::currentDataTag()).replace(' ', '-').toStdString());
+        QVERIFY(QDir().mkpath(QString::fromStdString(folder + "/moved")));
+        const std::string name = old.spec.path, file = folder + "/" + name;
+        old.spec.path = file;
+        std::string err;
+        QVERIFY2(footage::make(old.spec, &err), err.c_str());
+        // The project, as it was written then.
+        Project p = makeDefaultProject();
+        MediaItem m;
+        m.id = p.newId(), m.kind = MediaKind::Video, m.name = name, m.path = file, m.hasVideo = true, m.hasAudio = !old.spec.sound.empty();
+        m.width = 320, m.height = 180, m.fps = old.fps, m.duration = old.duration, m.videoCodec = "h264", m.colorSpace = "rec709";
+        if (m.hasAudio) m.sampleRate = 48000, m.channels = 2, m.audioCodec = "aac";
+        if (old.conformed.valid()) {
+            Interpretation in;
+            in.fps = old.conformed, in.fileFps = old.fps;
+            m.path = interpretedPath(file, in), m.fps = old.conformed, m.duration = old.duration * old.fps.toDouble() / old.conformed.toDouble();
+        }
+        const double duration = m.duration;
+        p.media.push_back(m);
+        Sequence& s = *p.active();
+        s.fps = old.sequence, s.width = 320, s.height = 180;
+        const auto placed = edit::placeMedia(p, s, m.id, 0, 0, -1, {TrackKind::Video, 0}, {TrackKind::Audio, 0}, false);
+        QVERIFY2(placed.ok, placed.error.c_str());
+        QJsonObject root = QJsonDocument::fromJson(QByteArray::fromStdString(projectToJson(p))).object();
+        QVERIFY(root.contains("footageReading"));
+        root.remove("footageReading");
+        const QString project = QString::fromStdString(folder + "/old.montage");
+        QFile saved(project);
+        QVERIFY(saved.open(QIODevice::WriteOnly));
+        saved.write(QJsonDocument(root).toJson());
+        saved.close();
+
+        const std::vector<int> frames = numbersOf(old.shows);
+        auto same = [&](Made& made, const char* when) {
+            for (int k = 0; k < int(frames.size()); ++k) {
+                const Image img = renderProgramFrame(made.project, made.seq(), k, {});
+                const footage::Read r = old.upsideDown ? footage::readCells([&](double x, double y) {
+                    return double(img.at(int(x * img.width), int((1 - y) * img.height))[1]);
+                }) : footage::read(img);
+                QVERIFY2(r.number == frames[size_t(k)], qPrintable(QString("%1: frame %2 shows %3, not %4").arg(when).arg(k).arg(r.number).arg(frames[size_t(k)])));
+            }
+            if (!old.clicks.empty()) {
+                ExportSettings e;
+                e.path = folder + "/export.mov", e.preset = "ultrafast", e.audioCodec = "pcm_s16le";
+                QVERIFY2(exportSequence(made.project, made.seq(), e, {}, nullptr, &err), err.c_str());
+                const auto sound = decodeAudio(e.path, 48000, &err);
+                QVERIFY2(sound, err.c_str());
+                const std::vector<double> clicks = footage::clicks(*sound);
+                QCOMPARE(clicks.size(), old.clicks.size());
+                for (size_t i = 0; i < clicks.size(); ++i) QVERIFY2(std::fabs(clicks[i] - old.clicks[i]) < 0.001, qPrintable(QString::number(clicks[i])));
+            }
+            QVERIFY(std::fabs(made.media().duration - duration) < 1e-6);
+            MediaPool::instance().clear();
+        };
+        Made made;
+        QVERIFY2(loadProject(project.toStdString(), made.project, &err), err.c_str());
+        QVERIFY(!made.project.footageChecked);
+        checkStereoMedia(made.project);
+        QVERIFY(made.project.footageChecked);
+        same(made, "opened");
+        if (QTest::currentTestFailed()) return;
+        // Marked only where it makes a difference, and Interpret Footage takes the mark back.
+        const Interpretation in = interpretationOf(made.media());
+        QCOMPARE(in.orientation, std::string(old.upsideDown ? "turned" : ""));
+        QCOMPARE(in.sound, std::string(old.clicks.empty() ? "" : "joined"));
+        // Saved, and opened again.
+        Made again;
+        QVERIFY2(projectFromJson(projectToJson(made.project), again.project, &err), err.c_str());
+        QVERIFY(again.project.footageChecked);
+        QCOMPARE(again.media().path, made.media().path);
+
+        // Files read again from disk that never changed.
+        McpServer server;
+        auto refreshed = [&] {
+            const QJsonObject ask{{"jsonrpc", "2.0"}, {"id", 1}, {"method", "tools/call"},
+                                  {"params", QJsonObject{{"name", "montage_refresh_media"}, {"arguments", QJsonObject{{"project", project}}}}}};
+            const auto lines = server.handle(QJsonDocument(ask).toJson(QJsonDocument::Compact).toStdString());
+            return QJsonDocument::fromJson(QByteArray::fromStdString(lines.back())).object().value("result").toObject();
+        };
+        QVERIFY(saved.open(QIODevice::ReadOnly));
+        const QByteArray before = saved.readAll();
+        saved.close();
+        QJsonObject r = refreshed();
+        QVERIFY2(!r.value("isError").toBool() && r.value("structuredContent").toObject().value("changed").toArray().isEmpty(), QJsonDocument(r).toJson().constData());
+        QVERIFY(saved.open(QIODevice::ReadOnly));
+        QCOMPARE(saved.readAll(), before);
+        saved.close();
+
+        // The files moved, and found again.
+        QVERIFY(QFile::rename(QString::fromStdString(file), QString::fromStdString(folder + "/moved/" + name)));
+        QCOMPARE(relinkFromFolder(made.project, folder + "/moved").size(), size_t(1));
+        QCOMPARE(uninterpretedPath(made.media().path), folder + "/moved/" + name);
+        QVERIFY(interpretationOf(made.media()) == in);
+        QVERIFY(made.media().fps == m.fps);
+        same(made, "relinked");
+        if (QTest::currentTestFailed()) return;
+        QVERIFY(QFile::rename(QString::fromStdString(folder + "/moved/" + name), QString::fromStdString(file)));
+        if (!old.upsideDown && old.clicks.empty()) return;
+
+        // Read as the file asks after all.
+        Interpretation asked = in;
+        asked.orientation.clear(), asked.sound.clear();
+        made.project.media.back().path = interpretedPath(file, asked);
+        if (old.upsideDown) QCOMPARE(shown(made, 5).number, 5);
+        else {
+            const auto sound = decodeAudio(made.media().path, 48000, &err);
+            QVERIFY2(sound, err.c_str());
+            const std::vector<double> clicks = footage::clicks(*sound);
+            QCOMPARE(clicks.size(), size_t(2));
+            QVERIFY2(std::fabs(clicks[1] - 3) < 0.002, qPrintable(QString::number(clicks[1])));
+        }
+        MediaPool::instance().clear();
     }
 };
 

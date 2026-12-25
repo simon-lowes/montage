@@ -23534,10 +23534,10 @@ colorspaces:
             QVERIFY(saveProject(p, again));
             Project back;
             QVERIFY(loadProject(again, back));
-            // (except the marks saying its media's stereo packing and chroma siting were looked at, which every save
-            // writes: the editor looks when it opens a project without them)
-            QVERIFY((back.stereoChecked || !p.stereoChecked) && (back.chromaChecked || !p.chromaChecked));
-            back.stereoChecked = p.stereoChecked, back.chromaChecked = p.chromaChecked;
+            // (except the marks saying its media's stereo packing, chroma siting, mirroring and sound's times were looked
+            // at, which every save writes: the editor looks when it opens a project without them)
+            QVERIFY((back.stereoChecked || !p.stereoChecked) && (back.chromaChecked || !p.chromaChecked) && (back.footageChecked || !p.footageChecked));
+            back.stereoChecked = p.stereoChecked, back.chromaChecked = p.chromaChecked, back.footageChecked = p.footageChecked;
             QVERIFY2(back == p, qPrintable(name + ": saved again and read back, it is not the same project"));
             QVERIFY2(projectToJson(back, again) == projectToJson(p, again), qPrintable(name));
         }

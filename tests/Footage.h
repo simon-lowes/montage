@@ -63,8 +63,16 @@ struct Spec {
     bool turned = false;
     int32_t display[9] = {};     // how the picture is turned to be shown (it is drawn so that it is then upright)
     int firstNumber = 0;         // the first frame's number (a later chapter of a recording)
-    bool lines = false;          // black and white lines one pixel high in place of the grid
-    int dataTracks = 0;          // telemetry beside the picture and sound
+    enum Picture {
+        Grid,
+        Lines,                   // black and white lines one pixel high
+        Greys,                   // one grey all over, a little lighter each frame
+        Noise,                   // (large files)
+    } picture = Grid;
+    std::set<int> black;         // frames that came out black
+    double soundClock = 1;       // the sound's times over the picture's clock: a recorder whose clock is off
+    int dataTracks = 0;          // telemetry beside the picture and sound...
+    double dataTo = 0;           // ... going on for as long as this, when it outlasts the picture
     std::map<std::string, std::string> muxer;
     std::map<std::string, std::string> coder;
 };
@@ -101,6 +109,10 @@ inline std::string said(const char* what, int rc) {
     av_strerror(rc, buf, sizeof buf);
     return std::string(what) + ": " + buf;
 }
+inline int noise(uint32_t h) {
+    h ^= h >> 15, h *= 739982445u, h ^= h >> 12, h *= 695872825u, h ^= h >> 15;
+    return int(h & 0xff);
+}
 // Frame `number` as the file stores it: where the display matrix puts each stored pixel says which cell it is of.
 inline void draw(AVFrame* f, const Spec& s, int number, bool flash) {
     const AVPixFmtDescriptor* d = av_pix_fmt_desc_get(AVPixelFormat(f->format));
@@ -117,8 +129,12 @@ inline void draw(AVFrame* f, const Spec& s, int number, bool flash) {
         for (int y = 0; y < h; ++y)
             for (int x = 0; x < w; ++x) {
                 int v = 128;
-                if (!chroma && s.lines) v = y & 1 ? 255 : 0;
-                else if (!chroma) {
+                if (chroma) v = 128;
+                else if (s.black.count(number)) v = rgb ? 0 : 16;
+                else if (s.picture == Spec::Lines) v = y & 1 ? 255 : 0;
+                else if (s.picture == Spec::Greys) v = std::min(235, 40 + number);
+                else if (s.picture == Spec::Noise) v = noise(uint32_t(x) * 2654435761u ^ uint32_t(y) * 2246822519u ^ uint32_t(number) * 3266489917u);
+                else {
                     const double px = x + 0.5 - w / 2.0, py = y + 0.5 - h / 2.0;
                     const double across = (a * px + c * py) / wide + 0.5, down = (b * px + e * py) / high + 0.5;
                     v = cellLit(int(down * kRows) * kColumns + int(across * kColumns), number, flash) ? 150 : 40;
@@ -245,6 +261,10 @@ inline bool make(const Spec& s, std::string* error) {
                 av_packet_unref(w.packet);
                 continue;
             }
+            if (c == w.sound && s.soundClock != 1) {
+                w.packet->pts = std::llround(double(w.packet->pts) * s.soundClock);
+                w.packet->dts = std::llround(double(w.packet->dts) * s.soundClock);
+            }
             av_packet_rescale_ts(w.packet, c->time_base, st->time_base);
             w.packet->stream_index = st->index;
             if (av_interleaved_write_frame(w.oc, w.packet) < 0) return false;
@@ -256,11 +276,11 @@ inline bool make(const Spec& s, std::string* error) {
     if ((rc = av_frame_get_buffer(w.frame, 0)) < 0) return fail(said("frame", rc));
     // The sound as it goes: silence but for the bursts.
     const double end = s.times.empty() ? 0 : seconds(s.times.back() + s.last);
-    const int64_t soundStart = std::llround(s.soundFrom * s.soundRate), soundEnd = std::llround((s.soundTo < 0 ? end : s.soundTo) * s.soundRate);
+    const int64_t soundStart = std::llround(s.soundFrom * s.soundRate), soundEnd = std::llround((s.soundTo < 0 ? end : s.soundTo) * s.soundRate / s.soundClock);
     int64_t soundAt = soundStart;
     std::vector<int64_t> bursts;
     for (int f : s.flashes)
-        if (f >= 0 && f < int(s.times.size())) bursts.push_back(std::llround(seconds(s.times[size_t(f)]) * s.soundRate));
+        if (f >= 0 && f < int(s.times.size())) bursts.push_back(std::llround(seconds(s.times[size_t(f)]) * s.soundRate / s.soundClock));
     auto soundUpTo = [&](int64_t to) {
         if (!w.sound) return true;
         const int size = w.sound->frame_size > 0 ? w.sound->frame_size : 1024;
@@ -304,25 +324,30 @@ inline bool make(const Spec& s, std::string* error) {
         return true;
     };
     int64_t told = 0;
-    for (size_t i = 0; i < s.times.size(); ++i) {
-        const double now = seconds(s.times[i]);
-        if (!soundUpTo(std::min<int64_t>(soundEnd, std::llround(now * s.soundRate)))) return fail("sound");
+    auto tellUpTo = [&](double now) {
         for (; !data.empty() && double(told) / 1000 <= now; told += 200)
             for (AVStream* ds : data) {
                 uint8_t bytes[32] = {'D', 'E', 'V', 'C'};
-                if (av_new_packet(w.packet, sizeof bytes) < 0) return fail("telemetry");
+                if (av_new_packet(w.packet, sizeof bytes) < 0) return false;
                 std::memcpy(w.packet->data, bytes, sizeof bytes);
                 w.packet->pts = w.packet->dts = told, w.packet->duration = 200, w.packet->flags = AV_PKT_FLAG_KEY;
                 av_packet_rescale_ts(w.packet, {1, 1000}, ds->time_base);
                 w.packet->stream_index = ds->index;
-                if (av_interleaved_write_frame(w.oc, w.packet) < 0) return fail("telemetry");
+                if (av_interleaved_write_frame(w.oc, w.packet) < 0) return false;
             }
+        return true;
+    };
+    for (size_t i = 0; i < s.times.size(); ++i) {
+        const double now = seconds(s.times[i]);
+        if (!soundUpTo(std::min<int64_t>(soundEnd, std::llround(now * s.soundRate / s.soundClock)))) return fail("sound");
+        if (!tellUpTo(now)) return fail("telemetry");
         if (av_frame_make_writable(w.frame) < 0) return fail("frame");
         detail::draw(w.frame, s, int(i) + s.firstNumber, s.flashes.count(int(i)) > 0);
         w.frame->pts = s.times[i];
         if ((rc = avcodec_send_frame(v, w.frame)) < 0 || !drain(v, vs)) return fail(said("video", rc));
     }
     if (!soundUpTo(soundEnd)) return fail("sound");
+    if (!tellUpTo(s.dataTo - 0.2)) return fail("telemetry");
     if (avcodec_send_frame(v, nullptr) < 0 || !drain(v, vs)) return fail("video's end");
     if (w.sound && (avcodec_send_frame(w.sound, nullptr) < 0 || !drain(w.sound, as))) return fail("sound's end");
     if ((rc = av_write_trailer(w.oc)) < 0) return fail(said("trailer", rc));

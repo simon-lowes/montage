@@ -14918,12 +14918,12 @@ private slots:
             InterpretFootageDialog dialog(*m, 1, win_.get());
             QCOMPARE(dialog.findChild<QRadioButton*>("interpretFileRate")->text(), QStringLiteral("Use frame rate from file: 60 fps (variable, 24 to 60)"));
 
+            // Seconds 1 to 2 of it, marked while the sequence ran at 30.
+            state()->setSourceMedia(ids[0]);
+            state()->setSourceIn(30);
+            state()->setSourceOut(59);
             if (!dropped) {
-                // Seconds 1 to 2 of it, marked while the sequence ran at 30, at second 0.
-                state()->setSourceMedia(ids[0]);
-                state()->setSourceIn(30);
-                state()->setSourceOut(59);
-                state()->setPlayhead(0);
+                state()->setPlayhead(0);  // (put at second 0)
                 QVERIFY(state()->sourceEdit(EditorState::SourceEdit::Overwrite));
             } else {
                 QVERIFY(state()->edit("Playhead", [](Project&, Sequence& q) {
@@ -14948,11 +14948,87 @@ private slots:
             QCOMPARE(c.sourceIn, 60.0);
             QCOMPARE(c.duration, FrameTime(60));
             QCOMPARE(c.start, FrameTime(dropped ? 60 : 0));
-            if (!dropped) {
-                QCOMPARE(state()->sourceIn(), FrameTime(60));
-                QCOMPARE(state()->sourceOut(), FrameTime(119));
-            }
+            // The marks stay at their moments, with the edit undone and made again too, whatever rate the sequence is at.
+            auto marked = [&](int in, int out) {
+                QCOMPARE(state()->sourceIn(), FrameTime(in));
+                QCOMPARE(state()->sourceOut(), FrameTime(out));
+            };
+            marked(60, 119);
+            state()->undo();
+            QVERIFY(state()->sequence()->fps == (Rational{30, 1}));
+            marked(30, 59);
+            state()->redo();
+            QVERIFY(state()->sequence()->fps == (Rational{60, 1}));
+            marked(60, 119);
+            if (QTest::currentTestFailed()) return;
         }
+        state()->newProject();
+    }
+
+    // A project saved before Montage read mirrored pictures and the times of sound as it does: what is shown and heard as it
+    // was is named when it opens, and only that; Interpret Footage offers to change it, for such files alone.
+    void olderFootageIsNamed() {
+        auto make = [&](const char* name, bool mirrored, std::vector<std::pair<double, double>> gaps) {
+            footage::Spec s;
+            s.path = dir_.filePath(name).toStdString();
+            s.times = footage::steady(90, {30, 1}), s.soundGaps = std::move(gaps);
+            if (mirrored) s.turned = true, av_display_rotation_set(s.display, 0), av_display_matrix_flip(s.display, 1, 0);
+            std::string err;
+            return footage::make(s, &err) ? s.path : std::string();
+        };
+        const std::string selfie = make("selfie.mov", true, {}), gaps = make("gaps.mkv", false, {{1, 2}}), whole = make("whole.mkv", false, {});
+        QVERIFY(!selfie.empty() && !gaps.empty() && !whole.empty());
+        state()->newProject();
+        QCOMPARE(state()->importFiles({QString::fromStdString(selfie), QString::fromStdString(gaps), QString::fromStdString(whole)}).size(), size_t(3));
+        // (as it was written then)
+        QJsonObject root = QJsonDocument::fromJson(QByteArray::fromStdString(projectToJson(state()->project()))).object();
+        QVERIFY(root.contains("footageReading"));
+        root.remove("footageReading");
+        const QString file = dir_.filePath("older-footage.montage");
+        QFile f(file);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write(QJsonDocument(root).toJson());
+        f.close();
+        state()->newProject();
+        QSignalSpy said(state(), &EditorState::statusMessage);
+        QString error;
+        QVERIFY2(state()->open(file, &error), qPrintable(error));
+        auto messages = [&] {
+            QStringList all;
+            for (const auto& args : said) all << args[0].toString();
+            return all.join('\n');
+        };
+        QVERIFY2(messages().contains("not mirrored as their files ask: selfie.mov. Interpret Footage changes it."), qPrintable(messages()));
+        QTRY_VERIFY2(messages().contains("not at the times their files give: gaps.mkv. Interpret Footage changes it."), qPrintable(messages()));
+        std::map<std::string, Id> ids;
+        for (const MediaItem& m : state()->project().media) ids[m.name] = m.id;
+        auto reading = [&](const char* name) { return interpretationOf(*state()->project().findMedia(ids[name])); };
+        QCOMPARE(reading("selfie.mov").orientation, std::string("turned"));
+        QCOMPARE(reading("gaps.mkv").sound, std::string("joined"));
+        QVERIFY(reading("whole.mkv").empty());  // (read through, its sound is the same either way)
+        QVERIFY(!state()->isModified());
+        // What Interpret Footage offers of each.
+        for (const char* name : {"selfie.mov", "gaps.mkv", "whole.mkv"}) {
+            InterpretFootageDialog dialog(*state()->project().findMedia(ids[name]), 1, win_.get());
+            const bool turned = std::string(name) == "selfie.mov", joined = std::string(name) == "gaps.mkv";
+            QCOMPARE(dialog.orientationShown(), turned);
+            auto* orientation = dialog.findChild<QComboBox*>("interpretOrientation");
+            QCOMPARE(orientation != nullptr, turned);
+            if (turned) QCOMPARE(orientation->currentText(), QStringLiteral("Turned, not mirrored"));
+            auto* timing = dialog.findChild<QComboBox*>("interpretSoundTiming");
+            if (!joined) continue;
+            QVERIFY(timing);
+            QCOMPARE(timing->currentText(), QStringLiteral("End to end from its start"));
+            timing->setCurrentIndex(0);
+            QVERIFY(dialog.interpretation().sound.empty());
+        }
+        // Saved, it says how its footage is read, and opens without a word.
+        QVERIFY(state()->save(file, &error));
+        said.clear();
+        QVERIFY(state()->open(file, &error));
+        QTest::qWait(300);
+        QVERIFY2(!messages().contains("Interpret Footage"), qPrintable(messages()));
+        QCOMPARE(reading("selfie.mov").orientation, std::string("turned"));
         state()->newProject();
     }
 

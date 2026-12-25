@@ -35,9 +35,13 @@ fields such as scene and take, all searchable. **Smart bins** gather media by ru
 and transcoding are in the panel's context menu.
 
 The first clip put in an empty sequence sets the sequence's size and frame rate, and its colour space when the clip is
-HLG or PQ. Phones and screen recorders do not keep a steady frame rate: such a clip is marked *variable* in the frame
-rate column, with its slowest and fastest rate in its tooltip. Montage shows each of its frames at the time it was
-recorded, so its sound stays with it.
+HLG or PQ (a colour space you chose for the sequence yourself is kept). Phones and screen recorders do not keep a steady
+frame rate: such a clip is marked *variable* in the frame rate column, with its slowest and fastest rate in its tooltip.
+Montage shows each of its frames at the time it was recorded, so its sound stays with it.
+
+A project saved by an earlier version looks and sounds as it did. Where that differs from how Montage now reads a
+file (a selfie clip that asks to be mirrored, or a recording whose sound has gaps), a message names the clips when the
+project opens, and **Interpret Footage** in the bin's context menu switches each to what its file says.
 
 <!-- panels: inspector -->
 ## Inspector
