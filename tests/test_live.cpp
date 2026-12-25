@@ -1534,16 +1534,36 @@ private slots:
     void aSlowGraphicsFolderHoldsUpNoOther() {
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
-        OGrafJob slow, other;
-        for (auto [job, name] : {std::pair{&slow, "slow"}, std::pair{&other, "other"}}) {
+        qputenv("MONTAGE_OGRAF_CACHE", dir.filePath("cache").toUtf8());
+        const auto put = qScopeGuard([] {
+            ografFolderLook() = nullptr;
+            qunsetenv("MONTAGE_OGRAF_CACHE");
+        });
+        // Two graphics of one frame, each rendered before (so no browser is needed): one red, one blue.
+        Effect slow, other;
+        auto shown = [](const Effect& g) { return ografFrame(g, 0, 64, 36, 64, 36, 1, 25); };
+        auto isAll = [](const Image& i, float r, float b) {
+            const float* p = i.row(20) + 30 * 4;
+            return p[0] == r && p[2] == b && p[3] == 1.0f;
+        };
+        for (auto [g, name, colour] : {std::tuple{&slow, "slow", Qt::red}, std::tuple{&other, "other", Qt::blue}}) {
             QVERIFY(QDir(dir.path()).mkpath(name));
             QFile f(dir.filePath(QString::fromLatin1(name) + "/graphic.ograf.json"));
             QVERIFY(f.open(QIODevice::WriteOnly) && f.write("{}") == 2);
-            job->manifest = f.fileName().toStdString();
-            job->width = 64, job->height = 36, job->frames = 1;
+            f.close();
+            g->type = "ograf";
+            g->strings["manifest"] = f.fileName().toStdString();
+            const QString folder = QString::fromStdString(ografCacheFolder(ografClipJob(*g, 64, 36, 25, 1)));
+            QVERIFY(!folder.isEmpty() && QDir().mkpath(folder));
+            QImage picture(64, 36, QImage::Format_RGBA8888);
+            picture.fill(colour);
+            QFile done(folder + "/done");
+            QVERIFY(picture.save(folder + "/frame_00000.png") && done.open(QIODevice::WriteOnly));
         }
-        const std::string seen = ografCacheFolder(slow);
-        QVERIFY(!seen.empty());
+        const OGrafJob slowJob = ografClipJob(slow, 64, 36, 25, 1);
+        const std::string seen = ografCacheFolder(slowJob);
+        QVERIFY(isAll(shown(slow), 1, 0) && isAll(shown(other), 0, 1));
+        const uint64_t jobs = ografClipJobsMade();
         QTest::qWait(2100);  // (a look is good for two seconds)
         std::mutex m;
         std::condition_variable cv;
@@ -1555,24 +1575,26 @@ private slots:
             cv.notify_all();
             cv.wait_for(l, std::chrono::seconds(30), [&] { return let; });
         };
-        std::string again;
-        std::thread looker([&] { again = ografCacheFolder(slow); });
+        Image again, meanwhile, another;
+        std::thread looker([&] { again = shown(slow); });
         {
             std::unique_lock l(m);
             cv.wait_for(l, std::chrono::seconds(30), [&] { return looking; });
         }
         // (on a thread of its own, so a wait that never ends fails the test rather than holds it)
         std::atomic<int> done{0};
-        std::string meanwhile, another;
+        std::string folder;
         std::thread frames([&] {
-            another = ografCacheFolder(other);
+            another = shown(other);
             ++done;
-            meanwhile = ografCacheFolder(slow);
+            meanwhile = shown(slow);
+            ++done;
+            folder = ografCacheFolder(slowJob);
             ++done;
         });
         QElapsedTimer t;
         t.start();
-        while (done < 2 && t.elapsed() < 15000) QThread::msleep(5);
+        while (done < 3 && t.elapsed() < 15000) QThread::msleep(5);
         const int before = done;
         {
             std::lock_guard l(m);
@@ -1581,10 +1603,27 @@ private slots:
         cv.notify_all();
         looker.join();
         frames.join();
-        ografFolderLook() = nullptr;
         QVERIFY(looking);
-        QCOMPARE(before, 2);
-        QVERIFY(meanwhile == seen && again == seen && another != seen && !another.empty());
+        QCOMPARE(before, 3);
+        QVERIFY(isAll(another, 0, 1) && isAll(meanwhile, 1, 0) && isAll(again, 1, 0) && folder == seen);
+        QCOMPARE(ografClipJobsMade(), jobs);  // (nothing had changed: none made again)
+        // A file of the graphic's changed: seen at the next look, however many threads ask at once, and made again.
+        ografFolderLook() = nullptr;
+        QFile more(dir.filePath("slow/style.css"));
+        QVERIFY(more.open(QIODevice::WriteOnly) && more.write("a{}") == 3);
+        more.close();
+        QTest::qWait(2100);
+        const QString changed = QString::fromStdString(ografCacheFolder(slowJob));
+        QVERIFY(changed.toStdString() != seen && QDir().mkpath(changed));
+        QImage recoloured(64, 36, QImage::Format_RGBA8888);
+        recoloured.fill(Qt::blue);
+        QFile ready(changed + "/done");
+        QVERIFY(recoloured.save(changed + "/frame_00000.png") && ready.open(QIODevice::WriteOnly));
+        std::vector<Image> all(6);
+        std::vector<std::thread> threads;
+        for (Image& i : all) threads.emplace_back([&i, &shown, &slow] { i = shown(slow); });
+        for (std::thread& each : threads) each.join();
+        for (const Image& i : all) QVERIFY(isAll(i, 0, 1));
     }
 
     // H-3: LiveOrigin rejects non-media extensions and symlink escapes outside its canonical root,

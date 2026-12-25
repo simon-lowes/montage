@@ -1133,7 +1133,6 @@ Image ografFrame(const Effect& g, FrameTime t, int w, int h, int sequenceWidth, 
     std::shared_ptr<const OGrafJob> jobPtr;
     std::string folder;
     {
-        const auto now = std::chrono::steady_clock::now();
         // (what the job and its folder hash read: the graphic's files, and the browser that renders it)
         auto files = [&] {
             const auto m = g.strings.find("manifest");
@@ -1142,24 +1141,43 @@ Image ografFrame(const Effect& g, FrameTime t, int w, int h, int sequenceWidth, 
             return folderStamp(QFileInfo(qs(m->second)).absoluteFilePath()) + "|" + browser.toUtf8() + "|" +
                    QByteArray::number(QFileInfo(browser).lastModified().toMSecsSinceEpoch());
         };
+        // (Looking at the files, on a drive that can be slow, and making a job are done with nothing locked: other
+        // graphics' frames, and this one's on other threads, go on meanwhile. So the entry is found again after it.)
+        using Clock = std::chrono::steady_clock;
+        auto entry = [&] {
+            return std::find_if(made.begin(), made.end(), [&](const Made& m) {
+                return m.width == sequenceWidth && m.height == sequenceHeight && m.fps == fps && m.duration == duration && m.g == g;
+            });
+        };
         std::unique_lock lock(madeMutex);
-        auto it = std::find_if(made.begin(), made.end(), [&](const Made& m) {
-            return m.width == sequenceWidth && m.height == sequenceHeight && m.fps == fps && m.duration == duration && m.g == g;
-        });
         QByteArray stamp;
-        if (it != made.end() && now - it->at > std::chrono::seconds(2) && (stamp = files()) == it->files) it->at = now;  // (unchanged)
-        if (it != made.end() && now - it->at <= std::chrono::seconds(2)) {
+        if (auto it = entry(); it != made.end()) {
             jobPtr = it->job;
             folder = it->folder;
-        } else {
-            if (it != made.end()) made.erase(it);
-            lock.unlock();
+            if (Clock::now() - it->at > std::chrono::seconds(2)) {
+                const QByteArray had = it->files;
+                lock.unlock();
+                stamp = files();
+                lock.lock();
+                it = entry();
+                if (stamp == had) {
+                    if (it != made.end() && it->files == had) it->at = Clock::now();  // (unchanged)
+                } else {
+                    if (it != made.end() && it->files == had) made.erase(it);
+                    jobPtr = nullptr;
+                }
+            }
+        }
+        lock.unlock();
+        if (!jobPtr) {
             if (stamp.isEmpty()) stamp = files();
             jobPtr = std::make_shared<const OGrafJob>(ografClipJob(g, sequenceWidth, sequenceHeight, fps, duration));
             folder = ografCacheFolder(*jobPtr);
             gClipJobsMade.fetch_add(1);
             lock.lock();
-            made.push_front({g, sequenceWidth, sequenceHeight, fps, duration, jobPtr, folder, now, stamp});
+            // (one that another thread made meanwhile gives way: this one's files were looked at later or as late)
+            if (auto it = entry(); it != made.end()) made.erase(it);
+            made.push_front({g, sequenceWidth, sequenceHeight, fps, duration, jobPtr, folder, Clock::now(), stamp});
             if (made.size() > 8) made.pop_back();
         }
     }
