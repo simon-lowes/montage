@@ -67830,11 +67830,31 @@ private slots:
             return d->values[size_t(std::lround(u * (d->width - 1)))];
         };
         QVERIFY(std::fabs(at(left, 0.5) - 2 * at(right, 0.5)) < 0.01);  // (each stretched over its own)
-        const std::string stamp = analysedDepthStamp(right);
+        const std::string stamp = analysedDepthStamp(right), stampLeft = analysedDepthStamp(left);
+        auto keptOf = [&](const std::string& file) {  // (the kept analysis, by its media's path in it)
+            for (const QFileInfo& f : QDir(QString::fromStdString(path("depth-cache-eyes"))).entryInfoList(QDir::Files)) {
+                QFile q(f.filePath());
+                if (q.open(QIODevice::ReadOnly) && q.read(4096).contains(file.c_str())) return f.filePath();
+            }
+            return QString();
+        };
+        const QString kept = keptOf(right), keptLeft = keptOf(left);
+        QVERIFY(!kept.isEmpty() && !keptLeft.isEmpty());
+        const QDateTime was = QFileInfo(kept).lastModified(), wasLeft = QFileInfo(keptLeft).lastModified();
         QVERIFY(!shareAnalysedDepthRange({left, path("eyes-none.mp4")}, &err));
         QVERIFY(std::fabs(at(left, 0.5) - 2 * at(right, 0.5)) < 0.01);
         QVERIFY2(shareAnalysedDepthRange({left, right}, &err), err.c_str());
+        QVERIFY(QFileInfo(kept).lastModified() > was);
         QVERIFY(analysedDepthStamp(right) != stamp);
+        // (on a disk that keeps times to a second or two the file may have the time it had: the one whose stretch changed,
+        // the first, is still told from what it was, or the render cache would show what was made of the old stretch.
+        // Nightly 25 Dec, minor.)
+        {
+            QFile q(keptLeft);
+            QVERIFY(q.open(QIODevice::ReadWrite) && q.setFileTime(wasLeft, QFileDevice::FileModificationTime));
+        }
+        QCOMPARE(QFileInfo(keptLeft).lastModified(), wasLeft);
+        QVERIFY(analysedDepthStamp(left) != stampLeft);
         for (double u : {0.0, 0.25, 0.5, 0.75, 1.0}) {
             QVERIFY2(std::fabs(at(left, u) - at(right, u)) < 1.0f / 1000, qPrintable(QString("%1: %2 %3").arg(u).arg(at(left, u)).arg(at(right, u))));
             QVERIFY2(std::fabs(at(left, u) - float(u) / 2) < 0.02, qPrintable(QString("%1: %2").arg(u).arg(at(left, u))));

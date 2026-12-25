@@ -956,7 +956,11 @@ bool analysedDepthRange(const std::string& path, double& start, double& end, dou
 std::string analysedDepthStamp(const std::string& path) {
     QString file;
     int64_t stamp;
-    return keptFor(path, file, stamp) ? std::to_string(stamp) : std::string();
+    const auto k = keptFor(path, file, stamp);
+    if (!k) return {};
+    // (and its stretch, which shareAnalysedDepthRange changes in place: a disk that keeps times to a second or two may
+    // give the file the time it had)
+    return std::to_string(stamp) + "/" + QByteArray::number(k->lo, 'g', 9).toStdString() + "/" + QByteArray::number(k->hi, 'g', 9).toStdString();
 }
 
 std::shared_ptr<const DepthMap> analysedDepth(const std::string& path, double seconds) {
@@ -1013,7 +1017,8 @@ bool shareAnalysedDepthRange(const std::vector<std::string>& paths, std::string*
         files.push_back(file);
     }
     // (the header's stretch rewritten in place: after the magic, version, media stamp, times and sizes; the file marked
-    // changed, a millisecond on at least, so what was made from it before is told from what is made now)
+    // changed, so that what was made from it before, here or in another process, is told from what is made now: a
+    // millisecond on at least, or the second or two that the disk keeps times to)
     constexpr qint64 kStretchAt = 4 + 4 + 2 * 8 + 3 * 8 + 3 * 4;
     for (const QString& file : files) {
         QFile f(file);
@@ -1025,7 +1030,10 @@ bool shareAnalysedDepthRange(const std::vector<std::string>& paths, std::string*
             if (error) *error = "Cannot write " + file.toStdString();
             return false;
         }
-        f.setFileTime(std::max(QDateTime::currentDateTime(), was.addMSecs(1)), QFileDevice::FileModificationTime);
+        for (const qint64 on : {1, 1000, 2000}) {
+            f.setFileTime(std::max(QDateTime::currentDateTime(), was.addMSecs(on)), QFileDevice::FileModificationTime);
+            if (QFileInfo(file).lastModified() > was) break;
+        }
     }
     std::lock_guard lock(gKeptMutex);
     for (const std::string& path : paths) gKept.erase(path);
