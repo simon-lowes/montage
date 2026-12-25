@@ -346,6 +346,15 @@ if _init.get("file"):
 if _init.get("quiet"):
     # A panel opening again by itself: nothing run, written, moved or removed (the user did not ask). (A guard against
     # a script doing so unawares, as Lua's: audit hooks are no sandbox.)
+    def _refuse_afresh(name):
+        # A module whose calls that raise no event were taken away below, imported again once it is taken out of
+        # sys.modules: a fresh one would have them back.
+        if name in ("ctypes", "_ctypes"):
+            # (refused as a module that is not there, which libraries that can do without it catch)
+            raise ModuleNotFoundError("import %s: ctypes is not available while a panel opens" % name, name=name)
+        if name == "_posixsubprocess":
+            raise PermissionError("import _posixsubprocess: starting programs is not available while a panel opens")
+
     def _quiet_hook():
         write = os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC | os.O_APPEND
         blocked = frozenset({
@@ -363,14 +372,8 @@ if _init.get("quiet"):
         def hook(event, args):
             if event in blocked or event.startswith(("os.exec", "os.spawn", "ctypes.", "_ctypes", "socket.")):
                 raise PermissionError(event + " is not available while a panel opens")
-            if event == "import" and args[0] in ("ctypes", "_ctypes"):
-                # (imported again once taken out of sys.modules: a fresh one would have its calls that raise no event
-                # back; refused as a module that is not there, which libraries that can do without it catch)
-                raise ModuleNotFoundError("import %s: ctypes is not available while a panel opens" % args[0],
-                                          name=args[0])
-            if event == "import" and args[0] == "_posixsubprocess":
-                # (imported again once it is taken out of sys.modules: a fresh one would start programs)
-                raise PermissionError("import _posixsubprocess: starting programs is not available while a panel opens")
+            if event == "import":
+                _refuse_afresh(args[0])
             if event == "_winapi.CreateFile" and (args[1] & writes or args[3] != open_existing):
                 raise PermissionError("_winapi.CreateFile: only reading while a panel opens")
             if event == "open":
@@ -403,8 +406,28 @@ if _init.get("quiet"):
         _posixsubprocess.fork_exec = _refused
     except ImportError:
         pass
+    # importlib.import_module, or a loader asked itself, raises no import event for a module built into Python: they make
+    # it by these two, which refuse as the event does. (A fresh ctypes, Python source, takes what it calls from _ctypes.)
+    import _imp
+
+    def _refusing(make):
+        def made(spec, *more):
+            _refuse_afresh(spec.name)
+            if spec.name == "_imp":
+                raise ImportError("import _imp: not made again while a panel opens")
+            return make(spec, *more)
+
+        return made
+
+    _imp.create_builtin = _refusing(_imp.create_builtin)
+    if hasattr(_imp, "create_dynamic"):
+        _imp.create_dynamic = _refusing(_imp.create_dynamic)
+    if "_ctypes" in sys.modules:
+        for _addr in ("_memmove_addr", "_memset_addr", "_cast_addr"):
+            if hasattr(sys.modules["_ctypes"], _addr):
+                delattr(sys.modules["_ctypes"], _addr)
     sys.addaudithook(_quiet_hook())
-    del _quiet_hook
+    del _quiet_hook, _refusing
 
 _code = _init["code"]
 if _code.startswith("\ufeff"):

@@ -28104,6 +28104,26 @@ if ui["pressed"] == "add":
         // is refused, its memory calls with it; a fresh ctypes is refused as a module that is not there.
         QVERIFY(!runScript("import sys\nsys.modules.pop('_posixsubprocess', None)\nimport _posixsubprocess", "q.py", o, &error));
         QVERIFY2(error.contains("_posixsubprocess"), qPrintable(error));
+        // Nightly 25 Dec #21: the same by importlib or by the loader itself, which raise no import event for a module built
+        // into Python. The module came back fresh, and multiprocessing's own way of starting its Python ran a program. (Nor
+        // is the module that makes them made again, nor ctypes.) Other modules are still imported by both.
+        for (const char* way : {"importlib.import_module(name)",
+                                "s = importlib.util.find_spec(name)\nif s is None: raise ImportError(name)\nm = importlib.util.module_from_spec(s)\n"
+                                "s.loader.exec_module(m)"})
+            for (const char* name : {"_posixsubprocess", "_ctypes", "ctypes", "_imp"}) {
+                const QString script = QStringLiteral("import sys, importlib, importlib.util, multiprocessing.util\nname = '%1'\nsys.modules.pop(name, None)\n%2")
+                                           .arg(QString::fromUtf8(name), QString::fromUtf8(way));
+                QVERIFY2(!runScript(script, "q.py", o, &error), qPrintable(script));
+                QVERIFY2(error.contains("not available") || error.contains("not made again") || error.contains("ImportError") ||
+                             error.contains("ModuleNotFoundError"),
+                         qPrintable(script + "\n" + error));
+            }
+        printed.clear();
+        QVERIFY2(runScript("import sys, importlib\nfor name in ('_struct', 'unicodedata', 'json'):\n    sys.modules.pop(name, None)\n"
+                           "    print(importlib.import_module(name).__name__)",
+                           "q.py", o, &error),
+                 qPrintable(error));
+        QCOMPARE(printed, (QStringList{"_struct", "unicodedata", "json"}));
 #if !defined(Q_OS_WIN)  // (Windows has no process groups to signal, nor Python a call for them there)
         QVERIFY(!runScript("import os\nos.killpg(os.getpgid(0), 0)", "q.py", o, &error) && error.contains("os.killpg"));
 #endif
