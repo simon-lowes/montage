@@ -2485,17 +2485,18 @@ struct LiveOrigin::State {
     };
     std::map<QString, Text> texts;
     bool open(QFile& f, const Request& r) const { return openInOrigin(f, QString::fromStdString(folder), r.rel); }
-    bool textOf(const Request& r, QFile& f, QByteArray& text) {
+    bool textOf(const Request& r, const QFile& f, QByteArray& text) {
         const QFileInfo fi(f);
         const qint64 size = fi.size(), modified = fi.lastModified().toMSecsSinceEpoch();
         Text& t = texts[fi.absoluteFilePath()];
         // (read again too when it had changed just before it was read: a second change in the same tick of the
         // file's clock would keep its size and time)
         if (t.size != size || t.modified != modified || t.readAt - t.modified < 50) {
-            if (!open(f, r)) return false;
+            // (through a QFile of its own: one opened by its handle no longer knows its name, and `f` is asked for it again)
+            QFile now(f.fileName());
+            if (!open(now, r)) return false;
             t.readAt = QDateTime::currentMSecsSinceEpoch();
-            t.text = f.readAll();
-            f.close();
+            t.text = now.readAll();
             // (what was seen before the reading: a change while it is read is read again next time)
             t.size = size, t.modified = modified;
         }

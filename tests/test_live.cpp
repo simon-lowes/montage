@@ -1869,6 +1869,47 @@ private slots:
                     .toBool());
     }
 
+    // Each rendition's playlist asked for by a blocking reload (or as a delta update) is that rendition's, and as it is now:
+    // the answer is read once to see whether it has the segment asked for, and again to send it.
+    void liveOriginBlockingReloadsAreEachPlaylistsOwn() {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        auto playlist = [](const QByteArray& of, int segments) {
+            QByteArray text = "#EXTM3U\n#EXT-X-TARGETDURATION:1\n#EXT-X-SERVER-CONTROL:CAN-BLOCK-RELOAD=YES,CAN-SKIP-UNTIL=6.0\n#EXT-X-MEDIA-SEQUENCE:1\n## " + of + "\n";
+            for (int k = 1; k <= segments; ++k) text += "#EXTINF:1.00000,\nseg" + QByteArray::number(k) + ".m4s\n";
+            return text;
+        };
+        auto put = [&](const QByteArray& of, int segments) {
+            QFile f(root.filePath(QString::fromLatin1(of) + "/playlist.m3u8"));
+            const QByteArray text = playlist(of, segments);
+            return f.open(QIODevice::WriteOnly) && f.write(text) == text.size();
+        };
+        for (const char* of : {"video", "audio", "text"}) QVERIFY(QDir(root.path()).mkpath(QString::fromLatin1(of)) && put(of, 2));
+        LiveOrigin origin;
+        std::string err;
+        QVERIFY2(origin.start(root.path().toStdString(), 0, nullptr, &err, "127.0.0.1", 0.5), err.c_str());
+        auto body = [&](const QByteArray& path) {
+            QTcpSocket s;
+            s.connectToHost(QHostAddress::LocalHost, quint16(origin.port()));
+            if (!s.waitForConnected(5000)) return QByteArray("not connected");
+            s.write("GET /" + path + " HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n");
+            QByteArray in;
+            while (s.state() == QAbstractSocket::ConnectedState && s.waitForReadyRead(5000)) in += s.readAll();
+            in += s.readAll();
+            return in.mid(in.indexOf("\r\n\r\n") + 4);
+        };
+        for (int segments = 2; segments <= 4; ++segments) {
+            for (const QByteArray of : {"video", "audio", "text"}) QVERIFY(put(of, segments));
+            for (const QByteArray of : {"video", "audio", "text"})
+                QCOMPARE(body(of + "/playlist.m3u8?_HLS_msn=" + QByteArray::number(segments)), playlist(of, segments));
+        }
+        for (const QByteArray of : {"video", "audio", "text"}) {
+            QVERIFY(put(of, 12));
+            const QByteArray delta = body(of + "/playlist.m3u8?_HLS_msn=12&_HLS_skip=YES");
+            QVERIFY2(delta.contains("#EXT-X-SKIP:SKIPPED-SEGMENTS=") && delta.contains("seg12.m4s"), delta.constData());
+        }
+    }
+
     // A file of the package changed for a link to another file between being looked at and being read (by anything that
     // can write in the folder, a shared one's other users say): what the link leads to is never sent. On Windows, where
     // links to files take a right of their own, the folder is changed for a link to another, which any user may make.
