@@ -641,6 +641,7 @@ void LinedScriptPanel::lineMenu(int line, const QPoint& global) {
 void LinedScriptPanel::noteDialog(int line) {
     QDialog dlg(this);
     dlg.setWindowTitle(tr("Script Note"));
+    dlg.setObjectName(QStringLiteral("scriptNoteDialog"));
     auto* v = new QVBoxLayout(&dlg);
     auto* text = new QPlainTextEdit(&dlg);
     text->setObjectName(QStringLiteral("scriptNoteText"));
@@ -663,6 +664,7 @@ void LinedScriptPanel::revisionDialog() {
     const ScriptRevision next = nextScriptRevision(state_->project().script);
     QDialog dlg(this);
     dlg.setWindowTitle(tr("New Revision"));
+    dlg.setObjectName(QStringLiteral("newRevisionDialog"));
     auto* form = new QFormLayout(&dlg);
     auto* name = new QLineEdit(QString::fromStdString(next.name), &dlg);
     name->setObjectName(QStringLiteral("revisionName"));

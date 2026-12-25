@@ -51,8 +51,8 @@ Template make(const char* name, const char* description, int w, int h, Rational 
               const std::vector<std::string>& audio, const std::vector<std::pair<std::string, double>>& titles, const char* preset,
               const std::string& colorSpace = "rec709") {
     Template t;
-    t.name = QString::fromLatin1(name);
-    t.description = QString::fromLatin1(description);
+    t.name = QString::fromUtf8(name);
+    t.description = QString::fromUtf8(description);
     t.shipped = true;
     t.exportPreset = QString::fromLatin1(preset);
     Project& p = t.project;

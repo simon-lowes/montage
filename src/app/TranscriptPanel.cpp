@@ -218,6 +218,7 @@ TranscriptPanel::TranscriptPanel(EditorState* state, QWidget* parent) : QWidget(
             for (int i = a; i <= b; ++i) now << QString::fromStdString(words_[size_t(i)].text);
             QDialog dlg(this);
             dlg.setWindowTitle(tr("Regenerate Words"));
+            dlg.setObjectName(QStringLiteral("regenerateWordsDialog"));
             auto* lay = new QVBoxLayout(&dlg);
             auto* about = new QLabel(tr("The words are said again in the speaker's own voice, cloned from the clip heard there, made to fit "
                                         "their time and put over them. The new file notes that it is generated speech."),
@@ -334,6 +335,7 @@ TranscriptPanel::TranscriptPanel(EditorState* state, QWidget* parent) : QWidget(
     connect(pausesBtn_, &QToolButton::clicked, this, [this] {
         QDialog dlg(this);
         dlg.setWindowTitle(tr("Shorten Pauses"));
+        dlg.setObjectName(QStringLiteral("shortenPausesDialog"));
         auto* form = new QFormLayout(&dlg);
         auto* longer = new QDoubleSpinBox(&dlg);
         longer->setRange(0.2, 10);

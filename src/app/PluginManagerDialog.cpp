@@ -335,6 +335,7 @@ void PluginManagerDialog::startScan(const std::function<ScanReport()>& job) {
 void PluginManagerDialog::editFolders() {
     QDialog dlg(this);
     dlg.setWindowTitle(tr("Plugin Folders"));
+    dlg.setObjectName(QStringLiteral("pluginFoldersDialog"));
     auto* lay = new QVBoxLayout(&dlg);
     auto* help = new QLabel(tr("Montage always searches the standard folders for each format. Add other folders here."), &dlg);
     help->setWordWrap(true);

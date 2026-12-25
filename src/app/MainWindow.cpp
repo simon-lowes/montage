@@ -199,6 +199,7 @@ extern "C" {
 #include "render/AutoTrims.h"
 #include "render/TrimPasses.h"
 #include "ClipStripPanel.h"
+#include "DialogFit.h"
 #include "FittedScroll.h"
 #include "MediaBinModel.h"
 #include "MediaBinWidget.h"
@@ -341,6 +342,7 @@ auto timed(const char* name, Make make) {
 
 MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     access::install();
+    dialogfit::install();
     state_ = new EditorState(this);
     liveLink_ = new LiveLink(state_, this);
     program_ = new PlaybackController(this);
@@ -2179,6 +2181,7 @@ void MainWindow::buildMenus() {
         add(elasticM, QT_TR_NOOP("&Correct Pitch to Scale…"), QKeySequence(), withSeq([this] {
                 QDialog dlg(this);
                 dlg.setWindowTitle(tr("Correct Pitch to Scale"));
+                dlg.setObjectName(QStringLiteral("correctPitchDialog"));
                 auto* form = new QFormLayout(&dlg);
                 auto* key = new QComboBox(&dlg);
                 for (const char* name : {"C", "C♯", "D", "E♭", "E", "F", "F♯", "G", "A♭", "A", "B♭", "B"}) key->addItem(QString::fromUtf8(name));
@@ -4344,6 +4347,7 @@ void MainWindow::importFromProjectDialog(QString project) {
     checkStereoMedia(from);
     QDialog dlg(this);
     dlg.setWindowTitle(tr("Import from %1").arg(QFileInfo(project).completeBaseName()));
+    dlg.setObjectName(QStringLiteral("importSequencesDialog"));
     auto* v = new QVBoxLayout(&dlg);
     v->addWidget(new QLabel(tr("Sequences to bring in (with the sequences they nest and their media, linked where it is):"), &dlg));
     auto* list = new QListWidget(&dlg);
@@ -4673,6 +4677,7 @@ void MainWindow::speedDialog() {
     if (!c) return;
     QDialog dlg(this);
     dlg.setWindowTitle(tr("Speed / Duration"));
+    dlg.setObjectName(QStringLiteral("speedDurationDialog"));
     auto* form = new QFormLayout(&dlg);
     auto* speed = new QDoubleSpinBox(&dlg);
     speed->setRange(1, 10000);
@@ -4819,6 +4824,7 @@ void MainWindow::animateToAudioDialog() {
     if (!c || !s) return;
     QDialog dlg(this);
     dlg.setWindowTitle(tr("Animate to Audio"));
+    dlg.setObjectName(QStringLiteral("animateToAudioDialog"));
     auto* form = new QFormLayout(&dlg);
     // What moves: the Transform's settings, then the clip's other effects' number settings.
     auto* what = new QComboBox(&dlg);
@@ -4876,6 +4882,7 @@ void MainWindow::vfxPullDialog() {
     }
     QDialog dlg(this);
     dlg.setWindowTitle(tr("Export VFX Pulls"));
+    dlg.setObjectName(QStringLiteral("exportVfxPullsDialog"));
     auto* form = new QFormLayout(&dlg);
     auto* format = new QComboBox(&dlg);
     format->addItem(tr("OpenEXR (half float, linear)"), QStringLiteral("exr"));
@@ -5709,6 +5716,7 @@ void MainWindow::fdlFramingDialog() {
     if (!s) return;
     QDialog dlg(this);
     dlg.setWindowTitle(tr("Frame with FDL Template"));
+    dlg.setObjectName(QStringLiteral("fdlTemplateDialog"));
     auto* form = new QFormLayout(&dlg);
     auto* file = new QLineEdit(&dlg);
     file->setObjectName(QStringLiteral("fdlTemplateFile"));
@@ -6742,6 +6750,7 @@ bool MainWindow::rippleTrimToPlayhead(bool previous) {
 
 unsigned MainWindow::askAttributes(const QString& title, bool removing) {
     QDialog dlg(this);
+    dlg.setObjectName(QStringLiteral("attributesDialog"));
     dlg.setWindowTitle(title);
     auto* lay = new QVBoxLayout(&dlg);
     const std::pair<const char*, QString> items[] = {{"attrMotion", tr("Motion (position, scale, rotation, crop)")},
@@ -6908,6 +6917,7 @@ bool MainWindow::saveGrainProfile(QString name, int where) {
         // Asked for: the name, and where it is kept.
         QDialog dlg(this);
         dlg.setWindowTitle(tr("Save Grain Profile"));
+        dlg.setObjectName(QStringLiteral("saveGrainProfileDialog"));
         auto* form = new QFormLayout(&dlg);
         auto* nameEdit = new QLineEdit(tr("Grain of %1").arg(QString::fromStdString(clipForCommand()->name)), &dlg);
         nameEdit->setObjectName(QStringLiteral("grainProfileName"));
@@ -7451,6 +7461,7 @@ int MainWindow::matchDialogue(const DialogueMatchOptions& o, bool roomTone) {
 void MainWindow::matchDialogueDialog() {
     QDialog d(this);
     d.setWindowTitle(tr("Match Dialogue to Reference"));
+    d.setObjectName(QStringLiteral("matchDialogueDialog"));
     auto* form = new QVBoxLayout(&d);
     form->addWidget(new QLabel(tr("Make the selected clips sound like the voice reference (the production take):"), &d));
     auto box = [&](const QString& text, const char* name, bool on) {
@@ -7514,6 +7525,7 @@ int MainWindow::matchEq(const MatchEqOptions& o) {
 void MainWindow::matchEqDialog() {
     QDialog d(this);
     d.setWindowTitle(tr("Match EQ and Level to Reference"));
+    d.setObjectName(QStringLiteral("matchEqDialog"));
     auto* form = new QVBoxLayout(&d);
     form->addWidget(new QLabel(tr("Make the selected clips' tone and loudness those of the reference clip, as a Parametric EQ "
                                   "you can edit:"), &d));
@@ -8262,6 +8274,7 @@ void MainWindow::micBleedDialog() {
     const Sequence* s = state_->sequence();
     QDialog dlg(this);
     dlg.setWindowTitle(tr("Remove Mic Bleed"));
+    dlg.setObjectName(QStringLiteral("removeMicBleedDialog"));
     auto* form = new QFormLayout(&dlg);
     form->addRow(new QLabel(tr("For talk recorded with a mic on each speaker: each track dips while it is not its speaker's turn, "
                                "so the others' voices it picked up go quiet. Two people talking at once both stay up."),
@@ -9023,6 +9036,7 @@ void MainWindow::exportIamfDialog() {
     }
     QDialog dlg(this);
     dlg.setWindowTitle(tr("Export Immersive Audio (IAMF)"));
+    dlg.setObjectName(QStringLiteral("exportIamfDialog"));
     auto* form = new QFormLayout(&dlg);
     auto* about = new QLabel(tr("%1 is mixed in %2: its sound is written in that layout (objects rendered into it), with its "
                                 "loudness measured, for YouTube and players that take IAMF.")
@@ -9131,6 +9145,7 @@ void MainWindow::exportStreamingDialog() {
     }
     QDialog dlg(this);
     dlg.setWindowTitle(tr("Export Streaming Package"));
+    dlg.setObjectName(QStringLiteral("exportStreamingDialog"));
     auto* form = new QFormLayout(&dlg);
     auto* about = new QLabel(tr("The sequence rendered once and encoded as a ladder of renditions, packaged as CMAF (or MPEG-TS) for "
                                 "HLS and DASH: the mix and the other audio streams, each caption track, chapters, and ad-break markers "
@@ -11240,6 +11255,7 @@ int MainWindow::addBroll(double coverage) {
 void MainWindow::highlightsDialog() {
     QDialog dlg(this);
     dlg.setWindowTitle(tr("Make Highlights"));
+    dlg.setObjectName(QStringLiteral("makeHighlightsDialog"));
     auto* form = new QFormLayout(&dlg);
     auto* secs = new QDoubleSpinBox(&dlg);
     secs->setObjectName(QStringLiteral("highlightSeconds"));
@@ -11335,6 +11351,7 @@ void MainWindow::fitMusicDialog() {
         for (const Clip& k : t.clips) picture = std::max(picture, k.end());
     QDialog dlg(this);
     dlg.setWindowTitle(tr("Fit Music to Length"));
+    dlg.setObjectName(QStringLiteral("fitMusicDialog"));
     auto* lay = new QVBoxLayout(&dlg);
     auto* intro = new QLabel(tr("Shortens or lengthens \"%1\" by whole bars where the music repeats itself, keeping its "
                                 "start and its ending. Joins are crossfaded on the beat.").arg(QString::fromStdString(c->name)), &dlg);
@@ -11986,6 +12003,7 @@ void MainWindow::autoReframeDialog() {
     if (!state_->sequence()) return;
     QDialog dlg(this);
     dlg.setWindowTitle(tr("Auto Reframe Sequence"));
+    dlg.setObjectName(QStringLiteral("autoReframeDialog"));
     auto* form = new QFormLayout(&dlg);
     auto* aspect = new QComboBox(&dlg);
     aspect->setObjectName(QStringLiteral("reframeAspect"));
@@ -12252,6 +12270,7 @@ void MainWindow::exportAafWithMediaDialog() {
     QSettings st = appSettings();
     QDialog dlg(this);
     dlg.setWindowTitle(tr("Export AAF with Media"));
+    dlg.setObjectName(QStringLiteral("exportAafDialog"));
     auto* v = new QVBoxLayout(&dlg);
     auto* about = new QLabel(tr("The cut's media is written as Media Composer keeps its own, MXF OP-Atom files in a new numbered "
                                 "folder of \"Avid MediaFiles/MXF\" on the drive, with an AAF linked to them: the sequence opens "

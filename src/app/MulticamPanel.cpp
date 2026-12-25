@@ -331,6 +331,7 @@ void MulticamPanel::autoSwitch() {
     if (!mc) return;
     QDialog dlg(this);
     dlg.setWindowTitle(tr("Auto Switch by Speaker"));
+    dlg.setObjectName(QStringLiteral("autoSwitchDialog"));
     const Project& project = state_->project();
     auto angleName = [&](int a) { return QStringLiteral("%1 %2").arg(a + 1).arg(QString::fromStdString(mc->videoTracks[size_t(a)].name)); };
     // Who speaks can come from each person's microphone, or from a transcript
@@ -586,6 +587,7 @@ Id MulticamPanel::createMulticamDialog(EditorState* state, const std::vector<Id>
         }
     QDialog dlg(parent);
     dlg.setWindowTitle(tr("Create Multicam Clip"));
+    dlg.setObjectName(QStringLiteral("createMulticamDialog"));
     auto* form = new QFormLayout;
     auto* name = new QLineEdit(tr("Multicam %1").arg(std::count_if(p.sequences.begin(), p.sequences.end(),
                                                                   [](const Sequence& s) { return s.multicam; }) + 1),

@@ -2971,6 +2971,7 @@ void InspectorWidget::addTitleTextTools(QFormLayout* form, const Clip& clip, con
         if (to <= from) return;
         QDialog dlg(this);
         dlg.setWindowTitle(tr("Style Selected Text"));
+        dlg.setObjectName(QStringLiteral("styleTextDialog"));
         auto* f = new QFormLayout(&dlg);
         f->addRow(new QLabel(tr("“%1”").arg(text.mid(from, to - from).left(60)), &dlg));
         auto* setFont = new QCheckBox(tr("Font"), &dlg);

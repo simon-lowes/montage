@@ -215,7 +215,8 @@ QString PseudoTranslator::pseudo(const QString& text) {
         ++visible;
     }
     // About 40 % longer than the English (with the marks), as German and Finnish often are.
-    const QString pad(std::max(1, int(std::lround(visible * 0.4)) - 2), QChar(u'~'));
+    QString pad(std::max(1, int(std::lround(visible * 0.4)) - 2), QChar(u'~'));
+    for (int i = 12; i < pad.size(); i += 13) pad[i] = QLatin1Char(' ');  // (in words, so a long text can still be wrapped)
     // Inside a rich-text document's outer tags, where the text shows.
     qsizetype open = 0, end = out.size();
     if (out.startsWith('<') && out.endsWith('>')) {

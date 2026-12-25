@@ -1111,6 +1111,7 @@ void MediaBinWidget::mergeClipsDialog(Id video, const std::vector<Id>& sounds) {
     if (!v) return;
     QDialog dlg(this);
     dlg.setWindowTitle(tr("Merge Clips"));
+    dlg.setObjectName(QStringLiteral("mergeClipsDialog"));
     auto* form = new QFormLayout(&dlg);
     auto* name = new QLineEdit(QString::fromStdString(v->name) + tr(" (merged)"), &dlg);
     form->addRow(tr("Name:"), name);

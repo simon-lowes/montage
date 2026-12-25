@@ -289,6 +289,7 @@ void CompareDialog::reconformDialog() {
     const Project& p = state_->project();
     QDialog dlg(this);
     dlg.setWindowTitle(tr("Re-conform"));
+    dlg.setObjectName(QStringLiteral("reconformDialog"));
     auto* form = new QFormLayout(&dlg);
     const Sequence* old = p.findSequence(before_);
     const Sequence* now = p.findSequence(after_);

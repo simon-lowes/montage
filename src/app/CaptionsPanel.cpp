@@ -567,6 +567,7 @@ void CaptionsPanel::dubDialog() {
     }
     QDialog dlg(this);
     dlg.setWindowTitle(tr("Dub"));
+    dlg.setObjectName(QStringLiteral("dubDialog"));
     auto* lay = new QVBoxLayout(&dlg);
     auto* about = new QLabel(tr("Speaks \"%1\" (%2) with an AI voice on a new audio track, each caption at its time, translated first "
                                 "where it is in another language, and lowers the other audio under it. The voice is an English "
@@ -739,6 +740,7 @@ void CaptionsPanel::generateDialog() {
     }
     QDialog dlg(this);
     dlg.setWindowTitle(tr("Generate Captions"));
+    dlg.setObjectName(QStringLiteral("generateCaptionsDialog"));
     auto* form = new QFormLayout(&dlg);
     QSettings settings = appSettings();
     auto* chars = new QSpinBox(&dlg);
@@ -856,6 +858,7 @@ int CaptionsPanel::draftSdh(const SdhDraftOptions& options, QString* error) {
 void CaptionsPanel::editSoundCaptions() {
     QDialog dlg(this);
     dlg.setWindowTitle(tr("Sounds to Caption"));
+    dlg.setObjectName(QStringLiteral("soundsToCaptionDialog"));
     auto* layout = new QVBoxLayout(&dlg);
     layout->addWidget(new QLabel(tr("One sound a line, as its caption reads (\"Door slams\"), optionally followed by | and what it "
                                     "sounds like (\"Door slams|a door slamming shut\"). The project keeps its own list."),
@@ -1036,6 +1039,7 @@ void CaptionsPanel::styleDialog() {
     CaptionStyle st = t->style;
     QDialog dlg(this);
     dlg.setWindowTitle(tr("Caption Style"));
+    dlg.setObjectName(QStringLiteral("captionStyleDialog"));
     auto* form = new QFormLayout(&dlg);
     // A ready-made look to start from (or one saved earlier), then any changes.
     auto* look = new QComboBox(&dlg);
@@ -1512,6 +1516,7 @@ void CaptionsPanel::syncDialog() {
     if (rows.size() < 2) rows = {0, t->captions.size() - 1};
     QDialog dlg(this);
     dlg.setWindowTitle(tr("Sync to Two Points"));
+    dlg.setObjectName(QStringLiteral("syncTwoPointsDialog"));
     auto* form = new QFormLayout(&dlg);
     auto* help = new QLabel(tr("Say where two captions should start; the others are moved and stretched to match "
                                "(subtitles timed for another cut or frame rate). Tip: put the playhead on the line and "
@@ -1542,6 +1547,7 @@ void CaptionsPanel::findReplaceDialog() {
     if (!track()) return;
     QDialog dlg(this);
     dlg.setWindowTitle(tr("Find and Replace in Captions"));
+    dlg.setObjectName(QStringLiteral("findCaptionsDialog"));
     auto* form = new QFormLayout(&dlg);
     auto* find = new QLineEdit(&dlg);
     auto* with = new QLineEdit(&dlg);
@@ -1568,6 +1574,7 @@ void CaptionsPanel::limitsDialog() {
     CaptionLimits l = limits();
     QDialog dlg(this);
     dlg.setWindowTitle(tr("Reading Limits"));
+    dlg.setObjectName(QStringLiteral("readingLimitsDialog"));
     auto* form = new QFormLayout(&dlg);
     auto* preset = new QComboBox(&dlg);
     preset->addItems({tr("Custom"), tr("Netflix (adults)"), tr("Netflix (children)"), tr("BBC")});

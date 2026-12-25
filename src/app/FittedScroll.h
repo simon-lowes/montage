@@ -21,7 +21,7 @@ public:
     }
     QSize sizeHint() const override {
         if (!widget()) return QScrollArea::sizeHint();
-        const QSize inner = widget()->sizeHint();
+        const QSize inner = widget()->sizeHint().expandedTo(widget()->minimumSize());
         const QScreen* on = screen();
         const int room = on ? std::max(480, on->availableGeometry().height() - 160) : inner.height();
         const int bar = inner.height() > room ? verticalScrollBar()->sizeHint().width() : 0;
@@ -31,7 +31,7 @@ public:
     QSize minimumSizeHint() const override {
         const QSize least = QScrollArea::minimumSizeHint();
         if (!widget()) return least;
-        return {widget()->minimumSizeHint().width() + 2 * frameWidth() + verticalScrollBar()->sizeHint().width(), least.height()};
+        return {std::max(widget()->minimumSizeHint().width(), widget()->minimumWidth()) + 2 * frameWidth() + verticalScrollBar()->sizeHint().width(), least.height()};
     }
 
 protected:

@@ -159,6 +159,21 @@ if(MONTAGE_BUILD_APP)
     MONTAGE_PLUGIN_HOST="$<TARGET_FILE:montage-pluginhost>"
     MONTAGE_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data"
     MONTAGE_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
+
+  # Every dialog on a small laptop's screen, in the languages whose words run longest.
+  add_executable(test_dialogs test_dialogs.cpp)
+  target_link_libraries(test_dialogs PRIVATE montage_ui Qt6::Test)
+  set_target_properties(test_dialogs PROPERTIES AUTOMOC ON)
+  montage_copy_runtime(test_dialogs)
+  montage_test_command(test_dialogs command)
+  add_test(NAME test_dialogs COMMAND ${command})
+  set_tests_properties(test_dialogs PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QTEST_FUNCTION_TIMEOUT=900000;MONTAGE_NO_PLUGIN_SCAN=1;MONTAGE_NO_RECOVERY_PROMPT=1" TIMEOUT 1200)
+  target_compile_definitions(test_dialogs PRIVATE MONTAGE_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data" MONTAGE_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
+
+  # (it holds the whole application again: without its debug information, a tenth of the size)
+  if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    target_link_options(test_dialogs PRIVATE -Wl,--strip-debug)
+  endif()
   # Qt's lupdate, to check it finds every tr() text (everyTranslatableTextIsFound).
   find_program(MONTAGE_TEST_LUPDATE_BIN NAMES lupdate-qt6 lupdate
     HINTS "${QT6_INSTALL_PREFIX}/${QT6_INSTALL_BINS}" "${QT6_INSTALL_PREFIX}/${QT6_INSTALL_LIBEXECS}" /usr/lib/qt6/bin)
