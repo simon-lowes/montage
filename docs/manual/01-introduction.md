@@ -35,6 +35,7 @@ again (rendered frames, analyses, proxies) and where downloaded models go: each 
 Some features use a model that runs on this computer: masks that follow objects, speech to text, finding shots by what
 they show, separating stems, translation and more. Montage works without any of them. A feature that needs one says
 which, how large it is and its licence, and offers to download it the first time; **Edit › Preferences › Models** lists
-them all (the model manager) to download, stop, carry on or remove. A download that stops (Stop, a lost connection,
-quitting) keeps what came and carries on from there the next time; every file is checked against its published
-checksum before it is used. Offline, the manager says so rather than failing silently.
+them all (the model manager) to download, stop, carry on or remove. A download says how fast it goes and how long is
+left. One that stops (Stop, a lost connection, quitting) keeps what came and carries on from there the next time; every
+file is checked against its published checksum before it is used. Offline, the manager says so rather than failing
+silently.

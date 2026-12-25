@@ -4,7 +4,7 @@ What this beta of Montage does not do yet, or does only in part, as each part of
 concern other companies' products (cameras, cards, services) are left out here; the project's PROGRESS.md has
 them all. Anything else that goes wrong: see the release notes for how to report it.
 
-284 issues in all.
+288 issues in all.
 
 ## Phase 2: rival the market leaders
 
@@ -563,7 +563,15 @@ them all. Anything else that goes wrong: see the release notes for how to report
   - dialogs (item 10); a window narrower than 1,280 pixels is not tested.
 - **3. Controls that can be seen**
   - in right-to-left languages the arrow of a button with a menu has its room on the right.
+- **4. The interface's main words right in every drafted language**
+  - a speaker's check of any language; plurals and the rarer texts (most dialogs' explanations, seldom used effects' controls) are still Opus-MT's drafts; a few words on screen are not translatable yet ("Default" for a clip's label, "Stills", the automation modes, the trim tool's short names, "Shot Peak (nits)").
 - **5. The Colour workspace opens ready to grade**
   - the other grading effects (HDR Palette, Hue Curves, Colour Slice, qualifiers) stay in the Inspector.
 - **6. Playback told and kept smooth**
   - effects whose work does not depend on the picture's size are not helped.
+- **7. Saving never holds the window**
+  - the copy of the project a render queue job, a background job (a package, a consolidation) or Save a Copy for Another Editor starts from is still written on the window's thread, once, as it is asked for.
+- **8. A quick start**
+  - the panels out of sight are still made at the start, as saved layouts, menus and tests look for them there; linking the program's libraries is about a tenth of the start; the start from a cold disk, and the times on macOS and Windows, are not measured.
+- **14. Crash reports from any thread, and the transcription models in the model manager**
+  - on Linux a thread a library starts with a system call rather than through the C library, or one that sets a handler stack of its own, is as it was; on macOS a thread begun before Montage's first line is not covered. The macOS and Windows parts are compiled and run by CI only.
