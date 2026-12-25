@@ -2,16 +2,20 @@
 // Windows, when Montage starts there: a shader it refuses leaves every Windows computer without the GPU compositor, and
 // the tests that draw with it skipped for want of one. So here the rules it holds shaders to are checked in their source,
 // on every system; it compiles every one of them on Windows; and a device that is there must build them.
+#include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
 #include <QRegularExpression>
 #include <QtTest>
 
+#include <atomic>
 #include <cmath>
+#include <future>
 #include <set>
 
 #include "Direct3DCompile.h"
 #include "render/GpuCompositor.h"
+#include "render/ShaderStore.h"
 
 using namespace montage;
 
@@ -144,6 +148,33 @@ QStringList barriersThatDependOnTheThread(const QString& shader) {
     return out;
 }
 
+// Functions that leave early from more places than Direct3D's compiler (shader model 5) can follow: it keeps what comes after
+// `if (..) { .. return ..; }` inside that condition, 64 deep at the most, and past that refuses every loop, however it is
+// written ("can't unroll loops marked with loop attribute"). Counted here: a function's own ifs, not those within them.
+constexpr int kMostEarlyLeaves = 48;
+QStringList functionsLeavingTooOften(const QString& shader) {
+    const QString t = withoutComments(shader);
+    static const QRegularExpression function("^\\w+ (\\w+)\\([^;{}]*\\)\\s*\\{", QRegularExpression::MultilineOption), leave("\\breturn\\b"),
+        condition("\\bif\\s*\\(");
+    QStringList out;
+    for (auto it = function.globalMatch(t); it.hasNext();) {
+        const auto m = it.next();
+        const qsizetype open = m.capturedEnd() - 1, end = closing(t, open);
+        int leaves = 0;
+        for (qsizetype k = open + 1; k < end;) {
+            const auto next = condition.match(t, k);
+            if (!next.hasMatch() || next.capturedStart() >= end) break;
+            qsizetype body = closing(t, next.capturedEnd() - 1) + 1;
+            while (body < end && t[body].isSpace()) ++body;
+            const qsizetype after = body < end && t[body] == '{' ? closing(t, body) : t.indexOf(';', body);
+            if (t.mid(body, after - body).contains(leave)) ++leaves;
+            k = after + 1;
+        }
+        if (leaves > kMostEarlyLeaves) out << QString("%1 leaves early from %2 places, %3 at the most").arg(m.captured(1)).arg(leaves).arg(kMostEarlyLeaves);
+    }
+    return out;
+}
+
 QString sourceOf(const QString& name) {
     QFile f(QStringLiteral(MONTAGE_SHADER_DIR "/") + name);
     return f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.readAll()) : QString();
@@ -168,6 +199,13 @@ private slots:
         QCOMPARE(unmarkedLoops("for (int k = 0; k < n; ++k) x += k;").size(), 1);
         QCOMPARE(unmarkedLoops("while (i < end) ++i;").size(), 1);
         QCOMPARE(unmarkedLoops("[[dont_unroll]] for (int k = 0; k < n; ++k) x += k;\n for (int c = 0; c < 3; ++c) o[c] = 0.0;").size(), 0);
+        auto leaving = [](int places) {
+            QString f = "bool drawn(int mode, vec4 px) {\n";
+            for (int k = 0; k < places; ++k) f += QString("    if (mode == %1) {\n        if (px.a > 0.0) px *= 2.0;\n        return true;\n    }\n").arg(k);
+            return f + "    if (mode > 99) px = vec4(0.0);\n    return false;\n}\n";
+        };
+        QCOMPARE(functionsLeavingTooOften(leaving(kMostEarlyLeaves + 1)).size(), 1);
+        QCOMPARE(functionsLeavingTooOften(leaving(kMostEarlyLeaves) + leaving(kMostEarlyLeaves)).size(), 0);
     }
 
     // Nightly 25 Dec #19: the depth network's tiled kernels waited for each other (barrier) after threads past the last had
@@ -187,6 +225,8 @@ private slots:
         const QStringList loops = unmarkedLoops(source), waits = barriersThatDependOnTheThread(source);
         QVERIFY2(loops.isEmpty(), qPrintable("without [[dont_unroll]]: " + loops.join("; ")));
         QVERIFY2(waits.isEmpty(), qPrintable(waits.join("; ")));
+        const QStringList crowded = functionsLeavingTooOften(source);
+        QVERIFY2(crowded.isEmpty(), qPrintable(crowded.join("; ")));
         if (name.endsWith(".comp")) QVERIFY(source.contains("barrier()"));
     }
 
@@ -221,6 +261,93 @@ private slots:
 #else
         QSKIP("Direct3D's compiler is on Windows alone (its HLSL is there)");
 #endif
+    }
+
+    // What a graphics system built of the shaders, kept on disk: given back whole, never damaged, and only for the same
+    // shaders; what an older version kept goes.
+    void whatWasBuiltIsKept() {
+        QTemporaryDir dir;
+        const QString file = shaderstore::fileFor(dir.path(), "D3D11", "the shaders");
+        QVERIFY(shaderstore::read(file).isEmpty());
+        QVERIFY(!shaderstore::write(file, {}));
+        const QByteArray built(100000, 'b');
+        QVERIFY(shaderstore::write(file, built));
+        QCOMPARE(shaderstore::read(file), built);
+        const QString other = shaderstore::fileFor(dir.path(), "D3D12", "the shaders"), newer = shaderstore::fileFor(dir.path(), "D3D11", "changed");
+        QVERIFY(newer != file && other != file);
+        QVERIFY(shaderstore::write(other, "another backend's"));
+        QVERIFY(shaderstore::read(newer).isEmpty());
+        {
+            QFile f(file);
+            QVERIFY(f.open(QIODevice::ReadWrite) && f.seek(5000) && f.putChar('x'));
+        }
+        QVERIFY(shaderstore::read(file).isEmpty());  // (damaged)
+        QVERIFY(shaderstore::write(file, built));
+        QVERIFY(QFile::resize(file, 3000));
+        QVERIFY(shaderstore::read(file).isEmpty());  // (cut short)
+        QVERIFY(QFile::resize(file, 10));
+        QVERIFY(shaderstore::read(file).isEmpty());
+        QVERIFY(shaderstore::write(newer, built));
+        QVERIFY(!QFile::exists(file));
+        QCOMPARE(shaderstore::read(newer), built);
+        QCOMPARE(shaderstore::read(other), QByteArray("another backend's"));
+        // (nowhere to keep it: said, and nothing else)
+        QVERIFY(!shaderstore::write(newer + "/shaders/d3d11-1.bin", built));
+    }
+
+    // A device given what the one before it built starts from that and draws; on Windows, where building takes seconds, it is
+    // built ahead on another thread (gpu::prepareShaders), and can be stopped.
+    void theNextStartUsesWhatWasBuilt() {
+        QTemporaryDir dir;
+        const QByteArray was = qgetenv("MONTAGE_CACHE_DIR");
+        qputenv("MONTAGE_CACHE_DIR", dir.path().toUtf8());
+        gpu::shutdown();
+        gpu::keepShadersForTesting(true);
+        auto back = qScopeGuard([&] {
+            gpu::shutdown();
+            gpu::keepShadersForTesting(false);
+            was.isEmpty() ? qunsetenv("MONTAGE_CACHE_DIR") : qputenv("MONTAGE_CACHE_DIR", was);
+        });
+        auto kept = [&] { return QDir(dir.path() + "/shaders").entryList(QDir::Files); };
+        std::string why;
+        QElapsedTimer t;
+#ifdef Q_OS_WIN
+        QVERIFY(gpu::startsSlowly());
+        std::atomic<bool> stop{true};
+        QVERIFY(!std::async(std::launch::async, [&] { return gpu::prepareShaders(stop, &why); }).get());
+        QVERIFY(gpu::startsSlowly() && kept().isEmpty());
+        stop = false;
+        t.start();
+        const bool prepared = std::async(std::launch::async, [&] { return gpu::prepareShaders(stop, &why); }).get();
+        if (!prepared) {
+            QVERIFY2(why.find("cannot build") == std::string::npos, why.c_str());
+            QSKIP(why.c_str());
+        }
+        qInfo("prepared: %lld ms", static_cast<long long>(t.elapsed()));
+        QCOMPARE(kept().size(), 1);
+        QVERIFY(!gpu::startsSlowly());
+        QVERIFY(!gpu::available());  // (its device was its own)
+#else
+        QVERIFY(!gpu::startsSlowly());
+        t.start();
+        if (!gpu::initialize(&why)) QSKIP(why.c_str());
+        qInfo("the first start: %lld ms", static_cast<long long>(t.elapsed()));
+        QVERIFY(!gpu::startedFromKeptShaders());
+        if (kept().isEmpty()) QSKIP("this device does not give what it built");
+        gpu::shutdown();
+#endif
+        t.start();
+        QVERIFY2(gpu::initialize(&why), why.c_str());
+        qInfo("a start from what was kept: %lld ms", static_cast<long long>(t.elapsed()));
+        QVERIFY(gpu::startedFromKeptShaders());
+        // Damaged, it is built again, and kept again.
+        gpu::shutdown();
+        QCOMPARE(kept().size(), 1);
+        const QString file = dir.path() + "/shaders/" + kept().first();
+        QVERIFY(QFile::resize(file, QFileInfo(file).size() / 2));
+        QVERIFY2(gpu::initialize(&why), why.c_str());
+        QVERIFY(!gpu::startedFromKeptShaders());
+        QVERIFY(!shaderstore::read(file).isEmpty());
     }
 
     // Where there is a graphics device that could draw, it builds the compositor's shaders, the splats' and the network's:

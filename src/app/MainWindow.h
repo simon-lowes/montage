@@ -5,6 +5,8 @@
 #include <QMainWindow>
 #include <QPointer>
 #include <atomic>
+#include <functional>
+#include <future>
 #include <memory>
 #include <optional>
 #include <QTimer>
@@ -572,6 +574,9 @@ public:
     // gpu::initialize, marked in the settings until the GPU has drawn a frame (or Montage quits), so a launch a driver
     // crash ends leaves GPU rendering off the next time.
     bool startGpuGuarded(std::string* why);
+    // Whether the GPU's shaders are being built, off the window's thread, before GPU rendering starts for the first time
+    // (gpu::prepareShaders); frames render on the CPU until then.
+    bool preparingGpu() const { return gpuPreparing_.valid(); }
     bool applyWorkspace(const QString& name);
     bool saveWorkspace(const QString& name);    // false for an empty name, a built-in's or one with a slash
     bool deleteWorkspace(const QString& name);  // saved ones only
@@ -812,6 +817,10 @@ private:
     QTimer backgroundTimer_;
     bool backgroundRender_ = false, backgroundBusy_ = false;
     std::shared_ptr<std::atomic<bool>> backgroundCancel_;
+    void prepareGpu(std::function<void()> then);  // (then: on this thread, once the shaders are built, or could not be)
+    void stopPreparingGpu();
+    std::shared_ptr<std::atomic<bool>> gpuPrepareStop_;
+    std::future<void> gpuPreparing_;
     void startBackgroundRender();
     void stopBackgroundRender();  // cancels a running job and waits for the next quiet spell
     int renderBarGeneration_ = 0;

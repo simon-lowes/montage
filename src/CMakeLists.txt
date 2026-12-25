@@ -319,6 +319,7 @@ add_library(montage_engine STATIC
   render/Compositor.h render/Compositor.cpp
   render/LearnFromClip.h render/LearnFromClip.cpp
   render/GpuCompositor.h render/GpuCompositor.cpp
+  render/ShaderStore.h render/ShaderStore.cpp
   render/OGraf.h render/OGraf.cpp
   render/Gallery.h render/Gallery.cpp
   render/LinedScript.h render/LinedScript.cpp

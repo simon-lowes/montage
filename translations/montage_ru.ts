@@ -28050,6 +28050,10 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
         <source>Not now</source>
         <translation type="unfinished">Не сейчас</translation>
     </message>
+    <message>
+        <source>Getting GPU rendering ready, which this computer does once: frames render on the CPU until then</source>
+        <translation type="unfinished">Подготовка GPU-рендеринга, на этом компьютере один раз: до её окончания кадры рендерятся на CPU</translation>
+    </message>
 </context>
 <context>
     <name>montage::MaskOverlay</name>

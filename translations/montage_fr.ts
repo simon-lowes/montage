@@ -9047,11 +9047,11 @@ Download it now?</source>
     </message>
     <message>
         <source>Downloading the %1: %2</source>
-        <translation type="unfinished">Téléchargement de %1 : %2</translation>
+        <translation type="unfinished">Téléchargement de %1&#xa0;: %2</translation>
     </message>
     <message>
         <source>Downloading the %1 speech model: %2</source>
-        <translation type="unfinished">Téléchargement du modèle de la parole %1 : %2</translation>
+        <translation type="unfinished">Téléchargement du modèle de la parole %1&#xa0;: %2</translation>
     </message>
     <message>
         <source>The speech model %1 was not found</source>
@@ -15348,7 +15348,7 @@ rather than by the scaler&apos;s faster fixed-point arithmetic (planar Y′CbCr 
     </message>
     <message>
         <source>File size:</source>
-        <translation type="unfinished">Taille du fichier :</translation>
+        <translation type="unfinished">Taille du fichier&#xa0;:</translation>
     </message>
     <message>
         <source>Format and quality</source>
@@ -15448,15 +15448,15 @@ rather than by the scaler&apos;s faster fixed-point arithmetic (planar Y′CbCr 
     </message>
     <message>
         <source>Every other preset, under Format and quality</source>
-        <translation type="unfinished">Tous les autres préréglages, sous « Format et qualité »</translation>
+        <translation type="unfinished">Tous les autres préréglages, sous «&#xa0;Format et qualité&#xa0;»</translation>
     </message>
     <message>
         <source>Export to:</source>
-        <translation type="unfinished">Exporter vers :</translation>
+        <translation type="unfinished">Exporter vers&#xa0;:</translation>
     </message>
     <message>
         <source>Something else: %1</source>
-        <translation type="unfinished">Autre chose : %1</translation>
+        <translation type="unfinished">Autre chose&#xa0;: %1</translation>
     </message>
     <message>
         <source>%1 long</source>
@@ -15480,11 +15480,11 @@ rather than by the scaler&apos;s faster fixed-point arithmetic (planar Y′CbCr 
     </message>
     <message>
         <source>There is no room for it there: %1 is free.</source>
-        <translation type="unfinished">Pas assez de place à cet endroit : %1 libres.</translation>
+        <translation type="unfinished">Pas assez de place à cet endroit&#xa0;: %1 libres.</translation>
     </message>
     <message>
         <source>There may not be room for it there: %1 is free.</source>
-        <translation type="unfinished">La place risque de manquer à cet endroit : %1 libres.</translation>
+        <translation type="unfinished">La place risque de manquer à cet endroit&#xa0;: %1 libres.</translation>
     </message>
     <message>
         <source>quality %1</source>
@@ -27807,7 +27807,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Refused a message from %1: %2</source>
-        <translation type="unfinished">Un message de %1 a été refusé : %2</translation>
+        <translation type="unfinished">Un message de %1 a été refusé&#xa0;: %2</translation>
     </message>
     <message>
         <source>A newer version of Montage saved this project, and what goes out from here is without what this version does not know of it.</source>
@@ -27815,7 +27815,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Left out: %1</source>
-        <translation type="unfinished">À l&apos;extérieur : %1</translation>
+        <translation type="unfinished">À l&apos;extérieur&#xa0;: %1</translation>
     </message>
     <message>
         <source>The picture or sound may differ from the project&apos;s own. Update Montage to have all of it.</source>
@@ -27840,6 +27840,10 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message>
         <source>Not now</source>
         <translation type="unfinished">Pas maintenant</translation>
+    </message>
+    <message>
+        <source>Getting GPU rendering ready, which this computer does once: frames render on the CPU until then</source>
+        <translation type="unfinished">Préparation du rendu GPU, une seule fois sur cet ordinateur : d’ici là, les images sont calculées sur le CPU</translation>
     </message>
 </context>
 <context>
@@ -30120,7 +30124,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Downloading the %1: %2</source>
-        <translation type="unfinished">Téléchargement de %1 : %2</translation>
+        <translation type="unfinished">Téléchargement de %1&#xa0;: %2</translation>
     </message>
 </context>
 <context>
@@ -30191,7 +30195,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Downloading the %1: %2</source>
-        <translation type="unfinished">Téléchargement de %1 : %2</translation>
+        <translation type="unfinished">Téléchargement de %1&#xa0;: %2</translation>
     </message>
 </context>
 <context>

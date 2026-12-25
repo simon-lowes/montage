@@ -27845,6 +27845,10 @@ Vertraue einem Wurzelzertifikat erst, wenn das Kino oder der Hersteller des Ger√
         <source>Not now</source>
         <translation type="unfinished">Nicht jetzt</translation>
     </message>
+    <message>
+        <source>Getting GPU rendering ready, which this computer does once: frames render on the CPU until then</source>
+        <translation type="unfinished">GPU-Rendering wird vorbereitet, einmalig auf diesem Computer: Bis dahin werden Frames auf der CPU gerendert</translation>
+    </message>
 </context>
 <context>
     <name>montage::MaskOverlay</name>

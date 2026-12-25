@@ -533,7 +533,9 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     simple_->applyRemembered();  // (Simple mode, when this user left Montage in it)
 }
 
-MainWindow::~MainWindow() = default;
+MainWindow::~MainWindow() {
+    stopPreparingGpu();
+}
 
 // ---------------------------------------------------------------------------
 // Layout
@@ -1422,6 +1424,31 @@ QStringList MainWindow::workspaces() const {
     for (const QString& n : saved)
         if (!names.contains(n)) names << n;
     return names;
+}
+
+void MainWindow::prepareGpu(std::function<void()> then) {
+    if (preparingGpu()) return;
+    // (marked as startGpuGuarded marks it: the driver is started here first)
+    appSettings().setValue("playback/gpuStarting", true);
+    appSettings().sync();
+    gpuPrepareStop_ = std::make_shared<std::atomic<bool>>(false);
+    gpuPreparing_ = std::async(std::launch::async, [this, stop = gpuPrepareStop_, then = std::move(then)] {
+        gpu::prepareShaders(*stop);
+        QMetaObject::invokeMethod(this, [this, then] {
+            if (!preparingGpu()) return;  // (stopped meanwhile)
+            gpuPreparing_.get();
+            appSettings().remove("playback/gpuStarting");
+            then();
+        }, Qt::QueuedConnection);
+    });
+    connect(qApp, &QCoreApplication::aboutToQuit, this, &MainWindow::stopPreparingGpu, Qt::UniqueConnection);
+}
+
+void MainWindow::stopPreparingGpu() {
+    if (!preparingGpu()) return;
+    *gpuPrepareStop_ = true;
+    gpuPreparing_.get();  // (a shader the compiler has begun is waited for)
+    appSettings().remove("playback/gpuStarting");
 }
 
 bool MainWindow::startGpuGuarded(std::string* why) {
@@ -3103,19 +3130,38 @@ void MainWindow::buildMenus() {
             wantGpu = false;  // (for this session: the setting is kept)
             why = tr("safe mode; it is used again when Montage next starts").toStdString();
         }
-        const bool onGpu = wantGpu && startGpuGuarded(&why);
+        // (Where its shaders have yet to be built, for seconds, the window opens meanwhile: gpu::startsSlowly.)
+        const bool later = wantGpu && gpu::startsSlowly();
+        const bool onGpu = wantGpu && !later && startGpuGuarded(&why);
         program_->setGpuRendering(onGpu);
         QAction* g = add(play, QT_TR_NOOP("&GPU Rendering"), QKeySequence(), [](bool) {});
         g->setObjectName(QStringLiteral("gpuRendering"));
         g->setCheckable(true);
-        g->setChecked(onGpu);
+        g->setChecked(onGpu || later);
         auto describe = [g](const std::string& problem) {
             g->setToolTip(problem.empty() ? tr("Composite and grade on the GPU: the Program monitor, Render In to Out and exports; "
                                                "effects it has no GPU form for render on the CPU")
                                           : tr("No GPU rendering: %1").arg(QString::fromStdString(problem)));
         };
         describe(why);
-        connect(g, &QAction::triggered, this, [this, g, describe](bool on) {
+        // Turned on once its shaders are built, unless it has been turned off by then.
+        auto prepare = [this, g, describe] {
+            const QString getting = tr("Getting GPU rendering ready, which this computer does once: frames render on the CPU until then");
+            g->setToolTip(getting);
+            QTimer::singleShot(0, this, [this, getting] {
+                if (preparingGpu()) statusBar()->showMessage(getting, 15000);
+            });
+            prepareGpu([this, g, describe] {
+                if (!g->isChecked()) return describe({});
+                std::string problem;
+                const bool on = startGpuGuarded(&problem);
+                g->setChecked(on);
+                describe(problem);
+                program_->setGpuRendering(on);
+            });
+        };
+        if (later) prepare();
+        connect(g, &QAction::triggered, this, [this, g, describe, prepare](bool on) {
             // (kept off after a launch that closed while starting it, though a facility file or MONTAGE_GPU keeps it on:
             // turned on as they ask, it is tried again, and not kept off from then on)
             const bool asLocked = on && prefs::toggle(QStringLiteral("playback/gpuRendering"));
@@ -3124,6 +3170,11 @@ void MainWindow::buildMenus() {
                 return;
             }
             if (on) appSettings().remove("playback/gpuKeptOff");
+            if (on && (preparingGpu() || gpu::startsSlowly())) {
+                prefs::set(QStringLiteral("playback/gpuRendering"), true);
+                prepare();
+                return;
+            }
             std::string problem;
             if (on && !startGpuGuarded(&problem)) {
                 g->setChecked(false);

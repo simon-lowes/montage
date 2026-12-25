@@ -279,6 +279,7 @@
 #include "control/TangentMaps.h"
 #include "audio/DynLib.h"
 #include "core/CrashReport.h"
+#include "render/GpuCompositor.h"
 #include "core/StartupTimes.h"
 #include "core/ThreadStacks.h"
 #include "core/Cdl.h"
@@ -968,6 +969,8 @@ private slots:
         } else {
             qputenv("MONTAGE_RECOVERY_DIR", dir_.filePath(QStringLiteral("recovery")).toUtf8());
         }
+        // (the GPU's shaders built first where that takes seconds, so that no window here starts without the GPU)
+        if (gpu::startsSlowly()) gpu::prepareShaders(false);
         win_ = std::make_unique<MainWindow>();
         win_->resize(1600, 1000);
         win_->show();
@@ -38864,6 +38867,82 @@ print("added " + ui["name"])
             QVERIFY(!appSettings().contains("playback/gpuStarting"));
         }
         if (gpuAction->isChecked() != was) gpuAction->trigger();
+    }
+
+    void gpuGettingReadyWhileTheWindowOpens() {
+        // Where the GPU's shaders take seconds to build (Direct3D, once for each version), the window opens meanwhile and
+        // says so, its frames drawn on the CPU; the GPU takes over when they are built. Turned off meanwhile, it stays off;
+        // a window closed meanwhile stops the building, and leaves no mark that would keep the GPU off the next time.
+        const QString key = QStringLiteral("playback/gpuRendering"), mark = QStringLiteral("playback/gpuStarting");
+        if (!prefs::fixedBy(key).isEmpty() || crash::safeStart().on) QSKIP("GPU rendering is not this test's to change here");
+        const QVariant was = appSettings().value(key);
+        std::atomic<int> begun{0}, stopped{0};
+        std::atomic<bool> built{false};
+        auto standIn = [&](const std::atomic<bool>& stop) {
+            ++begun;
+            while (!built && !stop) QThread::msleep(5);
+            if (stop) ++stopped;
+            return !stop;
+        };
+        auto back = qScopeGuard([&] {
+            built = true;
+            gpu::setPrepareForTesting({});
+            if (was.isValid()) appSettings().setValue(key, was);
+            else appSettings().remove(key);
+            appSettings().remove(mark);
+            win_->activateWindow();
+        });
+        QVERIFY(prefs::set(key, true));
+        auto open = [&] {
+            built = false;
+            gpu::setPrepareForTesting(standIn);
+            auto w = std::make_unique<MainWindow>();
+            w->show();
+            return w;
+        };
+        auto action = [](MainWindow& w) { return w.findChild<QAction*>(QStringLiteral("gpuRendering")); };
+        auto player = [](MainWindow& w) { return w.findChild<PlaybackController*>(QStringLiteral("programPlayback")); };
+        std::string why;
+        const bool device = gpu::initialize(&why);  // (whether there is one to start in the end)
+        {
+            auto w = open();
+            QVERIFY(QTest::qWaitForWindowExposed(w.get()));
+            QVERIFY(w->preparingGpu());
+            QVERIFY(appSettings().contains(mark));
+            QVERIFY(action(*w)->isChecked());
+            QVERIFY2(action(*w)->toolTip().contains("ready"), qPrintable(action(*w)->toolTip()));
+            QVERIFY(!player(*w)->gpuRendering());
+            built = true;
+            QTRY_VERIFY(!w->preparingGpu());
+            QCOMPARE(action(*w)->isChecked(), device);
+            QCOMPARE(player(*w)->gpuRendering(), device);
+            QVERIFY(!action(*w)->toolTip().contains("ready"));
+        }
+        {
+            auto w = open();
+            action(*w)->trigger();  // (off, before it is ready)
+            QVERIFY(!prefs::toggle(key));
+            built = true;
+            QTRY_VERIFY(!w->preparingGpu());
+            QVERIFY(!action(*w)->isChecked() && !player(*w)->gpuRendering());
+            QVERIFY(!appSettings().contains(mark));
+            // Turned on where they have yet to be built: built then.
+            built = false;
+            gpu::setPrepareForTesting(standIn);
+            action(*w)->trigger();
+            QVERIFY(w->preparingGpu() && prefs::toggle(key));
+            built = true;
+            QTRY_VERIFY(!w->preparingGpu());
+            QCOMPARE(action(*w)->isChecked(), device);
+            QVERIFY(prefs::set(key, true));
+        }
+        {
+            auto w = open();
+            QTRY_COMPARE(begun.load(), 4);
+            w.reset();
+            QCOMPARE(stopped.load(), 1);
+            QVERIFY(!appSettings().contains(mark));
+        }
     }
 
     void gpuKeptOffUnderALockTurnedOnAgain() {

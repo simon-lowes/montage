@@ -2,8 +2,10 @@
 
 #include <QImage>
 #include <algorithm>
+#include <atomic>
 #include <cstdio>
 #include <cstring>
+#include <functional>
 #include <limits>
 #include <cstdlib>
 #include <mutex>
@@ -11,6 +13,7 @@
 #include "Processing.h"
 #include "ShapeRaster.h"
 #include "media/HwAccel.h"
+#include "core/Folders.h"
 #include "core/Preferences.h"
 #include "core/StageTimes.h"
 
@@ -84,6 +87,24 @@ void countLayer(bool onGpu, const std::string& how) {
 
 }  // namespace montage::gpu
 
+namespace montage::gpu {
+namespace {
+// Tests' stand-in for prepareShaders, with a GPU compositor and without.
+std::mutex gStandMutex;
+std::function<bool(const std::atomic<bool>&)> gStand;
+std::atomic<bool> gStandDone{false};
+std::function<bool(const std::atomic<bool>&)> standIn() {
+    std::lock_guard lock(gStandMutex);
+    return gStand;
+}
+}  // namespace
+void setPrepareForTesting(std::function<bool(const std::atomic<bool>&)> stand) {
+    std::lock_guard lock(gStandMutex);
+    gStand = std::move(stand);
+    gStandDone = false;
+}
+}  // namespace montage::gpu
+
 #ifndef MONTAGE_WITH_GPU
 
 namespace montage::gpu {
@@ -93,6 +114,11 @@ static const char* const kNoGpu = "this build has no GPU compositor (it needs Qt
 bool initialize(std::string* why) {
     if (why) *why = kNoGpu;
     return false;
+}
+bool startsSlowly() { return standIn() && !gStandDone; }
+bool prepareShaders(const std::atomic<bool>& stop, std::string* why) {
+    if (const auto stand = standIn()) return stand(stop) && (gStandDone = true);
+    return initialize(why);
 }
 bool available(std::string* why) { return initialize(why); }
 std::string deviceName() { return {}; }
@@ -125,6 +151,8 @@ size_t storageBufferLimit() { return 0; }
 bool execute(const Frame&, Image*, QImage*, std::string*) { return false; }
 std::string mappedHardware() { return {}; }
 std::vector<HlslShader> hlslShadersForTesting() { return {}; }
+void keepShadersForTesting(bool) {}
+bool startedFromKeptShaders() { return false; }
 void loseDeviceForTesting(bool) {}
 void setStorageBufferLimitForTesting(size_t) {}
 void refuseHardwareFramesForTesting(bool) {}
@@ -168,6 +196,7 @@ void setIdleReleaseForTesting(int) {}
 
 #include "GpuHardware.h"
 #include "OfxGl.h"
+#include "ShaderStore.h"
 
 namespace montage::gpu {
 
@@ -269,6 +298,9 @@ public:
     // on Vulkan on a GPU the first is not on, while there is one.
     bool startFurther(const Device& first, int number, std::string* why);
     int number() const { return number_; }
+    // Builds the shaders and keeps what came of them, for the devices after it (prepareShaders). This one draws nothing.
+    bool prepare(const std::atomic<bool>& stop, std::string* why);
+    bool fromKept() const { return fromKept_; }
     void stop();
     bool ready() const { return ready_; }
     const std::string& problem() const { return problem_; }
@@ -452,6 +484,8 @@ private:
     QSurfaceFormat glFormat_;                // (OpenGL 3.3: float and 3D textures; the surface may not say so)
     QRhi::Implementation backend_ = QRhi::OpenGLES2;
     bool software_ = false;
+    const std::atomic<bool>* stop_ = nullptr;     // (prepare: given up between two shaders once it is set)
+    bool fromKept_ = false;                       // (what an earlier device built was there)
     int number_ = 0;              // (0 the first device; further ones: openDevices)
     QRhiDriverInfo driver_;       // (the GPU it is on)
     QRhiDriverInfo firstDriver_;  // (a further device's: the first's)
@@ -558,6 +592,58 @@ private:
     std::vector<const std::vector<float>*> sharedTablesNew_;
 };
 
+// The backend MONTAGE_GPU's `choice` names, else the system's own.
+QRhi::Implementation backendFor(const QByteArray& choice) {
+    if (choice == "opengl" || choice == "gl") return QRhi::OpenGLES2;
+    if (choice == "metal") return QRhi::Metal;
+    if (choice == "d3d11") return QRhi::D3D11;
+    if (choice == "d3d12") return QRhi::D3D12;
+    if (choice == "vulkan") return QRhi::Vulkan;
+#if defined(Q_OS_MACOS)
+    return QRhi::Metal;
+#elif defined(Q_OS_WIN)
+    return QRhi::D3D11;
+#else
+    return QRhi::OpenGLES2;
+#endif
+}
+
+// Whether what the graphics system builds of the shaders is kept (render/ShaderStore.h): Direct3D's, whose compiler takes
+// seconds; the other systems' drivers keep their own.
+std::atomic<bool> gKeepEverywhere{false};
+bool keepsShaders(QRhi::Implementation backend) { return backend == QRhi::D3D11 || backend == QRhi::D3D12 || gKeepEverywhere; }
+QString keptShaders(QRhi::Implementation backend) {
+    QByteArray all;
+    auto add = [&all](const unsigned char* data, size_t size) { all.append(reinterpret_cast<const char*>(data), qsizetype(size)); };
+    add(kQuadVertQsb, sizeof kQuadVertQsb);
+    add(kSplatVertQsb, sizeof kSplatVertQsb);
+    add(kColorFragQsb, sizeof kColorFragQsb);
+    add(kCompositeFragQsb, sizeof kCompositeFragQsb);
+    add(kOutputFragQsb, sizeof kOutputFragQsb);
+    add(kFilterFragQsb, sizeof kFilterFragQsb);
+    add(kEffectsFragQsb, sizeof kEffectsFragQsb);
+    add(kMixFragQsb, sizeof kMixFragQsb);
+    add(kSplatFragQsb, sizeof kSplatFragQsb);
+    add(kSplatsortCompQsb, sizeof kSplatsortCompQsb);
+    add(kNetCompQsb, sizeof kNetCompQsb);
+    return shaderstore::fileFor(cacheFolder(), QString::fromLatin1(QRhi::backendName(backend)), all);
+}
+
+// What was built here and could not be written there: kept while Montage runs.
+std::mutex gBuiltMutex;
+std::pair<QString, QByteArray> gBuilt;
+QByteArray builtBefore(const QString& file) {
+    QByteArray kept = shaderstore::read(file);
+    std::lock_guard lock(gBuiltMutex);
+    return kept.isEmpty() && gBuilt.first == file ? gBuilt.second : kept;
+}
+void keepBuilt(const QString& file, const QByteArray& built) {
+    if (shaderstore::write(file, built)) return;
+    if (logFallbacks()) std::fprintf(stderr, "montage gpu: the shaders built could not be kept in %s\n", qPrintable(file));
+    std::lock_guard lock(gBuiltMutex);
+    gBuilt = {file, built};
+}
+
 bool Device::start(std::string* why) {
     if (ready_) return true;
     if (!problem_.empty()) {
@@ -570,19 +656,8 @@ bool Device::start(std::string* why) {
         if (why) *why = problem_;
         return false;
     }
-#if defined(Q_OS_MACOS)
-    backend_ = QRhi::Metal;
-#elif defined(Q_OS_WIN)
-    backend_ = QRhi::D3D11;
-#else
-    backend_ = QRhi::OpenGLES2;
-#endif
-    if (choice == "opengl" || choice == "gl") backend_ = QRhi::OpenGLES2;
-    else if (choice == "metal") backend_ = QRhi::Metal;
-    else if (choice == "d3d11") backend_ = QRhi::D3D11;
-    else if (choice == "d3d12") backend_ = QRhi::D3D12;
-    else if (choice == "vulkan") backend_ = QRhi::Vulkan;
-    else if (choice == "software") software_ = true;
+    backend_ = backendFor(choice);
+    software_ = choice == "software";
     // Chosen automatically on Linux: OpenGL, else Vulkan (where OpenGL cannot be set up, or off the GUI thread).
     bool vulkanAfter = false;
 #if defined(MONTAGE_GPU_VULKAN) && !defined(Q_OS_MACOS) && !defined(Q_OS_WIN)
@@ -613,6 +688,13 @@ bool Device::start(std::string* why) {
     ready_ = ok;
     if (why && !ok) *why = problem_;
     return ok;
+}
+
+bool Device::prepare(const std::atomic<bool>& stop, std::string* why) {
+    stop_ = &stop;
+    number_ = -1;  // (none of the open ones: nothing of the decoders' or plug-ins' shared with it)
+    shareVulkan_ = shareD3D11_ = false;
+    return start(why);
 }
 
 bool Device::startFurther(const Device& first, int number, std::string* why) {
@@ -843,7 +925,9 @@ void Device::callBack(const std::function<void()>& fn) {
 }
 
 bool Device::create() {
-    const QRhi::Flags flags = software_ ? QRhi::PreferSoftwareRenderer : QRhi::Flags();
+    QRhi::Flags flags = software_ ? QRhi::PreferSoftwareRenderer : QRhi::Flags();
+    const bool keep = keepsShaders(backend_);
+    if (keep) flags |= QRhi::EnablePipelineCacheDataSave;
     switch (backend_) {
         case QRhi::OpenGLES2: {
             QRhiGles2InitParams params;
@@ -911,6 +995,10 @@ bool Device::create() {
         problem_ = "no graphics device for the GPU compositor";
         return false;
     }
+    const QString kept = keep && rhi_->isFeatureSupported(QRhi::PipelineCacheDataLoadSave) ? keptShaders(backend_) : QString();
+    const QByteArray before = kept.isEmpty() ? QByteArray() : builtBefore(kept);
+    if (!before.isEmpty()) rhi_->setPipelineCacheData(before);
+    fromKept_ = !before.isEmpty();
     using T = QRhiTexture;
     if (!rhi_->isTextureFormatSupported(T::RGBA32F, T::RenderTarget) || !rhi_->isTextureFormatSupported(T::RG16) ||
         !rhi_->isTextureFormatSupported(T::R32F) ||
@@ -964,7 +1052,8 @@ bool Device::create() {
     rp8_ = b->rp;
     maxTexture_ = rhi_->resourceLimit(QRhi::TextureSizeMax);
     const QShader vert = shader(kQuadVertQsb, sizeof kQuadVertQsb);
-    auto pipeline = [&](const unsigned char* frag, size_t size, QRhiRenderPassDescriptor* rp) {
+    auto pipeline = [&](const unsigned char* frag, size_t size, QRhiRenderPassDescriptor* rp) -> QRhiGraphicsPipeline* {
+        if (stop_ && *stop_) return nullptr;
         QRhiGraphicsPipeline* ps = rhi_->newGraphicsPipeline();
         ps->setTopology(QRhiGraphicsPipeline::Triangles);
         ps->setShaderStages({{QRhiShaderStage::Vertex, vert}, {QRhiShaderStage::Fragment, shader(frag, size)}});
@@ -981,7 +1070,7 @@ bool Device::create() {
     effectsPs_ = pipeline(kEffectsFragQsb, sizeof kEffectsFragQsb, rpFloat_);
     mixPs_ = pipeline(kMixFragQsb, sizeof kMixFragQsb, rpFloat_);
     if (!colorPs_ || !compositePs_ || !outputPs_ || !output8Ps_ || !filterPs_ || !effectsPs_ || !mixPs_) {
-        problem_ = "the graphics device cannot build the compositor's shaders";
+        problem_ = stop_ && *stop_ ? "stopped" : "the graphics device cannot build the compositor's shaders";
         return false;
     }
     // Splats are sorted in compute passes and drawn as instances; without those the CPU draws them.
@@ -996,6 +1085,9 @@ bool Device::create() {
         noSplats_ = noSplats;
         computes_ = rhi_->isFeatureSupported(QRhi::Compute);
     }
+    // (what the backend holds comes in no fixed order: as long as what was read, it is the same)
+    if (!kept.isEmpty() && !(stop_ && *stop_))
+        if (const QByteArray built = rhi_->pipelineCacheData(); built.size() != before.size()) keepBuilt(kept, built);
     storageLimit_ = storageBufferLimit();
     // The texture budget: the Texture budget setting's megabytes (MONTAGE_GPU_MEMORY's when set), or half the card's
     // memory where the device tells it (the rest is the decoders', the display's and other programs'), never under 256 MB.
@@ -1011,6 +1103,7 @@ bool Device::create() {
             else std::fprintf(stderr, "montage gpu: texture budget %zu MB (set)\n", size_t(ownBudget_ >> 20));
         }
     }
+    if (stop_) return true;  // (prepare: it draws nothing)
     // Hardware frames: the decoders of the devices whose frames map into this one keep them in the device's memory.
     mapper_ = planes_ ? hw::Mapper::make(rhi_, shared_) : nullptr;
     announceMapped();
@@ -3265,6 +3358,31 @@ void shutdown() {
     std::unique_lock lock(gDeviceMutex);
     gFurther.clear();
     gDevice.reset();
+}
+
+bool startsSlowly() {
+    if (standIn()) return !gStandDone;
+    const QByteArray choice = qgetenv("MONTAGE_GPU").toLower();
+    if (choice == "off" || choice == "0" || choice == "none") return false;
+    const QRhi::Implementation backend = backendFor(choice);
+    if (backend != QRhi::D3D11 && backend != QRhi::D3D12) return false;
+    {
+        DeviceLock lock;
+        if (gDevice && gDevice->ready()) return false;
+    }
+    return builtBefore(keptShaders(backend)).isEmpty();
+}
+
+bool prepareShaders(const std::atomic<bool>& stop, std::string* why) {
+    if (const auto stand = standIn()) return stand(stop) && (gStandDone = true);
+    Device d;
+    return d.prepare(stop, why);
+}
+
+void keepShadersForTesting(bool everywhere) { gKeepEverywhere = everywhere; }
+bool startedFromKeptShaders() {
+    DeviceLock lock;
+    return gDevice && gDevice->ready() && gDevice->fromKept();
 }
 
 bool execute(const Frame& frame, Image* out, QImage* out8, std::string* why) {

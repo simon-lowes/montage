@@ -19,6 +19,7 @@
 // textures the last frame used, and of the others up to 768 MB (or the budget, if less) for a few frames; when no frame
 // has been drawn for 10 s, it lets them go.
 
+#include <atomic>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -39,6 +40,11 @@ namespace gpu {
 
 // Sets the GPU up (the GUI thread, once: OpenGL needs a surface made there). False, with why, when there is none.
 bool initialize(std::string* why = nullptr);
+// Whether initialize() would first build the compositor's shaders for seconds: Direct3D's compiler does, once for each
+// version of them (what it made is kept: render/ShaderStore.h). prepareShaders builds and keeps them on a device of its own,
+// let go after, on any thread; true once they are kept. It gives up between two shaders when `stop` is set.
+bool startsSlowly();
+bool prepareShaders(const std::atomic<bool>& stop, std::string* why = nullptr);
 bool available(std::string* why = nullptr);
 std::string deviceName();  // e.g. "OpenGL 4.5, llvmpipe (LLVM 20.1.2, 256 bits)"
 int maxTextureSize();      // the widest picture it takes (0 without a GPU)
@@ -340,6 +346,12 @@ struct HlslShader {
     std::string name, entry, profile, source;
 };
 std::vector<HlslShader> hlslShadersForTesting();
+// Tests: what the graphics system built kept on every backend that can give it (Direct3D's alone otherwise), and whether the
+// device that is open was given what an earlier one built; and a stand-in for prepareShaders, which makes startsSlowly
+// true until it has returned true (an empty one: none).
+void keepShadersForTesting(bool everywhere);
+bool startedFromKeptShaders();
+void setPrepareForTesting(std::function<bool(const std::atomic<bool>& stop)> stand);
 // Tests: the most bytes of a storage buffer a network's step may bind, as though the device said so (0: what it says).
 void setStorageBufferLimitForTesting(size_t bytes);
 void refuseHardwareFramesForTesting(bool refuse);
