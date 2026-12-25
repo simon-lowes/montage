@@ -2,6 +2,7 @@
 #include "render/Moq.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <chrono>
 #include <condition_variable>
@@ -17,6 +18,7 @@
 #include <openssl/evp.h>
 #include <openssl/x509.h>
 #include <picoquic.h>
+#include <picoquic_internal.h>  // (for two counts of it that need putting right: Subscriber::Impl::creditCut)
 #include <picoquic_packet_loop.h>
 #include <picotls.h>
 #include <picotls/openssl.h>
@@ -60,6 +62,8 @@ bool getVarint(const uint8_t* p, size_t size, uint64_t& v, size_t& used) {
 }
 
 namespace {
+
+constexpr size_t kMaxNamespaceParts = 32;  // (the draft's own limit)
 
 std::string lower(std::string s) {
     std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return char(std::tolower(c)); });
@@ -135,6 +139,7 @@ bool parseAddress(const std::string& url, Address& out, std::string* error) {
         at = next + 1;
     }
     if (parts.size() < 2) return fail("The address names a namespace and a track: moqt://host:port/namespace/track");
+    if (parts.size() > kMaxNamespaceParts + 1) return fail("The address's namespace has more than 32 parts");
     a.track = parts.back();
     parts.pop_back();
     a.trackNamespace = parts;
@@ -198,8 +203,49 @@ constexpr uint64_t kErrUnauthorized = 0x1, kErrNotSupported = 0x3, kErrDoesNotEx
 // the priority byte present.
 constexpr uint8_t kSubgroupType = 0x10 | 0x08, kFirstObject = 0x40;
 constexpr uint8_t kPriority = 128;
-constexpr size_t kMaxMessage = size_t(1) << 20;
 constexpr char kImplementation[] = "Montage";
+
+// What one end lets the other make it hold. Whoever reaches the port can connect, before any passphrase is asked for,
+// and a link can lead to any publisher, so nothing a peer sends is kept without a limit.
+//
+// A control message: the longest honest one is a SUBSCRIBE (a track's full name, 4096 bytes at most by the draft, and
+// a passphrase). The same for all of a session's messages not yet read or answered: one at a time is usual.
+constexpr size_t kMaxMessage = 65535;
+constexpr size_t kMaxSessionHeld = 65536;
+// Viewers at once (as many as ever), and connections that are not viewers yet: shaking hands, setting up or giving the
+// passphrase, which an honest one does in a few round trips. From one address (one IPv6 /64) as many of those as an
+// office behind one router opens at the same moment. Viewers themselves are not counted by address.
+constexpr int kMaxViewers = 64, kMaxJoining = 64, kMaxJoiningPerHost = 32;
+// More handshakes unfinished than this and a new connection first has to show that its address is its own (QUIC's
+// Retry, smaller than what asked for it), so made-up addresses take no place.
+constexpr uint32_t kUnprovenHandshakes = 8;
+// How long a handshake and the session's SETUP may take (a client waits 5 to 10 s itself), and how long a session may
+// stay without a subscription (a player may set its session up before its user presses play).
+constexpr auto kSetupTime = std::chrono::seconds(10), kUnsubscribedTime = std::chrono::seconds(30);
+// A viewer that took nothing at all for this long, with data waiting for it, is let go (a computer asleep goes after
+// QUIC's own 30 s already).
+constexpr auto kTakesNothingTime = std::chrono::seconds(60);
+// Subscriptions in one session: a viewer has one, and another while it changes over.
+constexpr size_t kMaxSubscriptions = 4;
+// Wrong passphrases: a few cost nothing (a typing error, tried again every half second by a viewer left open). After
+// those, that address's answers come one each kGuessEvery, right or wrong, so a guesser gets 4 a second however many
+// connections it opens, and somebody else behind the same address waits a moment and is still let in. Past kMaxWaiting
+// answers waiting (3 s of them: less than a viewer's own patience) the next are told to come back. Forgotten after a
+// while without a wrong one.
+constexpr int kFreeGuesses = 10, kMaxGuessesPerSession = 3, kMaxWaiting = 12;
+constexpr auto kGuessEvery = std::chrono::milliseconds(250);
+constexpr auto kGuessesForgotten = std::chrono::minutes(10);
+constexpr size_t kMaxGuessers = 4096;  // addresses remembered
+// QUIC's own windows. A publisher is sent only control messages; a viewer up to 200 Mb/s, the most Montage streams,
+// which at a round trip of 300 ms is 7.5 MB on its way, twice that with losses sent again.
+constexpr uint64_t kPublisherWindow = 65536, kSubscriberWindow = uint64_t(16) << 20, kMaxInFlight = uint64_t(16) << 20;
+constexpr uint64_t kPublisherRequests = 16, kPublisherStreams = 8, kSubscriberStreams = 128;
+// What a subscriber holds: an object (a second of the highest bit rate, 25 MB, even if it came as one), and everything
+// not yet read (the group being read, two after it, and what its reader has not taken): for one track, and for all of
+// this program's. Past that, groups are skipped until its reader has caught up, as for any that come too late.
+constexpr uint64_t kMaxObject = uint64_t(32) << 20, kMaxExtensions = 65536;
+constexpr size_t kMaxHeld = size_t(96) << 20, kMaxHeldTogether = size_t(256) << 20;
+std::atomic<size_t> heldTogether{0};
 
 void putBytes(std::vector<uint8_t>& o, const std::string& s) {
     putVarint(o, s.size());
@@ -239,6 +285,10 @@ struct Reader {
         at += size_t(len);
         return s;
     }
+    void skip(uint64_t len) {
+        if (!ok || len > n - at) ok = false;
+        else at += size_t(len);
+    }
     uint8_t u8() {
         if (!ok || at >= n) {
             ok = false;
@@ -271,7 +321,7 @@ bool readSetup(const std::vector<uint8_t>& body, std::string& implementation) {
         type += r.v();
         if (type & 1) {
             const std::string value = r.bytes(r.v());
-            if (type == kOptImplementation) implementation = value;
+            if (type == kOptImplementation) implementation = value.substr(0, 200);
         } else {
             r.v();
         }
@@ -318,25 +368,65 @@ std::string hexOf(const unsigned char* p, size_t n) {
     return s;
 }
 
-// A stream whose bytes picoquic asks for as it can send them (so how far a subscriber is behind is known).
+// Whom an address stands for when connections and guesses are counted: an IPv4 address, or the /64 of an IPv6 one (one
+// computer has all of that to choose from).
+std::string hostOf(const sockaddr* a) {
+    if (a && a->sa_family == AF_INET) return std::string(reinterpret_cast<const char*>(&reinterpret_cast<const sockaddr_in*>(a)->sin_addr), 4);
+    if (a && a->sa_family == AF_INET6) {
+        const char* p = reinterpret_cast<const char*>(&reinterpret_cast<const sockaddr_in6*>(a)->sin6_addr);
+        static const char mapped[12] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, char(0xff), char(0xff)};
+        return std::memcmp(p, mapped, 12) == 0 ? std::string(p + 12, 4) : std::string(p, 8);
+    }
+    return {};
+}
+
+std::string hostOf(picoquic_cnx_t* cnx) {
+    sockaddr* a = nullptr;
+    picoquic_get_peer_addr(cnx, &a);
+    return hostOf(a);
+}
+
+// A stream whose bytes picoquic asks for as it can send them (so how far a subscriber is behind is known): the objects
+// themselves are shared by all the subscribers' streams and the group kept for those who join, so a published byte is
+// in memory once however many are behind.
 struct Outgoing {
-    std::vector<uint8_t> data;
-    size_t at = 0;
+    struct Piece {
+        std::string head;  // the stream's or object's header
+        std::shared_ptr<const std::vector<uint8_t>> body;
+        size_t size() const { return head.size() + (body ? body->size() : 0); }
+    };
+    std::deque<Piece> pieces;
+    size_t at = 0;    // sent of the first
+    size_t left = 0;  // of all
     bool fin = false;
-    size_t unsent() const { return data.size() - at; }
+    size_t unsent() const { return left; }
+    void add(const std::vector<uint8_t>& head, std::shared_ptr<const std::vector<uint8_t>> body) {
+        pieces.push_back({std::string(head.begin(), head.end()), std::move(body)});
+        left += pieces.back().size();
+    }
+    void take(uint8_t* to, size_t n) {
+        left -= n;
+        while (n > 0) {
+            const Piece& p = pieces.front();
+            const bool inHead = at < p.head.size();
+            const uint8_t* from = inHead ? reinterpret_cast<const uint8_t*>(p.head.data()) + at : p.body->data() + (at - p.head.size());
+            const size_t k = std::min(n, inHead ? p.head.size() - at : p.size() - at);
+            if (to) std::memcpy(to, from, k), to += k;
+            n -= k;
+            at += k;
+            if (at == p.size()) {
+                pieces.pop_front();
+                at = 0;
+            }
+        }
+    }
 };
 
 // Hands picoquic what it asked for of a stream; true when the stream is done with (its end sent).
 bool provide(Outgoing& o, void* context, size_t room) {
     const size_t n = std::min(room, o.unsent());
     const bool fin = o.fin && n == o.unsent();
-    uint8_t* buf = picoquic_provide_stream_data_buffer(context, n, fin ? 1 : 0, !fin && n < o.unsent() ? 1 : 0);
-    if (buf && n) std::memcpy(buf, o.data.data() + o.at, n);
-    o.at += n;
-    if (o.at > (size_t(1) << 16) && o.at * 2 > o.data.size()) {
-        o.data.erase(o.data.begin(), o.data.begin() + std::ptrdiff_t(o.at));
-        o.at = 0;
-    }
+    o.take(picoquic_provide_stream_data_buffer(context, n, fin ? 1 : 0, !fin && n < o.unsent() ? 1 : 0), n);
     return fin;
 }
 
@@ -358,13 +448,26 @@ struct Publisher::Impl {
         uint64_t streams = 0;
         bool done = false;
     };
+    struct Waiting {  // a SUBSCRIBE whose passphrase is looked at later (see kGuessEvery)
+        uint64_t stream = 0;
+        std::vector<uint8_t> body;
+        Clock::time_point when;
+    };
+    struct Guesser {  // an address wrong passphrases came from
+        int wrong = 0, waiting = 0;
+        Clock::time_point last, next;
+    };
     struct Session {
         Impl* d = nullptr;
         picoquic_cnx_t* cnx = nullptr;
         bool setupOut = false, setupIn = false, closing = false;
-        uint64_t controlOut = kNone;
+        uint64_t controlOut = kNone, controlIn = kNone;
         std::map<uint64_t, std::vector<uint8_t>> in;  // control and request streams' bytes not yet read
-        std::map<uint64_t, bool> requests;            // request streams answered
+        std::map<uint64_t, bool> requests;            // request streams answered, until the client ends them
+        std::deque<Waiting> waiting;
+        std::string host;
+        int wrong = 0;  // passphrases
+        Clock::time_point began = Clock::now(), unsubscribedSince = began, tookAt = began;
         std::map<uint64_t, Outgoing> out;             // data streams
         std::vector<Sub> subs;
     };
@@ -390,9 +493,13 @@ struct Publisher::Impl {
     std::vector<std::unique_ptr<Session>> sessions;
     int64_t group = -1;
     uint64_t objects = 0;  // in the group
-    std::vector<std::vector<uint8_t>> cached;  // the group's objects, for subscribers that join it
+    std::vector<std::shared_ptr<const std::vector<uint8_t>>> cached;  // the group's objects, for subscribers that join it
+    size_t groupBytes = 0;  // of the group, and then of the last whole one
+    std::map<std::string, Guesser> guessers;
     uint64_t nextAlias = 0;
     int handled = 0;
+    Clock::time_point tendedAt;
+    bool tendAgain = false;
 
     void countUp() {
         int subs = 0;
@@ -401,6 +508,20 @@ struct Publisher::Impl {
         std::lock_guard lock(m);
         st.sessions = int(sessions.size());
         st.subscribers = subs;
+    }
+
+    static size_t held(const Session& s) {
+        size_t n = 0;
+        for (const auto& [_, b] : s.in) n += b.size();
+        for (const Waiting& w : s.waiting) n += w.body.size();
+        return n;
+    }
+
+    void countHeld() {
+        size_t n = 0;
+        for (const auto& s : sessions) n += held(*s);
+        std::lock_guard lock(m);
+        st.heldBytes = int64_t(n);
     }
 
     void sendSetup(Session& s) {
@@ -416,12 +537,12 @@ struct Publisher::Impl {
 
     void markActive(Session& s, uint64_t stream) { picoquic_mark_active_stream(s.cnx, stream, 1, nullptr); }
 
-    void appendObject(Session& s, Sub& sub, uint64_t id, const std::vector<uint8_t>& payload) {
-        Outgoing& o = s.out[sub.dataStream];
-        putVarint(o.data, sub.lastObject < 0 ? id : id - uint64_t(sub.lastObject) - 1);
-        putVarint(o.data, payload.size());
-        if (payload.empty()) putVarint(o.data, 0);  // (status: normal)
-        o.data.insert(o.data.end(), payload.begin(), payload.end());
+    void appendObject(Session& s, Sub& sub, uint64_t id, const std::shared_ptr<const std::vector<uint8_t>>& payload) {
+        std::vector<uint8_t> head;
+        putVarint(head, sub.lastObject < 0 ? id : id - uint64_t(sub.lastObject) - 1);
+        putVarint(head, payload->size());
+        if (payload->empty()) putVarint(head, 0);  // (status: normal)
+        s.out[sub.dataStream].add(head, payload);
         sub.lastObject = int64_t(id);
     }
 
@@ -430,21 +551,21 @@ struct Publisher::Impl {
         sub.dataStream = picoquic_get_next_local_stream_id(s.cnx, 1);
         sub.lastObject = -1;
         ++sub.streams;
-        Outgoing& o = s.out[sub.dataStream];
-        o.data.push_back(uint8_t(kSubgroupType | (from == 0 ? kFirstObject : 0)));
-        putVarint(o.data, sub.alias);
-        putVarint(o.data, uint64_t(group));
-        o.data.push_back(kPriority);
+        std::vector<uint8_t> head{uint8_t(kSubgroupType | (from == 0 ? kFirstObject : 0))};
+        putVarint(head, sub.alias);
+        putVarint(head, uint64_t(group));
+        head.push_back(kPriority);
+        s.out[sub.dataStream].add(head, nullptr);
         for (uint64_t i = from; i < cached.size(); ++i) appendObject(s, sub, i, cached[size_t(i)]);
         markActive(s, sub.dataStream);
     }
 
-    // Ends the subscriber's stream of the group before: finished, or reset when it is too far behind.
+    // Ends the subscriber's stream of its group: finished, or (keep off) reset.
     void finishGroupStream(Session& s, Sub& sub, bool keep) {
         if (sub.dataStream == kNone) return;
         const auto it = s.out.find(sub.dataStream);
         if (it != s.out.end()) {
-            if (!keep || it->second.unsent() > settings.maxBehindBytes) {
+            if (!keep) {
                 picoquic_reset_stream(s.cnx, sub.dataStream, 0);
                 s.out.erase(it);
                 std::lock_guard lock(m);
@@ -457,28 +578,55 @@ struct Publisher::Impl {
         sub.dataStream = kNone;
     }
 
+    // As a group starts: a subscriber too far behind has everything it was not sent yet dropped, so it goes on from
+    // the group that starts now (which begins with all a decoder needs). All the groups waiting for it count, not only
+    // the last: one a little slower than the stream falls behind by a little more each second. Returns what still
+    // waits for it.
+    size_t dropIfBehind(Session& s) {
+        size_t behind = 0;
+        for (const auto& [_, o] : s.out) behind += o.unsent();
+        // (the setting, and at least two groups, so a high bit rate leaves a viewer as many seconds to recover in)
+        if (behind <= std::max(settings.maxBehindBytes, 2 * groupBytes)) return behind;
+        if (Clock::now() - s.tookAt > kTakesNothingTime) {
+            closeSession(s, 0);
+            return 0;
+        }
+        int dropped = 0;
+        for (const auto& [stream, _] : s.out) picoquic_reset_stream(s.cnx, stream, 0), ++dropped;
+        s.out.clear();
+        for (Sub& sub : s.subs) sub.dataStream = kNone;
+        std::lock_guard lock(m);
+        st.groupsDropped += dropped;
+        return 0;
+    }
+
     void beginGroup() {
+        size_t behind = 0;
+        for (auto& s : sessions) behind = std::max(behind, dropIfBehind(*s));
         ++group;
         objects = 0;
+        groupBytes = 0;
         cached.clear();
         for (auto& s : sessions)
             for (Sub& sub : s->subs) {
-                if (sub.done) continue;
+                if (sub.done || s->closing) continue;
                 finishGroupStream(*s, sub, true);
                 if (group >= sub.startGroup) openGroupStream(*s, sub, 0);
             }
         std::lock_guard lock(m);
         ++st.groups;
+        st.behindBytes = int64_t(behind);
     }
 
     void addObject(std::vector<uint8_t> data) {
         if (group < 0) beginGroup();
         const uint64_t id = objects++;
-        cached.push_back(std::move(data));
-        const std::vector<uint8_t>& payload = cached.back();
+        groupBytes += data.size();
+        cached.push_back(std::make_shared<const std::vector<uint8_t>>(std::move(data)));
+        const auto payload = cached.back();
         for (auto& s : sessions)
             for (Sub& sub : s->subs) {
-                if (sub.done) continue;
+                if (sub.done || s->closing) continue;
                 if (sub.dataStream == kNone && sub.startGroup == group && id >= sub.startObject) openGroupStream(*s, sub, sub.startObject);
                 else if (sub.dataStream != kNone) {
                     appendObject(*s, sub, id, payload);
@@ -487,7 +635,7 @@ struct Publisher::Impl {
             }
         std::lock_guard lock(m);
         ++st.objects;
-        st.bytes += int64_t(payload.size());
+        st.bytes += int64_t(payload->size());
     }
 
     void requestError(Session& s, uint64_t stream, uint64_t code, const std::string& reason) {
@@ -503,12 +651,67 @@ struct Publisher::Impl {
         if (s.closing) return;
         s.closing = true;
         picoquic_close(s.cnx, code);
+        // (nothing more is read from it or sent to it)
+        dropWaiting(s, kNone);
+        s.in.clear();
+        s.out.clear();
+        for (Sub& sub : s.subs) sub.dataStream = kNone;
+        countHeld();
     }
 
-    void subscribe(Session& s, uint64_t stream, const std::vector<uint8_t>& body) {
+    // The passphrases of a session (or of one of its streams) that were still to be looked at: not any more.
+    void dropWaiting(Session& s, uint64_t stream) {
+        for (auto it = s.waiting.begin(); it != s.waiting.end();) {
+            if (stream != kNone && it->stream != stream) {
+                ++it;
+                continue;
+            }
+            if (const auto g = guessers.find(s.host); g != guessers.end()) --g->second.waiting;
+            it = s.waiting.erase(it);
+        }
+    }
+
+    // Whether a passphrase from this session can be looked at now. When too many wrong ones came from its address, it
+    // waits its turn (or is told to come back).
+    bool mayGuess(Session& s, uint64_t stream, const std::vector<uint8_t>& body) {
+        const auto it = guessers.find(s.host);
+        if (it == guessers.end() || it->second.wrong < kFreeGuesses) return true;
+        Guesser& g = it->second;
+        if (g.waiting >= kMaxWaiting) {
+            requestError(s, stream, kErrUnauthorized, "Too many wrong passphrases came from this address. Try again in a few seconds");
+            return false;
+        }
+        const auto when = std::max(Clock::now(), g.next);
+        g.next = when + kGuessEvery;
+        ++g.waiting;
+        s.waiting.push_back({stream, body, when});
+        tendAgain = true;
+        countHeld();
+        return false;
+    }
+
+    void wrongGuess(Session& s) {
+        ++s.wrong;
+        const auto now = Clock::now();
+        if (guessers.size() >= kMaxGuessers && !guessers.count(s.host)) {
+            auto oldest = guessers.begin();
+            for (auto it = guessers.begin(); it != guessers.end(); ++it)
+                if (it->second.waiting == 0 && (oldest->second.waiting > 0 || it->second.last < oldest->second.last)) oldest = it;
+            guessers.erase(oldest);
+        }
+        Guesser& g = guessers[s.host];
+        g.wrong = std::min(g.wrong + 1, kFreeGuesses);
+        g.last = now;
+        std::lock_guard lock(m);
+        ++st.wrongPassphrases;
+    }
+
+    void subscribe(Session& s, uint64_t stream, const std::vector<uint8_t>& body, bool waited = false) {
         Reader r{body.data(), body.size()};
         const uint64_t requestId = r.v();
-        std::vector<std::string> ns(size_t(std::min<uint64_t>(r.v(), 32)));
+        const uint64_t parts = r.v();
+        if (parts > kMaxNamespaceParts) return closeSession(s, kProtocolViolation);
+        std::vector<std::string> ns{size_t(parts)};
         for (std::string& f : ns) f = r.bytes(r.v());
         const std::string track = r.bytes(r.v());
         const uint64_t params = r.v();
@@ -543,14 +746,18 @@ struct Publisher::Impl {
         // With a passphrase, a subscription gives it as its token (by value, of the type agreed between the two ends).
         if (!settings.passphrase.empty()) {
             if (!tokenGiven) return requestError(s, stream, kErrUnauthorized, "This stream needs its passphrase");
+            if (!waited && !mayGuess(s, stream, body)) return;
             Reader t{reinterpret_cast<const uint8_t*>(token.data()), token.size()};
             const uint64_t aliasType = t.v(), tokenType = t.v();
             const std::string value = t.ok ? token.substr(t.at) : std::string();
             unsigned diff = value.size() == settings.passphrase.size() ? 0u : 1u;
             for (size_t i = 0; i < value.size(); ++i)
                 diff |= unsigned(uint8_t(value[i]) ^ uint8_t(settings.passphrase[i % settings.passphrase.size()]));
-            if (!t.ok || aliasType != kTokenUseValue || tokenType != kTokenAgreed || diff != 0)
+            if (!t.ok || aliasType != kTokenUseValue || tokenType != kTokenAgreed || diff != 0) {
+                wrongGuess(s);
+                if (s.wrong >= kMaxGuessesPerSession) return closeSession(s, 0);
                 return requestError(s, stream, kErrUnauthorized, "Not this stream's passphrase");
+            }
         }
         if (ns != settings.trackNamespace || track != settings.track) {
             std::string named;
@@ -558,6 +765,10 @@ struct Publisher::Impl {
             return requestError(s, stream, kErrDoesNotExist, "No track " + named + track + " here");
         }
         if (filter == 3 || filter == 4) return requestError(s, stream, kErrNotSupported, "Only subscriptions without an end are taken");
+        int viewers = 0;
+        for (const auto& other : sessions) viewers += other.get() != &s && !other->subs.empty() ? 1 : 0;
+        if (viewers >= kMaxViewers) return requestError(s, stream, kErrNotSupported, "This stream has as many viewers as it can take");
+        if (s.subs.size() >= kMaxSubscriptions) return requestError(s, stream, kErrNotSupported, "This viewer has subscribed already");
         Sub sub;
         sub.requestStream = stream;
         sub.requestId = requestId;
@@ -607,6 +818,7 @@ struct Publisher::Impl {
             if (!first) continue;  // (updates to a subscription are not taken: it stays as it was)
             if (type == kSubscribe) subscribe(s, stream, body);
             else requestError(s, stream, kErrNotSupported, "Only SUBSCRIBE is taken here");
+            if (s.closing) return;
         }
     }
 
@@ -629,45 +841,152 @@ struct Publisher::Impl {
     }
 
     void cancel(Session& s, uint64_t stream) {
-        for (Sub& sub : s.subs)
-            if (sub.requestStream == stream && !sub.done) {
-                finishGroupStream(s, sub, false);
-                sub.done = true;
+        dropWaiting(s, stream);
+        for (size_t i = 0; i < s.subs.size();) {
+            if (s.subs[i].requestStream != stream) {
+                ++i;
+                continue;
             }
+            finishGroupStream(s, s.subs[i], false);
+            s.subs.erase(s.subs.begin() + std::ptrdiff_t(i));
+            if (!s.subs.empty()) continue;
+            for (const auto& [left, _] : s.out) picoquic_reset_stream(s.cnx, left, 0);  // (the ends of groups before)
+            s.out.clear();
+            s.unsubscribedSince = Clock::now();
+            tendAgain = true;
+        }
+        picoquic_reset_stream(s.cnx, stream, 0);  // (this end of it too, so the client may open another)
         countUp();
+    }
+
+    // The client ended one of its streams: what was left of it is not kept (a message cut short is no message).
+    void streamEnded(Session& s, uint64_t stream, bool whole) {
+        const auto it = s.in.find(stream);
+        const bool cut = it != s.in.end() && !it->second.empty();
+        if (it != s.in.end()) s.in.erase(it);
+        s.requests.erase(stream);
+        if ((whole && cut) || stream == s.controlIn) closeSession(s, kProtocolViolation);
+    }
+
+    // What came on one of the client's streams.
+    void received(Session& s, uint64_t stream, const uint8_t* bytes, size_t length, bool fin) {
+        const bool request = (stream & 3) == 0;
+        if (!request && s.controlIn != kNone && stream != s.controlIn) {
+            picoquic_stop_sending(s.cnx, stream, 0);  // (a client has one control stream, and sends no track here)
+            return;
+        }
+        if (held(s) + length > kMaxSessionHeld) return closeSession(s, kProtocolViolation);
+        std::vector<uint8_t>& buf = s.in[stream];
+        buf.insert(buf.end(), bytes, bytes + length);
+        if (request) {
+            readRequests(s, stream);
+        } else {
+            // The control stream is the one that starts with SETUP; another kind (padding) is not read.
+            if (s.controlIn == kNone) {
+                uint64_t type = 0;
+                size_t used = 0;
+                if (getVarint(buf.data(), buf.size(), type, used)) {
+                    if (type != kSetup) {
+                        s.in.erase(stream);
+                        picoquic_stop_sending(s.cnx, stream, 0);
+                        return;
+                    }
+                    s.controlIn = stream;
+                }
+            }
+            if (s.controlIn == stream) readControl(s, stream);
+        }
+        if (fin && !s.closing) streamEnded(s, stream, true);
+        countHeld();
+    }
+
+    // Now and then, while somebody is joining: what has a time limit. True when it is to be called again soon.
+    bool tend() {
+        const auto now = Clock::now();
+        for (size_t i = 0; i < sessions.size(); ++i) {
+            Session& s = *sessions[i];
+            if (s.closing) continue;
+            while (!s.waiting.empty() && s.waiting.front().when <= now) {
+                const Waiting w = std::move(s.waiting.front());
+                s.waiting.pop_front();
+                if (const auto g = guessers.find(s.host); g != guessers.end()) --g->second.waiting;
+                subscribe(s, w.stream, w.body, true);
+                countHeld();
+            }
+            if (s.closing) continue;
+            if ((!s.setupIn && now - s.began > kSetupTime) || (s.subs.empty() && s.waiting.empty() && now - s.unsubscribedSince > kUnsubscribedTime))
+                closeSession(s, 0);
+        }
+        for (auto it = guessers.begin(); it != guessers.end();)
+            it = it->second.waiting == 0 && now - it->second.last > kGuessesForgotten ? guessers.erase(it) : std::next(it);
+        // Those not viewers yet: too many from one address, or altogether, and the oldest of the address with most go
+        // (an honest one is done in a few round trips; one kept open on purpose is what is oldest).
+        struct Joining {
+            picoquic_cnx_t* cnx;
+            Session* session;
+            uint64_t start;
+        };
+        std::map<std::string, std::vector<Joining>> joining;
+        int count = 0;
+        for (picoquic_cnx_t* c = picoquic_get_first_cnx(quic); c; c = picoquic_get_next_cnx(c)) {
+            if (picoquic_get_cnx_state(c) >= picoquic_state_disconnecting) continue;
+            Session* own = nullptr;
+            for (const auto& s : sessions)
+                if (s->cnx == c) own = s.get();
+            if (own && (own->closing || !own->subs.empty())) continue;
+            joining[own ? own->host : hostOf(c)].push_back({c, own, picoquic_get_cnx_start_time(c)});
+            ++count;
+        }
+        for (;;) {
+            auto most = joining.end();
+            for (auto it = joining.begin(); it != joining.end(); ++it)
+                if (most == joining.end() || it->second.size() > most->second.size()) most = it;
+            if (most == joining.end() || (count <= kMaxJoining && int(most->second.size()) <= kMaxJoiningPerHost)) break;
+            const auto oldest = std::min_element(most->second.begin(), most->second.end(), [](const Joining& a, const Joining& b) { return a.start < b.start; });
+            if (oldest->session) closeSession(*oldest->session, 0);
+            else picoquic_close_immediate(oldest->cnx);
+            most->second.erase(oldest);
+            --count;
+        }
+        return count > 0;
     }
 
     void forget(picoquic_cnx_t* cnx) {
         picoquic_set_callback(cnx, ignoreEvents, nullptr);
+        for (auto& s : sessions)
+            if (s->cnx == cnx) dropWaiting(*s, kNone);
         sessions.erase(std::remove_if(sessions.begin(), sessions.end(), [&](const auto& s) { return s->cnx == cnx; }), sessions.end());
         countUp();
+        countHeld();
         cv.notify_all();
     }
 
     static int sessionEvent(picoquic_cnx_t* cnx, uint64_t stream, uint8_t* bytes, size_t length, picoquic_call_back_event_t ev, void* ctx, void*) {
         auto* s = static_cast<Session*>(ctx);
         Impl* d = s->d;
+        if (s->closing && ev != picoquic_callback_close && ev != picoquic_callback_application_close && ev != picoquic_callback_stateless_reset) {
+            if (ev == picoquic_callback_prepare_to_send) picoquic_provide_stream_data_buffer(bytes, 0, 0, 0);
+            return 0;
+        }
         switch (ev) {
             case picoquic_callback_stream_data:
-            case picoquic_callback_stream_fin: {
-                if ((stream & 3) == 3) break;  // (our own)
-                std::vector<uint8_t>& buf = s->in[stream];
-                buf.insert(buf.end(), bytes, bytes + length);
-                if ((stream & 3) == 0) d->readRequests(*s, stream);
-                else if ((stream & 3) == 2) d->readControl(*s, stream);
+            case picoquic_callback_stream_fin:
+                if ((stream & 1) == 0) d->received(*s, stream, bytes, length, ev == picoquic_callback_stream_fin);  // (the client's)
                 break;
-            }
             case picoquic_callback_prepare_to_send: {
                 const auto it = s->out.find(stream);
                 if (it == s->out.end()) {
                     picoquic_provide_stream_data_buffer(bytes, 0, 0, 0);
                     break;
                 }
+                if (length > 0 && it->second.unsent() > 0) s->tookAt = Clock::now();
                 if (provide(it->second, bytes, length)) s->out.erase(it);
                 break;
             }
             case picoquic_callback_stream_reset:
                 if ((stream & 3) == 0) d->cancel(*s, stream);
+                if ((stream & 1) == 0) d->streamEnded(*s, stream, false);
+                d->countHeld();
                 break;
             case picoquic_callback_stop_sending:
                 if ((stream & 3) == 0) {
@@ -703,8 +1022,10 @@ struct Publisher::Impl {
         auto s = std::make_unique<Session>();
         s->d = d;
         s->cnx = cnx;
+        s->host = hostOf(cnx);
         Session* raw = s.get();
         d->sessions.push_back(std::move(s));
+        d->tendAgain = true;
         picoquic_set_callback(cnx, sessionEvent, raw);
         d->countUp();
         if (d->phase > 0) d->closeSession(*raw, 0);  // (stopping: nobody new)
@@ -763,6 +1084,22 @@ struct Publisher::Impl {
                 d->cv.notify_all();
                 break;
             }
+            case picoquic_packet_loop_ready:
+                static_cast<picoquic_packet_loop_options_t*>(arg)->do_time_check = 1;
+                break;
+            case picoquic_packet_loop_time_check: {
+                // (each 100 ms while anybody is joining: only then is there something with a time limit)
+                auto* check = static_cast<packet_loop_time_check_arg_t*>(arg);
+                const auto now = Clock::now();
+                if (now - d->tendedAt >= std::chrono::milliseconds(100)) {
+                    d->tendAgain = false;
+                    d->tendAgain = d->tend() || d->tendAgain;
+                    d->tendedAt = now;
+                }
+                if (d->tendAgain || int(picoquic_current_number_connections(d->quic)) > int(d->sessions.size()))
+                    check->delta_t = std::min<int64_t>(check->delta_t, 100000);
+                break;
+            }
             case picoquic_packet_loop_wake_up:
                 d->pump();
                 break;
@@ -812,12 +1149,23 @@ bool Publisher::start(const PublisherSettings& s, std::string* error) {
     d.group = -1;
     d.objects = 0;
     d.cached.clear();
+    d.groupBytes = 0;
     d.nextAlias = 0;
     d.handled = 0;
-    d.quic = picoquic_create(64, s.certificateFile.c_str(), s.keyFile.c_str(), nullptr, kAlpn, Impl::newSession, &d, nullptr, nullptr, nullptr,
+    d.guessers.clear();
+    d.tendedAt = {};
+    d.tendAgain = false;
+    // (a few more than are let stay, for those that have just closed or are about to be closed)
+    d.quic = picoquic_create(uint32_t(kMaxViewers + kMaxJoining + 32), s.certificateFile.c_str(), s.keyFile.c_str(), nullptr, kAlpn, Impl::newSession, &d, nullptr, nullptr, nullptr,
                              picoquic_current_time(), nullptr, nullptr, nullptr, 0);
     if (!d.quic) return fail("Cannot start the QUIC server: its certificate or key could not be read");
     picoquic_set_default_tp_value(d.quic, picoquic_tp_max_datagram_frame_size, 1500);
+    picoquic_set_default_tp_value(d.quic, picoquic_tp_initial_max_streams_bidi, kPublisherRequests);
+    picoquic_set_default_tp_value(d.quic, picoquic_tp_initial_max_streams_uni, kPublisherStreams);
+    picoquic_set_max_data_control(d.quic, kPublisherWindow);
+    picoquic_set_cwin_max(d.quic, kMaxInFlight);
+    picoquic_set_max_half_open_retry_threshold(d.quic, kUnprovenHandshakes);
+    picoquic_set_default_handshake_timeout(d.quic, uint64_t(std::chrono::microseconds(kSetupTime).count()));
     d.param = {};
     d.param.local_port = uint16_t(s.port);
     if (s.host == "0.0.0.0") {
@@ -932,14 +1280,16 @@ struct Subscriber::Impl {
     std::string certError;
     std::vector<uint8_t> out;  // for read()
     size_t outAt = 0;
+    size_t accounted = 0;  // of heldTogether
 
     // The network thread's
     bool setupSent = false, setupIn = false, subscribed = false;
+    bool refused = false;  // the publisher broke the protocol: nothing more of it is read
     uint64_t controlOut = kNone, requestStream = kNone, serverControl = kNone;
-    std::map<uint64_t, std::vector<uint8_t>> in;
+    std::map<uint64_t, std::vector<uint8_t>> in;  // the control stream's, and those not known to be one or a group's yet
     struct Data {
         std::vector<uint8_t> buf;
-        bool header = false, ignored = false;
+        bool header = false;
         uint64_t flags = 0, group = 0;
     };
     std::map<uint64_t, Data> data;
@@ -947,9 +1297,9 @@ struct Subscriber::Impl {
         std::vector<uint8_t> bytes;
         bool done = false;
     };
-    std::map<int64_t, Group> groups;  // received, not yet given out
-    int64_t current = -1;
-    bool currentDone = true;
+    std::map<uint64_t, Group> groups;  // received, not yet given out
+    uint64_t current = 0;
+    bool began = false, currentDone = true;  // (began: there is a current group, being given out or the last that was)
 
     static int verify(ptls_openssl_override_verify_certificate_t* self, ptls_t*, int ret, int osslRet, X509* cert, STACK_OF(X509)*) {
         Impl* d = reinterpret_cast<Override*>(self)->d;
@@ -981,13 +1331,42 @@ struct Subscriber::Impl {
         cv.notify_all();
     }
 
+    // The publisher sent what no MOQT publisher does: the session ends there, saying what was wrong.
+    void refuse(const std::string& why) {
+        refused = true;
+        picoquic_close(cnx, kProtocolViolation);
+        in.clear();
+        data.clear();
+        groups.clear();
+        fail(why);
+    }
+
+    // The bytes given out and not read yet. (Locked.)
+    size_t unread() const { return out.size() - outAt; }
+
     void giveOut(std::vector<uint8_t>& bytes) {
         if (bytes.empty()) return;
         std::lock_guard lock(m);
+        if (outAt > (size_t(1) << 20) && outAt * 2 > out.size()) {  // (what was read, not kept)
+            out.erase(out.begin(), out.begin() + std::ptrdiff_t(outAt));
+            outAt = 0;
+        }
         out.insert(out.end(), bytes.begin(), bytes.end());
         st.bytes += int64_t(bytes.size());
         bytes.clear();
         cv.notify_all();
+    }
+
+    // Not to be sent any more of the groups up to this one: they are over here, or are passed over.
+    void stopGroups(uint64_t upTo) {
+        for (auto it = data.begin(); it != data.end();) {
+            if (it->second.header && it->second.group <= upTo) {
+                picoquic_stop_sending(cnx, it->first, 0);
+                it = data.erase(it);
+            } else {
+                ++it;
+            }
+        }
     }
 
     // Gives out the groups' bytes in order: the group being given out, then the next to come; one left unfinished
@@ -997,6 +1376,7 @@ struct Subscriber::Impl {
             if (currentDone) {
                 if (groups.empty()) return;
                 current = groups.begin()->first;
+                began = true;
                 currentDone = false;
             }
             const auto it = groups.find(current);
@@ -1014,70 +1394,166 @@ struct Subscriber::Impl {
             for (const auto& [g, _] : groups) later += g > current ? 1 : 0;
             if (later < 2) return;
             if (it != groups.end()) groups.erase(it);
+            stopGroups(current);
             currentDone = true;
             std::lock_guard lock(m);
             ++st.groupsSkipped;
         }
     }
 
-    bool late(int64_t group) const { return current >= 0 && (group < current || (group == current && currentDone)); }
+    bool late(uint64_t group) const { return began && (group < current || (group == current && currentDone)); }
+
+    // What is held is within its limits: else every group that is coming in is passed over (what was given out stays
+    // for its reader), and the next to start is where it goes on.
+    void keepWithin() {
+        const auto holding = [&] {
+            size_t n = 0;
+            for (const auto& [_, b] : in) n += b.size();
+            for (const auto& [_, ds] : data) n += ds.buf.size();
+            for (const auto& [_, g] : groups) n += g.bytes.size();
+            return n;
+        };
+        if (account(holding()) || (data.empty() && groups.empty())) return;
+        uint64_t last = current;
+        for (const auto& [_, ds] : data)
+            if (ds.header) last = std::max(last, ds.group);
+        if (!groups.empty()) last = std::max(last, groups.rbegin()->first);
+        stopGroups(last);
+        groups.clear();
+        current = last;
+        began = currentDone = true;
+        account(holding());
+        std::lock_guard lock(m);
+        ++st.groupsSkipped;
+    }
+
+    // Counts what is held beside the bytes given out: whether it is within the limits.
+    bool account(size_t held) {
+        std::lock_guard lock(m);
+        const size_t all = held + unread();
+        const size_t together = heldTogether += all - accounted;
+        accounted = all;
+        st.heldBytes = int64_t(all);
+        return all <= kMaxHeld && together <= kMaxHeldTogether;
+    }
 
     void readData(uint64_t stream, bool fin) {
         Data& ds = data[stream];
-        if (ds.ignored) return;
         if (!ds.header) {
             Reader r{ds.buf.data(), ds.buf.size()};
             const uint64_t type = r.v();
-            if (!r.ok) return;
-            if (!(type & 0x10) || type >= 128 || (type & 0x06) == 0x06) {
+            if (r.ok && (!(type & 0x10) || type >= 128 || (type & 0x06) == 0x06)) {
                 // (a fetch's stream or one of a kind not known here: not ours, not read)
-                ds.ignored = true;
                 picoquic_stop_sending(cnx, stream, 0);
+                data.erase(stream);
                 return;
             }
             r.v();  // (the track alias: there is one subscription)
             const uint64_t group = r.v();
             if ((type & 0x06) == 0x04) r.v();
             if (!(type & 0x20)) r.u8();
-            if (!r.ok) return;
+            if (!r.ok) {
+                if (fin) data.erase(stream);  // (over before it said what it was)
+                return;
+            }
             ds.header = true;
             ds.flags = type;
             ds.group = group;
             ds.buf.erase(ds.buf.begin(), ds.buf.begin() + std::ptrdiff_t(r.at));
-            if (late(int64_t(group))) {
-                ds.ignored = true;
-                picoquic_stop_sending(cnx, stream, 0);
-                return;
-            }
         }
-        const int64_t g = int64_t(ds.group);
+        const uint64_t g = ds.group;
+        if (late(g)) {
+            picoquic_stop_sending(cnx, stream, 0);
+            data.erase(stream);
+            return;
+        }
         size_t used = 0;
         for (;;) {
             Reader r{ds.buf.data() + used, ds.buf.size() - used};
             r.v();  // (the object's id: each comes in order on its stream)
-            if (ds.flags & 0x01) r.bytes(r.v());
+            if (ds.flags & 0x01) {
+                const uint64_t extensions = r.v();
+                if (r.ok && extensions > kMaxExtensions) return refuse("The publisher sent an object that is not well formed");
+                r.skip(extensions);
+            }
             const uint64_t len = r.v();
+            if (r.ok && len > kMaxObject) return refuse("The publisher sent an object larger than Montage takes (32 MB)");
             if (len == 0) r.v();
             if (!r.ok || len > r.n - r.at) break;
-            if (!late(g)) {
-                Group& grp = groups[g];
-                grp.bytes.insert(grp.bytes.end(), r.p + r.at, r.p + r.at + len);
+            Group& grp = groups[g];
+            grp.bytes.insert(grp.bytes.end(), r.p + r.at, r.p + r.at + len);
+            {
                 std::lock_guard lock(m);
                 ++st.objects;
             }
             used += r.at + size_t(len);
         }
         ds.buf.erase(ds.buf.begin(), ds.buf.begin() + std::ptrdiff_t(used));
-        if (fin && !late(g)) groups[g].done = true;
+        if (fin) {
+            groups[g].done = true;
+            data.erase(stream);
+        }
         flush();
     }
 
+    // A group cut short can have bytes on the way that never come. The room given to the publisher, in bytes and in
+    // streams, moves with what came whole, so without this each such group would narrow both, until after enough of
+    // them (a slow line on a long stream; 128 of them were enough) nothing more could be sent to here at all.
+    // (picoquic v2026.11.30 leaves them out of both counts.)
+    void creditCut(uint64_t stream) {
+        picoquic_stream_head_t* s = picoquic_find_stream(cnx, stream);
+        if (!s || s->fin_offset <= s->consumed_offset) return;
+        const uint64_t came = s->consumed_offset;
+        cnx->data_received += s->fin_offset - came;
+        s->consumed_offset = s->fin_offset;  // (as over, for the count of streams)
+        picoquic_update_max_stream_ID_local(cnx, s);
+        s->consumed_offset = came;
+    }
+
     void groupCut(uint64_t stream) {
+        in.erase(stream);
         const auto it = data.find(stream);
         if (it == data.end()) return;
-        if (it->second.header && !it->second.ignored && !late(int64_t(it->second.group))) groups[int64_t(it->second.group)].done = true;
+        const bool header = it->second.header;
+        const uint64_t g = it->second.group;
         data.erase(it);
+        if (header && !late(g)) groups[g].done = true;
         flush();
+    }
+
+    // What came on one of the publisher's own streams: its control stream (the first of them to start with SETUP), or
+    // a group's.
+    void received(uint64_t stream, const uint8_t* bytes, size_t length, bool fin) {
+        if (stream == serverControl) {
+            std::vector<uint8_t>& ctl = in[stream];
+            ctl.insert(ctl.end(), bytes, bytes + length);
+            return readControl(stream);
+        }
+        if (serverControl == kNone && !data.count(stream)) {
+            std::vector<uint8_t>& start = in[stream];
+            start.insert(start.end(), bytes, bytes + length);
+            uint64_t type = 0;
+            size_t used = 0;
+            if (!getVarint(start.data(), start.size(), type, used)) {
+                if (fin) in.erase(stream);
+                return;
+            }
+            if (type == kSetup) {
+                serverControl = stream;
+                return readControl(stream);
+            }
+            data[stream].buf = std::move(start);
+            in.erase(stream);
+        } else {
+            Data& ds = data[stream];
+            const auto it = in.find(stream);  // (its first byte or two, from before the control stream was known)
+            if (it != in.end()) {
+                ds.buf = std::move(it->second);
+                in.erase(it);
+            }
+            ds.buf.insert(ds.buf.end(), bytes, bytes + length);
+        }
+        readData(stream, fin);
     }
 
     void sendSetupAndSubscribe() {
@@ -1128,10 +1604,7 @@ struct Subscriber::Impl {
         for (;;) {
             const Next n = nextMessage(buf, type, body);
             if (n == Next::Wait) return;
-            if (n == Next::Bad || (!setupIn && type != kSetup)) {
-                picoquic_close(cnx, kProtocolViolation);
-                return fail("The publisher did not set the session up as MOQT does");
-            }
+            if (n == Next::Bad || (!setupIn && type != kSetup)) return refuse("The publisher did not set the session up as MOQT does");
             if (type == kSetup && !setupIn) {
                 std::string implementation;
                 readSetup(body, implementation);
@@ -1152,7 +1625,7 @@ struct Subscriber::Impl {
         for (;;) {
             const Next n = nextMessage(buf, type, body);
             if (n == Next::Wait) return;
-            if (n == Next::Bad) return fail("The publisher's answer is not well formed");
+            if (n == Next::Bad) return refuse("The publisher's answer is not well formed");
             Reader r{body.data(), body.size()};
             if (type == kSubscribeOk && !subscribed) {
                 const uint64_t alias = r.v();
@@ -1164,7 +1637,7 @@ struct Subscriber::Impl {
             } else if (type == kRequestError) {
                 const uint64_t code = r.v();
                 r.v();
-                const std::string reason = r.bytes(r.v());
+                const std::string reason = r.bytes(r.v()).substr(0, 1000);
                 std::string why = code == kErrDoesNotExist   ? "The publisher has no such track"
                                   : code == kErrUnauthorized ? "The publisher refused the passphrase"
                                                              : "The publisher refused the subscription";
@@ -1182,42 +1655,27 @@ struct Subscriber::Impl {
 
     static int event(picoquic_cnx_t*, uint64_t stream, uint8_t* bytes, size_t length, picoquic_call_back_event_t ev, void* ctx, void*) {
         auto* d = static_cast<Impl*>(ctx);
+        if (d->refused && ev != picoquic_callback_close && ev != picoquic_callback_application_close && ev != picoquic_callback_stateless_reset) return 0;
         switch (ev) {
             case picoquic_callback_stream_data:
             case picoquic_callback_stream_fin: {
                 const bool fin = ev == picoquic_callback_stream_fin;
                 if (stream == d->requestStream) {
-                    d->in[stream].insert(d->in[stream].end(), bytes, bytes + length);
+                    std::vector<uint8_t>& answers = d->in[stream];
+                    answers.insert(answers.end(), bytes, bytes + length);
                     d->readAnswers();
-                    if (fin && !d->subscribed) d->fail("The publisher ended the request unanswered");
+                    if (fin && !d->subscribed && !d->refused) d->fail("The publisher ended the request unanswered");
                 } else if ((stream & 3) == 3) {
-                    // The publisher's control stream (the first of its streams to start with SETUP), or a group's.
-                    auto& ctl = d->in[stream];
-                    if (stream == d->serverControl || (d->serverControl == kNone && !d->data.count(stream))) {
-                        ctl.insert(ctl.end(), bytes, bytes + length);
-                        uint64_t type = 0;
-                        size_t used = 0;
-                        if (d->serverControl == kNone && getVarint(ctl.data(), ctl.size(), type, used)) {
-                            if (type == kSetup) d->serverControl = stream;
-                            else {
-                                d->data[stream].buf = std::move(ctl);
-                                d->in.erase(stream);
-                                d->readData(stream, fin);
-                                break;
-                            }
-                        }
-                        if (stream == d->serverControl) d->readControl(stream);
-                    } else {
-                        Data& ds = d->data[stream];
-                        ds.buf.insert(ds.buf.end(), bytes, bytes + length);
-                        d->readData(stream, fin);
-                    }
+                    d->received(stream, bytes, length, fin);
                 }
+                d->keepWithin();
                 break;
             }
             case picoquic_callback_stream_reset:
+                d->creditCut(stream);
                 if (stream == d->requestStream) d->fail("The publisher ended the subscription");
                 else d->groupCut(stream);
+                d->keepWithin();
                 break;
             case picoquic_callback_almost_ready:
             case picoquic_callback_ready:
@@ -1293,17 +1751,21 @@ bool Subscriber::start(const SubscriberSettings& s, std::string* error) {
         d.out.clear();
         d.outAt = 0;
     }
-    d.setupSent = d.setupIn = d.subscribed = false;
+    d.setupSent = d.setupIn = d.subscribed = d.refused = false;
     d.controlOut = d.requestStream = d.serverControl = kNone;
     d.in.clear();
     d.data.clear();
     d.groups.clear();
-    d.current = -1;
+    d.current = 0;
+    d.began = false;
     d.currentDone = true;
     d.quic = picoquic_create(1, nullptr, nullptr, nullptr, kAlpn, nullptr, nullptr, nullptr, nullptr, nullptr, picoquic_current_time(), nullptr,
                              nullptr, nullptr, 0);
     if (!d.quic) return fail("Cannot start QUIC");
     picoquic_set_default_tp_value(d.quic, picoquic_tp_max_datagram_frame_size, 1500);
+    picoquic_set_default_tp_value(d.quic, picoquic_tp_initial_max_streams_uni, kSubscriberStreams);
+    picoquic_set_default_tp_value(d.quic, picoquic_tp_initial_max_streams_bidi, kPublisherRequests);
+    picoquic_set_max_data_control(d.quic, kSubscriberWindow);
     if (ptls_openssl_init_verify_certificate(&d.verifier, nullptr) != 0) return fail("Cannot check certificates");
     d.verifierMade = true;
     d.overrider.super.cb = Impl::verify;
@@ -1352,6 +1814,8 @@ void Subscriber::stop() {
     }
     std::lock_guard lock(d.m);
     d.closed = true;
+    heldTogether -= d.accounted;
+    d.accounted = 0;
     d.cv.notify_all();
 }
 
@@ -1363,6 +1827,10 @@ int Subscriber::read(uint8_t* buf, int size, int timeoutMs) {
         const size_t n = std::min(size_t(std::max(0, size)), d.out.size() - d.outAt);
         std::memcpy(buf, d.out.data() + d.outAt, n);
         d.outAt += n;
+        const size_t freed = std::min(n, d.accounted);
+        heldTogether -= freed;
+        d.accounted -= freed;
+        d.st.heldBytes = int64_t(d.accounted);
         if (d.outAt == d.out.size()) {
             d.out.clear();
             d.outAt = 0;

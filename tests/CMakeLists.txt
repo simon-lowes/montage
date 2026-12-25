@@ -73,6 +73,12 @@ set_tests_properties(test_footage PROPERTIES TIMEOUT 900)
 montage_test(test_live)
 set_tests_properties(test_live PROPERTIES RUN_SERIAL TRUE)  # (it times senders that need the processor to themselves)
 target_link_libraries(test_live PRIVATE Qt6::Network)  # (this computer's addresses, and a socket to send from)
+# What a Media over QUIC peer can make the other end hold: against one of the test's own, on picoquic itself.
+montage_test(test_moq)
+if(MONTAGE_HAVE_MOQ)
+  target_link_libraries(test_moq PRIVATE Qt6::Network picoquic-core)
+  target_compile_definitions(test_moq PRIVATE MONTAGE_TEST_MOQ)
+endif()
 target_compile_definitions(test_core PRIVATE MONTAGE_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data")
 target_compile_definitions(test_render PRIVATE MONTAGE_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data")
 # hls.js (Apache-2.0) and dash.js (BSD-3-Clause), test tools only (never shipped): test_render plays streaming packages
