@@ -81,6 +81,7 @@
 #include "render/MeshWarp.h"
 #include "render/Iab.h"
 #include "core/Expression.h"
+#include "core/ProjectCompat.h"
 #include "core/ProjectIO.h"
 #include "core/ProjectMerge.h"
 #include "render/GrainMatch.h"
@@ -37156,6 +37157,7 @@ private slots:
         QCOMPARE(nodes[0].limits.memoryGb, 8.0);
         QVERIFY(!nodes[0].limits.gpu);
         QCOMPARE(nodes[0].encoders.at("h264"), std::string("libx264"));
+        QCOMPARE(nodes[0].limits.projectLevel, kProjectLevel);
         QCOMPARE(nodes[0].encoders.at("hevc"), std::string("libx265"));
         QVERIFY(farmNodesAnswering(farm).empty());  // (stopped)
         // A node without those limits takes the rest.
@@ -37167,6 +37169,43 @@ private slots:
         QCOMPARE(rendered, 3);
         for (const FarmJob& j : farmJobs(farm)) QVERIFY2(j.state == FarmState::Done, (j.id + ": " + j.error).c_str());
         QVERIFY(QFileInfo::exists(dir.path() + "/out/prores.mov"));
+
+        // ---- A job whose project a newer Montage saved: a node that would leave part of it out does not take it, and
+        // the queue says why it waits; a job that does not say (sent before jobs did) is refused as its project is read,
+        // not rendered without what the node does not know.
+        std::string tomorrow, unsaid;
+        QVERIFY2(send("tomorrow", "libx264", nullptr, &tomorrow), err.c_str());
+        QVERIFY2(send("unsaid", "libx264", nullptr, &unsaid), err.c_str());
+        auto rewrite = [&](const std::string& id, const char* name, const std::function<void(QJsonObject&)>& change) {
+            QFile f(QString::fromStdString(farm + "/jobs/" + id + "/" + name));
+            if (!f.open(QIODevice::ReadOnly)) return false;
+            QJsonObject j = QJsonDocument::fromJson(f.readAll()).object();
+            f.close();
+            change(j);
+            return f.open(QIODevice::WriteOnly) && f.write(QJsonDocument(j).toJson()) > 0;
+        };
+        for (const std::string& id : {tomorrow, unsaid}) {
+            QVERIFY(rewrite(id, "project.json", [](QJsonObject& j) { j["level"] = kProjectLevel + 1; }));
+            QVERIFY(rewrite(id, "job.json", [&](QJsonObject& j) {
+                QJsonObject n = j["needs"].toObject();
+                QCOMPARE(n["projectLevel"].toInt(), kProjectLevel);
+                if (id == tomorrow) n["projectLevel"] = kProjectLevel + 1;
+                else n.remove("projectLevel");
+                j["needs"] = n;
+            }));
+        }
+        log.clear();
+        rendered = 0;
+        QVERIFY2(runFarmNode(o, &rendered, &err), err.c_str());
+        QCOMPARE(rendered, 1);  // (ended: the one refused)
+        for (const FarmJob& j : farmJobs(farm)) sent[j.id] = j;
+        QCOMPARE(sent[tomorrow].state, FarmState::Waiting);
+        QVERIFY2(log.join('\n').contains(QString::fromStdString("Left " + tomorrow + " for another node: its project was saved by a newer version")),
+                 qPrintable(log.join('\n')));
+        QVERIFY(farmJobBlocked(sent[tomorrow], farmNodes(farm)).find("newer version of Montage") != std::string::npos);
+        QCOMPARE(sent[unsaid].state, FarmState::Failed);
+        QVERIFY2(sent[unsaid].error.find("newer version of Montage") != std::string::npos, sent[unsaid].error.c_str());
+        for (const char* name : {"tomorrow", "unsaid"}) QVERIFY(!QFileInfo::exists(dir.path() + "/out/" + name + ".mp4"));
     }
 
     void farmNotifications() {
