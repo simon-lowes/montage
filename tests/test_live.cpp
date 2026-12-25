@@ -711,13 +711,21 @@ private slots:
     }
 
     // On a system out of threads, or of the memory to start one, a sender makes its packets on the thread that sends
-    // them; when that fails too the frame's send says so and comes back, and the next frame goes.
+    // them. Out of memory for the packets themselves, there or on the thread that makes them, the rest of the frame is
+    // lost and counted, and the next goes: nothing is thrown out of the send, which nothing in the program would catch.
+    void st2110MakesPacketsWithNoThreadToBeHad_data() {
+        QTest::addColumn<int>("refused");  // (0: a thread to be had, 1: none, 2: no memory for one)
+        QTest::newRow("a thread") << 0;
+        QTest::newRow("no thread") << 1;
+        QTest::newRow("no memory for a thread") << 2;
+    }
     void st2110MakesPacketsWithNoThreadToBeHad() {
-        const int w = 320, h = 180, packets = st::videoPacketCount(320, 180, 10, false, 1200);
-        std::vector<uint8_t> pic(frameBytes(PixelFormat::V210, w, h));
-        st::VideoFormat format;
-        format.width = w, format.height = h, format.fps = {50, 1};
-        for (const bool memory : {false, true}) {
+        QFETCH(int, refused);
+        for (const bool interlaced : {false, true}) {
+            const int w = 320, h = 180, fields = interlaced ? 2 : 1;
+            std::vector<uint8_t> pic(frameBytes(PixelFormat::V210, w, h));
+            st::VideoFormat format;
+            format.width = w, format.height = h, format.fps = {25, 1}, format.interlaced = interlaced;
             std::atomic<int> made{0}, elsewhere{0};
             std::atomic<bool> fail{false};
             const std::thread::id here = std::this_thread::get_id();
@@ -725,10 +733,11 @@ private slots:
             o.video = {"127.0.0.1", 9};
             o.sendAudio = o.sendAnc = false;
             o.ttl = 1;
-            o.makerStarting = [&] {
-                if (memory) throw std::bad_alloc();
-                throw std::system_error(std::make_error_code(std::errc::resource_unavailable_try_again));
-            };
+            if (refused)
+                o.makerStarting = [&] {
+                    if (refused == 2) throw std::bad_alloc();
+                    throw std::system_error(std::make_error_code(std::errc::resource_unavailable_try_again));
+                };
             o.making = [&] {
                 if (std::this_thread::get_id() != here) ++elsewhere;
                 if (++made > 5 && fail) throw std::bad_alloc();
@@ -741,22 +750,58 @@ private slots:
                 return snd.send(pic.data(), rowBytes(PixelFormat::V210, w), PixelFormat::V210, nullptr, 0, nullptr, {});
             };
             QVERIFY(send());
-            QCOMPARE(made.load(), packets);
+            const int packets = made;
+            QVERIFY(packets > 20);
+            if (!interlaced) QCOMPARE(packets, int(st::videoPacketCount(w, h, 10, false, 1200)));
             fail = true;
-            bool said = false;
+            const int64_t skipped = snd.slotsSkipped();
+            bool sent = false, thrown = false;
             try {
-                send();
+                sent = send();
             } catch (const std::bad_alloc&) {
-                said = true;
+                thrown = true;
             }
-            QVERIFY(said);
-            QCOMPARE(made.load(), 6);
+            QVERIFY(!thrown);
+            QVERIFY(sent);
+            QCOMPARE(made.load(), 5 + fields);  // (the sixth fails, and the second field's first)
+            QVERIFY(snd.slotsSkipped() >= skipped + 1);
             fail = false;
             QVERIFY(send());
             QCOMPARE(made.load(), packets);
-            QCOMPARE(elsewhere.load(), 0);
+            QCOMPARE(snd.framesSent(), int64_t(3));
+            QCOMPARE(elsewhere > 0, refused == 0);
             snd.close();
         }
+    }
+
+    // An output with no memory for a frame stops and says so; the program goes on.
+    void outputOutOfMemoryStops() {
+        using namespace output;
+        struct Short : VirtualBackend {
+            std::atomic<int> sends{0};
+            bool send(const VideoFrame& f, const Audio& a) override {
+                if (++sends > 3) throw std::bad_alloc();
+                return VirtualBackend::send(f, a);
+            }
+        };
+        auto dev = std::make_shared<Short>();
+        Device d = dev->devices()[0];
+        d.modes = {Mode{"tiny", 64, 36, {25, 1}, false, 0}};
+        Sequence s;
+        s.width = 64, s.height = 36, s.fps = {25, 1};
+        Scheduler sched(dev);
+        std::string why;
+        QVERIFY2(sched.start(d, d.modes[0], s, Config{}, &why), why.c_str());
+        QTRY_VERIFY_WITH_TIMEOUT(!sched.running(), 30000);
+        QCOMPARE(sched.stats().error, std::string("Out of memory"));
+        QCOMPARE(dev->sends.load(), 4);
+        sched.stop();
+        // (and starts again once there is some)
+        dev->sends = -1000;
+        QVERIFY2(sched.start(d, d.modes[0], s, Config{}, &why), why.c_str());
+        QTRY_VERIFY_WITH_TIMEOUT(sched.stats().sent >= 5, 30000);
+        QVERIFY(sched.running() && sched.stats().error.empty());
+        sched.stop();
     }
 
     // A sender's packets are made on one thread for all its frames, not on a new one for each.

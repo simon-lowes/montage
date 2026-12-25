@@ -497,7 +497,8 @@ public:
     // The number (PTP time over the frame period) of the frame last sent: its time began at that many periods.
     int64_t lastFrameNumber() const { return nextFrame_ - 1; }
     // Frame slots passed over because `send` was called too late (over a fifth of a second behind): the frames after
-    // go out from now, so their timestamps run that many frames ahead of their count.
+    // go out from now, so their timestamps run that many frames ahead of their count. Counted here too: a frame whose
+    // picture was cut short as there was no memory to make its packets.
     int64_t slotsSkipped() const { return skipped_; }
     int64_t packetsDropped() const;  // packets lost because the system's send queue stayed full
     // Packets path 0 or 1 could not send (its network down, say); with ST 2022-7 the other path goes on, and `send`

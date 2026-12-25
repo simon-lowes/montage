@@ -10,6 +10,7 @@
 #include <cstring>
 #include <deque>
 #include <mutex>
+#include <new>
 #include <optional>
 #include <random>
 #include <sstream>
@@ -1773,6 +1774,7 @@ bool Sender::sendFrame(const std::function<bool(int field, uint32_t ts, const Pa
         std::deque<std::vector<uint8_t>> packets;  // (a deque: those already made stay where they are as more come)
         size_t count = 0;
         bool done = false, ok = true;
+        bool lost = false;  // (out of memory before the last was made)
     };
     Made made[2];
     std::atomic<bool> quit{false};
@@ -1789,17 +1791,24 @@ bool Sender::sendFrame(const std::function<bool(int field, uint32_t ts, const Pa
         s_->maker.start([&, fields, tsOf] {
             for (int f = 0; f < fields; ++f) {
                 Made& m = made[f];
-                const bool ok = !quit && pack(video_.interlaced ? f + 1 : 0, tsOf[f], [&](const uint8_t* p, size_t n) {
-                    if (o_.making) o_.making();
-                    if (quit) return false;
-                    const std::lock_guard<std::mutex> l(m.m);
-                    m.packets.emplace_back(p, p + n);
-                    ++m.count;
-                    m.cv.notify_all();
-                    return true;
-                });
+                bool ok = false, lost = false;
+                try {
+                    ok = !quit && pack(video_.interlaced ? f + 1 : 0, tsOf[f], [&](const uint8_t* p, size_t n) {
+                        if (o_.making) o_.making();
+                        if (quit) return false;
+                        const std::lock_guard<std::mutex> l(m.m);
+                        m.packets.emplace_back(p, p + n);
+                        ++m.count;
+                        m.cv.notify_all();
+                        return true;
+                    });
+                } catch (const std::bad_alloc&) {
+                    // (caught here, on whichever thread makes them: nothing above does, and it would end the program.
+                    // The rest of this field's packets are lost, as on a network, and the next frame goes)
+                    lost = true;
+                }
                 const std::lock_guard<std::mutex> l(m.m);
-                m.ok = ok, m.done = true;
+                m.ok = ok, m.lost = lost, m.done = true;
                 m.cv.notify_all();
             }
         });
@@ -1827,7 +1836,7 @@ bool Sender::sendFrame(const std::function<bool(int field, uint32_t ts, const Pa
     };
     if (!waitUntil(start)) return false;
 
-    bool ok = true;
+    bool ok = true, lost = false;
     auto sendAudioDue = [&](int64_t until) {
         // Packets (1 ms or 125 µs) whose last sample's time has come.
         const int per = std::max(1, audio_.packetSamples()), ch = audio_.channels;
@@ -1955,8 +1964,13 @@ bool Sender::sendFrame(const std::function<bool(int field, uint32_t ts, const Pa
         if (ok && o_.sendVideo) {
             // (how many the field had: the next frame's expected; false if they could not be made)
             const std::lock_guard<std::mutex> l(made[f].m);
-            ok = made[f].ok && made[f].done;
-            fieldPackets_[f] = int64_t(made[f].count);
+            // (one cut short for want of memory says nothing of the next)
+            if (made[f].lost) {
+                lost = true;
+            } else {
+                ok = made[f].ok && made[f].done;
+                fieldPackets_[f] = int64_t(made[f].count);
+            }
         }
         if (ok && o_.sendMetadata && f == 0 && end - start > second / 2) {
             // (ST 2110-41: a packet at least every 500 ms, so below two frames a second an empty one between)
@@ -1966,6 +1980,7 @@ bool Sender::sendFrame(const std::function<bool(int field, uint32_t ts, const Pa
     }
     if (!ok) return false;
     sendAudioDue(end);
+    if (lost) ++skipped_;
     ++nextFrame_;
     ++frames_;
     return true;

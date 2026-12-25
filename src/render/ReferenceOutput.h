@@ -237,6 +237,7 @@ private:
     struct Packed {
         std::vector<uint8_t> data;
     };
+    void guarded(void (Scheduler::*loop)());
     void packLoop();
     void sendLoop();
     std::shared_ptr<const Packed> pack(const Image& img, const std::shared_ptr<const Lut3D>& lut) const;
