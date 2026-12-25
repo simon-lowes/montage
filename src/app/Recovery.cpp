@@ -442,6 +442,17 @@ void RecoveryManager::saveVersionSoon(const QString& kind, const QString& name, 
     keepSoon(keepOf(kind, name, std::make_shared<const Project>(state_->project())), std::move(kept));
 }
 
+QJsonObject& RecoveryManager::entryOf(std::map<QString, QJsonObject>& index, const QFileInfo& version, const Owner& owner) {
+    QJsonObject& o = index[version.fileName()];
+    if (o.isEmpty()) {
+        // (a file the index does not name, listed as the open project's: so it stays)
+        o = QJsonObject{{"file", version.fileName()}, {"kind", "auto"}, {"time", versionTime(version, nullptr).toString(Qt::ISODateWithMs)},
+                        {"project", owner.path}};
+        if (owner.path.isEmpty()) o["untitled"] = owner.untitled;
+    }
+    return o;
+}
+
 void RecoveryManager::write(Keep& keep) {
     // Nothing new since the version before it: not kept again (a name given to that one instead, when one is asked for).
     // (Each is compared as it would be written where that one is, its media named from there. A save that took long may
@@ -486,7 +497,12 @@ void RecoveryManager::write(Keep& keep) {
         if (sameHere && dir != dirs.first()) {  // (it cannot be written beside the project: the auto-save stands for it)
             keep.placed = true;
             keep.fallback = why;
-            return keptAsIs();
+            keptAsIs();
+            // (kept in its entry too, for the history to say after Montage is started again)
+            std::map<QString, QJsonObject> index = readIndex(dir);
+            entryOf(index, QFileInfo(before->file), keep.owner)["fallback"] = why;
+            writeIndex(dir, index);
+            return;
         }
         if (!QDir().mkpath(dir) || !QFileInfo(dir).isDir()) {
             why = tr("Could not make the folder %1").arg(QDir::toNativeSeparators(dir));
@@ -560,13 +576,7 @@ bool RecoveryManager::renameVersion(const QString& file, const QString& name) {
 bool RecoveryManager::rename(const QString& file, const QString& name, const Owner& owner) {
     const QFileInfo fi(file);
     std::map<QString, QJsonObject> index = readIndex(fi.absolutePath());
-    QJsonObject& o = index[fi.fileName()];
-    if (o.isEmpty()) {
-        // (a file the index does not name, listed as the open project's: so it stays)
-        o = QJsonObject{{"file", fi.fileName()}, {"kind", "auto"}, {"time", versionTime(fi, nullptr).toString(Qt::ISODateWithMs)},
-                        {"project", owner.path}};
-        if (owner.path.isEmpty()) o["untitled"] = owner.untitled;
-    }
+    QJsonObject& o = entryOf(index, fi, owner);
     if (!name.trimmed().isEmpty()) {
         o["name"] = name.trimmed();
         o["kind"] = QStringLiteral("named");  // a version with a name of its own is kept

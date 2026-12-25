@@ -11299,6 +11299,31 @@ private slots:
             QVERIFY2(later.historyFallback().isEmpty(), qPrintable(later.historyFallback()));
             QCOMPARE(later.historyDir(), stuckHome + "/stuck History");
         }
+        // The same where an auto-save a moment before stands for the save; named; and with an auto-save from before the
+        // index, which has no entry of its own.
+        rm->setVersionOnSave(false);
+        const auto onSave = qScopeGuard([rm] { rm->setVersionOnSave(true); });
+        for (const char* what : {"stood", "stood-named", "stood-unindexed"}) {
+            const QString name = QString::fromLatin1(what), stoodHome = dir_.filePath("beside-" + name);
+            loadDemo();
+            QVERIFY(QDir().mkpath(stoodHome));
+            {
+                QFile blocker(stoodHome + "/" + name + " History");
+                QVERIFY(blocker.open(QIODevice::WriteOnly));
+            }
+            QVERIFY(state()->save(stoodHome + "/" + name + ".montage"));
+            const QString kept = rm->saveVersion("auto");
+            QVERIFY(!kept.isEmpty());
+            if (name.endsWith("unindexed")) QVERIFY(QFile::remove(rm->snapshotDir(name) + "/versions.json"));
+            if (name.endsWith("named")) QCOMPARE(QFileInfo(rm->saveVersion("named", "Locked")).fileName(), QFileInfo(kept).fileName());
+            else QVERIFY(rm->saveVersion("saved").isEmpty());
+            QVERIFY2(rm->historyFallback().contains(name + " History"), qPrintable(rm->historyFallback()));
+            RecoveryManager later(state(), QFileInfo(rm->snapshotDir(name)).absolutePath() + "/..");
+            const auto listed = later.versions();
+            QCOMPARE(listed.size(), qsizetype(1));
+            QCOMPARE(listed[0].name, name.endsWith("named") ? QStringLiteral("Locked") : QString());
+            QVERIFY2(later.historyFallback().contains(name + " History"), qPrintable(name + ": " + later.historyFallback()));
+        }
         state()->newProject();
     }
 

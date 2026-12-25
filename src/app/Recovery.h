@@ -26,12 +26,14 @@
 #pragma once
 
 #include <QDateTime>
+#include <QFileInfo>
 #include <QJsonObject>
 #include <QLockFile>
 #include <QObject>
 #include <QStringList>
 #include <QTimer>
 #include <functional>
+#include <map>
 #include <memory>
 #include <vector>
 
@@ -142,6 +144,8 @@ private:
     static void write(Keep& keep);
     static QList<Version> list(const QString& besideDir, const QString& recoveryDir, const Owner& owner);
     static bool rename(const QString& file, const QString& name, const Owner& owner);
+    // A version's entry in its folder's index, made as the open project's auto-save where it has none.
+    static QJsonObject& entryOf(std::map<QString, QJsonObject>& index, const QFileInfo& version, const Owner& owner);
     // `own`: the folder beside the project, every version in it the project's.
     static void prune(const QString& dir, bool own, const Owner& owner, int max);
     // The open project's own key while it is open, for versions kept while it is untitled (an untitled project's are
