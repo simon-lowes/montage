@@ -787,6 +787,7 @@ const QStringList& remembered() {
         QStringLiteral("output/*"),
         QStringLiteral("playback/ambisonicBinaural"),
         QStringLiteral("playback/binauralHrtf"),
+        QStringLiteral("playback/figures"),
         QStringLiteral("playback/frameLines"),
         QStringLiteral("playback/gpuKeptOff"),
         QStringLiteral("playback/gpuStarting"),

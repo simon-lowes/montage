@@ -1,5 +1,14 @@
 # Colour and pictures
 
+<!-- panels: grade -->
+## Grade
+
+The **Grade** panel, along the bottom of the Colour workspace, grades the shot at the playhead: lift, gamma and gain
+wheels, sliders for exposure, contrast, saturation, temperature and the rest, and curves. Go to another shot and the
+panel is that shot's. With several clips selected, a change is made to all of them. The first change adds the effect it
+needs, which the Inspector then shows too; double-click a slider or its name to put it back. The buttons beside the
+shot's name switch the grade off to compare, set a keyframe and reset it.
+
 <!-- panels: scopes -->
 ## Scopes
 

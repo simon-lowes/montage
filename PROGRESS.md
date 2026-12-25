@@ -5532,8 +5532,21 @@ In an editor's hands: Montage used as an editor would on an ordinary laptop, wit
   - Test: test_app `controlsStandOutOnThePanel` (contrast measured from the pixels drawn, both themes).
   - Not done: in right-to-left languages the arrow of a button with a menu has its room on the right.
 - [ ] 4. The interface's main words right in every drafted language: menus, panels, workspaces, tools, tracks, meters and transport read through one by one against how editors in that language say them, kept in a table a test holds the translations to.
-- [ ] 5. The Colour workspace opens ready to grade: wheels, curves and scopes in sight for the clip at the playhead, the grade made with the first touch, and none made by only looking.
-- [ ] 6. Playback told and kept smooth: frames shown, late and skipped are counted and can be shown over the picture; "Automatic" playback resolution lowers itself while frames are late and comes back when they are not; time from pressing play to the first frame is measured and bounded.
+- [x] 5. The Colour workspace opens ready to grade **Done.**
+  - `app/GradePanel`: a panel along the bottom of the Colour workspace with the lift, gamma and gain wheels, the tone and colour sliders and the curves, side by side on a laptop's screen. It is always the grade of the shot at the playhead, or of all the clips selected, in the node picked in the Nodes panel.
+  - Only looking adds nothing: the Color Correct or Curves effect is made by the first change, in that change's undo step. A drag is one step however long it rests.
+  - Which effect a control changes is worked out in one place for the panel and for control surfaces (`app/GradeTarget`).
+  - On a laptop's screen the gallery, the bin and the clips go behind the scopes, and the timeline keeps its room.
+  - Layouts: the first start lays the panels out for the window it opens, not a smaller one, and a workspace saved before a panel existed comes back without that panel.
+  - Tests: test_app `gradePanelGradesTheShotAtThePlayhead`, `firstStartHasTheDefaultLayout`; `workspacesFitALaptop` with the panel open.
+  - Not done: the other grading effects (HDR Palette, Hue Curves, Colour Slice, qualifiers) stay in the Inspector.
+- [x] 6. Playback told and kept smooth **Done.**
+  - `app/PlaybackMeter`: every frame due while playing is counted as shown in time, late or never shown. Playback › Show Playback Figures shows them over the Program monitor, with the frames a second, the resolution, how long a frame takes to draw and the time from pressing play to the first picture.
+  - Resolution "Automatic" (the default): halved, down to an eighth, when more than one frame in ten is missed in half a second and drawing is why; doubled after a calm stretch with time to spare, never past the monitor's own pixels. Where a smaller picture is no quicker to draw it goes back and stays. Rendered previews are kept at half resolution as before.
+  - Frames drawn just before play or pause, or at another resolution, are used rather than drawn again, and pressing play asks for the first picture at once.
+  - Tests: test_app `playbackMeterAndAutomaticScale` (the rules, without a clock), `automaticResolutionFollowsPlayback` (a 4K sequence too heavy for its rate; the first picture of a light one within a second).
+  - The Source monitor plays at an automatic resolution too.
+  - Not done: effects whose work does not depend on the picture's size are not helped.
 - [ ] 7. Saving never holds the window: Save, the recovery copy and history versions are written on a worker from one copy of the project; what closes the window or opens another project waits for them; a full disk or a crash part-way leaves the last good file.
 - [ ] 8. A quick start: the time from launch to a window that answers is measured by part, and what is not needed yet is left until it is.
 - [ ] 9. Everyday footage: phone clips with a variable frame rate, turned on their side, in 10-bit HEVC and HLG; drone and action camera files; screen recordings with long still stretches. Picture and sound stay together from first frame to last, checked with files made for it; the first clip sets the sequence.

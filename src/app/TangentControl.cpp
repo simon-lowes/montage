@@ -11,6 +11,7 @@
 #include <cmath>
 
 #include "EditorState.h"
+#include "GradeTarget.h"
 #include "Keymap.h"
 #include "PlaybackController.h"
 #include "core/ColorWarp.h"
@@ -75,27 +76,6 @@ uint32_t hashed(uint32_t base, const std::string& s) {
     uint32_t h = 2166136261u;
     for (unsigned char c : s) h = (h ^ c) * 16777619u;
     return base | (h & 0x00FFFFFF);
-}
-
-// The effect of a type the clip's node grades with (its first, on or off): the clip's own, or its shared node's.
-const Effect* nodeEffect(const Sequence& s, const Clip& c, int node, const std::string& type) {
-    if (node)
-        for (const Effect* e : gradeNodeEffects(s, c, node))
-            if (e->type == type) return e;
-    if (!node)
-        for (const Effect& e : c.effects)
-            if (e.type == type && e.node == 0) return &e;
-    return nullptr;
-}
-
-// The effects a node's Color Correct goes in (the shared node's for a shared node).
-std::vector<Effect>* nodeEffects(Sequence& s, Clip& c, int node) {
-    if (const GradeNode* n = node ? findGradeNode(c.grade, node) : nullptr; n && n->shared) {
-        for (SharedNode& sn : s.sharedNodes)
-            if (sn.id == n->shared) return &sn.effects;
-        return nullptr;
-    }
-    return &c.effects;
 }
 
 // A control's name on the panels' small displays (nine letters): "Lift R" for "Lift (Red)".
@@ -486,19 +466,7 @@ TangentControl::Target TangentControl::target() const {
     if (!c) return t;
     t.clip = c->id;
     t.at = std::clamp<FrameTime>(state_->playhead() - c->start, 0, std::max<FrameTime>(0, c->duration - 1));
-    if (!c->grade.empty()) {
-        const int picked = state_->primaryClip() && state_->primaryClip()->id == c->id ? state_->selectedGradeNode() : 0;
-        const GradeNode* n = picked ? findGradeNode(c->grade, picked) : nullptr;
-        if (n && n->kind == "corrector") {
-            t.node = picked;
-        } else {
-            for (int key : gradeOrder(c->grade))
-                if (const GradeNode* k = findGradeNode(c->grade, key); k && k->kind == "corrector") {
-                    t.node = key;
-                    break;
-                }
-        }
-    }
+    t.node = gradeNodeOf(*c, state_->primaryClip() && state_->primaryClip()->id == c->id ? state_->selectedGradeNode() : 0);
     return t;
 }
 
@@ -553,21 +521,8 @@ bool TangentControl::change(const std::string& name, double to, bool reset, cons
     const int zone = zone_, channel = channel_, spoke = spoke_, ring = ring_;
     return state_->edit(label, [t, p, v, zone, channel, spoke, ring](Project& project, Sequence& s) {
         Clip* c = edit::clipById(s, t.clip);
-        std::vector<Effect>* effects = c ? nodeEffects(s, *c, t.node) : nullptr;
-        if (!effects) return false;
-        const bool shared = effects != &c->effects;
-        Effect* e = nullptr;
-        for (Effect& x : *effects)
-            if (x.type == p.effect && (shared || x.node == t.node)) {
-                e = &x;
-                break;
-            }
-        if (!e) {
-            Effect made = makeEffect(project, p.effect);
-            if (!shared) made.node = t.node;
-            effects->push_back(made);
-            e = &effects->back();
-        }
+        Effect* e = c ? nodeEffectMade(project, s, *c, t.node, p.effect) : nullptr;
+        if (!e) return false;
         switch (p.kind) {
             case Param::Number:
                 e->params[p.control].set(t.at, v);

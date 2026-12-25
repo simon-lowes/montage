@@ -3,6 +3,7 @@
 #include <QApplication>
 #include <QEvent>
 #include <QFrame>
+#include <QMouseEvent>
 #include <QScreen>
 #include <QScopedValueRollback>
 #include <QStyle>
@@ -19,6 +20,7 @@ OverflowBar::OverflowBar(QWidget* parent) : QWidget(parent) {
     panel_->setObjectName(QStringLiteral("moreControlsPanel"));
     panel_->setFrameShape(QFrame::StyledPanel);
     panel_->setWindowTitle(tr("More controls"));
+    panel_->installEventFilter(this);
     panelRows_ = new FlowLayout(panel_, 4);
     panelRows_->setContentsMargins(6, 6, 6, 6);
     more_ = new QToolButton(this);
@@ -173,11 +175,13 @@ void OverflowBar::openMore() {
     if (!overflowing()) return;
     panel_->setLayoutDirection(layoutDirection());
     panel_->ensurePolished();
+    const QMargins frame = panel_->contentsMargins();  // (the rows are laid out inside the panel's frame)
+    const int across = frame.left() + frame.right();
     const QSize all = panelRows_->sizeHint();
     const QScreen* on = screen();
     const QRect room = on ? on->availableGeometry() : QRect(0, 0, 1280, 720);
-    const int w = std::min({std::max(all.width(), 120), 360, room.width()});
-    const QSize size(w, panelRows_->heightForWidth(w));
+    const int w = std::min({std::max(all.width() + across, 120), 360, room.width()});
+    const QSize size(w, panelRows_->heightForWidth(w - across) + frame.top() + frame.bottom());
     // Above the row when there is no room beneath it (a monitor's is near the middle of the window).
     const QPoint below = mapToGlobal(QPoint(0, height()));
     const QRect button(more_->mapToGlobal(QPoint(0, 0)), more_->size());
@@ -207,6 +211,16 @@ bool OverflowBar::event(QEvent* e) {
         default: break;
     }
     return QWidget::event(e);
+}
+
+// Pressing "»" with the panel open closes it: the press that closes a popup would otherwise be given to the button too,
+// and open it again.
+bool OverflowBar::eventFilter(QObject* watched, QEvent* e) {
+    if (watched == panel_ && e->type() == QEvent::MouseButtonPress) {
+        const QPoint at = static_cast<QMouseEvent*>(e)->globalPosition().toPoint();
+        if (QRect(more_->mapToGlobal(QPoint(0, 0)), more_->size()).contains(at)) panel_->setAttribute(Qt::WA_NoMouseReplay);
+    }
+    return QWidget::eventFilter(watched, e);
 }
 
 void OverflowBar::resizeEvent(QResizeEvent* e) {

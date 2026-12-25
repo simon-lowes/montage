@@ -20,6 +20,10 @@ it into the timeline, or drag it there. The **Program** monitor plays the sequen
 bar and transport controls; the Program monitor also shows safe areas, overlays, the master beside a trim target and
 comparisons with stills from the Gallery. Double-click a clip in the timeline to open its source in the Source monitor.
 
+The Program monitor plays at the resolution chosen under the picture. **Automatic** lowers it while frames come late and
+raises it again when there is time to spare; a paused picture is always whole. **Playback › Show Playback Figures** shows
+over the picture how many frames came late or not at all.
+
 <!-- panels: media -->
 ## Media
 

@@ -75,6 +75,7 @@ public:
     // Drawn over the picture, in the order added; each gets the rectangle the picture occupies.
     void addOverlay(std::function<void(QPainter&, const QRectF&)> paint) { overlays_.push_back(std::move(paint)); }
     QRectF imageRect() const;
+    int shownWidth() const;  // the picture's, in the screen's pixels (0: not on screen)
     QSize sizeHint() const override { return {480, 270}; }
     // Zoom (1: the picture fitted to the monitor, 2: twice that) and pan (the picture's centre from the monitor's, in
     // pixels), from pinching and swiping on a trackpad or touch screen: zooming keeps the picture's pixel under the
@@ -292,6 +293,11 @@ public:
     void markIn();
     void markOut();
 
+    // Program: what the last playback did, over the picture (how many frames came late, the resolution, how long one takes).
+    void setFiguresShown(bool on);
+    bool figuresShown() const { return figures_; }
+    QString figuresText() const;
+
 signals:
     void activated();  // the user interacted with this monitor
     void exportFrameRequested();
@@ -318,6 +324,7 @@ private:
     QLabel* hdrBadge_ = nullptr;
     QToolButton* playButton_;
     QComboBox* resolution_ = nullptr;
+    bool figures_ = false;
     QComboBox* exposure_ = nullptr;  // exposure check (ExposureView.h)
     QToolButton* peaking_ = nullptr;  // focus peaking, with its menu
     std::string waveformRequested_;  // the media whose audio decode this monitor started

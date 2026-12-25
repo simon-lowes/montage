@@ -373,6 +373,25 @@ double ViewerWidget::dividerX() const {
     return r.left() + r.width() * split_;
 }
 
+void MonitorPanel::setFiguresShown(bool on) {
+    figures_ = on;
+    viewer_->update();
+}
+
+QString MonitorPanel::figuresText() const {
+    const PlaybackFigures f = controller_->figures();
+    const Sequence* s = controller_->sequence();
+    if (!s || (f.due == 0 && !controller_->isPlaying())) return tr("Playback figures: press play");
+    const QString scale = f.scale >= 1 ? tr("Full") : QStringLiteral("1/%1").arg(std::lround(1 / f.scale));
+    QStringList lines{tr("%1 of %2 frames a second, resolution %3").arg(f.shownPerSecond, 0, 'f', 1).arg(QString::number(s->fpsValue(), 'g', 4), scale)};
+    if (f.due > 0) lines << tr("%1 of %2 frames late, %3 not shown").arg(f.late).arg(f.due).arg(f.skipped);  // (counted at normal speed)
+    if (f.drawing > 0) lines << tr("%1 ms to draw a frame").arg(f.drawing, 0, 'f', 1);
+    if (f.firstPicture >= 0) lines << tr("%1 ms from play to the first picture").arg(std::lround(f.firstPicture));
+    return lines.join(QLatin1Char('\n'));
+}
+
+int ViewerWidget::shownWidth() const { return isVisible() ? int(std::lround(imageRect().width() * devicePixelRatioF())) : 0; }
+
 QRectF ViewerWidget::imageRect() const {
     if (image_.isNull()) return {};
     const QSizeF s = QSizeF(image_.size()).scaled(size(), Qt::KeepAspectRatio) * zoom_;
@@ -891,16 +910,42 @@ MonitorPanel::MonitorPanel(Mode mode, EditorState* state, PlaybackController* co
         connect(loop, &QToolButton::toggled, this, [this](bool on) { controller_->setLoop(on); });
         connect(still, &QToolButton::clicked, this, &MonitorPanel::exportFrameRequested);
         resolution_ = new QComboBox(this);
+        resolution_->setObjectName(QStringLiteral("playbackResolution"));
+        resolution_->addItem(tr("Automatic"), 0.0);
         resolution_->addItem(tr("Full"), 1.0);
         resolution_->addItem(tr("1/2"), 0.5);
         resolution_->addItem(tr("1/4"), 0.25);
         resolution_->addItem(tr("1/8"), 0.125);
-        resolution_->setCurrentIndex(1);
-        resolution_->setToolTip(tr("Playback resolution (paused frames always render at full quality)"));
-        connect(resolution_, &QComboBox::currentIndexChanged, this,
-                [this] { controller_->setPreviewScale(resolution_->currentData().toDouble()); });
+        resolution_->setToolTip(tr("Playback resolution (paused frames always render at full quality). Automatic lowers it while frames are "
+                                   "late, and raises it again when there is time to spare"));
+        // (Automatic keeps rendered previews at a half, where it starts.)
+        auto takeResolution = [this] {
+            const double scale = resolution_->currentData().toDouble();
+            controller_->setAutomaticScale(scale <= 0);
+            controller_->setPreviewScale(scale > 0 ? scale : 0.5);
+        };
+        const double chosen = appSettings().value("program/resolution", 0).toDouble();
+        for (int i = 0; i < resolution_->count(); ++i)
+            if (resolution_->itemData(i).toDouble() == chosen) resolution_->setCurrentIndex(i);
+        takeResolution();
+        connect(resolution_, &QComboBox::currentIndexChanged, this, [this, takeResolution] {
+            takeResolution();
+            appSettings().setValue("program/resolution", resolution_->currentData().toDouble());
+        });
+        // The playback figures over the picture (Playback menu), bottom left.
+        viewer_->addOverlay([this](QPainter& p, const QRectF& r) {
+            const QString text = figures_ ? figuresText() : QString();
+            if (text.isEmpty()) return;
+            const QRectF at = p.fontMetrics().boundingRect(r.adjusted(14, 14, -14, -14).toRect(), Qt::AlignLeft | Qt::AlignBottom, text);
+            p.fillRect(at.adjusted(-6, -3, 6, 3), QColor(0, 0, 0, 170));
+            p.setPen(Qt::white);
+            p.drawText(at, Qt::AlignLeft | Qt::AlignVCenter, text);
+        });
         bar->add(resolution_, 2);
     }
+    if (mode == Mode::Source) controller_->setAutomaticScale(true);
+    // (Automatic draws no more pixels than the monitor shows.)
+    controller_->shownBy(viewer_, [v = viewer_] { return v->shownWidth(); });
     // Exposure checks on either monitor.
     exposure_ = new QComboBox(this);
     exposure_->setObjectName(QStringLiteral("exposureView"));

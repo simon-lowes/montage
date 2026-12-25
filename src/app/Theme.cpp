@@ -314,11 +314,13 @@ void apply(QApplication& app) {
         QToolButton:checked { background: @checked; border-color: @accent; }
         QToolButton:focus { border: @focus solid @accent; }
         QToolButton[popupMode="1"] { padding-right: 15px; }
+        QToolButton[popupMode="1"][layoutDirection="1"] { padding-right: 3px; padding-left: 15px; }
         QToolButton::menu-button { width: 13px; border: none; border-radius: 3px; }
         QToolButton::menu-button:hover { background: @checked; }
         QToolButton::menu-arrow { image: url(:/montage/theme/down.png); width: 8px; height: 8px; }
         QToolButton::menu-arrow:disabled { image: url(:/montage/theme/down-off.png); }
         QToolButton[popupMode="2"][text] { padding-right: 13px; }
+        QToolButton[popupMode="2"][layoutDirection="1"][text] { padding-right: 3px; padding-left: 13px; }
         QToolButton::menu-indicator { image: url(:/montage/theme/down.png); width: 8px; height: 8px;
             subcontrol-origin: border; subcontrol-position: center right; right: 2px; }
         QToolButton::menu-indicator:disabled { image: url(:/montage/theme/down-off.png); }

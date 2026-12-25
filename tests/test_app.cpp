@@ -291,6 +291,8 @@
 #include "media/CameraSolve.h"
 #include "render/Layer3D.h"
 #include "GradeNodePanel.h"
+#include "GradePanel.h"
+#include "PlaybackMeter.h"
 #include "CompareDialog.h"
 #include "MergeDialog.h"
 #include "Keymap.h"
@@ -4974,6 +4976,7 @@ private slots:
         ViewerWidget* viewer = source->viewer();
         Multiviewer* mv = win_->multiviewer();
         const bool hdrWas = playback->hdrOutput(), viewerWas = viewer->hdrViewer();
+        QApplication::processEvents();  // (a workspace the test before chose is laid out by its events)
         // (the window and its panels are put back as they were: the test makes room for the feed's every pixel)
         const QSize windowWas = win_->size(), leastWas = viewer->minimumSize();
         const QByteArray panelsWere = win_->saveState();
@@ -7270,8 +7273,6 @@ private slots:
         auto* controller = win_->findChild<PlaybackController*>();
         state()->setSelection({});
         state()->setPlayhead(5);
-        QTRY_VERIFY(!program->viewer()->image().isNull());
-        const QImage plain = program->viewer()->image();
         // What it should show: the cleaned frame with frame 5's grain on it.
         GrainAsDecoded want;
         std::string err;
@@ -7299,6 +7300,11 @@ private slots:
                 for (int c = 0; c < x.width() * 4; ++c) sum += std::abs(int(x.constScanLine(r)[c]) - int(y.constScanLine(r)[c]));
             return sum / (double(x.width()) * x.height() * 3);
         };
+        // The plate's own picture, once the monitor shows it (what it held before may be another sequence's).
+        const Image own = renderProgramFrame(state()->project(), *state()->sequence(), 5, o);
+        QImage plain(own.width, own.height, QImage::Format_RGBA8888);
+        toRgba8(own, plain.bits(), size_t(plain.bytesPerLine()));
+        QTRY_VERIFY_WITH_TIMEOUT(apart(program->viewer()->image(), plain) < 0.01, 20000);
         QVERIFY(win_->showGrainAsDecoded(true));
         QVERIFY(controller->grainAsDecoded());
         QVERIFY(win_->findChild<QAction*>("grainAsDecoded")->isChecked());
@@ -18988,6 +18994,7 @@ private slots:
         panel->setLimits(CaptionLimits{});
         // On the timeline, its in-point dragged near the shot change snaps onto it.
         timeline()->setFocus();
+        timeline()->verticalScrollBar()->setValue(0);  // (a short timeline opens where V1 meets A1)
         QApplication::processEvents();
         const QRect r = timeline()->captionRect(track, 0);
         QVERIFY(!r.isNull());
@@ -29930,6 +29937,7 @@ const auto seq = [this] { return state()->sequence(); };
         // The timeline shows the track as a lane above V1: drag the caption later.
         ppf_ = measurePpf();
         const Caption before = state()->sequence()->captionTracks[0].captions[0];
+        timeline()->verticalScrollBar()->setValue(0);  // (a short timeline opens where V1 meets A1)
         const int laneY = 30 + 12;
         const int x = 176 + int((before.start + before.end) / 2 * ppf_) - timeline()->horizontalScrollBar()->value();
         drag({x, laneY}, {x + int(10 * ppf_), laneY});
@@ -31826,6 +31834,20 @@ const auto seq = [this] { return state()->sequence(); };
                 if (Id(board->model()->index(r, 0).data(MediaBinModel::IdRole).toULongLong()) == id) return board->model()->index(r, 0);
             return QModelIndex();
         };
+        // Three to a row, a scroll bar beside them too, however narrow the bin's panel is in this window (and a quarter of a
+        // thumbnail's place a whole number of pixels).
+        const int shown = board->thumbnailWidth();
+        auto* binDock = win_->findChild<QDockWidget*>("media");
+        QVERIFY(binDock);
+        const int wide = binDock->width();
+        win_->resizeDocks({binDock}, {std::max(wide, 420)}, Qt::Horizontal);
+        QApplication::processEvents();
+        const auto asWide = qScopeGuard([&] { win_->resizeDocks({binDock}, {wide}, Qt::Horizontal); });
+        const int room = board->viewport()->width() - board->verticalScrollBar()->sizeHint().width();
+        while ((3 * board->cellSize().width() > room || board->cellSize().height() % 4) && board->thumbnailWidth() > 64)
+            board->setThumbnailWidth(board->thumbnailWidth() - 1);
+        QVERIFY2(3 * board->cellSize().width() <= room, qPrintable(QStringLiteral("%1 in %2").arg(board->cellSize().width()).arg(room)));
+        const auto asShown = qScopeGuard([&] { board->setThumbnailWidth(shown); });
         // Moved about (three first, one last): saved as one undo step, in cells; the one not moved pinned where it was.
         const QSize cell = board->cellSize();
         board->moveThumbnail(indexOf(ids[0]), QPoint(2 * cell.width(), 0));
@@ -36511,6 +36533,466 @@ print("added " + ui["name"])
         }
     }
 
+    // The first start, with nothing saved, shows the default layout as Window › Workspaces › Editing lays it out: in shares
+    // of the window as it opens. And a layout saved before a panel existed is put back without that panel.
+    void firstStartHasTheDefaultLayout() {
+        const QVariant stateWas = appSettings().value("window/state"), geometryWas = appSettings().value("window/geometry");
+        const QVariant workspaceWas = appSettings().value("window/workspace");
+        const auto back = qScopeGuard([&] {
+            for (const auto& [key, was] : {std::pair{"window/state", stateWas}, {"window/geometry", geometryWas}, {"window/workspace", workspaceWas}}) {
+                if (was.isValid()) appSettings().setValue(key, was);
+                else appSettings().remove(key);
+            }
+            win_->activateWindow();
+        });
+        for (const char* key : {"window/state", "window/geometry", "window/workspace"}) appSettings().remove(key);
+        auto w = std::make_unique<MainWindow>();
+        w->show();
+        QVERIFY(QTest::qWaitForWindowExposed(w.get()));
+        QApplication::processEvents();
+        auto sizes = [&] {
+            QMap<QString, QSize> all;
+            for (QDockWidget* d : w->findChildren<QDockWidget*>())
+                if (d->isVisible() && !d->visibleRegion().isEmpty()) all[d->objectName()] = d->size();
+            return all;
+        };
+        const auto first = sizes();
+        QVERIFY(first.size() >= 4);
+        QVERIFY(w->applyWorkspace(QStringLiteral("Editing")));
+        QApplication::processEvents();
+        const auto again = sizes();
+        QCOMPARE(first.keys(), again.keys());
+        for (const QString& name : first.keys()) {
+            const QSize a = first[name], b = again[name];
+            QVERIFY2(std::abs(a.width() - b.width()) <= 8 && std::abs(a.height() - b.height()) <= 8,
+                     qPrintable(QStringLiteral("%1: %2 x %3 at the first start, %4 x %5 laid out again").arg(name).arg(a.width()).arg(a.height()).arg(b.width()).arg(b.height())));
+        }
+        // (Saved by a version whose windows had no Grade panel: its dock is unknown to the state.)
+        auto* grade = w->findChild<QDockWidget*>(QStringLiteral("grade"));
+        QVERIFY(grade);
+        grade->setObjectName(QStringLiteral("notThereYet"));
+        QVERIFY(w->saveWorkspace(QStringLiteral("Older")));
+        grade->setObjectName(QStringLiteral("grade"));
+        QVERIFY(w->applyWorkspace(QStringLiteral("Colour")));
+        QVERIFY(!grade->isHidden());
+        QVERIFY(w->applyWorkspace(QStringLiteral("Older")));
+        QVERIFY(grade->isHidden());
+        QVERIFY(w->deleteWorkspace(QStringLiteral("Older")));
+        w->close();
+    }
+
+    // How playback keeps up (app/PlaybackMeter.h): frames counted in time, late and never shown, and the resolution that
+    // follows them, each second of it worked out here without a clock.
+    void playbackMeterAndAutomaticScale() {
+        PlaybackMeter meter;
+        meter.start(10);
+        meter.arrived(10, 10);  // (the frame it starts from is not counted)
+        QCOMPARE(meter.due(), 0);
+        QVERIFY(!meter.advanced(10, 11));
+        meter.arrived(11, 11);
+        QVERIFY(!meter.advanced(11, 12));
+        QVERIFY(meter.advanced(12, 13));  // 12 had not come
+        meter.arrived(12, 13);            // late
+        meter.arrived(13, 13);
+        QVERIFY(!meter.advanced(13, 16));  // 14 and 15 never drawn
+        meter.arrived(16, 16);
+        meter.arrived(16, 16);  // (drawn again, after an edit)
+        QCOMPARE(meter.due(), 6);
+        QCOMPARE(meter.onTime(), 3);
+        QCOMPARE(meter.late(), 1);
+        QCOMPARE(meter.skipped(), 2);
+        meter.advanced(16, 0);  // a loop's jump back
+        QCOMPARE(meter.due(), 7);
+        QCOMPARE(meter.skipped(), 2);  // (0 is due now: not missed yet)
+
+        // Seconds of playback at 25 frames a second where a whole picture takes `whole` milliseconds and `fixed` more
+        // whatever its size.
+        auto play = [](AutomaticScale& scale, double seconds, double whole, double fixed) {
+            for (int i = 0; i < int(seconds * 25); ++i) {
+                const double cost = whole * scale.scale() * scale.scale() + fixed;
+                scale.frame(cost > 40, cost, 40);
+            }
+        };
+        AutomaticScale scale;
+        scale.start();
+        QCOMPARE(scale.scale(), 0.5);
+        play(scale, 0.4, 2000, 0);
+        QCOMPARE(scale.scale(), 0.5);  // (files are being opened: not judged)
+        play(scale, 3, 2000, 0);       // 500 ms, then 125, then 31
+        QCOMPARE(scale.scale(), 0.125);
+        play(scale, 20, 2000, 0);
+        QCOMPARE(scale.scale(), 0.125);  // (31 of 40 ms: nothing to spare)
+        play(scale, 30, 20, 0);          // an easy stretch: back up to the whole picture, and no further
+        QCOMPARE(scale.scale(), 1.0);
+        // No finer than the monitor's own pixels.
+        AutomaticScale small;
+        small.setMost(0.5);
+        small.start();
+        play(small, 60, 4, 0);
+        QCOMPARE(small.scale(), 0.5);
+        small.setMost(0.25);
+        QCOMPARE(small.scale(), 0.25);
+        // Late for another reason than the size: lower is tried once, found no use, and it goes back.
+        AutomaticScale fixed;
+        fixed.start();
+        play(fixed, 1.2, 4, 90);
+        QCOMPARE(fixed.scale(), 0.25);
+        play(fixed, 2, 4, 90);
+        QCOMPARE(fixed.scale(), 0.5);
+        play(fixed, 30, 4, 90);
+        QCOMPARE(fixed.scale(), 0.5);
+        // Frames that take seconds each: nothing is judged until one has been drawn at the new resolution.
+        AutomaticScale slow;
+        slow.start();
+        for (int i = 0; i < 26; ++i) slow.frame(true, 3000, 40);
+        QCOMPARE(slow.scale(), 0.25);
+        for (int i = 0; i < 100; ++i) slow.frame(true, -1, 40);
+        QCOMPARE(slow.scale(), 0.25);
+        for (int i = 0; i < 13; ++i) slow.frame(true, 750, 40);
+        QCOMPARE(slow.scale(), 0.125);
+        // Frames missed while drawing is quick (the computer busy with something else) change nothing.
+        AutomaticScale busy;
+        busy.start();
+        for (int i = 0; i < 250; ++i) busy.frame(i % 2, 5, 40);
+        QCOMPARE(busy.scale(), 0.5);
+    }
+
+    // Automatic goes no finer than the widest view of it, asked for each frame; shuttling draws at half or less.
+    void automaticResolutionFollowsItsViewers() {
+        Project p = makeDefaultProject();
+        Sequence& s = *p.active();
+        s.width = 320, s.height = 180, s.fps = {10, 1};
+        QVERIFY(edit::overwrite(p, s, {TrackKind::Video, 0}, makeGeneratorClip(p, "color", 10 * 600)).ok);
+        PlaybackController player;
+        player.setProject(p, s.id);
+        player.setAutomaticScale(true);
+        player.setPreviewScale(0.5);
+        int width = 75;
+        QObject monitor;
+        player.shownBy(&monitor, [&] { return width; });
+        player.play();
+        QCOMPARE(player.playingScale(), 0.25);  // (80 pixels wide: enough for 75)
+        {
+            // A second window, larger, opened while it plays.
+            QObject window;
+            player.shownBy(&window, [] { return 150; });
+            QTRY_COMPARE_WITH_TIMEOUT(player.playingScale(), 0.5, 120000);
+        }
+        // Closed, and it is the monitor's again; both off screen, neither counts.
+        QTRY_COMPARE_WITH_TIMEOUT(player.playingScale(), 0.25, 30000);
+        player.pause();
+        width = 320;
+        player.setSpeed(2);
+        QVERIFY(player.playingScale() <= 0.5);
+        player.setSpeed(-4);
+        QVERIFY(player.playingScale() <= 0.5);
+        player.pause();
+    }
+
+    // The Program monitor's resolution "Automatic", the default: a picture too heavy to draw in its time is drawn
+    // smaller while it plays, whole when paused; the figures say how many frames were late, and are shown on request.
+    void automaticResolutionFollowsPlayback() {
+        state()->newProject();
+        QVERIFY(state()->edit("Light", [&](Project& p, Sequence& s) {
+            s.width = 1280, s.height = 720, s.fps = {25, 1};
+            return edit::overwrite(p, s, {TrackKind::Video, 0}, makeGeneratorClip(p, "color", 25 * 60)).ok;
+        }));
+        MonitorPanel* panel = nullptr;
+        for (auto* m : win_->findChildren<MonitorPanel*>())
+            if (m->mode() == MonitorPanel::Mode::Program) panel = m;
+        QVERIFY(panel);
+        PlaybackController* program = panel->controller();
+        auto* resolution = panel->findChild<QComboBox*>("playbackResolution");
+        QVERIFY(resolution);
+        const auto back = qScopeGuard([&] {
+            program->pause();
+            resolution->setCurrentIndex(0);
+        });
+        QCOMPARE(resolution->currentIndex(), 0);
+        QVERIFY(program->automaticScale());
+        auto* figures = win_->findChild<QAction*>("showPlaybackFigures");
+        QVERIFY(figures && !figures->isChecked() && !panel->figuresShown());
+        // From pressing play to the first new picture: well under a second (the best of a few tries, on a busy computer).
+        double first = 1e9;
+        for (int i = 0; i < 5 && first >= 1000; ++i) {
+            program->play();
+            QTRY_VERIFY_WITH_TIMEOUT(program->figures().firstPicture >= 0, 30000);
+            first = std::min(first, double(program->figures().firstPicture));
+            program->pause();
+        }
+        QVERIFY2(first < 1000, qPrintable(QString::number(first)));
+
+        QVERIFY(state()->edit("Heavy", [&](Project& p, Sequence& s) {
+            s.width = 3840, s.height = 2160, s.fps = {60, 1};
+            Clip c = makeGeneratorClip(p, "color", 60 * 60);
+            for (int i = 0; i < 24; ++i) c.effects.push_back(makeEffect(p, "gaussian_blur"));
+            for (Effect& e : c.effects) e.params["radius"] = 40.0;
+            return edit::overwrite(p, s, {TrackKind::Video, 0}, c).ok;
+        }));
+        state()->setPlayhead(0);
+        QSignalSpy changed(program, &PlaybackController::playingScaleChanged);
+        QElapsedTimer pressed;
+        pressed.start();
+        program->play();
+        QTRY_VERIFY_WITH_TIMEOUT(program->figures().firstPicture >= 0, 60000);
+        QVERIFY(program->figures().firstPicture <= double(pressed.elapsed()));
+        QTRY_VERIFY_WITH_TIMEOUT(changed.count() >= 1, 120000);
+        QVERIFY2(program->playingScale() < 0.5, qPrintable(QString("%1, %2 ms, %3").arg(program->playingScale()).arg(program->figures().drawing).arg(panel->figuresText())));
+        const PlaybackFigures f = program->figures();
+        QVERIFY(f.due > 0 && f.late + f.skipped > 0);
+        QVERIFY2(f.due - (f.onTime + f.late + f.skipped) <= 1 && f.due >= f.onTime + f.late + f.skipped,
+                 qPrintable(QString("%1: %2 %3 %4").arg(f.due).arg(f.onTime).arg(f.late).arg(f.skipped)));
+        QVERIFY(f.drawing > 0);
+        // The pictures that come are that size.
+        QSize seen;
+        QObject listener;
+        connect(program, &PlaybackController::frameRendered, &listener, [&](const QImage& img, FrameTime) { seen = img.size(); });
+        QTRY_VERIFY_WITH_TIMEOUT(!seen.isEmpty() && seen.width() < 3840 / 2, 60000);
+        figures->trigger();
+        QVERIFY(panel->figuresShown());
+        QVERIFY2(panel->figuresText().contains(QStringLiteral("resolution 1/")), qPrintable(panel->figuresText()));
+        program->pause();
+        QTRY_COMPARE_WITH_TIMEOUT(seen, QSize(3840, 2160), 120000);  // (paused: whole)
+        const QImage with = panel->viewer()->grab().toImage();
+        figures->trigger();
+        QVERIFY(!panel->figuresShown());
+        QVERIFY(panel->viewer()->grab().toImage() != with);
+        // A resolution chosen by hand stays, and is remembered.
+        resolution->setCurrentIndex(resolution->findData(1.0));
+        QVERIFY(!program->automaticScale());
+        QCOMPARE(program->previewScale(), 1.0);
+        QCOMPARE(program->playingScale(), 1.0);
+        QCOMPARE(appSettings().value("program/resolution").toDouble(), 1.0);
+        resolution->setCurrentIndex(0);
+        QVERIFY(program->automaticScale());
+        QCOMPARE(program->previewScale(), 0.5);  // (rendered previews stay as they are)
+        state()->newProject();
+    }
+
+    // The Grade panel, under the Colour workspace's timeline: its wheels, sliders and curves grade the shot at the
+    // playhead. Looking changes nothing; a drag is one undo step.
+    void gradePanelGradesTheShotAtThePlayhead() {
+        loadDemo();
+        const QString workspace = win_->currentWorkspace();
+        const auto back = qScopeGuard([&] { win_->applyWorkspace(workspace); });
+        state()->setSelection({});
+        const Project untouched = state()->project();
+        const QString last = state()->undoText();
+        QVERIFY(win_->applyWorkspace(QStringLiteral("Colour")));
+        QApplication::processEvents();
+        auto* panel = win_->findChild<GradePanel*>();
+        QVERIFY(panel && panel->isVisible());
+        auto* title = panel->findChild<QLabel*>("gradeShot");
+        QVERIFY(title);
+        // From shot to shot: the panel names the one shown, and nothing is added to it.
+        std::set<Id> shots;
+        for (FrameTime t = 0; t < state()->sequence()->duration(); t += 10) {
+            state()->setPlayhead(t);
+            const Clip* shot = trimShot(*state()->sequence(), t);
+            QCOMPARE(panel->targets().empty(), shot == nullptr);
+            if (!shot) continue;
+            QCOMPARE(panel->targets()[0].clip, shot->id);
+            QCOMPARE(title->toolTip(), QString::fromStdString(shot->name));
+            shots.insert(shot->id);
+        }
+        QVERIFY(shots.size() >= 2);
+        {
+            Project now = state()->project();
+            now.active()->playhead = untouched.active()->playhead;
+            QVERIFY(now == untouched);
+        }
+        QCOMPARE(state()->undoText(), last);
+
+        const Id red = *shots.begin(), blue = *shots.rbegin();
+        auto clip = [&](Id id) { return edit::clipById(*state()->sequence(), id); };
+        auto effect = [&](Id id, const char* type, int node = 0) -> const Effect* {
+            for (const Effect& e : clip(id)->effects)
+                if (e.type == type && e.node == node) return &e;
+            return nullptr;
+        };
+        state()->setPlayhead(clip(red)->start + 5);
+        auto mouse = [](QWidget* w, QEvent::Type type, QPointF pos, Qt::MouseButtons held) {
+            QMouseEvent ev(type, pos, w->mapToGlobal(pos), Qt::LeftButton, held, Qt::NoModifier);
+            QApplication::sendEvent(w, &ev);
+            QApplication::processEvents();
+        };
+        {
+            // A press on an end of the level curve, and a double click on a slider that is at rest, ask for nothing: no
+            // effect is added, and nothing is there to undo.
+            auto* curve = panel->findChild<CurveEditor*>("gradeCurve");
+            auto* slider = panel->findChild<QSlider*>("gradeSlider_exposure");
+            QVERIFY(curve && slider);
+            mouse(curve, QEvent::MouseButtonPress, curve->toWidget({0, 0}), Qt::LeftButton);
+            mouse(curve, QEvent::MouseButtonRelease, curve->toWidget({0, 0}), Qt::NoButton);
+            mouse(slider, QEvent::MouseButtonDblClick, QPointF(slider->rect().center()), Qt::LeftButton);
+            mouse(slider, QEvent::MouseButtonRelease, QPointF(slider->rect().center()), Qt::NoButton);
+            QVERIFY(clip(red)->effects == edit::clipById(*untouched.active(), red)->effects);
+            QCOMPARE(state()->undoText(), last);
+        }
+        // The Gain wheel dragged towards red, with a rest longer than edits usually join over: one Color Correct, one step.
+        QVERIFY(!effect(red, "color_correct"));
+        auto* wheel = panel->findChild<ColorWheel*>("gradeWheel_gain");
+        QVERIFY(wheel && wheel->isVisible());
+        const QPointF centre(wheel->width() / 2.0, (4 + std::min(wheel->width(), wheel->height() - 18) - 4) / 2.0);
+        mouse(wheel, QEvent::MouseButtonPress, centre, Qt::LeftButton);
+        mouse(wheel, QEvent::MouseMove, centre + QPointF(10, 0), Qt::LeftButton);
+        QTest::qWait(1600);
+        mouse(wheel, QEvent::MouseMove, centre + QPointF(25, 0), Qt::LeftButton);
+        mouse(wheel, QEvent::MouseButtonRelease, centre + QPointF(25, 0), Qt::NoButton);
+        const Effect* cc = effect(red, "color_correct");
+        QVERIFY(cc);
+        QVERIFY2(cc->p("gain_r", 5) > 1.05 && cc->p("gain_g", 5) < 1 && cc->p("gain_b", 5) < 1,
+                 qPrintable(QString("%1 %2 %3").arg(cc->p("gain_r", 5)).arg(cc->p("gain_g", 5)).arg(cc->p("gain_b", 5))));
+        QVERIFY(std::fabs(cc->p("gain_r", 5) + cc->p("gain_g", 5) + cc->p("gain_b", 5) - 3) < 1e-6);
+        QVERIFY(!effect(blue, "color_correct"));
+        state()->undo();
+        QVERIFY(!effect(red, "color_correct"));
+        QVERIFY(std::hypot(wheel->puck().x(), wheel->puck().y()) < 1e-6);
+        state()->redo();
+
+        // Its box and slider show the same value; a double click on the slider puts it back.
+        auto* box = panel->findChild<QDoubleSpinBox*>("grade_exposure");
+        auto* slider = panel->findChild<QSlider*>("gradeSlider_exposure");
+        QVERIFY(box && slider);
+        box->setValue(1.5);
+        QCOMPARE(effect(red, "color_correct")->p("exposure", 5), 1.5);
+        QCOMPARE(slider->value(), 650);
+        slider->setValue(400);
+        QCOMPARE(box->value(), -1.0);
+        mouse(slider, QEvent::MouseButtonDblClick, QPointF(slider->rect().center()), Qt::LeftButton);
+        mouse(slider, QEvent::MouseButtonRelease, QPointF(slider->rect().center()), Qt::NoButton);
+        QCOMPARE(effect(red, "color_correct")->p("exposure", 5), 0.0);
+        box->setValue(1.5);
+
+        // The red curve pulled up: only that one, shown again when its button is pressed.
+        panel->findChild<QToolButton*>("gradeCurve_red")->click();
+        auto* curve = panel->findChild<CurveEditor*>("gradeCurve");
+        QVERIFY(curve && curve->isVisible());
+        mouse(curve, QEvent::MouseButtonPress, curve->toWidget({0.5, 0.5}), Qt::LeftButton);
+        mouse(curve, QEvent::MouseMove, curve->toWidget({0.5, 0.7}), Qt::LeftButton);
+        mouse(curve, QEvent::MouseButtonRelease, curve->toWidget({0.5, 0.7}), Qt::NoButton);
+        QVERIFY(effect(red, "curves"));
+        const std::string shaped = effect(red, "curves")->s("red");
+        QVERIFY2(shaped.find("0.7") != std::string::npos, shaped.c_str());
+        QCOMPARE(effect(red, "curves")->s("master"), std::string("0,0 1,1"));
+        panel->findChild<QToolButton*>("gradeCurve_master")->click();
+        QCOMPARE(curve->points(), QStringLiteral("0,0 1,1"));
+        panel->findChild<QToolButton*>("gradeCurve_red")->click();
+        QCOMPARE(curve->points().toStdString(), shaped);
+        QVERIFY(panel->findChild<QToolButton*>("gradeCurve_red")->font().underline());
+
+        // Bypassed and back, as a step of its own; Reset puts the controls back and keeps the effects.
+        auto* bypass = panel->findChild<QToolButton*>("gradeBypass");
+        bypass->click();
+        QVERIFY(!effect(red, "color_correct")->enabled && !effect(red, "curves")->enabled && bypass->isChecked());
+        bypass->click();
+        QVERIFY(effect(red, "color_correct")->enabled && effect(red, "curves")->enabled && !bypass->isChecked());
+        // Curves that were off before a bypass are off after it.
+        auto switchCurves = [&](bool on) {
+            return state()->edit("Curves", [&](Project&, Sequence& s) {
+                for (Effect& e : edit::clipById(s, red)->effects)
+                    if (e.type == "curves") e.enabled = on;
+                return true;
+            });
+        };
+        QVERIFY(switchCurves(false));
+        bypass->click();
+        QVERIFY(!effect(red, "color_correct")->enabled && !effect(red, "curves")->enabled);
+        bypass->click();
+        QVERIFY(effect(red, "color_correct")->enabled && !effect(red, "curves")->enabled);
+        QVERIFY(switchCurves(true));
+        panel->findChild<QToolButton*>("gradeReset")->click();
+        QCOMPARE(effect(red, "color_correct")->p("exposure", 5), 0.0);
+        QCOMPARE(effect(red, "color_correct")->p("gain_r", 5), 1.0);
+        QCOMPARE(effect(red, "curves")->s("red"), std::string("0,0 1,1"));
+        QCOMPARE(box->value(), 0.0);
+        state()->undo();
+        QCOMPARE(box->value(), 1.5);
+
+        // With Keyframe down a change is one at the playhead; a control with keyframes shows its value there.
+        panel->findChild<QToolButton*>("gradeKeyframe")->click();
+        auto* saturation = panel->findChild<QDoubleSpinBox*>("grade_saturation");
+        saturation->setValue(0.5);
+        state()->setPlayhead(clip(red)->start + 15);
+        saturation->setValue(1.5);
+        QCOMPARE(effect(red, "color_correct")->params.at("saturation").keys.size(), size_t(2));
+        state()->setPlayhead(clip(red)->start + 10);
+        QCOMPARE(saturation->value(), 1.0);
+        panel->findChild<QToolButton*>("gradeKeyframe")->click();
+
+        // Several clips picked: each gets it, the one at the playhead shown.
+        state()->setSelection({blue, red}, false);
+        QCOMPARE(panel->targets().size(), size_t(2));
+        QCOMPARE(panel->targets()[0].clip, red);
+        panel->findChild<QDoubleSpinBox*>("grade_tint")->setValue(20);
+        QCOMPARE(effect(red, "color_correct")->p("tint", 10), 20.0);
+        QVERIFY(effect(blue, "color_correct"));
+        QCOMPARE(effect(blue, "color_correct")->p("tint", 0), 20.0);
+
+        // Both halves of a graded clip that was cut: each changes, though their effects came from one.
+        const FrameTime cut = clip(blue)->start + 10;
+        QVERIFY(state()->edit("Cut", [&](Project& p, Sequence& s) { return edit::razorAll(p, s, cut).ok; }));
+        state()->setPlayhead(cut);
+        const Id half = trimShot(*state()->sequence(), cut)->id;
+        QVERIFY(half != blue && effect(half, "color_correct"));
+        state()->setSelection({blue, half}, false);
+        QCOMPARE(panel->targets().size(), size_t(2));
+        panel->findChild<QDoubleSpinBox*>("grade_tint")->setValue(-30);
+        QCOMPARE(effect(blue, "color_correct")->p("tint", 0), -30.0);
+        QCOMPARE(effect(half, "color_correct")->p("tint", 0), -30.0);
+
+        state()->setPlayhead(clip(red)->start + 10);
+
+        // A grade in nodes: the corrector picked in the Nodes panel.
+        int added = 0;
+        state()->setSelection({red}, false);
+        QVERIFY(state()->edit("Nodes", [&](Project& p, Sequence& s) {
+            return edit::convertToNodes(s, red).ok && edit::addGradeNode(p, s, red, edit::NodeHow::Serial, 0, &added).ok;
+        }));
+        state()->selectGradeNode(added);
+        QCOMPARE(panel->targets()[0].node, added);
+        QVERIFY(title->toolTip().contains(QStringLiteral("Node %1").arg(added)));
+        QCOMPARE(box->value(), 0.0);
+        box->setValue(-1);
+        QVERIFY(effect(red, "color_correct", added));
+        QCOMPARE(effect(red, "color_correct", added)->p("exposure", 10), -1.0);
+
+        // Deleted while its wheel is dragged: the rest of the drag grades nothing, not the shot now there, and after it the
+        // panel works on.
+        state()->setSelection({}, false);
+        state()->setPlayhead(clip(red)->start + 5);
+        const FrameTime there = state()->playhead();
+        mouse(wheel, QEvent::MouseButtonPress, centre, Qt::LeftButton);
+        mouse(wheel, QEvent::MouseMove, centre + QPointF(10, 0), Qt::LeftButton);
+        QVERIFY(state()->edit("Delete", [&](Project&, Sequence& s) {
+            for (Track& track : s.videoTracks) std::erase_if(track.clips, [&](const Clip& c) { return c.id == red; });
+            for (Track& track : s.videoTracks)
+                for (Clip& c : track.clips)
+                    if (c.id == blue) c.start = there - 2;  // (the next shot is there at once)
+            return true;
+        }));
+        const Project deleted = state()->project();
+        mouse(wheel, QEvent::MouseMove, centre + QPointF(25, 0), Qt::LeftButton);
+        mouse(wheel, QEvent::MouseButtonRelease, centre + QPointF(25, 0), Qt::NoButton);
+        QVERIFY(state()->project() == deleted);
+        QVERIFY(!panel->targets().empty() && panel->targets()[0].clip == blue);
+        QCOMPARE(title->toolTip(), QString::fromStdString(clip(blue)->name));
+        QVERIFY(wheel->isEnabled() && box->isEnabled());
+        box->setValue(0.75);
+        QCOMPARE(effect(blue, "color_correct")->p("exposure", 2), 0.75);
+
+        // Docked narrow its parts go under each other, all within its width.
+        GradePanel narrow(state());
+        narrow.resize(420, narrow.heightForWidth(420));
+        narrow.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&narrow));
+        QVERIFY(narrow.width() <= 440);
+        auto* w = narrow.findChild<ColorWheel*>("gradeWheel_lift");
+        auto* c = narrow.findChild<CurveEditor*>("gradeCurve");
+        QVERIFY(w->mapTo(&narrow, QPoint()).y() + w->height() < c->mapTo(&narrow, QPoint()).y());
+        QVERIFY(narrow.rect().contains(QRect(c->mapTo(&narrow, QPoint()), c->size())));
+    }
+
     // A row of controls in a narrow panel: those with no room go behind "»", work there, and come back in their order.
     void controlsWithoutRoomGoBehindTheMoreButton() {
         QWidget window;
@@ -36543,12 +37025,20 @@ print("added " + ui["name"])
         QVERIFY(!bar->moreButton()->accessibleName().isEmpty());
         // Opened, they are there to use; one its owner hides or turns off meanwhile stays so.
         bar->openMore();
-        QVERIFY(buttons[5]->isVisible() && buttons[5]->window() != &window);
+        QWidget* more = buttons[5]->window();
+        QVERIFY(buttons[5]->isVisible() && more != &window);
+        for (QToolButton* b : buttons)
+            if (bar->isAside(b)) QVERIFY(more->contentsRect().contains(QRect(b->mapTo(more, QPoint(0, 0)), b->size())));
         buttons[5]->click();
         QCOMPARE(clicks, 1);
         QVERIFY(buttons[5]->isChecked());
         buttons[4]->hide();
-        buttons[5]->window()->hide();
+        // Pressed again with the panel open, "»" closes it: that press is not given to the button as well, to open it anew.
+        const QPoint on = bar->moreButton()->mapToGlobal(bar->moreButton()->rect().center());
+        QMouseEvent again(QEvent::MouseButtonPress, more->mapFromGlobal(on), on, Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(more, &again);
+        QVERIFY(more->testAttribute(Qt::WA_NoMouseReplay));
+        more->hide();
         bar->resize(all, bar->height());
         QVERIFY(!bar->overflowing() && bar->moreButton()->isHidden());
         QVERIFY(buttons[4]->isHidden() && buttons[5]->isVisible() && buttons[5]->isChecked());

@@ -878,6 +878,7 @@ private:
     QDockWidget* clipsDock_ = nullptr;
     ClipStripPanel* clipStrip_ = nullptr;
     QDockWidget* trimsDock_ = nullptr;
+    QDockWidget* gradeDock_ = nullptr;
     TrimPanel* trims_ = nullptr;
     QDockWidget* meterDock_ = nullptr;
     RenderQueue* queue_ = nullptr;

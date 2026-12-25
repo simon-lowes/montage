@@ -209,6 +209,7 @@ SimpleView::SimpleView(EditorState* state, PlaybackController* program, std::fun
     player_->setAccessibleName(tr("Player"));
     player_->setMinimumSize(320, 180);
     connect(program_, &PlaybackController::frameRendered, player_, [this](const QImage& img, FrameTime t) { player_->setImage(img, t); });
+    program_->shownBy(player_, [v = player_] { return v->shownWidth(); });
     pv->addWidget(player_, 1);
     auto* transport = new QHBoxLayout;
     play_ = new QToolButton(playerPart);

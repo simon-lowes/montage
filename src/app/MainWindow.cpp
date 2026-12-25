@@ -193,6 +193,7 @@ extern "C" {
 #include "CompositeNodePanel.h"
 #include "SceneViewPanel.h"
 #include "GradeNodePanel.h"
+#include "GradePanel.h"
 #include "GalleryPanel.h"
 #include "TrimPanel.h"
 #include "render/AutoTrims.h"
@@ -348,6 +349,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     source_->setObjectName(QStringLiteral("sourcePlayback"));
     setDockNestingEnabled(true);
     setDockOptions(QMainWindow::AnimatedDocks | QMainWindow::AllowTabbedDocks | QMainWindow::AllowNestedDocks);
+    sizeToScreen();  // (first: the default layout is in shares of the window)
     timed("Panels", [this] { buildPanels(); });
     timed("Commands", [this] { buildActions(); });
     timed("Menus", [this] { buildMenus(); });
@@ -510,7 +512,6 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     });
     cacheTimer->start(1000);
 
-    sizeToScreen();
     if (!crash::safeStart().on) timed("Saved layout", [this] { restoreLayout(); });  // (safe mode: the default layout, the saved one kept for next time)
     timed("Monitors", [this] {
         syncProgram();
@@ -927,6 +928,7 @@ void MainWindow::buildPanels() {
     connect(gallery_, &GalleryPanel::dividerRequested, this, [this](double at) {
         if (programPanel_) programPanel_->viewer()->setSplit(at);
     });
+    gradeDock_ = makeTallDock(tr("Grade"), "grade", timed("GradePanel", [this, rowsFor] { return new GradePanel(state_, rowsFor()); }));
     // Trim passes: the target the Program monitor and reference output show.
     trims_ = timed("TrimPanel", [this, rowsFor] { return new TrimPanel(state_, rowsFor()); });
     trimsDock_ = makeTallDock(tr("Trims"), "trims", trims_);
@@ -1341,17 +1343,24 @@ void MainWindow::layOutBuiltIn(const QString& name) {
     auto down = [h](double share, int least, int most) { return std::clamp(int(std::lround(h * share)), least, most); };
     if (name == "Colour") {
         // A large Program monitor between the scopes and the Inspector.
-        // The gallery beside them, the clips under the timeline.
-        arrangeDocks({{scopesDock_}, {programDock_}}, {{galleryDock_, binDock_, effectsDock_, indexDock_}}, {{nodesDock_}, {inspectorDock_, trimsDock_, keyframesDock_}},
-                     {{clipsDock_}});
+        // The grade's wheels, controls and curves along the bottom, the clips behind them; the gallery beside the timeline.
+        // On a laptop's screen both go behind the scopes, and the timeline has the row their tabs would take.
+        const bool low = h < 900;
+        if (low)
+            arrangeDocks({{scopesDock_, galleryDock_, clipsDock_, binDock_, effectsDock_, indexDock_}, {programDock_}}, {},
+                         {{nodesDock_}, {inspectorDock_, trimsDock_, keyframesDock_}}, {{gradeDock_}});
+        else
+            arrangeDocks({{scopesDock_}, {programDock_}}, {{galleryDock_, binDock_, effectsDock_, indexDock_}},
+                         {{nodesDock_}, {inspectorDock_, trimsDock_, keyframesDock_}}, {{gradeDock_, clipsDock_}});
         setSideCorner(Qt::TopRightCorner, Qt::RightDockWidgetArea);  // the Inspector the full height
+        setSideCorner(Qt::BottomLeftCorner, Qt::BottomDockWidgetArea);
         const int side = across(0.27, 390, 480), top = w - side;
-        resizeDocks({binDock_}, {across(0.16, 200, 300)}, Qt::Horizontal);
+        if (!low) resizeDocks({binDock_}, {across(0.16, 200, 300)}, Qt::Horizontal);
         resizeDocks({inspectorDock_}, {side}, Qt::Horizontal);
         resizeDocks({scopesDock_, programDock_}, {top * 36 / 100, top * 64 / 100}, Qt::Horizontal);
-        resizeDocks({scopesDock_}, {down(0.46, 260, 900)}, Qt::Vertical);
+        resizeDocks({scopesDock_}, {down(low ? 0.375 : 0.4, 240, 900)}, Qt::Vertical);
         resizeDocks({nodesDock_, inspectorDock_}, {h * 32 / 100, h * 60 / 100}, Qt::Vertical);
-        resizeDocks({clipsDock_}, {down(0.13, 80, 150)}, Qt::Vertical);
+        resizeDocks({gradeDock_}, {down(low ? 0.25 : 0.285, low ? 166 : 190, 310)}, Qt::Vertical);
     } else if (name == "Audio") {
         // The mixer where the Source monitor was, wide meters.
         arrangeDocks({{mixerDock_, adrDock_, samplerDock_, monitoringDock_, sourceDock_}, {programDock_}}, {{binDock_, soundLibraryDock_, effectsDock_, cueSheetDock_}}, {{meterDock_}});
@@ -1381,7 +1390,7 @@ void MainWindow::layOutBuiltIn(const QString& name) {
         resizeDocks({sourceDock_}, {down(0.52, 280, 900)}, Qt::Vertical);
     } else {  // Editing
         arrangeDocks({{sourceDock_, inspectorDock_, scopesDock_, mixerDock_, captionsDock_, multicamDock_, keyframesDock_}, {programDock_}},
-                     {{binDock_, effectsDock_, transcriptDock_, shotsDock_, soundLibraryDock_, peopleDock_, indexDock_, stackedDock_, queueDock_, assistantDock_, nodesDock_, compositeDock_, galleryDock_, clipsDock_, trimsDock_, linedScriptDock_}},
+                     {{binDock_, effectsDock_, transcriptDock_, shotsDock_, soundLibraryDock_, peopleDock_, indexDock_, stackedDock_, queueDock_, assistantDock_, nodesDock_, compositeDock_, galleryDock_, clipsDock_, gradeDock_, trimsDock_, linedScriptDock_}},
                      {{meterDock_}});
         resizeDocks({binDock_}, {across(0.24, 260, 420)}, Qt::Horizontal);
         resizeDocks({meterDock_}, {120}, Qt::Horizontal);
@@ -1436,7 +1445,18 @@ bool MainWindow::applyWorkspace(const QString& name) {
     } else {
         QSettings s = appSettings();
         const QByteArray layout = s.value(QStringLiteral("workspaces/") + name).toByteArray();
-        if (name.isEmpty() || layout.isEmpty() || !restoreState(layout, 1)) return false;
+        if (name.isEmpty() || layout.isEmpty()) return false;
+        // (a panel the layout does not know, as one newer than it, would stay as it is: shown only by a layout that has it)
+        std::vector<QDockWidget*> shown;
+        for (QDockWidget* d : docks_)
+            if (!d->isHidden()) {
+                shown.push_back(d);
+                d->hide();
+            }
+        if (!restoreState(layout, 1)) {
+            for (QDockWidget* d : shown) d->show();
+            return false;
+        }
         if (s.value(QStringLiteral("workspaceDirections/") + name, false).toBool() != isRightToLeft()) mirrorDocks();  // (saved the other way round)
     }
     workspace_ = name;
@@ -3158,6 +3178,15 @@ void MainWindow::buildMenus() {
             if (!frameLines_) return;
             if (const Sequence* s = state_->sequence()) paintFrameLines(p, r, sequenceFrameLines(state_->project(), *s, state_->playhead()));
         });
+    QAction* figures = add(play, QT_TR_NOOP("Show Playback Figures"), QKeySequence(), [this](bool on) {
+        appSettings().setValue("playback/figures", on);
+        if (programPanel_) programPanel_->setFiguresShown(on);
+    });
+    figures->setObjectName(QStringLiteral("showPlaybackFigures"));
+    figures->setCheckable(true);
+    figures->setChecked(appSettings().value("playback/figures", false).toBool());
+    figures->setToolTip(tr("Show over the Program monitor how many frames playback showed late or not at all, and the resolution it plays at"));
+    if (programPanel_) programPanel_->setFiguresShown(figures->isChecked());
     // HDR sequences as HDR on an HDR or EDR display (app/HdrSurface.h); elsewhere, and in builds without it, tone mapped.
     hdrViewer_ = add(play, QT_TR_NOOP("HDR Viewer"), QKeySequence(), [this](bool on) {
         if (!mayChange(this, QStringLiteral("playback/hdrViewer"))) {
@@ -4992,6 +5021,7 @@ CleanFeedWindow* MainWindow::showCleanFeed(int screenIndex) {
         connect(program_, &PlaybackController::frameRendered, cleanFeed_, [this](const QImage& img, FrameTime) {
             if (cleanFeed_->isVisible()) cleanFeed_->setFrame(img);
         });
+        program_->shownBy(cleanFeed_, [feed = cleanFeed_] { return feed->isVisible() ? int(std::lround(feed->width() * feed->devicePixelRatioF())) : 0; });
         connect(cleanFeed_, &CleanFeedWindow::closed, this, [this] { statusBar()->showMessage(tr("Video output off"), 2000); });
     }
     const QList<QScreen*> screens = QGuiApplication::screens();

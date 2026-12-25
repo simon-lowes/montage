@@ -185,6 +185,7 @@
 #include <atomic>
 #include <array>
 #include <functional>
+#include <condition_variable>
 #include <mutex>
 #include <QPainter>
 #include <QFontDatabase>
@@ -30368,12 +30369,6 @@ colorspaces:
 
         const std::string exe = ografBrowser();
         if (exe.empty()) QSKIP("Needs Chrome, Chromium or Edge (or MONTAGE_CHROMIUM)");
-        auto freeTcp = [] {
-            QTcpServer s;
-            s.listen(QHostAddress::LocalHost, 0);
-            return int(s.serverPort());
-        };
-
         // A grey ramp, played in real time by a player of its own (as playback does) while the browser is driven.
         Project p = makeDefaultProject();
         Sequence& s = *p.active();
@@ -30390,7 +30385,7 @@ colorspaces:
         };
         auto review = std::make_shared<BrowserReviewBackend>();
         StreamSettings web;
-        web.address = "https://127.0.0.1:" + std::to_string(freeTcp());
+        web.address = "https://127.0.0.1:" + std::to_string(reviewtest::freeReviewPort());
         web.passphrase = generatePassphrase();
         web.codec = "h264";  // (or AV1, where the browser has no H.264)
         web.hardware = false;
@@ -40035,22 +40030,34 @@ colorspaces:
             else QVERIFY2(worst <= 1.0 / 1023, qPrintable(QString("exported frame %1 differs by %2").arg(f).arg(worst)));
         }
 
-        // Faster where the work allows: frames that take 40 ms each to make (the time a GPU takes while the CPU waits).
-        auto timed = [](int devices) {
-            QElapsedTimer t;
-            t.start();
-            FrameSpread spread(0, 12, devices, [](FrameTime) {
-                std::this_thread::sleep_for(std::chrono::milliseconds(40));
+        // Faster where the work allows: two frames are in the making at once, every pair of them (each waits until the
+        // other has begun, as a GPU's frames wait for it), and one at a time on one device. Not timed: a busy machine
+        // wakes a waiting thread late, however many devices there are.
+        std::mutex guard;
+        std::condition_variable begun;
+        std::set<FrameTime> started;
+        int making = 0, most = 0, met = 0;
+        auto spreadOver = [&](int devices) {
+            started.clear();
+            making = most = met = 0;
+            FrameSpread spread(0, 12, devices, [&](FrameTime f) {
+                std::unique_lock lock(guard);
+                started.insert(f);
+                most = std::max(most, ++making);
+                begun.notify_all();
+                if (devices == 2) met += begun.wait_for(lock, std::chrono::seconds(20), [&] { return started.count(f ^ 1) > 0; });
+                --making;
                 return Image(4, 4);
             });
             for (FrameTime f = 0; f < 12; ++f)
-                if (spread.take(f).width != 4) return -1.0;
-            return double(t.elapsed());
+                if (spread.take(f).width != 4) return false;
+            return true;
         };
-        const double single = timed(1), pair = timed(2);
-        qInfo("12 frames of 40 ms: %.0f ms on one device, %.0f ms on two", single, pair);
-        QVERIFY(single >= 12 * 40 - 1);
-        QVERIFY2(pair > 0 && pair < single * 0.75, qPrintable(QString("%1 ms on two, %2 on one").arg(pair).arg(single)));
+        QVERIFY(spreadOver(1));
+        QCOMPARE(most, 1);
+        QVERIFY(spreadOver(2));
+        QCOMPARE(most, 2);
+        QCOMPARE(met, 12);
     }
     // Which device made each frame is kept for the last frames taken, not for every frame of a long export (nightly
     // 20 Dec, GPU and export minors): 20,000 frames over two devices keep a few dozen, and the last frames' devices are
