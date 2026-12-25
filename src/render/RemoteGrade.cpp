@@ -320,6 +320,12 @@ struct Merger {
         }
         return n;
     }
+    // Whether both are at one time: a marker's, or a keyframe's (its time first).
+    static bool sameTime(const QJsonValue& v, const QJsonValue& w) {
+        if (v.isArray() && w.isArray()) return v.toArray().at(0) == w.toArray().at(0);
+        const QJsonObject a = v.toObject(), c = w.toObject();
+        return a.contains("t") && a.value("t") == c.value("t") && a.value("sub") == c.value("sub");
+    }
     // Whether `v` can be `w` edited: a marker or a keyframe at the same time still, or a marker with its name still.
     static bool sameOne(const QJsonValue& v, const QJsonValue& w) {
         if (v.isArray() && w.isArray()) return v.toArray().at(0) == w.toArray().at(0);  // (a keyframe: its time first)
@@ -417,12 +423,17 @@ struct Merger {
             ++out.kept;
         }
         // One that the colourist changed too: the client's own (its edit is added below, or it took the item out) in
-        // place of the colourist's, and said so, as for items with ids.
+        // place of the colourist's, and said so, as for items with ids. Only the one at the same time still, and not one
+        // that is as much another item of the base at that time: a name says nothing (many markers are named alike), and
+        // one taken for it by mistake would be gone from the client's project for good. One the colourist moved as well
+        // stays beside the client's.
         for (const QJsonValue& gone : changed) {
             qsizetype best = -1;
             for (qsizetype j = 0; j < r.size(); ++j) {
                 const QJsonValue v = r.at(j);
-                if (!isItem(v) || (v.isObject() && !v.toObject().contains("t")) || b.contains(v) || l.contains(v) || !sameOne(v, gone)) continue;
+                if (!isItem(v) || b.contains(v) || l.contains(v) || !sameTime(v, gone)) continue;
+                const int own = alike(v, gone);
+                if (std::any_of(b.begin(), b.end(), [&](const QJsonValue& w) { return w != gone && sameTime(v, w) && alike(v, w) >= own; })) continue;
                 if (best < 0 || alike(v, gone) > alike(r.at(best), gone)) best = j;
             }
             if (best < 0) continue;

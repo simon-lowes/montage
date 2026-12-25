@@ -14753,6 +14753,51 @@ private slots:
         QCOMPARE(fader(merged).size(), size_t(2));
         QVERIFY(fader(merged)[0].t == 20 && fader(merged)[0].v == 0.1 && fader(merged)[1].t == 40 && fader(merged)[1].v == 0.9);
         QVERIFY(m.overridden.empty() && m.dropped.empty());
+
+        // Review of c3dd73e: with several markers of one name, one the colourist edited or added was taken for one that
+        // both had taken out or edited, and was gone from the client's project for good.
+        auto vfx = [&](FrameTime t, const char* comment, int colour = 0) {
+            Marker q = marked(t, "VFX");
+            q.comment = comment;
+            q.color = colour;
+            return q;
+        };
+        using Marks = std::vector<Marker>;
+        struct Case {
+            const char* what;
+            Marks was, client, colourist, expected;
+        };
+        const std::vector<Case> cases{
+            {"both take the first out, the colourist edits the second", {vfx(10, "a"), vfx(20, "b")}, {vfx(20, "b")}, {vfx(20, "b, edited")},
+             {vfx(20, "b, edited")}},
+            {"the client edits the first, the colourist takes it out and adds one", {vfx(10, "a"), vfx(20, "b")},
+             {vfx(10, "a, edited"), vfx(20, "b")}, {vfx(20, "b"), vfx(50, "c")}, {vfx(10, "a, edited"), vfx(20, "b"), vfx(50, "c")}},
+            {"both take the first out, the colourist adds one", {vfx(10, "a"), vfx(20, "b")}, {vfx(20, "b")}, {vfx(20, "b"), vfx(50, "")},
+             {vfx(20, "b"), vfx(50, "")}},
+            {"two at one time: both take one out, the colourist edits the other", {vfx(10, "a", 1), vfx(10, "b", 2)}, {vfx(10, "b", 2)},
+             {vfx(10, "b, edited", 2)}, {vfx(10, "b, edited", 2)}},
+        };
+        auto told = [](const Marks& list) {
+            QStringList out;
+            for (const Marker& q : list) out << QStringLiteral("%1 %2 %3").arg(q.t).arg(QString::fromStdString(q.comment)).arg(q.color);
+            return out.join(QStringLiteral(" | "));
+        };
+        for (const Case& c : cases) {
+            Project was = base;
+            was.active()->markers = c.was;
+            own = other = was;
+            own.active()->markers = c.client;
+            other.active()->markers = c.colourist;
+            QVERIFY2(mergeClientProject(projectToJson(was), own, projectToJson(other), merged, m, &error), error.c_str());
+            QVERIFY2(told(merged.active()->markers) == told(c.expected), qPrintable(c.what + QStringLiteral(": ") + told(merged.active()->markers)));
+            QVERIFY2(m.overridden.empty(), c.what);
+            // (and it is still there after the colourist's next project, whose base is this one)
+            Project next = other;
+            next.active()->name = "Next";
+            const Project before = merged;
+            QVERIFY2(mergeClientProject(projectToJson(other), before, projectToJson(next), merged, m, &error), error.c_str());
+            QVERIFY2(told(merged.active()->markers) == told(c.expected), qPrintable(c.what + QStringLiteral(", then: ") + told(merged.active()->markers)));
+        }
     }
 
     // Nightly 10 Nov: a track group and a take pass made on each side since the base got the same ids, so the two
