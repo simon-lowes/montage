@@ -1164,7 +1164,8 @@ bool consolidateProject(const Project& p, const ConsolidateOptions& o, Consolida
         auto soundPart = [&](const fs::path& dest, std::string& path) -> bool {
             std::string err;
             const double k = conformed ? conform.timeScale() : 1.0;  // (the file's seconds in a second of media time)
-            if (!writeSoundPart(uninterpretedPath(original), from * k, to * k, m.sampleRate > 0 ? m.sampleRate : 48000, dest, cancel, err))
+            // (`original`: placed as this project hears it, end to end or at the file's times)
+            if (!writeSoundPart(original, from * k, to * k, m.sampleRate > 0 ? m.sampleRate : 48000, dest, cancel, err))
                 return fail("Consolidating the sound of " + m.name + " failed: " + err);
             res.bytes += int64_t(fs::file_size(dest, ec));
             path = conformed ? interpretedPath(utf8(dest), reading) : utf8(dest);
@@ -1276,7 +1277,7 @@ bool consolidateProject(const Project& p, const ConsolidateOptions& o, Consolida
                 if (soundInside) {
                     const fs::path wav = dest.parent_path() / ("." + utf8(dest.stem()) + ".sound.wav");
                     const int rate = m.sampleRate > 0 ? m.sampleRate : 48000;
-                    const bool muxed = writeSoundPart(uninterpretedPath(original), from, to, rate, wav, cancel, err) &&
+                    const bool muxed = writeSoundPart(original, from, to, rate, wav, cancel, err) &&
                                        muxSoundInto(dest, wav, m.audioStreams, cancel, err);
                     fs::remove(wav, ec);
                     if (!muxed) return fail("Consolidating the sound of " + m.name + " failed: " + err);

@@ -39,6 +39,7 @@
 #include "render/Exporter.h"
 #include "render/FrameRepair.h"
 #include "render/FrameSpread.h"
+#include "render/ProjectManager.h"
 #include "render/RenderFarm.h"
 
 using namespace montage;
@@ -1179,6 +1180,51 @@ private slots:
         failReadsForTesting(third, 1 << 30, file, true);
         QVERIFY(pool.refreshAudio(file));
         QCOMPARE(pool.audio(file, 48000)->frames(), whole->frames());
+    }
+
+    // The Project Manager's copies of sound kept end to end hold it so, whether the used part is written on its own, into a
+    // movie as it was recorded (four channels) or beside frames: the cut sounds the same.
+    void consolidatedSoundStaysJoined() {
+        std::string err;
+        for (const char* how : {"sound", "movie", "frames"}) {
+            const bool video = std::strcmp(how, "sound") != 0;
+            Spec s;
+            s.path = path(std::string("joined-") + how + ".mkv"), s.sound = "pcm_s16le", s.times = steady(180, {30, 1});
+            s.soundGaps = {{1, 2}}, s.flashes = {10, 75, 100, 130}, s.soundChannels = std::strcmp(how, "movie") ? 2 : 4;
+            QVERIFY2(footage::make(s, &err), err.c_str());
+            Project p = makeDefaultProject();
+            p.active()->fps = {30, 1}, p.active()->width = 320, p.active()->height = 180;
+            MediaItem m;
+            QVERIFY2(probeMedia(s.path, m, &err), err.c_str());
+            Interpretation in;
+            in.sound = "joined";
+            m.path = interpretedPath(s.path, in), m.id = p.newId();
+            if (!video) m.kind = MediaKind::Audio, m.hasVideo = false;
+            p.media.push_back(m);
+            // (from the first second to the fifth)
+            QVERIFY(edit::placeMedia(p, *p.active(), m.id, 0, 6, 150, {TrackKind::Video, 0}, {TrackKind::Audio, 0}, false).ok);
+            ConsolidateOptions o;
+            o.folder = path(std::string("joined-copies-") + how), o.name = "Copy", o.trim = true, o.trimSound = true, o.handles = 0;
+            if (!std::strcmp(how, "frames")) o.output = "frames", o.frames = "tiff";
+            ConsolidateResult r;
+            QVERIFY2(consolidateProject(p, o, &r, {}, nullptr, &err), err.c_str());
+            Project q;
+            QVERIFY2(loadProject(r.projectPath, q, &err), err.c_str());
+            auto heard = [&](const Project& of, const char* name) {
+                ExportSettings e;
+                e.path = path(std::string(how) + name), e.videoCodec = "none", e.audioCodec = "pcm_s16le";
+                if (!exportSequence(of, *of.active(), e, {}, nullptr, &err)) return std::vector<double>();
+                const auto b = decodeAudio(e.path, 48000, &err);
+                return b ? footage::clicks(*b) : std::vector<double>();
+            };
+            const std::vector<double> was = heard(p, "-was.wav"), now = heard(q, "-now.wav");
+            QVERIFY2(was.size() == 4, qPrintable(QString("%1: %2 %3").arg(how).arg(was.size()).arg(err.c_str())));
+            QCOMPARE(now.size(), was.size());
+            for (size_t i = 0; i < was.size(); ++i)
+                QVERIFY2(std::fabs(was[i] - now[i]) < 0.001, qPrintable(QString("%1: %2 and %3").arg(how).arg(was[i]).arg(now[i])));
+            for (const MediaItem& c : q.media) QVERIFY2(uninterpretedPath(c.path).find("joined-copies-") != std::string::npos, c.path.c_str());
+        }
+        MediaPool::instance().clear();
     }
 
     // Whatever way a project from an older Montage comes in, its footage is read as it was there: another copy merged in, a

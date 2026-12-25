@@ -54,7 +54,7 @@ struct Spec {
     int gop = 30, bFrames = 2;
     std::set<int> flashes;       // frames that flash (a click sounds as each comes up)
     std::string sound = "aac";   // "" for none
-    int soundRate = 48000;
+    int soundRate = 48000, soundChannels = 2;
     double soundFrom = 0, soundTo = -1;  // when the sound runs from and to (-1: to the picture's end)
     std::vector<std::pair<double, double>> soundGaps;  // stretches with no sound packets at all
     AVColorPrimaries primaries = AVCOL_PRI_BT709;
@@ -220,7 +220,7 @@ inline bool make(const Spec& s, std::string* error) {
         w.sound->sample_rate = s.soundRate;
         const std::vector<int> formats = formatsOf(ac, true);
         w.sound->sample_fmt = formats.empty() ? AV_SAMPLE_FMT_FLTP : AVSampleFormat(formats.front());
-        av_channel_layout_default(&w.sound->ch_layout, 2);
+        av_channel_layout_default(&w.sound->ch_layout, s.soundChannels);
         w.sound->bit_rate = 128000;
         w.sound->time_base = {1, s.soundRate};
         if (w.oc->oformat->flags & AVFMT_GLOBALHEADER) w.sound->flags |= AV_CODEC_FLAG_GLOBAL_HEADER;
@@ -299,8 +299,8 @@ inline bool make(const Spec& s, std::string* error) {
                 float x = 0;
                 for (int64_t b : bursts)
                     if (soundAt + i >= b && soundAt + i < b + s.soundRate / 250) x = float(0.8 * std::cos(2 * M_PI * 2000 * double(soundAt + i - b) / s.soundRate));
-                for (int c = 0; c < 2; ++c) {
-                    uint8_t* to8 = planar ? w.tone->extended_data[c] + i * bytes : w.tone->data[0] + (i * 2 + c) * bytes;
+                for (int c = 0; c < s.soundChannels; ++c) {
+                    uint8_t* to8 = planar ? w.tone->extended_data[c] + i * bytes : w.tone->data[0] + (i * s.soundChannels + c) * bytes;
                     switch (av_get_packed_sample_fmt(w.sound->sample_fmt)) {
                         case AV_SAMPLE_FMT_FLT: std::memcpy(to8, &x, 4); break;
                         case AV_SAMPLE_FMT_S16: {
