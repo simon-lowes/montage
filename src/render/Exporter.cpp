@@ -3705,12 +3705,14 @@ bool exportSequence(const Project& p, const Sequence& seq, const ExportSettings&
     static thread_local int depth = 0;
     int copied = 0;
     ++depth;
+    if (depth == 1) MediaPool::instance().retryShortAudio();
     const UnreadFootage unread;
     bool ok = exportSequenceOnce(p, seq, s, progress, cancel, error, encoderUsed, &copied, light, keptUnsigned);
     --depth;
-    // (a drive that went away for good: a frame repeated where one could not be read is no export to call finished)
+    // (a drive that went away for good: a frame repeated where one could not be read, or silence, is no export to call
+    // finished)
     if (const std::string file = unread.file(); ok && !file.empty()) {
-        if (error) *error = "Could not read all of " + uninterpretedPath(file) + ": the export repeats a frame where it could not";
+        if (error) *error = "Could not read all of " + uninterpretedPath(file) + ": the export repeats a frame or is silent where it could not";
         ok = false;
     }
     if (smartRendered) *smartRendered = copied;

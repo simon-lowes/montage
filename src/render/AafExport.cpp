@@ -444,7 +444,7 @@ AudioBufferPtr warpedSource(const Project& p, const Clip& c, int rate) {
     if (!m) return nullptr;
     const std::string key = audioKey(m->path, c.channels);
     AudioBufferPtr sound = MediaPool::instance().audio(key, rate);
-    if (!sound) return nullptr;
+    if (!sound || sound->cutShort) return nullptr;
     std::vector<const Effect*> fx;
     for (const Effect& e : c.effects)
         if (e.enabled && isSourceAudioEffect(e.type) && dialogueAlignmentApplies(e, c) && bandwidthExtensionApplies(e, c)) fx.push_back(&e);

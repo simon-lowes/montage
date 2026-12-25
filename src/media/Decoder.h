@@ -218,13 +218,14 @@ private:
 };
 
 // Tests: the video decoders' reads fail `count` times, as a drive's do that goes away for a moment, after `after` more
-// packets have been read; with a path, those of that file alone.
-void failReadsForTesting(int after, int count, const std::string& path = {});
+// packets have been read; with a path, those of that file alone. With `sound`, the reads of what decodes sound instead.
+void failReadsForTesting(int after, int count, const std::string& path = {}, bool sound = false);
 
 struct AudioBuffer {
     int sampleRate = 48000;
     int channels = 2;            // 2, or 4 for an ambisonic field (W, Y, Z, X)
     std::vector<float> samples;  // interleaved stereo (or `channels`)
+    bool cutShort = false;       // the file goes on, but could not be read further (decodeAudio's takeShort)
     int64_t frames() const { return int64_t(samples.size() / size_t(std::max(1, channels))); }
 };
 using AudioBufferPtr = std::shared_ptr<const AudioBuffer>;
@@ -236,7 +237,7 @@ int openMediaInput(struct AVFormatContext** fmt, const std::string& path);
 // handed to `sink` as it is decoded: `channel` is the stream's first channel (numbered across the streams as
 // Clip::channels numbers them), `count` its channels, `samples` `frames` interleaved frames. A stream that cannot be
 // decoded is passed over, its channels keeping their numbers. `channels` (if given) gets how many there are in all.
-// False with `error` if the file cannot be read, or when cancelled.
+// False with `error` if the file cannot be read (or not all that was asked of it), or when cancelled.
 bool decodeSourceChannels(const std::string& path, int sampleRate, double seconds,
                           const std::function<void(int channel, int count, const float* samples, size_t frames)>& sink,
                           int* channels = nullptr, std::string* error = nullptr, const std::atomic<bool>* cancel = nullptr);
@@ -245,9 +246,10 @@ bool decodeSourceChannels(const std::string& path, int sampleRate, double second
 // aligned so that sample 0 is media time 0 (same origin as VideoDecoder).
 // With `channels` (indexes across every audio stream, Clip::channels), those
 // channels instead: one in the centre, two as left and right, more summed
-// alternately left and right.
+// alternately left and right. A read that fails is tried again; where the file still cannot be read, null with why, or
+// with `takeShort` the sound up to there (AudioBuffer::cutShort). A file that was cut off ends where it was.
 AudioBufferPtr decodeAudio(const std::string& path, int sampleRate, std::string* error = nullptr,
-                           const std::atomic<bool>* cancel = nullptr, const std::vector<int>& channels = {});
+                           const std::atomic<bool>* cancel = nullptr, const std::vector<int>& channels = {}, bool takeShort = false);
 
 // The main audio stream as mono (the stereo mix's two sides averaged) at `sampleRate`, aligned like decodeAudio, handed
 // to `sink` `block` frames at a time (the last block may be shorter): for long files, without holding all of it. False
@@ -269,7 +271,8 @@ bool decodeAudioStereoBlocks(const std::string& path, int sampleRate, size_t blo
 // whose Spatial Audio box says it holds head-locked stereo (a pair after the field, played as it is whichever way the
 // listener turns) gives that pair after the field's channels: two more, so never a whole field's count.
 AudioBufferPtr decodeAmbisonic(const std::string& path, int sampleRate, std::string* error = nullptr,
-                               const std::atomic<bool>* cancel = nullptr, int maxOrder = 5, const std::string& normalisation = {});
+                               const std::atomic<bool>* cancel = nullptr, int maxOrder = 5, const std::string& normalisation = {},
+                               bool takeShort = false);
 
 // Min/max envelope for waveform drawing: one (min, max) pair per bucket.
 struct Peaks {

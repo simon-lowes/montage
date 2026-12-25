@@ -252,17 +252,35 @@ bool MediaPool::videoSize(const std::string& path, int& w, int& h) {
     return true;
 }
 
+bool MediaPool::audioStands(const std::pair<std::string, int>& key, AudioBufferPtr* found) {
+    const auto it = audio_.find(key);
+    if (it == audio_.end()) return false;
+    if (found) *found = it->second;
+    if (!it->second->cutShort) return true;
+    const auto again = readAgainAt_.find(key);
+    return again != readAgainAt_.end() && std::chrono::steady_clock::now() < again->second;
+}
+
 AudioBufferPtr MediaPool::audioIfReady(const std::string& path, int sampleRate) {
+    AudioBufferPtr found;
+    {
+        std::lock_guard lock(audioM_);
+        if (audioStands({path, sampleRate}, &found) || !found) return found;
+    }
+    requestAudio(path, sampleRate);  // (what there is of it meanwhile)
+    return found;
+}
+
+void MediaPool::retryShortAudio() {
     std::lock_guard lock(audioM_);
-    auto it = audio_.find({path, sampleRate});
-    return it == audio_.end() ? nullptr : it->second;
+    readAgainAt_.clear();
 }
 
 void MediaPool::requestAudio(const std::string& path, int sampleRate) {
     {
         std::lock_guard lock(audioM_);
         const auto key = std::make_pair(path, sampleRate);
-        if (audio_.count(key)) return;
+        if (audioStands(key, nullptr)) return;
         const auto now = std::chrono::steady_clock::now();
         auto it = requested_.find(key);
         if (it != requested_.end() && now - it->second < std::chrono::seconds(10)) return;
@@ -273,10 +291,15 @@ void MediaPool::requestAudio(const std::string& path, int sampleRate) {
 
 AudioBufferPtr MediaPool::audio(const std::string& path, int sampleRate) {
     std::shared_ptr<std::mutex> decodeLock;
+    const auto key = std::make_pair(path, sampleRate);
+    AudioBufferPtr before;
+    auto given = [&](const AudioBufferPtr& b) {
+        if (b->cutShort) UnreadFootage::note(audioKeyFile(path));
+        return b;
+    };
     {
         std::lock_guard lock(audioM_);
-        auto it = audio_.find({path, sampleRate});
-        if (it != audio_.end()) return it->second;
+        if (audioStands(key, &before)) return given(before);
         auto& l = audioLocks_[{path, sampleRate}];
         if (!l) l = std::make_shared<std::mutex>();
         decodeLock = l;
@@ -284,25 +307,35 @@ AudioBufferPtr MediaPool::audio(const std::string& path, int sampleRate) {
     std::lock_guard dl(*decodeLock);  // one decode per (path, rate)
     {
         std::lock_guard lock(audioM_);
-        auto it = audio_.find({path, sampleRate});
-        if (it != audio_.end()) return it->second;
+        if (audioStands(key, &before)) return given(before);
     }
+    const auto began = std::chrono::steady_clock::now();
     std::vector<int> channels;
     const std::string file = audioKeyFile(path, &channels);
     AudioBufferPtr buf = isAmbisonicAudioKey(path) ? decodeAmbisonic(file, sampleRate, nullptr, nullptr, ambisonicAudioKeyOrder(path),
-                                                                                     ambisonicAudioKeyNormalisation(path))
-                                                   : decodeAudio(file, sampleRate, nullptr, nullptr, channels);
+                                                                                     ambisonicAudioKeyNormalisation(path), true)
+                                                   : decodeAudio(file, sampleRate, nullptr, nullptr, channels, true);
+    if (before && (!buf || (buf->cutShort && buf->frames() <= before->frames()))) {
+        // No further than the last time.
+        const auto now = std::chrono::steady_clock::now();
+        std::lock_guard lock(audioM_);
+        readAgainAt_[key] = now + std::max<std::chrono::steady_clock::duration>(std::chrono::seconds(1), 4 * (now - began));
+        return given(before);
+    }
     if (!buf) buf = std::make_shared<AudioBuffer>();  // remember failures as silence
     PeaksPtr pk = computePeaks(*buf);
     std::function<void(const std::string&)> cb;
     {
         std::lock_guard lock(audioM_);
-        audio_[{path, sampleRate}] = buf;
-        if (!peaks_.count(path)) peaks_[path] = pk;
+        audio_[key] = buf;
+        if (before || !peaks_.count(path)) peaks_[path] = pk;
+        const auto now = std::chrono::steady_clock::now();
+        if (buf->cutShort) readAgainAt_[key] = now + std::max<std::chrono::steady_clock::duration>(std::chrono::seconds(1), 4 * (now - began));
+        else readAgainAt_.erase(key);
         cb = readyCb_;
     }
     if (cb) cb(path);
-    return buf;
+    return given(buf);
 }
 
 PeaksPtr MediaPool::peaks(const std::string& path, int sampleRate) {
@@ -341,6 +374,7 @@ void MediaPool::clear() {
     }
     std::lock_guard lock(audioM_);
     audio_.clear();
+    readAgainAt_.clear();
     peaks_.clear();
 }
 
@@ -396,7 +430,7 @@ bool MediaPool::refreshAudio(const std::string& path) {
         AudioBufferPtr buf = isAmbisonicAudioKey(key.first) ? decodeAmbisonic(f, key.second, nullptr, nullptr, ambisonicAudioKeyOrder(key.first),
                                                                                               ambisonicAudioKeyNormalisation(key.first))
                                                             : decodeAudio(f, key.second, nullptr, nullptr, channels);
-        if (!buf) continue;  // (unreadable mid-write: the last read stays)
+        if (!buf) continue;  // (unreadable mid-write, or not to its end: the last read stays)
         PeaksPtr pk = computePeaks(*buf);
         std::function<void(const std::string&)> cb;
         {

@@ -872,7 +872,8 @@ size_t azimuthSamplesReadForTesting() { return gAzimuthReadForTesting.load(); }
 AudioBufferPtr cleanedAudio(const std::string& path, const AudioBufferPtr& source, const std::vector<const Effect*>& effects,
                             bool blocking, bool keep) {
     if (!source || effects.empty()) return source;
-    const std::string key = keyFor(path, source->sampleRate, effects);
+    // (of a file that could not be read to its end: made again when it could)
+    const std::string key = keyFor(path, source->sampleRate, effects) + (source->cutShort ? "|to " + std::to_string(source->frames()) : std::string());
     std::shared_ptr<Job> job;
     bool start = false;
     {

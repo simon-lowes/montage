@@ -74,12 +74,17 @@ public:
     // Native display size of the video (0,0 if it cannot be opened).
     bool videoSize(const std::string& path, int& w, int& h);
 
-    // Fully decoded stereo audio at `sampleRate` (blocking on first use), of a file or an audioKey.
+    // Fully decoded stereo audio at `sampleRate` (blocking on first use), of a file or an audioKey. Where the file could not
+    // be read to its end it is the sound up to there (AudioBuffer::cutShort), which is noted (UnreadFootage), and the rest
+    // is asked for again after a while.
     AudioBufferPtr audio(const std::string& path, int sampleRate);
     // Returns cached audio or nullptr without decoding.
     AudioBufferPtr audioIfReady(const std::string& path, int sampleRate);
     // Starts decoding it in the background unless it is cached or being decoded (or failed in the last ten seconds).
     void requestAudio(const std::string& path, int sampleRate);
+    // What could not be read to its end is read again the next time it is wanted, not only after a while: for an export
+    // about to start (the drive may be back).
+    void retryShortAudio();
     PeaksPtr peaks(const std::string& path, int sampleRate = 48000);
     PeaksPtr peaksIfReady(const std::string& path);
 
@@ -144,6 +149,8 @@ private:
     std::mutex audioM_;
     std::map<std::pair<std::string, int>, AudioBufferPtr> audio_;
     std::map<std::pair<std::string, int>, std::chrono::steady_clock::time_point> requested_;  // background decodes asked for
+    std::map<std::pair<std::string, int>, std::chrono::steady_clock::time_point> readAgainAt_;  // for those that are cut short
+    bool audioStands(const std::pair<std::string, int>& key, AudioBufferPtr* found);  // (holding audioM_) cached, and not due again
     std::map<std::string, PeaksPtr> peaks_;
     std::map<std::pair<std::string, int>, std::shared_ptr<std::mutex>> audioLocks_;
     std::function<void(const std::string&)> readyCb_;

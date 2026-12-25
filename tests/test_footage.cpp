@@ -1077,6 +1077,110 @@ private slots:
         MediaPool::instance().clear();
     }
 
+    // A drive that does not answer while the sound is read: once, or for half a second, and not one sample is missing. When
+    // it stays away the sound there is plays, an export says that it is not whole, and nothing takes what there is for all
+    // of it; back again, the rest is read.
+    void soundReadsThatFailAreNotTheEnd() {
+        struct Reset {
+            ~Reset() { failReadsForTesting(0, 0), MediaPool::instance().clear(); }
+        } reset;
+        std::string err;
+        // (how many packets are read of a file for its sound)
+        auto packets = [](const std::string& file) {
+            AVFormatContext* f = nullptr;
+            int n = 0;
+            if (avformat_open_input(&f, file.c_str(), nullptr, nullptr) < 0) return n;
+            AVPacket* p = av_packet_alloc();
+            if (avformat_find_stream_info(f, nullptr) >= 0) {
+                for (unsigned i = 0; i < f->nb_streams; ++i)
+                    if (f->streams[i]->codecpar->codec_type != AVMEDIA_TYPE_AUDIO) f->streams[i]->discard = AVDISCARD_ALL;
+                for (; av_read_frame(f, p) >= 0; av_packet_unref(p)) ++n;
+            }
+            av_packet_free(&p);
+            avformat_close_input(&f);
+            return n;
+        };
+        const std::vector<std::pair<const char*, const char*>> files = {{"mp4", "aac"}, {"mkv", "aac"}, {"mov", "pcm_s16le"}, {"ts", "aac"}, {"mkv", "flac"}};
+        for (const auto& [container, codec] : files) {
+            Spec s;
+            s.path = path(std::string("sound-") + codec + "." + container), s.sound = codec;
+            s.times = steady(300, {30, 1}), s.flashes = {45, 90, 135, 180, 225, 270};
+            QVERIFY2(footage::make(s, &err), err.c_str());
+            const auto whole = decodeAudio(s.path, 48000, &err);
+            QVERIFY2(whole && whole->frames() > 9 * 48000, err.c_str());
+            const int n = packets(s.path), third = n / 3;
+            QVERIFY(n > 30);
+            for (const auto& [after, count] : {std::pair{0, 1}, {1, 1}, {third, 1}, {third, 3}, {n - 1, 2}}) {
+                failReadsForTesting(after, count, s.path, true);
+                const auto again = decodeAudio(s.path, 48000, &err);
+                QVERIFY2(again, qPrintable(QString("%1 %2: %3").arg(container, codec, err.c_str())));
+                QVERIFY(!again->cutShort);
+                QVERIFY2(again->samples == whole->samples, qPrintable(QString("%1 %2 after %3").arg(container, codec).arg(after)));
+            }
+            // Read for good only so far.
+            failReadsForTesting(third, 1 << 30, s.path, true);
+            err.clear();
+            QVERIFY(!decodeAudio(s.path, 48000, &err));
+            QVERIFY(!err.empty());
+            failReadsForTesting(third, 1 << 30, s.path, true);
+            const auto part = decodeAudio(s.path, 48000, &err, nullptr, {}, true);
+            QVERIFY(part && part->cutShort);
+            QVERIFY2(part->frames() > 48000 && part->frames() < whole->frames() - 48000,
+                     qPrintable(QString("%1 %2: %3 of %4 after %5 of %6 packets").arg(container, codec).arg(part->frames()).arg(whole->frames()).arg(third).arg(n)));
+            QVERIFY(std::equal(part->samples.begin(), part->samples.end() - 2 * 2048, whole->samples.begin()));
+            failReadsForTesting(third, 1 << 30, s.path, true);
+            QVERIFY(!decodeSourceChannels(s.path, 48000, 60, [](int, int, const float*, size_t) {}, nullptr, &err));
+            failReadsForTesting(third, 1 << 30, s.path, true);
+            QVERIFY(!decodeAudioStereoBlocks(s.path, 48000, 4096, [](const std::vector<float>&) { return true; }, &err));
+            failReadsForTesting(0, 0);
+        }
+
+        const std::string file = path("sound-aac.mp4");
+        Made made;
+        place(file, made);
+        if (QTest::currentTestFailed()) return;
+        const auto whole = decodeAudio(file, 48000, &err);
+        const int third = packets(file) / 3;
+        MediaPool& pool = MediaPool::instance();
+        pool.clear();
+        failReadsForTesting(third, 1 << 30, file, true);
+        {
+            const UnreadFootage watch;
+            const auto heard = pool.audio(file, 48000);
+            QVERIFY(heard && heard->cutShort && heard->frames() > 48000);
+            QCOMPARE(watch.file(), file);
+        }
+        {
+            // (from the cache, where another part of the program had it read)
+            const UnreadFootage watch;
+            QVERIFY(pool.audio(file, 48000)->cutShort);
+            QCOMPARE(watch.file(), file);
+        }
+        ExportSettings e;
+        e.path = path("sound-export.mov"), e.preset = "ultrafast", e.audioCodec = "pcm_s16le";
+        failReadsForTesting(third, 1 << 30, file, true);
+        err.clear();
+        QVERIFY(!exportSequence(made.project, made.seq(), e, {}, nullptr, &err));
+        QVERIFY2(err.find(file) != std::string::npos, err.c_str());
+        // Back again: an export has all of it at once, and what plays has it after a while.
+        failReadsForTesting(0, 0);
+        QVERIFY2(exportSequence(made.project, made.seq(), e, {}, nullptr, &err), err.c_str());
+        const auto out = decodeAudio(e.path, 48000, &err);
+        QVERIFY(out);
+        QCOMPARE(footage::clicks(*out).size(), footage::clicks(*whole).size());
+        QCOMPARE(footage::clicks(*whole).size(), size_t(6));
+        pool.clear();
+        failReadsForTesting(third, 1 << 30, file, true);
+        QVERIFY(pool.audio(file, 48000)->cutShort);
+        failReadsForTesting(0, 0);
+        QTRY_VERIFY_WITH_TIMEOUT(!pool.audioIfReady(file, 48000)->cutShort, 30000);
+        QCOMPARE(pool.audio(file, 48000)->frames(), whole->frames());
+        // A file read again while it grows keeps the sound it had when that read fails.
+        failReadsForTesting(third, 1 << 30, file, true);
+        QVERIFY(pool.refreshAudio(file));
+        QCOMPARE(pool.audio(file, 48000)->frames(), whole->frames());
+    }
+
     // Whatever way a project from an older Montage comes in, its footage is read as it was there: another copy merged in, a
     // graphics template, a job sent to a render farm. And what is not looked at yet is not said to have been.
     void olderProjectsComeInAsTheyWere() {
