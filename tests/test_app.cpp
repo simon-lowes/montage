@@ -24225,6 +24225,55 @@ const auto seq = [this] { return state()->sequence(); };
         window->close();
     }
 
+    void removeLeavesALinkedModelsFolder() {
+        // Nightly 25 Dec. A model whose folder is a link to somewhere else is in a folder of the user's own, as one named in
+        // Preferences is: Remove says where, and leaves it. It deleted everything in the folder the link led to.
+        QTemporaryDir folder, own;
+        QVERIFY(prefs::set("models/folder", folder.path()));
+        auto putBack = qScopeGuard([] { prefs::restore("models/folder"); });
+        CatalogModel m;
+        m.pack.id = "test-linked";
+        m.pack.title = "linked model";
+        m.pack.licence = "MIT";
+        m.pack.files = {{"linked.bin", "https://example.invalid/linked.bin", std::string(64, '0'), 10}};
+        m.name = QStringLiteral("linked model");
+        m.what = QStringLiteral("For testing.");
+        m.group = QStringLiteral("Testing");
+        m.runnable = true;
+        const QString dir = QString::fromStdString(m.pack.directory());
+        QVERIFY(dir.startsWith(folder.path() + "/models/"));
+        auto put = [](const QString& path) {
+            QFile f(path);
+            return f.open(QIODevice::WriteOnly) && f.write("0123456789") == 10;
+        };
+        QVERIFY(QDir().mkpath(own.path() + "/thesis") && QDir().mkpath(QFileInfo(dir).path()));
+        QVERIFY(put(own.path() + "/linked.bin") && put(own.path() + "/thesis/chapter-1.txt"));
+#ifdef Q_OS_WIN
+        // (a junction: a link to a folder that needs no rights of its own)
+        QCOMPARE(QProcess::execute(QStringLiteral("cmd"), {QStringLiteral("/c"), QStringLiteral("mklink"), QStringLiteral("/J"),
+                                                           QDir::toNativeSeparators(dir), QDir::toNativeSeparators(own.path())}), 0);
+        QVERIFY(QFileInfo(dir).isJunction());
+#else
+        QVERIFY(QFile::link(own.path(), dir));
+#endif
+        ModelManager manager({m});
+        QVERIFY2(manager.stateOf("test-linked").startsWith("On this computer, in "), qPrintable(manager.stateOf("test-linked")));
+        QVERIFY(!manager.remove("test-linked"));
+        QVERIFY2(manager.status().contains("folder of your own") && manager.status().contains(QDir::toNativeSeparators(QFileInfo(own.path()).canonicalFilePath())),
+                 qPrintable(manager.status()));
+        QVERIFY(QFileInfo::exists(own.path() + "/linked.bin") && QFileInfo::exists(own.path() + "/thesis/chapter-1.txt"));
+#ifndef Q_OS_WIN
+        // A folder of Montage's own goes, a link inside it too, and not what that leads to.
+        QVERIFY(QFileInfo(dir).isSymLink() && QFile::remove(dir) && QDir().mkpath(dir));
+        QVERIFY(put(dir + "/linked.bin") && QFile::link(own.path(), dir + "/more"));
+        QVERIFY(manager.remove("test-linked"));
+        QVERIFY(!QFileInfo::exists(dir));
+        QVERIFY(QFileInfo::exists(own.path() + "/thesis/chapter-1.txt"));
+#else
+        QVERIFY(QDir().rmdir(dir));  // (the junction alone, before the temporary folder is cleared)
+#endif
+    }
+
     // The starter pack's menu: its music and sounds copied out (checked) and added to the project once, its titles given
     // as styles.
     void starterPackMenu() {

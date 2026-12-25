@@ -252,7 +252,9 @@ bool modelFolderIsMontages(const ModelPack& pack) {
     if (pack.sharedFolder) return prefs::text(QStringLiteral("models/speech")).isEmpty();
     const QString models = QDir::cleanPath(QString::fromStdString(modelsDirectory()) + QStringLiteral("/models"));
     const QString dir = QDir::cleanPath(QString::fromStdString(pack.directory()));
-    return dir.startsWith(models + QLatin1Char('/'));
+    // (a folder linked to somewhere else is the user's: what is there may be more than the model)
+    const QFileInfo fi(dir);
+    return dir.startsWith(models + QLatin1Char('/')) && !fi.isSymLink() && !fi.isJunction();
 }
 
 // ---- The manager ----------------------------------------------------------------------------------------------------
@@ -492,7 +494,7 @@ bool ModelManager::remove(const QString& id) {
     for (const ModelPack& pack : copies) {
         const QString dir = QString::fromStdString(pack.directory());
         if (!modelFolderIsMontages(pack)) {
-            if (copies.size() == 1 || modelBytesHere(pack) > 0) kept = dir;
+            if (const QString real = QFileInfo(dir).canonicalFilePath(); copies.size() == 1 || modelBytesHere(pack) > 0) kept = real.isEmpty() ? dir : real;
             continue;
         }
         bool gone = true;
