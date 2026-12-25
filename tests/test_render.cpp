@@ -348,6 +348,8 @@ DecodedSound decodeSound(const std::string& path) {
                         case AV_SAMPLE_FMT_FLT: v = reinterpret_cast<const float*>(fr->extended_data[0])[i * n + c]; break;
                         case AV_SAMPLE_FMT_S16P: v = reinterpret_cast<const int16_t*>(fr->extended_data[c])[i] / 32768.0f; break;
                         case AV_SAMPLE_FMT_S16: v = reinterpret_cast<const int16_t*>(fr->extended_data[0])[i * n + c] / 32768.0f; break;
+                        case AV_SAMPLE_FMT_S32P: v = float(reinterpret_cast<const int32_t*>(fr->extended_data[c])[i] / 2147483648.0); break;
+                        case AV_SAMPLE_FMT_S32: v = float(reinterpret_cast<const int32_t*>(fr->extended_data[0])[i * n + c] / 2147483648.0); break;
                         default: break;
                     }
                     out.channels[size_t(c)].push_back(v);
@@ -28202,6 +28204,69 @@ colorspaces:
         QVERIFY(w.recording());
         QVERIFY(std::fabs(cs.live->look().fps - (to == "NTSC" ? 30000.0 / 1001 : 50.0)) < 0.01);
         w.stop();
+#endif
+    }
+
+    // The review of 25 Dec: a card's signal that changes format while it is only watched, then recorded. The card starts
+    // again and its clock with it (its frames' times go back: here from six seconds to three at twice the rate), and the
+    // sound kept by the times before went into the next file as far on as the clock had gone back, after silence as long,
+    // and all the sound after it as late. The file's sound is now as long as its pictures and starts with them, whether it
+    // is asked for once the new format is there or before its first picture.
+    void deckLinkRecordedAfterAFormatChange_data() {
+        QTest::addColumn<bool>("before");
+        QTest::newRow("asked for in the new format") << false;
+        QTest::newRow("asked for before its first picture") << true;
+    }
+    void deckLinkRecordedAfterAFormatChange() {
+#ifndef MONTAGE_TEST_DECKLINK_LIBRARY
+        QSKIP("built without the DeckLink stand-in");
+#else
+        QFETCH(bool, before);
+        std::string why;
+        plugins::DynLib fake;
+        QVERIFY2(fake.open(MONTAGE_TEST_DECKLINK_LIBRARY, &why), why.c_str());
+        auto signal = reinterpret_cast<int (*)(const char*, int)>(fake.symbol("fake_decklink_signal"));
+        auto reset = reinterpret_cast<void (*)()>(fake.symbol("fake_decklink_reset"));
+        QVERIFY(signal && reset);
+#ifdef _WIN32
+        auto registered = reinterpret_cast<int (*)(int)>(fake.symbol("fake_decklink_register"));
+        QVERIFY(registered && registered(1) == 0);
+        auto undo = qScopeGuard([&] { registered(0); });
+#else
+        qputenv("MONTAGE_DECKLINK_LIBRARY", MONTAGE_TEST_DECKLINK_LIBRARY);
+        auto undo = qScopeGuard([] { qunsetenv("MONTAGE_DECKLINK_LIBRARY"); });
+#endif
+        reset();
+        QCOMPARE(signal("PAL", 1), 0);
+        QTemporaryDir dir;
+        CaptureSettings cs;
+        cs.video.device = "decklink";
+        cs.video.options["mode"] = "auto";
+        cs.live = std::make_shared<LiveFeed>();
+        Recorder r;
+        QVERIFY2(r.start(cs, &why), why.c_str());
+        QTRY_VERIFY_WITH_TIMEOUT(cs.live->look().pictures >= 150, 60000);
+        QCOMPARE(signal("720p50", 1), 0);
+        CaptureFile file;
+        file.path = dir.filePath("after.mov").toStdString();
+        if (before) QVERIFY2(r.recordTo(file, &why), why.c_str());
+        QTRY_VERIFY_WITH_TIMEOUT(cs.live->look().height == 720 && cs.live->look().frame >= 10, 60000);
+        if (!before) QVERIFY2(r.recordTo(file, &why), why.c_str());
+        QTRY_VERIFY_WITH_TIMEOUT(r.status().frames >= 75 || !r.recording(), 60000);
+        QVERIFY(r.recording());
+        r.stop();
+        const CaptureStatus st = r.status();
+        QVERIFY2(st.error.empty(), st.error.c_str());
+        QVERIFY2(st.warning.empty(), st.warning.c_str());
+        QVERIFY(st.width == 1280 && st.height == 720 && std::fabs(st.fps - 50) < 1e-6);
+        // (the stand-in's sound is a constant in each channel, so any silence is sound not in its place)
+        const DecodedSound d = decodeSound(file.path);
+        QVERIFY(!d.channels.empty() && d.rate == 48000);
+        const size_t count = d.channels[0].size();
+        const auto silent = std::count_if(d.channels[0].begin(), d.channels[0].end(), [](float v) { return std::fabs(v) < 1e-4f; });
+        const double pictures = double(st.frames) / 50, sound = double(count) / 48000;
+        QVERIFY2(std::fabs(pictures - sound) < 1e-3, qPrintable(QStringLiteral("%1 s of pictures, %2 s of sound").arg(pictures).arg(sound)));
+        QVERIFY2(silent <= 48000 / 50, qPrintable(QStringLiteral("%1 s of the sound silent").arg(double(silent) / 48000)));
 #endif
     }
 

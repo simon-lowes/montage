@@ -1492,6 +1492,8 @@ void Recorder::run() {
             const int64_t at = r.sound->pts + int64_t(std::llround((r.zero - t0) * 48000));  // (its first sample's place here)
             const int n = r.sound->nb_samples;
             if (r.sound->ch_layout.nb_channels != aenc->ch_layout.nb_channels || r.sound->format != aenc->sample_fmt || at + n <= nextSample) continue;
+            // (only two seconds are kept: further on than that, its times are of another clock, one a feed started again)
+            if (at - nextSample > 2 * 48000) continue;
             // (a gap in what was kept, silence there before: silence here too)
             if (at > nextSample && !silence(at - nextSample)) return false;
             const int skip = int(nextSample - at);
@@ -2408,6 +2410,15 @@ void Recorder::run() {
                     timedOut = true;
                     return true;
                 }
+                // (the card was started again, and its clock with it: the sound kept by the old one's times, and the time
+                // code that ran by them, belong to nothing that comes now. Kept, a file begun next would have started
+                // with silence as long as the clock went back, and all its sound that late.)
+                for (Placed& r : recentSound) av_frame_free(&r.sound);
+                recentSound.clear();
+                recentSamples = 0;
+                for (Held& h : heldSound) av_frame_free(&h.sound);
+                heldSound.clear();
+                tcSeen.clear();
                 if (headerWritten) {
                     endFile();
                     setFile({});
