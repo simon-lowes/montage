@@ -34,11 +34,11 @@ int clipCount(const Project& p) {
 
 QString changeText(const VersionDifference& d) {
     // The kind of change as the editor reads it.
-    static const std::map<std::string, const char*> changes = {{"Added", QT_TRANSLATE_NOOP("ProjectHistoryDialog", "Added")},
-                                                               {"Removed", QT_TRANSLATE_NOOP("ProjectHistoryDialog", "Removed")},
-                                                               {"Trimmed", QT_TRANSLATE_NOOP("ProjectHistoryDialog", "Trimmed")},
-                                                               {"Moved", QT_TRANSLATE_NOOP("ProjectHistoryDialog", "Moved")},
-                                                               {"Changed", QT_TRANSLATE_NOOP("ProjectHistoryDialog", "Changed")}};
+    static const std::map<std::string, const char*> changes = {{"Added", QT_TRANSLATE_NOOP("montage::ProjectHistoryDialog", "Added")},
+                                                               {"Removed", QT_TRANSLATE_NOOP("montage::ProjectHistoryDialog", "Removed")},
+                                                               {"Trimmed", QT_TRANSLATE_NOOP("montage::ProjectHistoryDialog", "Trimmed")},
+                                                               {"Moved", QT_TRANSLATE_NOOP("montage::ProjectHistoryDialog", "Moved")},
+                                                               {"Changed", QT_TRANSLATE_NOOP("montage::ProjectHistoryDialog", "Changed")}};
     const auto it = changes.find(d.change);
     const QString change = it == changes.end() ? QString::fromStdString(d.change) : ProjectHistoryDialog::tr(it->second);
     switch (d.area) {

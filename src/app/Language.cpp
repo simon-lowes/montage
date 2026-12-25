@@ -142,6 +142,8 @@ QString engine(const std::string& text) {
     return p == QString::fromStdString(pattern) ? t : p.arg(QString::fromStdString(text.substr(at, end - at)));
 }
 
+QString engineUnlessNamed(const std::string& own, const std::string& standard) { return own.empty() ? engine(standard) : QString::fromStdString(own); }
+
 void keepUntranslated(QObject* o) {
     if (o) o->setProperty(kUntranslated, true);
 }

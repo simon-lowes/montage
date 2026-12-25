@@ -40,6 +40,7 @@
 
 #include "DialogJobs.h"
 #include "EditorState.h"
+#include "Language.h"
 #include "ModelPacks.h"
 #include "SpeechDialog.h"
 #include "Theme.h"
@@ -231,7 +232,7 @@ TranscriptPanel::TranscriptPanel(EditorState* state, QWidget* parent) : QWidget(
             text->setMinimumWidth(360);
             form->addRow(tr("Say:"), text);
             auto* language = new QComboBox(&dlg);
-            for (const CloneLanguage& l : voiceCloneLanguages()) language->addItem(QString::fromUtf8(l.name), QString::fromUtf8(l.code));
+            for (const CloneLanguage& l : voiceCloneLanguages()) language->addItem(language::engine(l.name), QString::fromUtf8(l.code));
             const CloneLanguage* spoken = findCloneLanguage(sequenceTranscriptLanguage(state_->project(), *state_->sequence()));
             language->setCurrentIndex(std::max(0, language->findData(QString::fromUtf8(spoken ? spoken->code : "en"))));
             form->addRow(tr("Language:"), language);
@@ -261,16 +262,16 @@ TranscriptPanel::TranscriptPanel(EditorState* state, QWidget* parent) : QWidget(
             std::vector<std::string> codes;
             for (const TranslationLanguage& l : translationLanguages())
                 if (l.code != from && !translationRoute(from, l.code).empty()) {
-                    names << QString::fromStdString(l.name);
+                    names << language::engine(l.name);
                     codes.push_back(l.code);
                 }
             if (codes.empty()) {
-                state_->message(tr("There is no translation from %1").arg(QString::fromStdString(translationLanguageName(from))));
+                state_->message(tr("There is no translation from %1").arg(language::engine(translationLanguageName(from))));
                 return;
             }
             bool ok = false;
             const QString pick = QInputDialog::getItem(this, tr("Translate Transcript"),
-                                                       tr("Translate what is said (%1) into:").arg(QString::fromStdString(translationLanguageName(from))),
+                                                       tr("Translate what is said (%1) into:").arg(language::engine(translationLanguageName(from))),
                                                        names, 0, false, &ok);
             if (!ok) return;
             const std::string to = codes[size_t(names.indexOf(pick))];
@@ -882,7 +883,7 @@ Id TranscriptPanel::translateTranscript(const std::string& to, QString* error) {
     if (translationRoute(from, to).empty()) {
         if (error)
             *error = tr("There is no translation from %1 to %2")
-                         .arg(QString::fromStdString(translationLanguageName(from)), QString::fromStdString(translationLanguageName(to)));
+                         .arg(language::engine(translationLanguageName(from)), language::engine(translationLanguageName(to)));
         return 0;
     }
     // A background job ("captions-translate" reading the transcript, DialogTasks.cpp), the new track one undo step.

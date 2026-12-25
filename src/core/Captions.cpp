@@ -69,6 +69,17 @@ std::string captionPlaceName(const Caption& c) {
     return name;
 }
 
+std::vector<std::string> captionPlaceNames() {
+    std::vector<std::string> out;
+    Caption c;
+    for (int v : {kCaptionTop, kCaptionMiddle, kCaptionBottom})
+        for (int a : {kCaptionLeft, kCaptionCentre, kCaptionRight}) {
+            c.vertical = v, c.align = a;
+            out.push_back(captionPlaceName(c));
+        }
+    return out;
+}
+
 bool parseCaptionPlace(const std::string& words, int& vertical, int& align) {
     QString w = QString::fromStdString(words).toLower();
     w.replace('-', ' ').replace('_', ' ');

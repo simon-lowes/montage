@@ -51,6 +51,9 @@ bool rightToLeft(const QString& code);
 // interface's language: translated under the name "Engine". One made with a number in it and not translated as it is
 // ("Band 4 (Hz)", a Parametric EQ's) is translated as its pattern, "%1" in place of the number ("Band %1 (Hz)").
 QString engine(const std::string& text);
+// A name as shown: the one the user gave (`own`) as it is, or the engine's for one not named ("Mask 3") in the
+// interface's language.
+QString engineUnlessNamed(const std::string& own, const std::string& standard);
 // The engine's texts listed for lupdate (app/EngineTexts.cpp, written by `montage-cli interface-texts`).
 std::vector<std::string> listedEngineTexts();
 

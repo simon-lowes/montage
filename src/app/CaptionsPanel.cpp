@@ -42,6 +42,7 @@
 
 #include "DialogJobs.h"
 #include "EditorState.h"
+#include "Language.h"
 #include "core/ProjectIO.h"
 #include "ModelPacks.h"
 #include "media/SoundSearch.h"
@@ -321,7 +322,7 @@ void CaptionsPanel::rebuild() {
             check->setFlags(check->flags() & ~Qt::ItemIsEditable);
             if (problems[i] || !spelling[i].empty()) {
                 QStringList tip;
-                if (problems[i]) tip << QString::fromStdString(describeCaptionIssues(problems[i], c, s->fps, lim));
+                if (problems[i]) tip << QString::fromStdString(describeCaptionIssues(problems[i], c, s->fps, lim, [](const std::string& t) { return language::engine(t).toStdString(); }));
                 if (!spelling[i].empty()) {
                     QStringList words;
                     for (const Misspelling& m : spelling[i]) words << QString::fromStdString(m.word);
@@ -335,7 +336,7 @@ void CaptionsPanel::rebuild() {
             where += c.align == kCaptionLeft ? QStringLiteral("\u2190") : c.align == kCaptionRight ? QStringLiteral("\u2192") : QString();
             auto* placeItem = new QTableWidgetItem(where);
             placeItem->setFlags(placeItem->flags() & ~Qt::ItemIsEditable);
-            if (!where.isEmpty()) placeItem->setToolTip(QString::fromStdString(captionPlaceName(c)));
+            if (!where.isEmpty()) placeItem->setToolTip(language::engine(captionPlaceName(c)));
             for (auto* item : {in, out, text, check, placeItem}) item->setData(kIndexRole, int(i));
             table_->setItem(int(i), 0, in);
             table_->setItem(int(i), 1, out);
@@ -454,7 +455,7 @@ Id CaptionsPanel::translateTrack(const std::string& to, QString* error) {
     if (translationRoute(from, to).empty()) {
         if (error)
             *error = tr("There is no translation from %1 to %2")
-                         .arg(QString::fromStdString(translationLanguageName(from)), QString::fromStdString(translationLanguageName(to)));
+                         .arg(language::engine(translationLanguageName(from)), language::engine(translationLanguageName(to)));
         return 0;
     }
     // Translating takes a while: a background job (DialogJobs.h, "captions-translate" in DialogTasks.cpp), watched
@@ -483,17 +484,17 @@ void CaptionsPanel::translateDialog() {
     std::vector<std::string> codes;
     for (const TranslationLanguage& l : translationLanguages())
         if (l.code != from && !translationRoute(from, l.code).empty()) {
-            names << QString::fromStdString(l.name);
+            names << language::engine(l.name);
             codes.push_back(l.code);
         }
     if (codes.empty()) {
-        state_->message(tr("There is no translation from %1").arg(QString::fromStdString(translationLanguageName(from))));
+        state_->message(tr("There is no translation from %1").arg(language::engine(translationLanguageName(from))));
         return;
     }
     bool ok = false;
     const QString pick = QInputDialog::getItem(this, tr("Translate Captions"),
                                                tr("Translate \"%1\" (%2) into:").arg(QString::fromStdString(src->name),
-                                                                                   QString::fromStdString(translationLanguageName(from))),
+                                                                                   language::engine(translationLanguageName(from))),
                                                names, 0, false, &ok);
     if (!ok) return;
     const std::string to = codes[size_t(names.indexOf(pick))];
@@ -562,7 +563,7 @@ void CaptionsPanel::dubDialog() {
             if (std::string(l.code) != "ja" && (l.code == from || !translationRoute(from, l.code).empty())) cloneTargets.push_back(&l);
     const auto toEnglish = from == "en" ? std::vector<const ModelPack*>{} : translationRoute(from, "en");
     if (from != "en" && toEnglish.empty() && cloneTargets.empty()) {
-        state_->message(tr("There is no translation from %1 to English").arg(QString::fromStdString(translationLanguageName(from))));
+        state_->message(tr("There is no translation from %1 to English").arg(language::engine(translationLanguageName(from))));
         return;
     }
     QDialog dlg(this);
@@ -572,7 +573,7 @@ void CaptionsPanel::dubDialog() {
     auto* about = new QLabel(tr("Speaks \"%1\" (%2) with an AI voice on a new audio track, each caption at its time, translated first "
                                 "where it is in another language, and lowers the other audio under it. The voice is an English "
                                 "one, or the speaker's own, cloned, in any of the languages listed under Into.")
-                                 .arg(QString::fromStdString(src->name), QString::fromStdString(translationLanguageName(from))),
+                                 .arg(QString::fromStdString(src->name), language::engine(translationLanguageName(from))),
                              &dlg);
     about->setWordWrap(true);
     lay->addWidget(about);
@@ -588,7 +589,7 @@ void CaptionsPanel::dubDialog() {
     form->addRow(tr("Voice:"), voice);
     auto* language = new QComboBox(&dlg);
     language->setObjectName(QStringLiteral("dubLanguage"));
-    for (const CloneLanguage* l : cloneTargets) language->addItem(QString::fromUtf8(l->name), QString::fromUtf8(l->code));
+    for (const CloneLanguage* l : cloneTargets) language->addItem(language::engine(l->name), QString::fromUtf8(l->code));
     language->setCurrentIndex(std::max(0, language->findData(QStringLiteral("en"))));
     form->addRow(tr("Into:"), language);
     // The picture under the dub with its speaker's mouth redrawn to say it (Lip Sync on those clips).
@@ -1045,7 +1046,7 @@ void CaptionsPanel::styleDialog() {
     auto* look = new QComboBox(&dlg);
     look->setObjectName(QStringLiteral("captionLook"));
     look->addItem(tr("Custom"), QString());
-    for (const CaptionLook& l : captionLooks()) look->addItem(tr(l.name.c_str()), QString::fromStdString(l.id));
+    for (const CaptionLook& l : captionLooks()) look->addItem(language::engine(l.name), QString::fromStdString(l.id));
     for (const QString& name : savedLooks()) look->addItem(name, QStringLiteral("saved:") + name);
     form->addRow(tr("Look:"), look);
     std::vector<std::function<void()>> refresh;  // puts the controls back to `st`

@@ -22,6 +22,7 @@
 
 #include "AudioMeterWidget.h"
 #include "EditorState.h"
+#include "Language.h"
 #include "PlaybackController.h"
 #include "Settings.h"
 #include "SurroundPanner.h"
@@ -294,7 +295,7 @@ MixerPanel::BusStrip MixerPanel::makeBusStrip(Id bus) {
     v->addWidget(b.fx, 0, Qt::AlignHCenter);
     b.automation = new QComboBox(box);
     b.automation->setObjectName(QStringLiteral("busAutomationMode"));
-    for (int m = 0; m < kAutomationModes; ++m) b.automation->addItem(tr(automationModeName(AutomationMode(m))));
+    for (int m = 0; m < kAutomationModes; ++m) b.automation->addItem(language::engine(automationModeName(AutomationMode(m))));
     b.automation->setToolTip(tr("Bus automation: Off ignores it; Read plays it; Write records the fader, pan and mute from play to "
                                 "stop; Latch from the first move to stop; Touch while you hold them. The Trim modes write the "
                                 "fader as a trim, an offset on top of the automation already there"));
@@ -410,7 +411,7 @@ MixerPanel::Strip MixerPanel::makeStrip(int index) {
     v->addWidget(s.output);
     s.automation = new QComboBox(box);
     s.automation->setObjectName(QStringLiteral("automationMode"));
-    for (int m = 0; m < kAutomationModes; ++m) s.automation->addItem(tr(automationModeName(AutomationMode(m))));
+    for (int m = 0; m < kAutomationModes; ++m) s.automation->addItem(language::engine(automationModeName(AutomationMode(m))));
     s.automation->setToolTip(tr("Fader automation: Off ignores it; Read plays it; Write records the fader and pan from play to stop; "
                                 "Latch from the first move to stop; Touch while you hold them. The Trim modes write the fader "
                                 "and sends as a trim, an offset on top of the automation already there"));

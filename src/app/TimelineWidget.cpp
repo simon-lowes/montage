@@ -1410,7 +1410,7 @@ void TimelineWidget::paintTrackLane(QPainter& p, const Row& row, const Track& t)
     f.setPointSize(7);
     p.setFont(f);
     p.drawText(QRect(band.left() + 4, row.y + 1, 160, 12), Qt::AlignLeft | Qt::AlignTop,
-               trimmed ? tr("Volume · %1 · trimmed").arg(tr(automationModeName(m))) : tr("Volume · %1").arg(tr(automationModeName(m))));
+               trimmed ? tr("Volume · %1 · trimmed").arg(language::engine(automationModeName(m))) : tr("Volume · %1").arg(language::engine(automationModeName(m))));
     p.restore();
 }
 
@@ -3171,7 +3171,7 @@ void TimelineWidget::contextMenuEvent(QContextMenuEvent* e) {
                 QPixmap px(12, 12);
                 px.fill(theme::labelColor(k));
                 const QString c = theme::labelColor(k).name();
-                colors->addAction(QIcon(px), tr(theme::labelName(k)), this, [setColor, c] { setColor(c); });
+                colors->addAction(QIcon(px), language::engine(theme::labelName(k)), this, [setColor, c] { setColor(c); });
             }
             colors->addAction(tr("Custom..."), this, [this, ref, setColor] {
                 const Track* t = trackAt(*state_->sequence(), ref);

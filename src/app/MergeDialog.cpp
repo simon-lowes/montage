@@ -12,6 +12,7 @@
 #include <QVBoxLayout>
 
 #include "EditorState.h"
+#include "Language.h"
 #include "Settings.h"
 #include "core/EditOps.h"
 #include "core/ProjectIO.h"
@@ -130,14 +131,14 @@ QString MergeDialog::cell(int row, int column) const {
                                                       : tr("Changed on both");
         case What: return QString::fromStdString(c.what);
         case Field: return QString::fromStdString(c.field) + QStringLiteral(": ") + tr("mine %1, theirs %2").arg(QString::fromStdString(c.mine), QString::fromStdString(c.theirs));
-        case Choice: return QString::fromLatin1(mergeSideName(c.choice));
+        case Choice: return language::engine(mergeSideName(c.choice));
         default: return {};
         }
     }
     const MergeChange& c = result_.changes[size_t(row) - result_.conflicts.size()];
     switch (column) {
-    case Side: return QString::fromLatin1(mergeSideName(c.side));
-    case Kind: return QString::fromLatin1(mergeChangeKindName(c.kind));
+    case Side: return language::engine(mergeSideName(c.side));
+    case Kind: return language::engine(mergeChangeKindName(c.kind));
     case What: return QString::fromStdString(c.what);
     case Field: return QString::fromStdString(c.field);
     default: return {};

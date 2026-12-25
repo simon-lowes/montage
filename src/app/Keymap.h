@@ -31,6 +31,9 @@ namespace montage::keymap {
 // written in the source, not as translated, so shortcuts, presets and control surfaces find a command in any language.
 void registerAction(QAction* action, const QString& menu, const QString& text);
 QString idOf(const QAction* action);
+// The command and its menu as the interface shows them, in its language.
+QString shownName(const QAction* action);
+QString shownMenu(const QAction* action);
 QKeySequence defaultKey(const QAction* action);
 // The window's commands, in menu order.
 QList<QAction*> actions(const QWidget* window);

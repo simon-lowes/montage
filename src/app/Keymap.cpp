@@ -12,6 +12,7 @@
 #include <QKeySequenceEdit>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMenu>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QSettings>
@@ -27,6 +28,8 @@ namespace {
 
 const char* const kId = "keymapId";
 const char* const kDefault = "keymapDefault";
+const char* const kShown = "keymapShown";  // the command and its menu in the interface's language
+const char* const kShownMenu = "keymapShownMenu";
 const char* const kGroup = "keymap/";
 
 QString clean(QString s) {
@@ -211,9 +214,23 @@ void setKey(QAction* a, const QKeySequence& k) { setKeys(a, k.isEmpty() ? QList<
 
 void registerAction(QAction* action, const QString& menu, const QString& text) {
     action->setProperty(kId, clean(menu) + '/' + clean(text));
+    action->setProperty(kShown, clean(action->text()));  // (as it is made: Undo's says later what it undoes)
+    for (const QObject* o : action->associatedObjects())
+        if (const auto* in = qobject_cast<const QMenu*>(o); in && in->property("sourceTitle").toString() == menu)
+            action->setProperty(kShownMenu, clean(in->title()));
 }
 
 QString idOf(const QAction* action) { return action ? action->property(kId).toString() : QString(); }
+
+QString shownName(const QAction* action) {
+    const QString shown = action ? action->property(kShown).toString() : QString();
+    return shown.isEmpty() ? idOf(action).section('/', 1) : shown;
+}
+
+QString shownMenu(const QAction* action) {
+    const QString shown = action ? action->property(kShownMenu).toString() : QString();
+    return shown.isEmpty() ? idOf(action).section('/', 0, 0) : shown;
+}
 
 QKeySequence defaultKey(const QAction* action) {
     const auto keys = defaultKeys(action);
@@ -319,7 +336,7 @@ QList<KeyUse> uses(const QWidget* window, const QKeySequence& key, const QAction
     QList<KeyUse> out;
     if (key.isEmpty()) return out;
     for (QAction* a : actions(window))
-        if (a != except && a->shortcuts().contains(key)) out.push_back({windowContext(), idOf(a).section('/', 1), a});
+        if (a != except && a->shortcuts().contains(key)) out.push_back({windowContext(), shownName(a), a});
     for (QShortcut* sc : windowShortcuts(window))
         if (sc->key() == key) out.push_back({windowContext(), shortcutName(sc), nullptr, sc->property("keymapYields").toBool()});
     for (const PanelKey& k : panelKeyTable())
@@ -551,12 +568,14 @@ void Dialog::rebuild() {
     QTreeWidgetItem* pick = nullptr;
     for (QAction* a : keymap::actions(window_)) {
         const QString id = idOf(a);
-        const QString menu = id.section('/', 0, 0), name = id.section('/', 1);
+        const QString menu = id.section('/', 0, 0), name = shownName(a), title = shownMenu(a);
         const QString keys = a->shortcut().toString(QKeySequence::NativeText);
-        if (!want.isEmpty() && !id.contains(want, Qt::CaseInsensitive) && !keys.contains(want, Qt::CaseInsensitive)) continue;
+        if (!want.isEmpty() && !id.contains(want, Qt::CaseInsensitive) && !(title + '/' + name).contains(want, Qt::CaseInsensitive) &&
+            !keys.contains(want, Qt::CaseInsensitive))
+            continue;
         QTreeWidgetItem*& parent = menus[menu];
         if (!parent) {
-            parent = new QTreeWidgetItem(tree_, {menu});
+            parent = new QTreeWidgetItem(tree_, {title});
             parent->setFirstColumnSpanned(true);
             parent->setFlags(Qt::ItemIsEnabled);
         }
@@ -677,7 +696,7 @@ bool Dialog::setSelectedKey(const QKeySequence& key, bool takeOver) {
         }
     QAction* other = conflict(window_, key, a);
     QString said;
-    if (other) said = tr("“%1” no longer has a shortcut.").arg(idOf(other).section('/', 1));
+    if (other) said = tr("“%1” no longer has a shortcut.").arg(shownName(other));
     if (!assign(window_, idOf(a), key, true)) return false;
     edit_->setKeySequence(a->shortcut());
     const QString id = idOf(a);

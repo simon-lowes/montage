@@ -189,7 +189,7 @@ public:
             const MediaItem* m = state_->project().findMedia(n.media);
             return m ? QString::fromStdString(m->name) : CompositeNodePanel::tr("missing media");
         }
-        if (n.kind == "merge") return n.blend == "depth" ? CompositeNodePanel::tr("by depth") : QString::fromStdString(n.blend);
+        if (n.kind == "merge") return n.blend == "depth" ? CompositeNodePanel::tr("by depth") : language::engine(blendModeLabel(n.blend));
         if (n.kind == "track") {
             const Clip* f = s ? edit::clipById(*s, n.follow) : nullptr;
             return f ? CompositeNodePanel::tr("follows %1").arg(QString::fromStdString(f->name)) : CompositeNodePanel::tr("follows nothing yet");
@@ -251,7 +251,7 @@ protected:
         drawBox(toView(box(-1)), CompositeNodePanel::tr("Output"), CompositeNodePanel::tr("the clip's picture"), false, true, theme::kPanelAlt);
         const int picked = panel_->selectedNode();
         for (const CompositeNode& n : c->composite.nodes)
-            drawBox(toView(box(n.key)), QString::fromStdString(compositeNodeName(n)), subtitle(n), n.key == picked, n.enabled, tintOf(n.kind));
+            drawBox(toView(box(n.key)), language::engineUnlessNamed(n.label, compositeNodeName(n)), subtitle(n), n.key == picked, n.enabled, tintOf(n.kind));
         std::vector<int> all = keys();
         all.push_back(-1);
         for (int k : all)
@@ -447,7 +447,7 @@ CompositeNodePanel::CompositeNodePanel(EditorState* state, QWidget* parent) : QW
     transform_ = button(tr("Transform"), tr("Add a transform after the picked node"), "compositeAddTransform");
     mask_ = button(tr("Mask"), tr("Add a mask after the picked node (its second input can be a mask picture)"), "compositeAddMask");
     key_ = button(tr("Key"), tr("Add a key after the picked node"), "compositeAddKey");
-    track_ = button(tr("Track"), tr("Add a tracker after the picked node: it moves with another clip's tracked transform or Corner Pin"),
+    track_ = button(tr("Tracker"), tr("Add a tracker after the picked node: it moves with another clip's tracked transform or Corner Pin"),
                     "compositeAddTrack");
     effect_ = button(tr("Effect"), tr("Add an effect node after the picked node"), "compositeAddEffect");
     grade_ = button(tr("Grade"), tr("Add a grade after the picked node"), "compositeAddGrade");

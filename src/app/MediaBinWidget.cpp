@@ -131,7 +131,7 @@ public:
             for (int i = 1; i < theme::labelCount(); ++i) {
                 QPixmap sw(10, 10);
                 sw.fill(theme::labelColor(i));
-                box->addItem(QIcon(sw), QObject::tr(labelName(i)), i);
+                box->addItem(QIcon(sw), language::engine(labelName(i)), i);
             }
             return box;
         }
@@ -1417,7 +1417,7 @@ void MediaBinWidget::showContextMenu(QAbstractItemView* view, const QPoint& pos)
         label->setObjectName(QStringLiteral("labelMenu"));
         const bool sameLabel = same([](const MediaItem& m) { return m.label; });
         for (int i = 0; i < theme::labelCount(); ++i) {
-            QAction* a = label->addAction(i == 0 ? tr("None") : tr(labelName(i)), this, [this, ids, i] { setLabel(ids, i); });
+            QAction* a = label->addAction(i == 0 ? tr("None") : language::engine(labelName(i)), this, [this, ids, i] { setLabel(ids, i); });
             if (i > 0) {
                 QPixmap sw(12, 12);
                 sw.fill(theme::labelColor(i));

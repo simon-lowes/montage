@@ -1,4 +1,5 @@
 #include "ModelManager.h"
+#include "Language.h"
 
 #include <QDir>
 #include <QFile>
@@ -135,7 +136,7 @@ std::vector<CatalogModel> modelCatalog() {
                       ModelManager::tr("Separate Stems: two voices speaking at once, each on its own."), sound, stemSeparationAvailable()));
     for (const std::string& language : dmeLanguages())
         v.push_back(entry(dmeModel(language),
-                          ModelManager::tr("Dialogue, music and effects model (Bandit v2, %1)").arg(QString::fromStdString(dmeLanguageName(language))),
+                          ModelManager::tr("Dialogue, music and effects model (Bandit v2, %1)").arg(language::engine(dmeLanguageName(language))),
                           ModelManager::tr("Separate Stems: a mix split into its dialogue, music and effects."), sound,
                           stemSeparationAvailable()));
     for (const BweCheckpoint& c : bweCheckpoints())
@@ -179,8 +180,8 @@ std::vector<CatalogModel> modelCatalog() {
             if (const ModelPack* p = translationModel(from, to))
                 v.push_back(entry(*p,
                                   ModelManager::tr("Translation model (%1 to %2)")
-                                      .arg(QString::fromStdString(translationLanguageName(from)),
-                                           QString::fromStdString(translationLanguageName(to))),
+                                      .arg(language::engine(translationLanguageName(from)),
+                                           language::engine(translationLanguageName(to))),
                                   ModelManager::tr("Translate Captions and Transcript (Opus-MT)."), translation, translatorAvailable(),
                                   "CC-BY-4.0"));
     }

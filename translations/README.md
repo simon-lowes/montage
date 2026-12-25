@@ -7,7 +7,7 @@ it reads well.
 
 ## The main words
 
-`main-words.csv` holds the words seen most, about 1,900 texts of the menus, panels, workspaces, tools, transport,
+`main-words.csv` holds the words seen most, about 3,900 texts of the menus, panels, workspaces, tools, transport,
 track headers, mixer, Inspector, Start window, Simple mode, common buttons, effects and transitions, in every language
 here, as film and television crews say them. They go into the `.ts` files before Opus-MT drafts the rest:
 

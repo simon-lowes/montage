@@ -20,6 +20,7 @@
 #include <map>
 
 #include "EditorState.h"
+#include "Language.h"
 #include "Theme.h"
 #include "core/EditOps.h"
 #include "core/MediaLog.h"
@@ -133,7 +134,7 @@ void CompareDialog::refresh() {
     for (const TimelineChange& c : changes_) ++counts[c.kind];
     QStringList parts;
     for (ChangeKind k : {ChangeKind::Added, ChangeKind::Removed, ChangeKind::Trimmed, ChangeKind::Moved, ChangeKind::Changed})
-        if (counts[k]) parts << QStringLiteral("%1 %2").arg(counts[k]).arg(QString::fromLatin1(changeKindName(k)).toLower());
+        if (counts[k]) parts << QStringLiteral("%1 %2").arg(counts[k]).arg(language::engine(changeKindName(k)).toLower());
     summary_->setText(changes_.empty() ? tr("No differences: the two versions play the same clips the same way.")
                                        : tr("From %1 to %2: %3.").arg(oldName, newName, parts.join(QStringLiteral(", "))));
     const Rational fps = after ? after->fps : Rational{30, 1};
@@ -143,7 +144,7 @@ void CompareDialog::refresh() {
         const int r = table_->rowCount();
         table_->insertRow(r);
         const QString track = QStringLiteral("%1%2").arg(c.track.kind == TrackKind::Video ? "V" : "A").arg(c.track.index + 1);
-        const QStringList cells{QString::fromLatin1(changeKindName(c.kind)), QString::fromStdString(c.name), track, tc(c.at), tc(c.length),
+        const QStringList cells{language::engine(changeKindName(c.kind)), QString::fromStdString(c.name), track, tc(c.at), tc(c.length),
                                 QString::fromStdString(c.details)};
         for (int col = 0; col < Columns; ++col) {
             auto* item = new QTableWidgetItem(cells[col]);
@@ -160,7 +161,7 @@ void CompareDialog::refresh() {
         for (const montage::CutEvent& e : cuts_.events) ++n[e.kind];
         QStringList what;
         for (CutEventKind k : {CutEventKind::Moved, CutEventKind::Inserted, CutEventKind::Extended, CutEventKind::Deleted, CutEventKind::Trimmed})
-            if (n[k]) what << QStringLiteral("%1 %2").arg(n[k]).arg(QString::fromLatin1(cutEventName(k)).toLower());
+            if (n[k]) what << QStringLiteral("%1 %2").arg(n[k]).arg(language::engine(cutEventName(k)).toLower());
         cutSummary_->setText(what.isEmpty() ? tr("The picture is the same: nothing to re-conform.")
                                             : tr("The picture, frame by frame: %1 (%2 to %3).")
                                                   .arg(what.join(QStringLiteral(", ")), tc(cuts_.oldLength), tc(cuts_.newLength)));
@@ -175,7 +176,7 @@ void CompareDialog::refresh() {
         QString shot = QString::fromStdString(e.shot);
         if (e.shots > 1) shot += tr(" (+%1 more)").arg(e.shots - 1);
         const QStringList cells{QString::number(++number),
-                                QString::fromLatin1(cutEventName(e.kind)),
+                                language::engine(cutEventName(e.kind)),
                                 shot,
                                 hasOld ? tc(e.oldIn) : QString(),
                                 hasOld ? tc(e.oldOut) : QString(),

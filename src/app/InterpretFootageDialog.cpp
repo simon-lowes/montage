@@ -32,18 +32,18 @@ struct ParPreset {
     double par;
 };
 const ParPreset kParPresets[] = {
-    {QT_TRANSLATE_NOOP("InterpretFootageDialog", "Square Pixels (1.0)"), 1.0},
-    {QT_TRANSLATE_NOOP("InterpretFootageDialog", "D1/DV NTSC (0.9091)"), 10.0 / 11.0},
-    {QT_TRANSLATE_NOOP("InterpretFootageDialog", "D1/DV NTSC Widescreen 16:9 (1.2121)"), 40.0 / 33.0},
-    {QT_TRANSLATE_NOOP("InterpretFootageDialog", "D1/DV PAL (1.0940)"), 59.0 / 54.0},
-    {QT_TRANSLATE_NOOP("InterpretFootageDialog", "D1/DV PAL Widescreen 16:9 (1.4587)"), 118.0 / 81.0},
-    {QT_TRANSLATE_NOOP("InterpretFootageDialog", "HDV 1080 / DVCPRO HD 720 (1.3333)"), 4.0 / 3.0},
-    {QT_TRANSLATE_NOOP("InterpretFootageDialog", "DVCPRO HD 1080 (1.5)"), 1.5},
-    {QT_TRANSLATE_NOOP("InterpretFootageDialog", "Anamorphic 1.33x"), 1.33},
-    {QT_TRANSLATE_NOOP("InterpretFootageDialog", "Anamorphic 1.5x"), 1.5},
-    {QT_TRANSLATE_NOOP("InterpretFootageDialog", "Anamorphic 1.65x"), 1.65},
-    {QT_TRANSLATE_NOOP("InterpretFootageDialog", "Anamorphic 1.8x"), 1.8},
-    {QT_TRANSLATE_NOOP("InterpretFootageDialog", "Anamorphic 2x"), 2.0},
+    {QT_TRANSLATE_NOOP("montage::InterpretFootageDialog", "Square Pixels (1.0)"), 1.0},
+    {QT_TRANSLATE_NOOP("montage::InterpretFootageDialog", "D1/DV NTSC (0.9091)"), 10.0 / 11.0},
+    {QT_TRANSLATE_NOOP("montage::InterpretFootageDialog", "D1/DV NTSC Widescreen 16:9 (1.2121)"), 40.0 / 33.0},
+    {QT_TRANSLATE_NOOP("montage::InterpretFootageDialog", "D1/DV PAL (1.0940)"), 59.0 / 54.0},
+    {QT_TRANSLATE_NOOP("montage::InterpretFootageDialog", "D1/DV PAL Widescreen 16:9 (1.4587)"), 118.0 / 81.0},
+    {QT_TRANSLATE_NOOP("montage::InterpretFootageDialog", "HDV 1080 / DVCPRO HD 720 (1.3333)"), 4.0 / 3.0},
+    {QT_TRANSLATE_NOOP("montage::InterpretFootageDialog", "DVCPRO HD 1080 (1.5)"), 1.5},
+    {QT_TRANSLATE_NOOP("montage::InterpretFootageDialog", "Anamorphic 1.33x"), 1.33},
+    {QT_TRANSLATE_NOOP("montage::InterpretFootageDialog", "Anamorphic 1.5x"), 1.5},
+    {QT_TRANSLATE_NOOP("montage::InterpretFootageDialog", "Anamorphic 1.65x"), 1.65},
+    {QT_TRANSLATE_NOOP("montage::InterpretFootageDialog", "Anamorphic 1.8x"), 1.8},
+    {QT_TRANSLATE_NOOP("montage::InterpretFootageDialog", "Anamorphic 2x"), 2.0},
 };
 
 }  // namespace

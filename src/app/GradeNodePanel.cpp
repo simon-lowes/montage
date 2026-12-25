@@ -29,6 +29,7 @@
 
 #include "EditorState.h"
 #include "FlowLayout.h"
+#include "Language.h"
 #include "Theme.h"
 #include "core/ColorGroups.h"
 #include "core/EditOps.h"
@@ -300,7 +301,7 @@ protected:
             const QRectF r = toView(box(n.key));
             const auto thumb = panel_->thumbs_.find(n.key);
             const bool hasThumb = thumb != panel_->thumbs_.end() && !thumb->second.isNull();
-            drawBox(r, r.height() - (thumb != panel_->thumbs_.end() ? kThumbH * scale_ : 0), QString::fromStdString(gradeNodeName(n)), sub,
+            drawBox(r, r.height() - (thumb != panel_->thumbs_.end() ? kThumbH * scale_ : 0), language::engineUnlessNamed(n.label, gradeNodeName(n)), sub,
                     n.key == picked || also.count(n.key), n.enabled, tint);
             if (hasThumb) {
                 // (its picture, fitted under the title)

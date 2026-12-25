@@ -781,6 +781,29 @@ private slots:
         }
     }
 
+    void graphicsTemplateChoicesKeepOldNames() {
+        // A choice of a template's field is given by its name, in English; a name the choice had before is still taken.
+        Project p = makeDefaultProject();
+        Sequence g;
+        g.id = p.newId();
+        g.videoTracks.resize(1);
+        g.videoTracks[0].id = p.newId();
+        Clip c;
+        c.id = p.newId();
+        c.duration = 30;
+        c.generator = makeEffect(p, "title");
+        const Effect wave = makeEffect(p, "wave_warp"), scratches = makeEffect(p, "scratch_removal");
+        c.effects = {wave, scratches};
+        g.videoTracks[0].clips.push_back(c);
+        const auto shape = fieldFor(g, c.id, wave.id, "shape"), polarity = fieldFor(g, c.id, scratches.id, "polarity");
+        QVERIFY(shape && polarity);
+        std::string v;
+        for (const char* name : {"Square Wave", "square"}) QVERIFY(normalizeFieldValue(p, g, *shape, name, v) && v == "2");
+        for (const char* name : {"Dark Only", "Dark"}) QVERIFY(normalizeFieldValue(p, g, *polarity, name, v) && v == "1");
+        for (const char* name : {"Light Only", "light"}) QVERIFY(normalizeFieldValue(p, g, *polarity, name, v) && v == "2");
+        QVERIFY(!normalizeFieldValue(p, g, *shape, "dark", v));
+    }
+
     void graphicsTemplateEdges() {
         // Names a template can be kept under: never ".", "..", hidden, or cut short by Windows.
         QCOMPARE(graphicsTemplateFolderName("."), std::string("Graphic"));

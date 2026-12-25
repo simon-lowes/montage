@@ -1,12 +1,32 @@
 #include "InterfaceDrafts.h"
 
 #include "core/Adr.h"
+#include "core/Automation.h"
+#include "core/CaptionTools.h"
+#include "core/Captions.h"
+#include "core/ClipAnimation.h"
+#include "core/CompositeGraph.h"
+#include "core/EditOps.h"
 #include "core/Effects.h"
+#include "core/FilmCount.h"
+#include "core/GradeGraph.h"
+#include "core/MediaLog.h"
+#include "core/ProjectMerge.h"
+#include "core/Reconform.h"
 #include "core/ShapeContents.h"
+#include "core/TimelineCompare.h"
+#include "media/BanditSeparation.h"
 #include "media/Exr.h"
+#include "media/Translator.h"
+#include "media/VoiceClone.h"
+#include "render/AutoMix.h"
 #include "render/ColorSlice.h"
 #include "render/ColorSpace.h"
+#include "render/ConformCheck.h"
 #include "render/Exporter.h"
+#include "render/Gallery.h"
+#include "render/Intelligibility.h"
+#include "render/PaperworkOutput.h"
 
 #include <QHash>
 #include <QRegularExpression>
@@ -1061,7 +1081,7 @@ std::vector<std::string> engineInterfaceTexts() {
     auto add = [&](const std::string& t) {
         if (std::any_of(t.begin(), t.end(), [](char c) { return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z'); })) texts.insert(t);
     };
-    for (const EffectInfo& e : effectCatalog()) {
+    auto addEffect = [&](const EffectInfo& e) {
         add(e.displayName);
         add(e.group);
         for (const ParamInfo& p : e.params) {
@@ -1074,7 +1094,9 @@ std::vector<std::string> engineInterfaceTexts() {
             if (sp.kind == StringKind::Choice) for (const std::string& c : sp.choices) add(c);
             if (sp.kind == StringKind::Track && !sp.choices.empty()) add(sp.choices.front());
         }
-    }
+    };
+    for (const EffectInfo& e : effectCatalog()) addEffect(e);
+    addEffect(maskInfo());  // (every effect's mask)
     // (a Parametric EQ's band types and slopes, shown in its bands' settings; and the settings' names, the numbered
     // bands' as patterns, "Band %1 (Hz)", which app/Language.h engine() fills in)
     for (const std::string& t : eqBandTypes()) add(t);
@@ -1098,6 +1120,47 @@ std::vector<std::string> engineInterfaceTexts() {
     for (const ExportPreset& p : exportPresetsOfEveryBuild()) add(p.name), add(p.description);
     for (const std::string& c : exrCompressions()) add(exrCompressionLabel(c));
     for (int k = kAdrToRecord; k <= kAdrOmitted; ++k) add(adrStatusName(k));
+    // Names that projects, scripts and the agent link keep in English and the interface shows in its own language.
+    add("Default");  // (a clip with no label of its own)
+    for (int i = 0; i < labelCount(); ++i) add(labelName(i));
+    add(kDefaultAlbum);
+    for (int k = 0; k < kAutomationModes; ++k) add(automationModeName(AutomationMode(k)));
+    for (MergeSide s : {MergeSide::Mine, MergeSide::Theirs, MergeSide::Both}) add(mergeSideName(s));
+    for (auto k : {MergeChange::Added, MergeChange::Removed, MergeChange::Changed}) add(mergeChangeKindName(k));
+    for (const std::string& l : dmeLanguages()) add(dmeLanguageName(l));
+    // (the names of nodes not named: "Mask %1")
+    auto addNode = [&](std::string name) { add(name.replace(name.find('0'), 1, "%1")); };
+    for (const std::string& kind : compositeNodeKinds()) {
+        CompositeNode n;
+        n.kind = kind, n.key = 0;
+        addNode(compositeNodeName(n));
+    }
+    for (const char* kind : {"corrector", "parallel", "layer", "key_mixer", "splitter", "combiner", "compound", "matte"}) {
+        GradeNode n;
+        n.kind = kind, n.key = 0;
+        addNode(gradeNodeName(n));
+    }
+    for (const edit::SpeedRampPreset& r : edit::speedRampPresets()) add(r.name), add(r.description);
+    for (PaperworkList l : {PaperworkList::CueSheet, PaperworkList::DialogueList, PaperworkList::AsBroadcast, PaperworkList::Ccsl}) add(paperworkListName(l));
+    for (const MediaField& f : mediaFields()) {
+        add(f.label);
+        for (const RuleOp& o : ruleOps(f.type)) add(o.label);
+    }
+    for (AnimationSlot slot : {AnimationSlot::In, AnimationSlot::Out, AnimationSlot::Combo})
+        for (const AnimationPreset& a : animationPresets(slot)) add(a.name);
+    for (AudioRole r : {AudioRole::Dialogue, AudioRole::Music, AudioRole::Effects, AudioRole::Silence}) add(audioRoleName(r));
+    for (const CaptionLook& l : captionLooks()) add(l.name);
+    for (const std::string& t : captionPlaceNames()) add(t);
+    for (const std::string& t : captionIssueTexts()) add(t);
+    for (const FilmGauge& g : filmGauges()) add(g.name);
+    for (ChangeKind k : {ChangeKind::Added, ChangeKind::Removed, ChangeKind::Trimmed, ChangeKind::Moved, ChangeKind::Changed}) add(changeKindName(k));
+    for (CutEventKind k : {CutEventKind::Same, CutEventKind::Moved, CutEventKind::Inserted, CutEventKind::Extended, CutEventKind::Deleted, CutEventKind::Trimmed})
+        add(cutEventName(k));
+    for (ConformVerdict v : {ConformVerdict::Matches, ConformVerdict::Reframed, ConformVerdict::Slipped, ConformVerdict::OtherTake, ConformVerdict::Missing, ConformVerdict::NoMatch})
+        add(conformVerdictName(v));
+    for (const std::string& n : intelligibilityPresetNames()) add(n);
+    for (const TranslationLanguage& l : translationLanguages()) add(l.name);
+    for (const CloneLanguage& l : voiceCloneLanguages()) add(l.name);
     return {texts.begin(), texts.end()};
 }
 

@@ -99,7 +99,7 @@ void SequenceIndexPanel::build() {
         const Project& p = state_->project();
         auto tc = [&](FrameTime f) { return QString::fromStdString(formatTimecode(f, s->fps)); };
         auto addRow = [&](const Row& row, QStringList cells) {
-            cells.insert(Color, row.color > 0 ? QString::fromUtf8(theme::labelName(row.color)) : QString());
+            cells.insert(Color, row.color > 0 ? language::engine(theme::labelName(row.color)) : QString());
             cells.insert(Role, row.role);
             fresh.emplace_back(row, std::move(cells));
         };

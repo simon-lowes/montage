@@ -24,6 +24,7 @@
 #include <tuple>
 
 #include "EditorState.h"
+#include "Language.h"
 #include "core/ColorGroups.h"
 #include "core/EditOps.h"
 #include "core/GradeGraph.h"
@@ -390,7 +391,7 @@ void ClipStripPanel::rebuildFilters() {
         std::set<int> labels;
         for (const Listed& c : pictureClips(*s))
             if (const Clip* clip = edit::clipById(*s, c.id); clip && clip->colorLabel) labels.insert(clip->colorLabel);
-        for (int l : labels) filter_->addItem(tr("Label: %1").arg(QString::fromUtf8(labelName(l))), QStringLiteral("label:%1").arg(l));
+        for (int l : labels) filter_->addItem(tr("Label: %1").arg(language::engine(labelName(l))), QStringLiteral("label:%1").arg(l));
         for (const ColorGroup& g : s->colorGroups)
             filter_->addItem(tr("Group: %1").arg(QString::fromStdString(g.name)), QStringLiteral("group:%1").arg(g.id));
     }

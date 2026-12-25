@@ -444,7 +444,7 @@ void InspectorWidget::buildClip(const Clip& clip, TrackKind kind) {
     auto* labelBox = new QComboBox(content_);
     for (int i = 0; i < theme::labelCount(); ++i) {
         QColor c = theme::labelColor(i);
-        labelBox->addItem(c.isValid() ? colorIcon(c) : QIcon(), tr(theme::labelName(i)));
+        labelBox->addItem(c.isValid() ? colorIcon(c) : QIcon(), language::engine(theme::labelName(i)));
     }
     form->addRow(tr("Label"), labelBox);
     connect(labelBox, &QComboBox::activated, this, [this, clipId](int idx) {
@@ -702,7 +702,7 @@ void InspectorWidget::buildClip(const Clip& clip, TrackKind kind) {
             auto* kindBox = new QComboBox(row);
             kindBox->setObjectName(QString::fromLatin1(sl.object));
             kindBox->addItem(tr("None"), QString());
-            for (const AnimationPreset& a : animationPresets(sl.slot)) kindBox->addItem(tr(a.name), QString::fromLatin1(a.id));
+            for (const AnimationPreset& a : animationPresets(sl.slot)) kindBox->addItem(language::engine(a.name), QString::fromLatin1(a.id));
             auto* secs = new QDoubleSpinBox(row);
             secs->setObjectName(QString::fromLatin1(sl.object) + QStringLiteral("Seconds"));
             secs->setRange(0.1, 10);
@@ -823,8 +823,8 @@ void InspectorWidget::buildClip(const Clip& clip, TrackKind kind) {
             for (int key : keys) {
                 const GradeNode* n = findGradeNode(graph, key);
                 if (!n || n->kind != "corrector") continue;
-                addSection(stage == 0 ? tr("%1 (Pre-Clip Node)").arg(QString::fromStdString(gradeNodeName(*n)))
-                                      : tr("%1 (Post-Clip Node)").arg(QString::fromStdString(gradeNodeName(*n))));
+                addSection(stage == 0 ? tr("%1 (Pre-Clip Node)").arg(language::engineUnlessNamed(n->label, gradeNodeName(*n)))
+                                      : tr("%1 (Post-Clip Node)").arg(language::engineUnlessNamed(n->label, gradeNodeName(*n))));
                 buildEffectStack(stageId, TrackKind::Video, chain, localTime, key);
             }
             addSection(stage == 0 ? tr("Pre-Clip, Outside the Nodes") : tr("Post-Clip, Outside the Nodes"));
@@ -859,7 +859,7 @@ void InspectorWidget::buildGradeNodes(const Clip& clip, const std::function<Fram
     for (int key : keys) {
         if (picked && key != picked) continue;
         const GradeNode* n = findGradeNode(graph, key);
-        const QString name = QString::fromStdString(gradeNodeName(*n));
+        const QString name = language::engineUnlessNamed(n->label, gradeNodeName(*n));
         if (n->kind == "corrector") {
             QFormLayout* f = addSection(n->label.empty() ? name : tr("%1 (Node %2)").arg(name).arg(key));
             if (!n->enabled) note(f, tr("Switched off: it passes its picture on unchanged."), "gradeNodeOff");
@@ -953,7 +953,7 @@ void InspectorWidget::buildCompositeNode(const Clip& clip, const std::function<F
         return;
     }
     const CompositeNode n = *found;  // a copy: building can change the project
-    QFormLayout* f = addSection(tr("Composite: %1").arg(QString::fromStdString(compositeNodeName(n))));
+    QFormLayout* f = addSection(tr("Composite: %1").arg(language::engineUnlessNamed(n.label, compositeNodeName(n))));
     if (!n.enabled) note(f, tr("Switched off: it passes its first input on unchanged."), "compositeNodeOff");
     if (n.kind == "grade" && !n.grade.empty())
         note(f, tr("Grades in its %n colour node(s), as copied from a clip.", "", int(n.grade.nodes.size())), "compositeGradeNote");
@@ -2625,7 +2625,7 @@ void InspectorWidget::addGraphicSection(const Clip& clip) {
                 double lo = 0, hi = 0;
                 std::vector<std::string> choices;
                 fieldRange(*tpl, f, lo, hi, &choices);
-                for (size_t i = 0; i < choices.size(); ++i) combo->addItem(tr(choices[i].c_str()), QString::number(i));
+                for (size_t i = 0; i < choices.size(); ++i) combo->addItem(language::engine(choices[i]), QString::number(i));
             } else {
                 for (const MediaItem& m : state_->project().media)
                     if (m.kind == MediaKind::Image || m.kind == MediaKind::Video) combo->addItem(QString::fromStdString(m.name), QString::number(m.id));
@@ -3712,13 +3712,13 @@ void InspectorWidget::addStringRow(QFormLayout* form, const StringParamInfo& si,
             line->setToolTip(tr("Control points as x,y pairs in 0..1, e.g. \"0,0 0.25,0.2 0.75,0.8 1,1\""));
             auto* presets = new QComboBox(row);
             presets->addItem(tr("Presets"));
-            const std::pair<const char*, const char*> list[] = {{"Linear", "0,0 1,1"},
-                                                                {"S-Curve (contrast)", "0,0 0.25,0.18 0.75,0.82 1,1"},
-                                                                {"Soft Contrast", "0,0 0.25,0.22 0.75,0.78 1,1"},
-                                                                {"Lift Shadows", "0,0.06 0.3,0.33 1,1"},
-                                                                {"Crush Blacks", "0,0 0.12,0 1,1"},
-                                                                {"Fade", "0,0.1 1,0.92"},
-                                                                {"Invert", "0,1 1,0"}};
+            const std::pair<const char*, const char*> list[] = {{QT_TR_NOOP("Linear"), "0,0 1,1"},
+                                                                {QT_TR_NOOP("S-Curve (contrast)"), "0,0 0.25,0.18 0.75,0.82 1,1"},
+                                                                {QT_TR_NOOP("Soft Contrast"), "0,0 0.25,0.22 0.75,0.78 1,1"},
+                                                                {QT_TR_NOOP("Lift Shadows"), "0,0.06 0.3,0.33 1,1"},
+                                                                {QT_TR_NOOP("Crush Blacks"), "0,0 0.12,0 1,1"},
+                                                                {QT_TR_NOOP("Fade"), "0,0.1 1,0.92"},
+                                                                {QT_TR_NOOP("Invert"), "0,1 1,0"}};
             for (const auto& [n, v] : list) presets->addItem(tr(n), QString(v));
             h->addWidget(line, 1);
             h->addWidget(presets);

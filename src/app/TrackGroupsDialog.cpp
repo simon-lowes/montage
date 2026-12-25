@@ -17,6 +17,7 @@
 #include <QVBoxLayout>
 
 #include "EditorState.h"
+#include "Language.h"
 #include "Theme.h"
 #include "core/TrackGroups.h"
 
@@ -243,7 +244,7 @@ void TrackGroupsDialog::refresh() {
     color_->clear();
     color_->addItem(tr("None"), QString());
     for (int k = 1; k < theme::labelCount(); ++k)
-        color_->addItem(swatch(theme::labelColor(k)), tr(theme::labelName(k)), theme::labelColor(k).name());
+        color_->addItem(swatch(theme::labelColor(k)), language::engine(theme::labelName(k)), theme::labelColor(k).name());
     const QString current = t ? QString::fromStdString(t->color) : QString();
     int at = color_->findData(current);
     if (at < 0) {

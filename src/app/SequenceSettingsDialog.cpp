@@ -274,7 +274,7 @@ SequenceSettingsDialog::SequenceSettingsDialog(QWidget* parent) : QDialog(parent
     filmGauge_ = new QComboBox(this);
     filmGauge_->setObjectName(QStringLiteral("filmGauge"));
     filmGauge_->addItem(tr("None"), QString());
-    for (const FilmGauge& g : filmGauges()) filmGauge_->addItem(tr(g.name), QString::fromLatin1(g.id));
+    for (const FilmGauge& g : filmGauges()) filmGauge_->addItem(language::engine(g.name), QString::fromLatin1(g.id));
     filmGauge_->setToolTip(tr("For a cut that goes back to film: the gauge its feet and frames, key numbers and film lists\n"
                               "(File › Export Film Lists) are counted in."));
     form->addRow(tr("Film:"), filmGauge_);

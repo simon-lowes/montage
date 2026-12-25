@@ -91,6 +91,7 @@ int keypadFromAss(int alignment, bool legacy);
 // The place in words ("bottom", "top left", "middle right"), and a place from
 // words like those ("top-left", "center", "right"); false for words it does not know.
 std::string captionPlaceName(const Caption& c);
+std::vector<std::string> captionPlaceNames();  // every one of them
 bool parseCaptionPlace(const std::string& words, int& vertical, int& align);
 
 struct CaptionTrack {

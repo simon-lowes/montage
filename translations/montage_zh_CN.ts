@@ -27,7 +27,7 @@
     </message>
     <message>
         <source>disabled</source>
-        <translation type="unfinished">已禁用</translation>
+        <translation type="unfinished">已停用</translation>
     </message>
     <message>
         <source>Keyframes</source>
@@ -100,33 +100,6 @@
     </message>
 </context>
 <context>
-    <name>CueSheetPanel</name>
-    <message>
-        <source>Background</source>
-        <translation type="unfinished">背景音乐</translation>
-    </message>
-    <message>
-        <source>Visual</source>
-        <translation type="unfinished">画面内音乐</translation>
-    </message>
-    <message>
-        <source>Vocal</source>
-        <translation type="unfinished">声乐</translation>
-    </message>
-    <message>
-        <source>Instrumental</source>
-        <translation type="unfinished">器乐</translation>
-    </message>
-    <message>
-        <source>Main title</source>
-        <translation type="unfinished">片头音乐</translation>
-    </message>
-    <message>
-        <source>End title</source>
-        <translation type="unfinished">片尾音乐</translation>
-    </message>
-</context>
-<context>
     <name>Engine</name>
     <message>
         <source>10-bit 4:2:2 for finishing and HDR</source>
@@ -146,11 +119,11 @@
     </message>
     <message>
         <source>105mm Prime</source>
-        <translation type="unfinished">105 mm 定焦镜头</translation>
+        <translation type="unfinished">105mm 定焦</translation>
     </message>
     <message>
         <source>16mm</source>
-        <translation type="unfinished">16 mm</translation>
+        <translation type="unfinished">16mm</translation>
     </message>
     <message>
         <source>3-Band EQ</source>
@@ -158,11 +131,11 @@
     </message>
     <message>
         <source>35mm</source>
-        <translation type="unfinished">35 mm</translation>
+        <translation type="unfinished">35mm</translation>
     </message>
     <message>
         <source>35mm Prime</source>
-        <translation type="unfinished">35 mm 定焦镜头</translation>
+        <translation type="unfinished">35mm 定焦</translation>
     </message>
     <message>
         <source>3D</source>
@@ -190,7 +163,7 @@
     </message>
     <message>
         <source>3D Title</source>
-        <translation type="unfinished">三维标题</translation>
+        <translation type="unfinished">3D 标题</translation>
     </message>
     <message>
         <source>50 Hz</source>
@@ -198,7 +171,7 @@
     </message>
     <message>
         <source>50-300mm Zoom</source>
-        <translation type="unfinished">50–300 mm 变焦镜头</translation>
+        <translation type="unfinished">50-300mm 变焦</translation>
     </message>
     <message>
         <source>60 Hz</source>
@@ -206,7 +179,7 @@
     </message>
     <message>
         <source>65mm</source>
-        <translation type="unfinished">65 mm</translation>
+        <translation type="unfinished">65mm</translation>
     </message>
     <message>
         <source>8-bit 4:2:2, low bandwidth for offline</source>
@@ -214,7 +187,7 @@
     </message>
     <message>
         <source>8-bit 4:2:2, standard quality</source>
-        <translation type="unfinished">8 位 4:2:2，标准画质</translation>
+        <translation type="unfinished">8 位 4:2:2，标准质量</translation>
     </message>
     <message>
         <source>ACES Gamut Compress</source>
@@ -222,7 +195,7 @@
     </message>
     <message>
         <source>ACES2065-1 (linear AP0)</source>
-        <translation type="unfinished">ACES2065-1（线性 AP0）</translation>
+        <translation type="unfinished">ACES2065-1 (linear AP0)</translation>
     </message>
     <message>
         <source>ACEScct</source>
@@ -230,7 +203,7 @@
     </message>
     <message>
         <source>ACEScg (linear AP1)</source>
-        <translation type="unfinished">ACEScg（线性 AP1）</translation>
+        <translation type="unfinished">ACEScg (linear AP1)</translation>
     </message>
     <message>
         <source>AI Frames (RIFE)</source>
@@ -254,19 +227,19 @@
     </message>
     <message>
         <source>AV1 (SVT-AV1)</source>
-        <translation type="unfinished">AV1（SVT-AV1）</translation>
+        <translation type="unfinished">AV1 (SVT-AV1)</translation>
     </message>
     <message>
         <source>AVC-Intra 100 (MXF)</source>
-        <translation type="unfinished">AVC-Intra 100（MXF）</translation>
+        <translation type="unfinished">AVC-Intra 100 (MXF)</translation>
     </message>
     <message>
         <source>Accent Bar</source>
-        <translation type="unfinished">装饰条</translation>
+        <translation type="unfinished">强调条</translation>
     </message>
     <message>
         <source>Across (s)</source>
-        <translation type="unfinished">横跨时间（秒）</translation>
+        <translation type="unfinished">历时（秒）</translation>
     </message>
     <message>
         <source>Add (glow where they overlap)</source>
@@ -278,7 +251,7 @@
     </message>
     <message>
         <source>Add to it</source>
-        <translation type="unfinished">叠加到原效果</translation>
+        <translation type="unfinished">与其相加</translation>
     </message>
     <message>
         <source>Adjustment Layer</source>
@@ -302,7 +275,7 @@
     </message>
     <message>
         <source>Already Running For (s)</source>
-        <translation type="unfinished">预运行时间（秒）</translation>
+        <translation type="unfinished">已提前运行（秒）</translation>
     </message>
     <message>
         <source>Ambient Light</source>
@@ -318,11 +291,11 @@
     </message>
     <message>
         <source>Amount (%)</source>
-        <translation type="unfinished">强度（%）</translation>
+        <translation type="unfinished">数量 (%)</translation>
     </message>
     <message>
         <source>Amount (Bulge + / Pinch -)</source>
-        <translation type="unfinished">强度（正值膨胀，负值收缩）</translation>
+        <translation type="unfinished">数量（凸起 + / 收缩 -）</translation>
     </message>
     <message>
         <source>Amount (px)</source>
@@ -330,7 +303,7 @@
     </message>
     <message>
         <source>Amount of Noise</source>
-        <translation type="unfinished">噪点强度</translation>
+        <translation type="unfinished">噪点数量</translation>
     </message>
     <message>
         <source>Amplitude (px)</source>
@@ -374,11 +347,11 @@
     </message>
     <message>
         <source>Animate Out Too</source>
-        <translation type="unfinished">同时应用出场动画</translation>
+        <translation type="unfinished">退场也加动画</translation>
     </message>
     <message>
         <source>Animated GIF</source>
-        <translation type="unfinished">GIF 动画</translation>
+        <translation type="unfinished">GIF 动图</translation>
     </message>
     <message>
         <source>Animation (0: none)</source>
@@ -394,15 +367,15 @@
     </message>
     <message>
         <source>Aperture (f/)</source>
-        <translation type="unfinished">光圈（f/）</translation>
+        <translation type="unfinished">光圈 (f/)</translation>
     </message>
     <message>
         <source>Aperture Blades</source>
-        <translation type="unfinished">光圈叶片数</translation>
+        <translation type="unfinished">光圈叶片</translation>
     </message>
     <message>
         <source>Aperture Blades (0 Round, 3 to 12)</source>
-        <translation type="unfinished">光圈叶片数（0 为圆形，3 至 12 为多边形）</translation>
+        <translation type="unfinished">光圈叶片（0 为圆形，3 至 12）</translation>
     </message>
     <message>
         <source>Aperture Glare</source>
@@ -410,15 +383,15 @@
     </message>
     <message>
         <source>Apple Log (iPhone) / Rec.2020</source>
-        <translation type="unfinished">Apple Log（iPhone）/ Rec.2020</translation>
+        <translation type="unfinished">Apple Log (iPhone) / Rec.2020</translation>
     </message>
     <message>
         <source>Apple Log 2 (iPhone 17 Pro) / Apple Gamut</source>
-        <translation type="unfinished">Apple Log 2（iPhone 17 Pro）/ Apple Gamut</translation>
+        <translation type="unfinished">Apple Log 2 (iPhone 17 Pro) / Apple Gamut</translation>
     </message>
     <message>
         <source>Apply In</source>
-        <translation type="unfinished">应用范围</translation>
+        <translation type="unfinished">应用于</translation>
     </message>
     <message>
         <source>Approved</source>
@@ -446,31 +419,31 @@
     </message>
     <message>
         <source>Attractor Reach (px)</source>
-        <translation type="unfinished">引力作用范围（像素）</translation>
+        <translation type="unfinished">吸引范围 (px)</translation>
     </message>
     <message>
         <source>Attractor Strength (px/s², negative repels)</source>
-        <translation type="unfinished">引力强度（像素/秒²，负值为斥力）</translation>
+        <translation type="unfinished">吸引力强度（px/秒²，负值为排斥）</translation>
     </message>
     <message>
         <source>Attractor X</source>
-        <translation type="unfinished">引力点 X</translation>
+        <translation type="unfinished">吸引点 X</translation>
     </message>
     <message>
         <source>Attractor Y</source>
-        <translation type="unfinished">引力点 Y</translation>
+        <translation type="unfinished">吸引点 Y</translation>
     </message>
     <message>
         <source>Attractor Z (3D)</source>
-        <translation type="unfinished">引力点 Z（3D）</translation>
+        <translation type="unfinished">吸引点 Z (3D)</translation>
     </message>
     <message>
         <source>Audio - AAC (M4A)</source>
-        <translation type="unfinished">音频 — AAC（M4A）</translation>
+        <translation type="unfinished">音频 - AAC (M4A)</translation>
     </message>
     <message>
         <source>Audio - WAV 24-bit</source>
-        <translation type="unfinished">音频 — 24 位 WAV</translation>
+        <translation type="unfinished">音频 - WAV 24 位</translation>
     </message>
     <message>
         <source>Audio Plugin</source>
@@ -478,7 +451,7 @@
     </message>
     <message>
         <source>Audio Track (0 = all)</source>
-        <translation type="unfinished">音轨（0 = 全部）</translation>
+        <translation type="unfinished">音频轨道（0 = 全部）</translation>
     </message>
     <message>
         <source>Audio Visualiser</source>
@@ -490,7 +463,7 @@
     </message>
     <message>
         <source>Avid-friendly 8-bit 4:2:2 intermediate</source>
-        <translation type="unfinished">兼容 Avid 的 8 位 4:2:2 中间编码</translation>
+        <translation type="unfinished">适合 Avid 的 8 位 4:2:2 中间格式</translation>
     </message>
     <message>
         <source>Away From the Emitter&apos;s Centre</source>
@@ -518,15 +491,15 @@
     </message>
     <message>
         <source>Bar Color</source>
-        <translation type="unfinished">条形颜色</translation>
+        <translation type="unfinished">条颜色</translation>
     </message>
     <message>
         <source>Bar Width (px)</source>
-        <translation type="unfinished">条形宽度（像素）</translation>
+        <translation type="unfinished">条宽度 (px)</translation>
     </message>
     <message>
         <source>Barrel / Pincushion</source>
-        <translation type="unfinished">桶形 / 枕形畸变</translation>
+        <translation type="unfinished">桶形 / 枕形</translation>
     </message>
     <message>
         <source>Bars</source>
@@ -546,7 +519,7 @@
     </message>
     <message>
         <source>Between Points</source>
-        <translation type="unfinished">两点之间</translation>
+        <translation type="unfinished">点之间</translation>
     </message>
     <message>
         <source>Bevelled</source>
@@ -554,11 +527,11 @@
     </message>
     <message>
         <source>Binaural (headphones)</source>
-        <translation type="unfinished">双耳立体声（耳机）</translation>
+        <translation type="unfinished">双耳（耳机）</translation>
     </message>
     <message>
         <source>Birth Rate (per second)</source>
-        <translation type="unfinished">粒子生成率（个/秒）</translation>
+        <translation type="unfinished">生成速率（每秒）</translation>
     </message>
     <message>
         <source>Black</source>
@@ -570,35 +543,35 @@
     </message>
     <message>
         <source>Black B</source>
-        <translation type="unfinished">黑位 B</translation>
+        <translation type="unfinished">黑色 B</translation>
     </message>
     <message>
         <source>Black Exposure (stops)</source>
-        <translation type="unfinished">黑场曝光（档）</translation>
+        <translation type="unfinished">黑色：曝光（档）</translation>
     </message>
     <message>
         <source>Black Falloff (stops)</source>
-        <translation type="unfinished">黑场衰减（档）</translation>
+        <translation type="unfinished">黑色：衰减（档）</translation>
     </message>
     <message>
         <source>Black G</source>
-        <translation type="unfinished">黑位 G</translation>
+        <translation type="unfinished">黑色 G</translation>
     </message>
     <message>
         <source>Black Offset</source>
-        <translation type="unfinished">黑位偏移</translation>
+        <translation type="unfinished">黑色偏移</translation>
     </message>
     <message>
         <source>Black R</source>
-        <translation type="unfinished">黑位 R</translation>
+        <translation type="unfinished">黑色 R</translation>
     </message>
     <message>
         <source>Black Saturation</source>
-        <translation type="unfinished">黑场饱和度</translation>
+        <translation type="unfinished">黑色：饱和度</translation>
     </message>
     <message>
         <source>Black Up To (stops)</source>
-        <translation type="unfinished">黑场上限（档）</translation>
+        <translation type="unfinished">黑色：终点（档）</translation>
     </message>
     <message>
         <source>Blackmagic Film Gen 5 / Wide Gamut</source>
@@ -614,7 +587,7 @@
     </message>
     <message>
         <source>Blade Rounding</source>
-        <translation type="unfinished">叶片圆润度</translation>
+        <translation type="unfinished">叶片圆度</translation>
     </message>
     <message>
         <source>Bleep</source>
@@ -622,7 +595,7 @@
     </message>
     <message>
         <source>Bleeped (source seconds)</source>
-        <translation type="unfinished">已消音区间（源素材秒数）</translation>
+        <translation type="unfinished">已消音部分（源素材秒数）</translation>
     </message>
     <message>
         <source>Blemish Remover</source>
@@ -634,7 +607,7 @@
     </message>
     <message>
         <source>Blend Original</source>
-        <translation type="unfinished">混合原图</translation>
+        <translation type="unfinished">混合原始画面</translation>
     </message>
     <message>
         <source>Blend With Original</source>
@@ -642,11 +615,11 @@
     </message>
     <message>
         <source>Block Size (px)</source>
-        <translation type="unfinished">块大小（像素）</translation>
+        <translation type="unfinished">方块大小 (px)</translation>
     </message>
     <message>
         <source>Bloom</source>
-        <translation type="unfinished">辉光</translation>
+        <translation type="unfinished">泛光</translation>
     </message>
     <message>
         <source>Blue</source>
@@ -662,7 +635,7 @@
     </message>
     <message>
         <source>Blue Hue (°)</source>
-        <translation type="unfinished">蓝色色相（°）</translation>
+        <translation type="unfinished">蓝色色相 (°)</translation>
     </message>
     <message>
         <source>Blue Offset</source>
@@ -670,15 +643,15 @@
     </message>
     <message>
         <source>Blue Output: Blue</source>
-        <translation type="unfinished">蓝色输出：蓝色</translation>
+        <translation type="unfinished">蓝输出：蓝</translation>
     </message>
     <message>
         <source>Blue Output: Green</source>
-        <translation type="unfinished">蓝色输出：绿色</translation>
+        <translation type="unfinished">蓝输出：绿</translation>
     </message>
     <message>
         <source>Blue Output: Red</source>
-        <translation type="unfinished">蓝色输出：红色</translation>
+        <translation type="unfinished">蓝输出：红</translation>
     </message>
     <message>
         <source>Blue Saturation</source>
@@ -686,15 +659,15 @@
     </message>
     <message>
         <source>Blue from Blue</source>
-        <translation type="unfinished">蓝色输入 → 蓝色输出</translation>
+        <translation type="unfinished">蓝取自蓝</translation>
     </message>
     <message>
         <source>Blue from Green</source>
-        <translation type="unfinished">绿色输入 → 蓝色输出</translation>
+        <translation type="unfinished">蓝取自绿</translation>
     </message>
     <message>
         <source>Blue from Red</source>
-        <translation type="unfinished">红色输入 → 蓝色输出</translation>
+        <translation type="unfinished">蓝取自红</translation>
     </message>
     <message>
         <source>Blur</source>
@@ -714,15 +687,15 @@
     </message>
     <message>
         <source>Blur In</source>
-        <translation type="unfinished">模糊入场</translation>
+        <translation type="unfinished">模糊淡入</translation>
     </message>
     <message>
         <source>Blur Nearer Than Focus</source>
-        <translation type="unfinished">模糊焦平面前方</translation>
+        <translation type="unfinished">模糊焦点之前的部分</translation>
     </message>
     <message>
         <source>Blur to Undo (px)</source>
-        <translation type="unfinished">反卷积模糊半径（像素）</translation>
+        <translation type="unfinished">要消除的模糊 (px)</translation>
     </message>
     <message>
         <source>Bokeh Highlights</source>
@@ -734,7 +707,7 @@
     </message>
     <message>
         <source>Border (px)</source>
-        <translation type="unfinished">边框（像素）</translation>
+        <translation type="unfinished">边框 (px)</translation>
     </message>
     <message>
         <source>Border Color</source>
@@ -746,23 +719,23 @@
     </message>
     <message>
         <source>Bottom Left X</source>
-        <translation type="unfinished">左下角 X</translation>
+        <translation type="unfinished">左下 X</translation>
     </message>
     <message>
         <source>Bottom Left Y</source>
-        <translation type="unfinished">左下角 Y</translation>
+        <translation type="unfinished">左下 Y</translation>
     </message>
     <message>
         <source>Bottom Right X</source>
-        <translation type="unfinished">右下角 X</translation>
+        <translation type="unfinished">右下 X</translation>
     </message>
     <message>
         <source>Bottom Right Y</source>
-        <translation type="unfinished">右下角 Y</translation>
+        <translation type="unfinished">右下 Y</translation>
     </message>
     <message>
         <source>Bottom onto Top</source>
-        <translation type="unfinished">下层叠加至上层</translation>
+        <translation type="unfinished">下映到上</translation>
     </message>
     <message>
         <source>Bounce</source>
@@ -770,7 +743,7 @@
     </message>
     <message>
         <source>Bounce Off the Frame&apos;s Sides and Top</source>
-        <translation type="unfinished">在画面两侧和顶部反弹</translation>
+        <translation type="unfinished">从画面两侧和顶部反弹</translation>
     </message>
     <message>
         <source>Box</source>
@@ -778,11 +751,11 @@
     </message>
     <message>
         <source>Box Color</source>
-        <translation type="unfinished">方框颜色</translation>
+        <translation type="unfinished">背景框颜色</translation>
     </message>
     <message>
         <source>Box Padding (px)</source>
-        <translation type="unfinished">方框内边距（像素）</translation>
+        <translation type="unfinished">背景框边距 (px)</translation>
     </message>
     <message>
         <source>Brighten Eyes</source>
@@ -794,7 +767,7 @@
     </message>
     <message>
         <source>Brights First</source>
-        <translation type="unfinished">高光优先</translation>
+        <translation type="unfinished">先亮部</translation>
     </message>
     <message>
         <source>Broadcast Safe</source>
@@ -810,7 +783,7 @@
     </message>
     <message>
         <source>Brush Softness</source>
-        <translation type="unfinished">画笔柔边</translation>
+        <translation type="unfinished">画笔柔和度</translation>
     </message>
     <message>
         <source>Burst at the Start</source>
@@ -830,7 +803,7 @@
     </message>
     <message>
         <source>Camera Crop Factor</source>
-        <translation type="unfinished">摄像机画幅裁切系数</translation>
+        <translation type="unfinished">摄像机裁切系数</translation>
     </message>
     <message>
         <source>Camera Gyro</source>
@@ -846,7 +819,7 @@
     </message>
     <message>
         <source>Camera Turn (°, 3D)</source>
-        <translation type="unfinished">摄像机水平转向（°，3D）</translation>
+        <translation type="unfinished">摄像机转动（°，3D）</translation>
     </message>
     <message>
         <source>Canon Log 3 / Cinema Gamut</source>
@@ -854,19 +827,19 @@
     </message>
     <message>
         <source>Cascade</source>
-        <translation type="unfinished">级联</translation>
+        <translation type="unfinished">层叠</translation>
     </message>
     <message>
         <source>Cast Shadows (sun and spot)</source>
-        <translation type="unfinished">投射阴影（平行光与聚光灯）</translation>
+        <translation type="unfinished">投射阴影（太阳光和聚光灯）</translation>
     </message>
     <message>
         <source>Cat&apos;s Eye Toward the Edges</source>
-        <translation type="unfinished">边缘猫眼散景</translation>
+        <translation type="unfinished">边缘猫眼效果</translation>
     </message>
     <message>
         <source>Ceiling (dB)</source>
-        <translation type="unfinished">上限电平（dB）</translation>
+        <translation type="unfinished">上限 (dB)</translation>
     </message>
     <message>
         <source>Center</source>
@@ -878,7 +851,7 @@
     </message>
     <message>
         <source>Center X (px)</source>
-        <translation type="unfinished">中心 X（像素）</translation>
+        <translation type="unfinished">中心 X (px)</translation>
     </message>
     <message>
         <source>Center Y</source>
@@ -886,19 +859,19 @@
     </message>
     <message>
         <source>Center Y (px)</source>
-        <translation type="unfinished">中心 Y（像素）</translation>
+        <translation type="unfinished">中心 Y (px)</translation>
     </message>
     <message>
         <source>Centre From</source>
-        <translation type="unfinished">中心起点</translation>
+        <translation type="unfinished">中心来自</translation>
     </message>
     <message>
         <source>Centre Height</source>
-        <translation type="unfinished">中心高度</translation>
+        <translation type="unfinished">中线高度</translation>
     </message>
     <message>
         <source>Centre Width</source>
-        <translation type="unfinished">中心宽度</translation>
+        <translation type="unfinished">中置宽度</translation>
     </message>
     <message>
         <source>Centre X</source>
@@ -942,7 +915,7 @@
     </message>
     <message>
         <source>Choke</source>
-        <translation type="unfinished">收缩遮罩</translation>
+        <translation type="unfinished">收边</translation>
     </message>
     <message>
         <source>Chorus</source>
@@ -962,7 +935,7 @@
     </message>
     <message>
         <source>CineForm (alpha)</source>
-        <translation type="unfinished">CineForm（含 Alpha）</translation>
+        <translation type="unfinished">CineForm（Alpha）</translation>
     </message>
     <message>
         <source>CineForm 12-bit RGBA, keeping transparency</source>
@@ -974,7 +947,7 @@
     </message>
     <message>
         <source>Clip Black</source>
-        <translation type="unfinished">黑场截断</translation>
+        <translation type="unfinished">裁切黑色</translation>
     </message>
     <message>
         <source>Clip Level (dBFS, 0 = auto)</source>
@@ -982,11 +955,11 @@
     </message>
     <message>
         <source>Clip Result Values</source>
-        <translation type="unfinished">截断输出数值</translation>
+        <translation type="unfinished">裁切结果值</translation>
     </message>
     <message>
         <source>Clip White</source>
-        <translation type="unfinished">白场截断</translation>
+        <translation type="unfinished">裁切白色</translation>
     </message>
     <message>
         <source>Clock Wipe</source>
@@ -1018,15 +991,15 @@
     </message>
     <message>
         <source>Colour</source>
-        <translation type="unfinished">调色</translation>
+        <translation type="unfinished">颜色</translation>
     </message>
     <message>
         <source>Colour (CMY)</source>
-        <translation type="unfinished">颜色（CMY）</translation>
+        <translation type="unfinished">彩色 (CMY)</translation>
     </message>
     <message>
         <source>Colour Bleed (px)</source>
-        <translation type="unfinished">颜色渗漏（像素）</translation>
+        <translation type="unfinished">颜色渗出 (px)</translation>
     </message>
     <message>
         <source>Colour Correct by Depth</source>
@@ -1050,11 +1023,11 @@
     </message>
     <message>
         <source>Colour at Birth</source>
-        <translation type="unfinished">粒子初始颜色</translation>
+        <translation type="unfinished">生成时颜色</translation>
     </message>
     <message>
         <source>Colour at Death</source>
-        <translation type="unfinished">粒子消亡颜色</translation>
+        <translation type="unfinished">消亡时颜色</translation>
     </message>
     <message>
         <source>Columns</source>
@@ -1070,11 +1043,11 @@
     </message>
     <message>
         <source>Composite Using</source>
-        <translation type="unfinished">合成方式</translation>
+        <translation type="unfinished">合成依据</translation>
     </message>
     <message>
         <source>Compressed mixdown</source>
-        <translation type="unfinished">压缩混缩文件</translation>
+        <translation type="unfinished">压缩混音</translation>
     </message>
     <message>
         <source>Compressor</source>
@@ -1082,7 +1055,7 @@
     </message>
     <message>
         <source>Confetti</source>
-        <translation type="unfinished">彩纸碎片</translation>
+        <translation type="unfinished">彩纸屑</translation>
     </message>
     <message>
         <source>Config</source>
@@ -1106,7 +1079,7 @@
     </message>
     <message>
         <source>Contrast Pivot (stops)</source>
-        <translation type="unfinished">对比度枢轴（档）</translation>
+        <translation type="unfinished">对比度轴心（档）</translation>
     </message>
     <message>
         <source>Convolution Reverb</source>
@@ -1126,11 +1099,11 @@
     </message>
     <message>
         <source>Corner Roundness (px)</source>
-        <translation type="unfinished">圆角半径（像素）</translation>
+        <translation type="unfinished">圆角 (px)</translation>
     </message>
     <message>
         <source>Corners and Ends</source>
-        <translation type="unfinished">拐角与端点</translation>
+        <translation type="unfinished">转角和端点</translation>
     </message>
     <message>
         <source>Cover With</source>
@@ -1150,27 +1123,27 @@
     </message>
     <message>
         <source>Crop Box Back (Z)</source>
-        <translation type="unfinished">裁切框后界（Z）</translation>
+        <translation type="unfinished">裁切框后侧 (Z)</translation>
     </message>
     <message>
         <source>Crop Box Bottom (Y)</source>
-        <translation type="unfinished">裁切框下界（Y）</translation>
+        <translation type="unfinished">裁切框底部 (Y)</translation>
     </message>
     <message>
         <source>Crop Box Front (Z)</source>
-        <translation type="unfinished">裁切框前界（Z）</translation>
+        <translation type="unfinished">裁切框前侧 (Z)</translation>
     </message>
     <message>
         <source>Crop Box Left (X, the file&apos;s units)</source>
-        <translation type="unfinished">裁切框左界（X，使用文件单位）</translation>
+        <translation type="unfinished">裁切框左侧（X，文件单位）</translation>
     </message>
     <message>
         <source>Crop Box Right (X)</source>
-        <translation type="unfinished">裁切框右界（X）</translation>
+        <translation type="unfinished">裁切框右侧 (X)</translation>
     </message>
     <message>
         <source>Crop Box Top (Y)</source>
-        <translation type="unfinished">裁切框上界（Y）</translation>
+        <translation type="unfinished">裁切框顶部 (Y)</translation>
     </message>
     <message>
         <source>Crop Left</source>
@@ -1186,7 +1159,7 @@
     </message>
     <message>
         <source>Crop the Splats to a Box</source>
-        <translation type="unfinished">将高斯泼溅裁切到方框内</translation>
+        <translation type="unfinished">将泼溅点裁切到立方体内</translation>
     </message>
     <message>
         <source>Cross</source>
@@ -1238,7 +1211,7 @@
     </message>
     <message>
         <source>Cyan Hue (°)</source>
-        <translation type="unfinished">青色色相（°）</translation>
+        <translation type="unfinished">青色色相 (°)</translation>
     </message>
     <message>
         <source>Cyan Saturation</source>
@@ -1258,7 +1231,7 @@
     </message>
     <message>
         <source>DNxHR HQ (MXF)</source>
-        <translation type="unfinished">DNxHR HQ（MXF）</translation>
+        <translation type="unfinished">DNxHR HQ (MXF)</translation>
     </message>
     <message>
         <source>DNxHR HQX (10-bit)</source>
@@ -1294,7 +1267,7 @@
     </message>
     <message>
         <source>Dark</source>
-        <translation type="unfinished">暗</translation>
+        <translation type="unfinished">暗部</translation>
     </message>
     <message>
         <source>Dark B</source>
@@ -1302,11 +1275,11 @@
     </message>
     <message>
         <source>Dark Exposure (stops)</source>
-        <translation type="unfinished">暗部曝光（档）</translation>
+        <translation type="unfinished">暗部：曝光（档）</translation>
     </message>
     <message>
         <source>Dark Falloff (stops)</source>
-        <translation type="unfinished">暗部衰减（档）</translation>
+        <translation type="unfinished">暗部：衰减（档）</translation>
     </message>
     <message>
         <source>Dark G</source>
@@ -1318,23 +1291,23 @@
     </message>
     <message>
         <source>Dark Saturation</source>
-        <translation type="unfinished">暗部饱和度</translation>
+        <translation type="unfinished">暗部：饱和度</translation>
     </message>
     <message>
         <source>Dark Up To (stops)</source>
-        <translation type="unfinished">暗部上限（档）</translation>
+        <translation type="unfinished">暗部：终点（档）</translation>
     </message>
     <message>
         <source>Dark and Light</source>
-        <translation type="unfinished">明暗</translation>
+        <translation type="unfinished">暗色和亮色</translation>
     </message>
     <message>
         <source>Dash (px, 0 solid)</source>
-        <translation type="unfinished">虚线长度（像素，0 为实线）</translation>
+        <translation type="unfinished">虚线段（px，0 为实线）</translation>
     </message>
     <message>
         <source>Dash Gap (px)</source>
-        <translation type="unfinished">虚线间距（像素）</translation>
+        <translation type="unfinished">虚线间隔 (px)</translation>
     </message>
     <message>
         <source>De-Click</source>
@@ -1370,31 +1343,31 @@
     </message>
     <message>
         <source>Decay at 1 kHz (s)</source>
-        <translation type="unfinished">1 kHz 衰减时间（秒）</translation>
+        <translation type="unfinished">1 kHz 处衰减（秒）</translation>
     </message>
     <message>
         <source>Decay at 125 Hz (s)</source>
-        <translation type="unfinished">125 Hz 衰减时间（秒）</translation>
+        <translation type="unfinished">125 Hz 处衰减（秒）</translation>
     </message>
     <message>
         <source>Decay at 2 kHz (s)</source>
-        <translation type="unfinished">2 kHz 衰减时间（秒）</translation>
+        <translation type="unfinished">2 kHz 处衰减（秒）</translation>
     </message>
     <message>
         <source>Decay at 250 Hz (s)</source>
-        <translation type="unfinished">250 Hz 衰减时间（秒）</translation>
+        <translation type="unfinished">250 Hz 处衰减（秒）</translation>
     </message>
     <message>
         <source>Decay at 4 kHz (s)</source>
-        <translation type="unfinished">4 kHz 衰减时间（秒）</translation>
+        <translation type="unfinished">4 kHz 处衰减（秒）</translation>
     </message>
     <message>
         <source>Decay at 500 Hz (s)</source>
-        <translation type="unfinished">500 Hz 衰减时间（秒）</translation>
+        <translation type="unfinished">500 Hz 处衰减（秒）</translation>
     </message>
     <message>
         <source>Decay at 8 kHz (s)</source>
-        <translation type="unfinished">8 kHz 衰减时间（秒）</translation>
+        <translation type="unfinished">8 kHz 处衰减（秒）</translation>
     </message>
     <message>
         <source>Decode</source>
@@ -1426,7 +1399,7 @@
     </message>
     <message>
         <source>Depth (% of width)</source>
-        <translation type="unfinished">深度（宽度百分比）</translation>
+        <translation type="unfinished">深度（占宽度的 %）</translation>
     </message>
     <message>
         <source>Depth (ms)</source>
@@ -1446,7 +1419,7 @@
     </message>
     <message>
         <source>Depth Map Track (V number, 0: the one above)</source>
-        <translation type="unfinished">深度图轨道（视频轨编号，0：上方轨道）</translation>
+        <translation type="unfinished">深度图轨道（V 编号，0：上方轨道）</translation>
     </message>
     <message>
         <source>Depth Slice</source>
@@ -1454,11 +1427,11 @@
     </message>
     <message>
         <source>Description</source>
-        <translation type="unfinished">说明</translation>
+        <translation type="unfinished">描述</translation>
     </message>
     <message>
         <source>Despill</source>
-        <translation type="unfinished">去溢色</translation>
+        <translation type="unfinished">Despill</translation>
     </message>
     <message>
         <source>Detail Scale</source>
@@ -1470,7 +1443,7 @@
     </message>
     <message>
         <source>Dialogue in Centre</source>
-        <translation type="unfinished">对白居中</translation>
+        <translation type="unfinished">对白置于中置</translation>
     </message>
     <message>
         <source>Diamond</source>
@@ -1486,7 +1459,7 @@
     </message>
     <message>
         <source>Direct Level (dB)</source>
-        <translation type="unfinished">直达声电平（dB）</translation>
+        <translation type="unfinished">直达声电平 (dB)</translation>
     </message>
     <message>
         <source>Direction</source>
@@ -1506,11 +1479,11 @@
     </message>
     <message>
         <source>Display</source>
-        <translation type="unfinished">显示</translation>
+        <translation type="unfinished">显示器</translation>
     </message>
     <message>
         <source>Display / View</source>
-        <translation type="unfinished">显示设备 / 视图</translation>
+        <translation type="unfinished">显示器 / 视图</translation>
     </message>
     <message>
         <source>Display P3</source>
@@ -1518,7 +1491,7 @@
     </message>
     <message>
         <source>Display Rendering</source>
-        <translation type="unfinished">显示变换</translation>
+        <translation type="unfinished">显示渲染</translation>
     </message>
     <message>
         <source>Dissolve</source>
@@ -1526,7 +1499,7 @@
     </message>
     <message>
         <source>Distance (px)</source>
-        <translation type="unfinished">距离（像素）</translation>
+        <translation type="unfinished">距离 (px)</translation>
     </message>
     <message>
         <source>Distort</source>
@@ -1538,11 +1511,11 @@
     </message>
     <message>
         <source>Dot Size (px)</source>
-        <translation type="unfinished">网点大小（像素）</translation>
+        <translation type="unfinished">网点大小 (px)</translation>
     </message>
     <message>
         <source>Dots</source>
-        <translation type="unfinished">网点</translation>
+        <translation type="unfinished">圆点</translation>
     </message>
     <message>
         <source>Down</source>
@@ -1550,7 +1523,7 @@
     </message>
     <message>
         <source>Drive (dB)</source>
-        <translation type="unfinished">驱动增益（dB）</translation>
+        <translation type="unfinished">驱动 (dB)</translation>
     </message>
     <message>
         <source>Drop</source>
@@ -1578,7 +1551,7 @@
     </message>
     <message>
         <source>EBU R103 (-5 to 105 %)</source>
-        <translation type="unfinished">EBU R103（-5% 至 105%）</translation>
+        <translation type="unfinished">EBU R103（-5 至 105 %）</translation>
     </message>
     <message>
         <source>EQ</source>
@@ -1586,7 +1559,7 @@
     </message>
     <message>
         <source>Each Area (16 x 9)</source>
-        <translation type="unfinished">局部区域（16 × 9）</translation>
+        <translation type="unfinished">各区域（16 × 9）</translation>
     </message>
     <message>
         <source>Ease In and Out (s)</source>
@@ -1602,11 +1575,11 @@
     </message>
     <message>
         <source>Edge Softness</source>
-        <translation type="unfinished">边缘柔化</translation>
+        <translation type="unfinished">边缘柔和度</translation>
     </message>
     <message>
         <source>Elevation (3D, towards the viewer)</source>
-        <translation type="unfinished">仰角（3D，朝向观察者）</translation>
+        <translation type="unfinished">仰角（3D，朝向观众）</translation>
     </message>
     <message>
         <source>Ellipse</source>
@@ -1622,23 +1595,23 @@
     </message>
     <message>
         <source>Emitter Angle</source>
-        <translation type="unfinished">发射角度</translation>
+        <translation type="unfinished">发射器角度</translation>
     </message>
     <message>
         <source>Emitter Depth (px, 3D)</source>
-        <translation type="unfinished">发射器深度（像素，3D）</translation>
+        <translation type="unfinished">发射器深度（px，3D）</translation>
     </message>
     <message>
         <source>Emitter Height (px)</source>
-        <translation type="unfinished">发射器高度（像素）</translation>
+        <translation type="unfinished">发射器高度 (px)</translation>
     </message>
     <message>
         <source>Emitter Picture</source>
-        <translation type="unfinished">发射器图像</translation>
+        <translation type="unfinished">发射器图片</translation>
     </message>
     <message>
         <source>Emitter Width (px)</source>
-        <translation type="unfinished">发射器宽度（像素）</translation>
+        <translation type="unfinished">发射器宽度 (px)</translation>
     </message>
     <message>
         <source>Emitter X</source>
@@ -1650,11 +1623,11 @@
     </message>
     <message>
         <source>Emitter Z (3D)</source>
-        <translation type="unfinished">发射器 Z（3D）</translation>
+        <translation type="unfinished">发射器 Z (3D)</translation>
     </message>
     <message>
         <source>End Card</source>
-        <translation type="unfinished">片尾卡片</translation>
+        <translation type="unfinished">片尾卡</translation>
     </message>
     <message>
         <source>End Color</source>
@@ -1662,7 +1635,7 @@
     </message>
     <message>
         <source>End Off Screen</source>
-        <translation type="unfinished">结束于画外</translation>
+        <translation type="unfinished">在画外结束</translation>
     </message>
     <message>
         <source>Enhance Speech</source>
@@ -1670,15 +1643,15 @@
     </message>
     <message>
         <source>Estimated from the Picture</source>
-        <translation type="unfinished">根据画面估算</translation>
+        <translation type="unfinished">由画面估算</translation>
     </message>
     <message>
         <source>Even Out</source>
-        <translation type="unfinished">均匀化</translation>
+        <translation type="unfinished">均衡范围</translation>
     </message>
     <message>
         <source>Every Track</source>
-        <translation type="unfinished">全部轨道</translation>
+        <translation type="unfinished">所有轨道</translation>
     </message>
     <message>
         <source>Everything but Speech</source>
@@ -1686,11 +1659,11 @@
     </message>
     <message>
         <source>Evolution (°)</source>
-        <translation type="unfinished">演化（°）</translation>
+        <translation type="unfinished">演化 (°)</translation>
     </message>
     <message>
         <source>Evolution Speed (° per frame)</source>
-        <translation type="unfinished">演化速度（°/帧）</translation>
+        <translation type="unfinished">演化速度（° / 帧）</translation>
     </message>
     <message>
         <source>Expand</source>
@@ -1706,7 +1679,7 @@
     </message>
     <message>
         <source>Extrusion (px)</source>
-        <translation type="unfinished">挤出深度（像素）</translation>
+        <translation type="unfinished">挤出 (px)</translation>
     </message>
     <message>
         <source>Eye Distance</source>
@@ -1718,7 +1691,7 @@
     </message>
     <message>
         <source>Eyes</source>
-        <translation type="unfinished">眼睛</translation>
+        <translation type="unfinished">左右眼</translation>
     </message>
     <message>
         <source>F-Stop</source>
@@ -1726,11 +1699,11 @@
     </message>
     <message>
         <source>FFV1 (lossless archive)</source>
-        <translation type="unfinished">FFV1（无损归档）</translation>
+        <translation type="unfinished">FFV1（无损存档）</translation>
     </message>
     <message>
         <source>Face</source>
-        <translation type="unfinished">人脸</translation>
+        <translation type="unfinished">正面</translation>
     </message>
     <message>
         <source>Face Refinement</source>
@@ -1750,15 +1723,15 @@
     </message>
     <message>
         <source>Fade (Lifted Blacks)</source>
-        <translation type="unfinished">褪色（抬高黑位）</translation>
+        <translation type="unfinished">褪色（抬升黑位）</translation>
     </message>
     <message>
         <source>Fade In (of life)</source>
-        <translation type="unfinished">淡入（占粒子寿命比例）</translation>
+        <translation type="unfinished">淡入（占寿命）</translation>
     </message>
     <message>
         <source>Fade Out (of life)</source>
-        <translation type="unfinished">淡出（占粒子寿命比例）</translation>
+        <translation type="unfinished">淡出（占寿命）</translation>
     </message>
     <message>
         <source>Faded Colour Restore</source>
@@ -1770,7 +1743,7 @@
     </message>
     <message>
         <source>Far Is White</source>
-        <translation type="unfinished">远处为白色</translation>
+        <translation type="unfinished">远处为白</translation>
     </message>
     <message>
         <source>Farthest Depth</source>
@@ -1778,7 +1751,7 @@
     </message>
     <message>
         <source>Fast export on the GPU / media engine (VideoToolbox, NVENC, Quick Sync, AMF); x264 if there is none</source>
-        <translation type="unfinished">使用 GPU / 媒体引擎快速导出（VideoToolbox、NVENC、Quick Sync、AMF）；不可用时改用 x264</translation>
+        <translation type="unfinished">在 GPU / 媒体引擎（VideoToolbox、NVENC、Quick Sync、AMF）上快速导出；没有时使用 x264</translation>
     </message>
     <message>
         <source>Feather</source>
@@ -1794,7 +1767,7 @@
     </message>
     <message>
         <source>Field of View (°)</source>
-        <translation type="unfinished">视场角（°）</translation>
+        <translation type="unfinished">视场角 (°)</translation>
     </message>
     <message>
         <source>Fill</source>
@@ -1810,7 +1783,7 @@
     </message>
     <message>
         <source>Fill Gradient</source>
-        <translation type="unfinished">渐变填充</translation>
+        <translation type="unfinished">填充渐变</translation>
     </message>
     <message>
         <source>Fill Opacity</source>
@@ -1858,11 +1831,11 @@
     </message>
     <message>
         <source>Fine Texture</source>
-        <translation type="unfinished">精细纹理</translation>
+        <translation type="unfinished">细微纹理</translation>
     </message>
     <message>
         <source>Firework Burst</source>
-        <translation type="unfinished">烟花爆发</translation>
+        <translation type="unfinished">烟花</translation>
     </message>
     <message>
         <source>Fisheye to Rectilinear</source>
@@ -1886,7 +1859,7 @@
     </message>
     <message>
         <source>Flat (2D)</source>
-        <translation type="unfinished">平面（2D）</translation>
+        <translation type="unfinished">平面 (2D)</translation>
     </message>
     <message>
         <source>Flatten Deep</source>
@@ -1914,7 +1887,7 @@
     </message>
     <message>
         <source>Floating Dust</source>
-        <translation type="unfinished">浮尘</translation>
+        <translation type="unfinished">漂浮尘埃</translation>
     </message>
     <message>
         <source>Floor</source>
@@ -1922,39 +1895,39 @@
     </message>
     <message>
         <source>Floor Height (from the top)</source>
-        <translation type="unfinished">地面高度（距顶部）</translation>
+        <translation type="unfinished">地面高度（自顶部）</translation>
     </message>
     <message>
         <source>Focal Length (mm)</source>
-        <translation type="unfinished">焦距（mm）</translation>
+        <translation type="unfinished">焦距 (mm)</translation>
     </message>
     <message>
         <source>Focus Breathing</source>
-        <translation type="unfinished">呼吸效应</translation>
+        <translation type="unfinished">对焦呼吸</translation>
     </message>
     <message>
         <source>Focus Depth</source>
-        <translation type="unfinished">焦点深度</translation>
+        <translation type="unfinished">对焦深度</translation>
     </message>
     <message>
         <source>Focus Distance (m)</source>
-        <translation type="unfinished">对焦距离（m）</translation>
+        <translation type="unfinished">对焦距离（米）</translation>
     </message>
     <message>
         <source>Focus On</source>
-        <translation type="unfinished">对焦对象</translation>
+        <translation type="unfinished">对焦于</translation>
     </message>
     <message>
         <source>Focus Point</source>
-        <translation type="unfinished">焦点</translation>
+        <translation type="unfinished">对焦点</translation>
     </message>
     <message>
         <source>Focus Point X</source>
-        <translation type="unfinished">焦点 X</translation>
+        <translation type="unfinished">对焦点 X</translation>
     </message>
     <message>
         <source>Focus Point Y</source>
-        <translation type="unfinished">焦点 Y</translation>
+        <translation type="unfinished">对焦点 Y</translation>
     </message>
     <message>
         <source>Focus Position</source>
@@ -1966,7 +1939,7 @@
     </message>
     <message>
         <source>Focus Width</source>
-        <translation type="unfinished">对焦范围宽度</translation>
+        <translation type="unfinished">对焦宽度</translation>
     </message>
     <message>
         <source>Follow</source>
@@ -1974,7 +1947,7 @@
     </message>
     <message>
         <source>Follow Amount</source>
-        <translation type="unfinished">跟随强度</translation>
+        <translation type="unfinished">跟随量</translation>
     </message>
     <message>
         <source>Follow Camera</source>
@@ -1986,7 +1959,7 @@
     </message>
     <message>
         <source>Follow the 360° View</source>
-        <translation type="unfinished">跟随 360° 视角</translation>
+        <translation type="unfinished">跟随 360° 视图</translation>
     </message>
     <message>
         <source>Font</source>
@@ -2006,7 +1979,7 @@
     </message>
     <message>
         <source>Found in the Rebate</source>
-        <translation type="unfinished">从胶片边缘检测</translation>
+        <translation type="unfinished">取自片边</translation>
     </message>
     <message>
         <source>Frame Blending</source>
@@ -2034,7 +2007,7 @@
     </message>
     <message>
         <source>Frequency (Hz)</source>
-        <translation type="unfinished">频率（Hz）</translation>
+        <translation type="unfinished">频率 (Hz)</translation>
     </message>
     <message>
         <source>Friction</source>
@@ -2042,7 +2015,7 @@
     </message>
     <message>
         <source>From</source>
-        <translation type="unfinished">起始</translation>
+        <translation type="unfinished">从</translation>
     </message>
     <message>
         <source>From Depth</source>
@@ -2058,43 +2031,43 @@
     </message>
     <message>
         <source>Gain (Master)</source>
-        <translation type="unfinished">总增益</translation>
+        <translation type="unfinished">亮部（主）</translation>
     </message>
     <message>
         <source>Gain (dB)</source>
-        <translation type="unfinished">增益（dB）</translation>
+        <translation type="unfinished">增益 (dB)</translation>
     </message>
     <message>
         <source>Gain B</source>
-        <translation type="unfinished">增益 B</translation>
+        <translation type="unfinished">亮部 B</translation>
     </message>
     <message>
         <source>Gain G</source>
-        <translation type="unfinished">增益 G</translation>
+        <translation type="unfinished">亮部 G</translation>
     </message>
     <message>
         <source>Gain R</source>
-        <translation type="unfinished">增益 R</translation>
+        <translation type="unfinished">亮部 R</translation>
     </message>
     <message>
         <source>Gamma</source>
-        <translation type="unfinished">中间调</translation>
+        <translation type="unfinished">伽马</translation>
     </message>
     <message>
         <source>Gamma (Master)</source>
-        <translation type="unfinished">总伽马</translation>
+        <translation type="unfinished">中间调（主）</translation>
     </message>
     <message>
         <source>Gamma B</source>
-        <translation type="unfinished">伽马 B</translation>
+        <translation type="unfinished">中间调 B</translation>
     </message>
     <message>
         <source>Gamma G</source>
-        <translation type="unfinished">伽马 G</translation>
+        <translation type="unfinished">中间调 G</translation>
     </message>
     <message>
         <source>Gamma R</source>
-        <translation type="unfinished">伽马 R</translation>
+        <translation type="unfinished">中间调 R</translation>
     </message>
     <message>
         <source>Gate Weave</source>
@@ -2166,11 +2139,11 @@
     </message>
     <message>
         <source>Gradient Horizon</source>
-        <translation type="unfinished">地平线渐变</translation>
+        <translation type="unfinished">渐变地平线</translation>
     </message>
     <message>
         <source>Gradient Top</source>
-        <translation type="unfinished">顶部渐变</translation>
+        <translation type="unfinished">渐变顶部</translation>
     </message>
     <message>
         <source>Grain</source>
@@ -2182,15 +2155,15 @@
     </message>
     <message>
         <source>Grain Size (px)</source>
-        <translation type="unfinished">颗粒大小（像素）</translation>
+        <translation type="unfinished">颗粒大小 (px)</translation>
     </message>
     <message>
         <source>Graphic</source>
-        <translation type="unfinished">图文</translation>
+        <translation type="unfinished">图形</translation>
     </message>
     <message>
         <source>Gravity (px/s²)</source>
-        <translation type="unfinished">重力（像素/秒²）</translation>
+        <translation type="unfinished">重力（px/秒²）</translation>
     </message>
     <message>
         <source>Green</source>
@@ -2206,7 +2179,7 @@
     </message>
     <message>
         <source>Green Hue (°)</source>
-        <translation type="unfinished">绿色色相（°）</translation>
+        <translation type="unfinished">绿色色相 (°)</translation>
     </message>
     <message>
         <source>Green Offset</source>
@@ -2214,15 +2187,15 @@
     </message>
     <message>
         <source>Green Output: Blue</source>
-        <translation type="unfinished">绿色输出：蓝色</translation>
+        <translation type="unfinished">绿输出：蓝</translation>
     </message>
     <message>
         <source>Green Output: Green</source>
-        <translation type="unfinished">绿色输出：绿色</translation>
+        <translation type="unfinished">绿输出：绿</translation>
     </message>
     <message>
         <source>Green Output: Red</source>
-        <translation type="unfinished">绿色输出：红色</translation>
+        <translation type="unfinished">绿输出：红</translation>
     </message>
     <message>
         <source>Green Saturation</source>
@@ -2230,15 +2203,15 @@
     </message>
     <message>
         <source>Green from Blue</source>
-        <translation type="unfinished">蓝色输入 → 绿色输出</translation>
+        <translation type="unfinished">绿取自蓝</translation>
     </message>
     <message>
         <source>Green from Green</source>
-        <translation type="unfinished">绿色输入 → 绿色输出</translation>
+        <translation type="unfinished">绿取自绿</translation>
     </message>
     <message>
         <source>Green from Red</source>
-        <translation type="unfinished">红色输入 → 绿色输出</translation>
+        <translation type="unfinished">绿取自红</translation>
     </message>
     <message>
         <source>Grid Warp</source>
@@ -2250,39 +2223,39 @@
     </message>
     <message>
         <source>Grow Mask (px)</source>
-        <translation type="unfinished">扩张遮罩（像素）</translation>
+        <translation type="unfinished">扩展蒙版 (px)</translation>
     </message>
     <message>
         <source>Gyro Offset (ms)</source>
-        <translation type="unfinished">陀螺仪偏移（ms）</translation>
+        <translation type="unfinished">陀螺仪偏移（毫秒）</translation>
     </message>
     <message>
         <source>H.264 - Fast Draft</source>
-        <translation type="unfinished">H.264 — 快速草稿</translation>
+        <translation type="unfinished">H.264 - 快速草稿</translation>
     </message>
     <message>
         <source>H.264 - Hardware</source>
-        <translation type="unfinished">H.264 — 硬件编码</translation>
+        <translation type="unfinished">H.264 - 硬件编码</translation>
     </message>
     <message>
         <source>H.264 - High Quality</source>
-        <translation type="unfinished">H.264 — 高画质</translation>
+        <translation type="unfinished">H.264 - 高质量</translation>
     </message>
     <message>
         <source>H.264 - YouTube / Vimeo</source>
-        <translation type="unfinished">H.264 — YouTube / Vimeo</translation>
+        <translation type="unfinished">H.264 - YouTube / Vimeo</translation>
     </message>
     <message>
         <source>H.264 at the platforms&apos; loudness (-14 LUFS); for a vertical video, Auto Reframe the sequence first</source>
-        <translation type="unfinished">H.264，符合平台响度（-14 LUFS）；竖屏视频请先对序列执行自动重构图</translation>
+        <translation type="unfinished">按平台响度（-14 LUFS）输出 H.264；若要竖屏视频，请先对序列自动重构图</translation>
     </message>
     <message>
         <source>H.264 for YouTube, normalised to its -14 LUFS</source>
-        <translation type="unfinished">YouTube 用 H.264，响度标准化至 -14 LUFS</translation>
+        <translation type="unfinished">适用于 YouTube 的 H.264，响度归一到其 -14 LUFS</translation>
     </message>
     <message>
         <source>H.265 - Hardware</source>
-        <translation type="unfinished">H.265 — 硬件编码</translation>
+        <translation type="unfinished">H.265 - 硬件编码</translation>
     </message>
     <message>
         <source>H.265 / HEVC</source>
@@ -2310,7 +2283,7 @@
     </message>
     <message>
         <source>Half the size of H.264 at similar quality</source>
-        <translation type="unfinished">相近画质下，体积约为 H.264 的一半</translation>
+        <translation type="unfinished">画质相近，大小约为 H.264 的一半</translation>
     </message>
     <message>
         <source>Halftone</source>
@@ -2322,7 +2295,7 @@
     </message>
     <message>
         <source>Hardware HEVC (VideoToolbox, NVENC, Quick Sync, AMF); x265 if there is none</source>
-        <translation type="unfinished">硬件 HEVC（VideoToolbox、NVENC、Quick Sync、AMF）；不可用时改用 x265</translation>
+        <translation type="unfinished">硬件 HEVC（VideoToolbox、NVENC、Quick Sync、AMF）；没有时使用 x265</translation>
     </message>
     <message>
         <source>Harmonics</source>
@@ -2330,11 +2303,11 @@
     </message>
     <message>
         <source>Heal</source>
-        <translation type="unfinished">修复</translation>
+        <translation type="unfinished">修补</translation>
     </message>
     <message>
         <source>Heard As</source>
-        <translation type="unfinished">听感</translation>
+        <translation type="unfinished">监听方式</translation>
     </message>
     <message>
         <source>Heart</source>
@@ -2346,11 +2319,11 @@
     </message>
     <message>
         <source>Height (px)</source>
-        <translation type="unfinished">高度（像素）</translation>
+        <translation type="unfinished">高度 (px)</translation>
     </message>
     <message>
         <source>Hide Behind Nearer Things (Merge by Depth)</source>
-        <translation type="unfinished">被近景遮挡（按深度合并）</translation>
+        <translation type="unfinished">被更近的物体遮挡（按深度合并）</translation>
     </message>
     <message>
         <source>Hide the Depth Map</source>
@@ -2358,15 +2331,15 @@
     </message>
     <message>
         <source>Hide the Holdout</source>
-        <translation type="unfinished">隐藏遮挡遮罩</translation>
+        <translation type="unfinished">隐藏挡除层</translation>
     </message>
     <message>
         <source>Hide the Image Light Track</source>
-        <translation type="unfinished">隐藏图像照明轨道</translation>
+        <translation type="unfinished">隐藏图像光照轨道</translation>
     </message>
     <message>
         <source>Hide the Matte</source>
-        <translation type="unfinished">隐藏蒙版</translation>
+        <translation type="unfinished">隐藏遮罩</translation>
     </message>
     <message>
         <source>Hide the Sky Track</source>
@@ -2374,19 +2347,19 @@
     </message>
     <message>
         <source>High (Hz)</source>
-        <translation type="unfinished">高频（Hz）</translation>
+        <translation type="unfinished">高 (Hz)</translation>
     </message>
     <message>
         <source>High (dB)</source>
-        <translation type="unfinished">高频增益（dB）</translation>
+        <translation type="unfinished">高频 (dB)</translation>
     </message>
     <message>
         <source>High Freq (Hz)</source>
-        <translation type="unfinished">高频频率（Hz）</translation>
+        <translation type="unfinished">高频频率 (Hz)</translation>
     </message>
     <message>
         <source>High Gain (dB)</source>
-        <translation type="unfinished">高频增益（dB）</translation>
+        <translation type="unfinished">高频增益 (dB)</translation>
     </message>
     <message>
         <source>High Ratio</source>
@@ -2394,7 +2367,7 @@
     </message>
     <message>
         <source>High Threshold (dB)</source>
-        <translation type="unfinished">高频阈值（dB）</translation>
+        <translation type="unfinished">高频阈值 (dB)</translation>
     </message>
     <message>
         <source>High-Pass Filter</source>
@@ -2410,15 +2383,15 @@
     </message>
     <message>
         <source>Highlight Exposure (stops)</source>
-        <translation type="unfinished">高光曝光（档）</translation>
+        <translation type="unfinished">高光：曝光（档）</translation>
     </message>
     <message>
         <source>Highlight Falloff (stops)</source>
-        <translation type="unfinished">高光衰减（档）</translation>
+        <translation type="unfinished">高光：衰减（档）</translation>
     </message>
     <message>
         <source>Highlight From (stops)</source>
-        <translation type="unfinished">高光起点（档）</translation>
+        <translation type="unfinished">高光：起点（档）</translation>
     </message>
     <message>
         <source>Highlight G</source>
@@ -2430,7 +2403,7 @@
     </message>
     <message>
         <source>Highlight Saturation</source>
-        <translation type="unfinished">高光饱和度</translation>
+        <translation type="unfinished">高光：饱和度</translation>
     </message>
     <message>
         <source>Highlight Threshold</source>
@@ -2446,15 +2419,15 @@
     </message>
     <message>
         <source>Hold (ms)</source>
-        <translation type="unfinished">保持时间（ms）</translation>
+        <translation type="unfinished">保持（毫秒）</translation>
     </message>
     <message>
         <source>Hold Each Frame For (frames)</source>
-        <translation type="unfinished">每帧保持时长（帧）</translation>
+        <translation type="unfinished">每帧保持（帧）</translation>
     </message>
     <message>
         <source>Hold Lost Faces (frames)</source>
-        <translation type="unfinished">丢失人脸后的保持时长（帧）</translation>
+        <translation type="unfinished">保留丢失的人脸（帧）</translation>
     </message>
     <message>
         <source>Hold Out by Depth</source>
@@ -2462,15 +2435,15 @@
     </message>
     <message>
         <source>Holdout Track (V number, 0: the one above)</source>
-        <translation type="unfinished">遮挡轨道（视频轨编号，0：上方轨道）</translation>
+        <translation type="unfinished">挡除轨道（V 编号，0：上方轨道）</translation>
     </message>
     <message>
         <source>Horizon (From the Top)</source>
-        <translation type="unfinished">地平线（距顶部）</translation>
+        <translation type="unfinished">地平线（自顶部）</translation>
     </message>
     <message>
         <source>Horizon Lock (Camera Gyro)</source>
-        <translation type="unfinished">锁定地平线（摄像机陀螺仪）</translation>
+        <translation type="unfinished">地平线锁定（陀螺仪）</translation>
     </message>
     <message>
         <source>Horizontal</source>
@@ -2498,11 +2471,11 @@
     </message>
     <message>
         <source>Hue Variation (°)</source>
-        <translation type="unfinished">色相变化（°）</translation>
+        <translation type="unfinished">色相变化 (°)</translation>
     </message>
     <message>
         <source>Hue Vectors</source>
-        <translation type="unfinished">色相向量</translation>
+        <translation type="unfinished">色相矢量</translation>
     </message>
     <message>
         <source>Hue vs Hue</source>
@@ -2518,15 +2491,15 @@
     </message>
     <message>
         <source>Image Light Rotation (°)</source>
-        <translation type="unfinished">图像照明旋转（°）</translation>
+        <translation type="unfinished">图像光照旋转 (°)</translation>
     </message>
     <message>
         <source>Image Light Strength</source>
-        <translation type="unfinished">图像照明强度</translation>
+        <translation type="unfinished">图像光照强度</translation>
     </message>
     <message>
         <source>Image Light Track (0: none)</source>
-        <translation type="unfinished">图像照明轨道（0：无）</translation>
+        <translation type="unfinished">图像光照轨道（0：无）</translation>
     </message>
     <message>
         <source>Impulse Response</source>
@@ -2542,7 +2515,7 @@
     </message>
     <message>
         <source>Ink</source>
-        <translation type="unfinished">墨水</translation>
+        <translation type="unfinished">油墨</translation>
     </message>
     <message>
         <source>Input Black</source>
@@ -2550,7 +2523,7 @@
     </message>
     <message>
         <source>Input Space</source>
-        <translation type="unfinished">输入色彩空间</translation>
+        <translation type="unfinished">输入空间</translation>
     </message>
     <message>
         <source>Input White</source>
@@ -2562,7 +2535,7 @@
     </message>
     <message>
         <source>Intermediate / mastering, 10-bit 4:2:2</source>
-        <translation type="unfinished">中间编码 / 母版制作，10 位 4:2:2</translation>
+        <translation type="unfinished">中间格式 / 母版制作，10 位 4:2:2</translation>
     </message>
     <message>
         <source>Inverse</source>
@@ -2574,7 +2547,7 @@
     </message>
     <message>
         <source>Invert Key Input</source>
-        <translation type="unfinished">反转键控输入</translation>
+        <translation type="unfinished">反转键输入</translation>
     </message>
     <message>
         <source>Invert Left Polarity</source>
@@ -2614,7 +2587,7 @@
     </message>
     <message>
         <source>Its Own</source>
-        <translation type="unfinished">自身</translation>
+        <translation type="unfinished">自带</translation>
     </message>
     <message>
         <source>Jaw</source>
@@ -2626,7 +2599,7 @@
     </message>
     <message>
         <source>Keep Letters Upright</source>
-        <translation type="unfinished">保持文字直立</translation>
+        <translation type="unfinished">字母保持直立</translation>
     </message>
     <message>
         <source>Key Color</source>
@@ -2638,19 +2611,19 @@
     </message>
     <message>
         <source>Key Input</source>
-        <translation type="unfinished">键控输入</translation>
+        <translation type="unfinished">键输入</translation>
     </message>
     <message>
         <source>Key Input Gain</source>
-        <translation type="unfinished">键控输入增益</translation>
+        <translation type="unfinished">键输入增益</translation>
     </message>
     <message>
         <source>Key Out Brights</source>
-        <translation type="unfinished">抠除高亮区域</translation>
+        <translation type="unfinished">抠除亮部</translation>
     </message>
     <message>
         <source>Key Output Gain (Mix)</source>
-        <translation type="unfinished">键控输出增益（混合）</translation>
+        <translation type="unfinished">键输出增益（混合）</translation>
     </message>
     <message>
         <source>Keyer (Green / Blue Screen)</source>
@@ -2670,15 +2643,15 @@
     </message>
     <message>
         <source>Largest Gaze Corrected (degrees)</source>
-        <translation type="unfinished">最大视线校正角度（°）</translation>
+        <translation type="unfinished">可校正的最大视线偏移（度）</translation>
     </message>
     <message>
         <source>Largest Speck (px)</source>
-        <translation type="unfinished">最大尘点（像素）</translation>
+        <translation type="unfinished">最大污点 (px)</translation>
     </message>
     <message>
         <source>Largest Spot (% of face)</source>
-        <translation type="unfinished">最大斑点（占面部比例）</translation>
+        <translation type="unfinished">最大斑点（占脸部的 %）</translation>
     </message>
     <message>
         <source>Learned Effect</source>
@@ -2690,7 +2663,7 @@
     </message>
     <message>
         <source>Left onto Right</source>
-        <translation type="unfinished">左声道叠加至右声道</translation>
+        <translation type="unfinished">左映到右</translation>
     </message>
     <message>
         <source>Left to Both</source>
@@ -2706,7 +2679,7 @@
     </message>
     <message>
         <source>Length (px)</source>
-        <translation type="unfinished">长度（像素）</translation>
+        <translation type="unfinished">长度 (px)</translation>
     </message>
     <message>
         <source>Lens</source>
@@ -2758,27 +2731,23 @@
     </message>
     <message>
         <source>Lift (Master)</source>
-        <translation type="unfinished">总暗部提升</translation>
+        <translation type="unfinished">暗部（主）</translation>
     </message>
     <message>
         <source>Lift B</source>
-        <translation type="unfinished">暗部提升 B</translation>
+        <translation type="unfinished">暗部 B</translation>
     </message>
     <message>
         <source>Lift G</source>
-        <translation type="unfinished">暗部提升 G</translation>
+        <translation type="unfinished">暗部 G</translation>
     </message>
     <message>
         <source>Lift R</source>
-        <translation type="unfinished">暗部提升 R</translation>
+        <translation type="unfinished">暗部 R</translation>
     </message>
     <message>
         <source>Light</source>
         <translation type="unfinished">灯光</translation>
-    </message>
-    <message>
-        <source>Light B</source>
-        <translation type="unfinished">亮部 B</translation>
     </message>
     <message>
         <source>Light Color</source>
@@ -2790,7 +2759,7 @@
     </message>
     <message>
         <source>Light Direction</source>
-        <translation type="unfinished">光照方向</translation>
+        <translation type="unfinished">光线方向</translation>
     </message>
     <message>
         <source>Light Direction (°)</source>
@@ -2798,23 +2767,7 @@
     </message>
     <message>
         <source>Light Distance (model sizes)</source>
-        <translation type="unfinished">光源距离（模型尺寸倍数）</translation>
-    </message>
-    <message>
-        <source>Light Exposure (stops)</source>
-        <translation type="unfinished">亮部曝光（档）</translation>
-    </message>
-    <message>
-        <source>Light Falloff (stops)</source>
-        <translation type="unfinished">亮部衰减（档）</translation>
-    </message>
-    <message>
-        <source>Light From (stops)</source>
-        <translation type="unfinished">亮部起点（档）</translation>
-    </message>
-    <message>
-        <source>Light G</source>
-        <translation type="unfinished">亮部 G</translation>
+        <translation type="unfinished">灯光距离（以模型大小计）</translation>
     </message>
     <message>
         <source>Light Height</source>
@@ -2829,16 +2782,8 @@
         <translation type="unfinished">漏光</translation>
     </message>
     <message>
-        <source>Light R</source>
-        <translation type="unfinished">亮部 R</translation>
-    </message>
-    <message>
         <source>Light Rays</source>
         <translation type="unfinished">光线</translation>
-    </message>
-    <message>
-        <source>Light Saturation</source>
-        <translation type="unfinished">亮部饱和度</translation>
     </message>
     <message>
         <source>Light Strength</source>
@@ -2846,11 +2791,11 @@
     </message>
     <message>
         <source>Light Wrap</source>
-        <translation type="unfinished">光包裹</translation>
+        <translation type="unfinished">光线包裹</translation>
     </message>
     <message>
         <source>Light Wrap Width (px)</source>
-        <translation type="unfinished">光包裹宽度（像素）</translation>
+        <translation type="unfinished">光线包裹宽度 (px)</translation>
     </message>
     <message>
         <source>Light X</source>
@@ -2866,7 +2811,7 @@
     </message>
     <message>
         <source>Lighter ProRes for offline / proxies</source>
-        <translation type="unfinished">轻量 ProRes，适用于离线剪辑 / 代理</translation>
+        <translation type="unfinished">较小的 ProRes，适用于离线剪辑 / 代理</translation>
     </message>
     <message>
         <source>Lightness</source>
@@ -2878,7 +2823,7 @@
     </message>
     <message>
         <source>Limits</source>
-        <translation type="unfinished">限制</translation>
+        <translation type="unfinished">限值</translation>
     </message>
     <message>
         <source>Line</source>
@@ -2894,11 +2839,11 @@
     </message>
     <message>
         <source>Linear Rec.709 (scene)</source>
-        <translation type="unfinished">线性 Rec.709（场景参照）</translation>
+        <translation type="unfinished">线性 Rec.709（场景）</translation>
     </message>
     <message>
         <source>Lip Height</source>
-        <translation type="unfinished">嘴唇高度</translation>
+        <translation type="unfinished">嘴唇厚度</translation>
     </message>
     <message>
         <source>Lip Sync</source>
@@ -2914,7 +2859,7 @@
     </message>
     <message>
         <source>Longest Click (ms)</source>
-        <translation type="unfinished">最长咔哒声（ms）</translation>
+        <translation type="unfinished">最长咔嗒声（毫秒）</translation>
     </message>
     <message>
         <source>Look</source>
@@ -2922,7 +2867,7 @@
     </message>
     <message>
         <source>Look Through a Camera in (USD, glTF)</source>
-        <translation type="unfinished">使用文件中的摄像机视角（USD、glTF）</translation>
+        <translation type="unfinished">透过文件中的摄像机观看（USD、glTF）</translation>
     </message>
     <message>
         <source>Look at Lens</source>
@@ -2930,31 +2875,31 @@
     </message>
     <message>
         <source>Loop the Animation</source>
-        <translation type="unfinished">循环动画</translation>
+        <translation type="unfinished">循环播放动画</translation>
     </message>
     <message>
         <source>Loops; 480 px wide, 15 fps, its own 256-colour palette, dithered</source>
-        <translation type="unfinished">循环播放；宽 480 像素、15 fps，使用独立 256 色调色板与抖色</translation>
+        <translation type="unfinished">循环播放；宽 480 px，15 fps，自带 256 色调色板并加抖动</translation>
     </message>
     <message>
         <source>Low (Hz)</source>
-        <translation type="unfinished">低频（Hz）</translation>
+        <translation type="unfinished">低 (Hz)</translation>
     </message>
     <message>
         <source>Low (dB)</source>
-        <translation type="unfinished">低频增益（dB）</translation>
+        <translation type="unfinished">低频 (dB)</translation>
     </message>
     <message>
         <source>Low / Mid Split (Hz)</source>
-        <translation type="unfinished">低 / 中分频点（Hz）</translation>
+        <translation type="unfinished">低 / 中频分频 (Hz)</translation>
     </message>
     <message>
         <source>Low Freq (Hz)</source>
-        <translation type="unfinished">低频频率（Hz）</translation>
+        <translation type="unfinished">低频频率 (Hz)</translation>
     </message>
     <message>
         <source>Low Gain (dB)</source>
-        <translation type="unfinished">低频增益（dB）</translation>
+        <translation type="unfinished">低频增益 (dB)</translation>
     </message>
     <message>
         <source>Low Ratio</source>
@@ -2962,7 +2907,7 @@
     </message>
     <message>
         <source>Low Threshold (dB)</source>
-        <translation type="unfinished">低频阈值（dB）</translation>
+        <translation type="unfinished">低频阈值 (dB)</translation>
     </message>
     <message>
         <source>Low-Pass Filter</source>
@@ -2982,15 +2927,15 @@
     </message>
     <message>
         <source>Lower Third</source>
-        <translation type="unfinished">下三分之一字幕</translation>
+        <translation type="unfinished">下三分之一字幕条</translation>
     </message>
     <message>
         <source>Lower Third (Box)</source>
-        <translation type="unfinished">下三分之一字幕（带框）</translation>
+        <translation type="unfinished">下三分之一字幕条（底框）</translation>
     </message>
     <message>
         <source>Lowest Sky (% of height)</source>
-        <translation type="unfinished">天空最低位置（画面高度百分比）</translation>
+        <translation type="unfinished">天空最低处（占高度的 %）</translation>
     </message>
     <message>
         <source>Luma</source>
@@ -3018,7 +2963,7 @@
     </message>
     <message>
         <source>Magenta Hue (°)</source>
-        <translation type="unfinished">品红色相（°）</translation>
+        <translation type="unfinished">品红色相 (°)</translation>
     </message>
     <message>
         <source>Magenta Saturation</source>
@@ -3034,11 +2979,11 @@
     </message>
     <message>
         <source>Mains</source>
-        <translation type="unfinished">工频</translation>
+        <translation type="unfinished">市电频率</translation>
     </message>
     <message>
         <source>Maintain Audio Pitch</source>
-        <translation type="unfinished">保持音调</translation>
+        <translation type="unfinished">保持音高</translation>
     </message>
     <message>
         <source>Make Deep from Depth Map</source>
@@ -3046,19 +2991,19 @@
     </message>
     <message>
         <source>Makeup (dB)</source>
-        <translation type="unfinished">补偿增益（dB）</translation>
+        <translation type="unfinished">补偿增益 (dB)</translation>
     </message>
     <message>
         <source>Mask</source>
-        <translation type="unfinished">遮罩</translation>
+        <translation type="unfinished">蒙版</translation>
     </message>
     <message>
         <source>Mask Input</source>
-        <translation type="unfinished">遮罩输入</translation>
+        <translation type="unfinished">蒙版输入</translation>
     </message>
     <message>
         <source>Master (Y)</source>
-        <translation type="unfinished">主通道（Y）</translation>
+        <translation type="unfinished">主 (Y)</translation>
     </message>
     <message>
         <source>Mastering-grade H.264 (CRF 16), AAC 320 kbps</source>
@@ -3070,23 +3015,23 @@
     </message>
     <message>
         <source>Mathematically lossless 10-bit 4:2:2 with FLAC sound, for archiving</source>
-        <translation type="unfinished">数学无损 10 位 4:2:2，FLAC 音频，适用于归档</translation>
+        <translation type="unfinished">数学无损的 10 位 4:2:2，配 FLAC 声音，用于存档</translation>
     </message>
     <message>
         <source>Matte</source>
-        <translation type="unfinished">蒙版</translation>
+        <translation type="unfinished">遮罩</translation>
     </message>
     <message>
         <source>Matte Alpha</source>
-        <translation type="unfinished">Alpha 蒙版</translation>
+        <translation type="unfinished">遮罩 Alpha</translation>
     </message>
     <message>
         <source>Matte Luma</source>
-        <translation type="unfinished">亮度蒙版</translation>
+        <translation type="unfinished">遮罩亮度</translation>
     </message>
     <message>
         <source>Matte Track (V number, 0: the one above)</source>
-        <translation type="unfinished">蒙版轨道（视频轨编号，0：上方轨道）</translation>
+        <translation type="unfinished">遮罩轨道（V 编号，0：上方轨道）</translation>
     </message>
     <message>
         <source>Max Reduction (dB)</source>
@@ -3098,7 +3043,7 @@
     </message>
     <message>
         <source>Measured Profile</source>
-        <translation type="unfinished">实测配置文件</translation>
+        <translation type="unfinished">实测配置</translation>
     </message>
     <message>
         <source>Merge</source>
@@ -3106,11 +3051,11 @@
     </message>
     <message>
         <source>Mesh Covers</source>
-        <translation type="unfinished">网格覆盖范围</translation>
+        <translation type="unfinished">网格覆盖</translation>
     </message>
     <message>
         <source>Mesh Expansion (px)</source>
-        <translation type="unfinished">网格扩张（像素）</translation>
+        <translation type="unfinished">网格扩展 (px)</translation>
     </message>
     <message>
         <source>Mesh Vertices</source>
@@ -3126,23 +3071,23 @@
     </message>
     <message>
         <source>Mid (dB)</source>
-        <translation type="unfinished">中频增益（dB）</translation>
+        <translation type="unfinished">中频 (dB)</translation>
     </message>
     <message>
         <source>Mid / High Split (Hz)</source>
-        <translation type="unfinished">中 / 高分频点（Hz）</translation>
+        <translation type="unfinished">中 / 高频分频 (Hz)</translation>
     </message>
     <message>
         <source>Mid Freq (Hz)</source>
-        <translation type="unfinished">中频频率（Hz）</translation>
+        <translation type="unfinished">中频频率 (Hz)</translation>
     </message>
     <message>
         <source>Mid Gain (dB)</source>
-        <translation type="unfinished">中频增益（dB）</translation>
+        <translation type="unfinished">中频增益 (dB)</translation>
     </message>
     <message>
         <source>Mid Q</source>
-        <translation type="unfinished">中频 Q 值</translation>
+        <translation type="unfinished">中频 Q</translation>
     </message>
     <message>
         <source>Mid Ratio</source>
@@ -3150,7 +3095,7 @@
     </message>
     <message>
         <source>Mid Threshold (dB)</source>
-        <translation type="unfinished">中频阈值（dB）</translation>
+        <translation type="unfinished">中频阈值 (dB)</translation>
     </message>
     <message>
         <source>Mid-tone Contrast</source>
@@ -3186,7 +3131,7 @@
     </message>
     <message>
         <source>Mono Bass Below (Hz)</source>
-        <translation type="unfinished">低于此频率的低频转为单声道（Hz）</translation>
+        <translation type="unfinished">低于此频率合为单声道 (Hz)</translation>
     </message>
     <message>
         <source>Mosaic</source>
@@ -3194,7 +3139,7 @@
     </message>
     <message>
         <source>Most Particles</source>
-        <translation type="unfinished">最大粒子数</translation>
+        <translation type="unfinished">粒子上限</translation>
     </message>
     <message>
         <source>Motion</source>
@@ -3226,7 +3171,7 @@
     </message>
     <message>
         <source>Multiply with the node&apos;s matte</source>
-        <translation type="unfinished">与节点蒙版相乘</translation>
+        <translation type="unfinished">与节点遮罩相乘</translation>
     </message>
     <message>
         <source>Nearest Depth</source>
@@ -3246,19 +3191,19 @@
     </message>
     <message>
         <source>Network File</source>
-        <translation type="unfinished">网络模型文件</translation>
+        <translation type="unfinished">神经网络文件</translation>
     </message>
     <message>
         <source>News Crawl</source>
-        <translation type="unfinished">新闻滚动字幕</translation>
+        <translation type="unfinished">新闻滚动条</translation>
     </message>
     <message>
         <source>Next Step Every (s, 0 never)</source>
-        <translation type="unfinished">步进间隔（秒，0 为不步进）</translation>
+        <translation type="unfinished">每隔多久进入下一步（秒，0 为从不）</translation>
     </message>
     <message>
         <source>Next-generation efficiency</source>
-        <translation type="unfinished">新一代编码效率</translation>
+        <translation type="unfinished">新一代压缩效率</translation>
     </message>
     <message>
         <source>Nikon N-Log / N-Gamut</source>
@@ -3282,7 +3227,7 @@
     </message>
     <message>
         <source>Noise Level % (0 = auto)</source>
-        <translation type="unfinished">噪声水平 %（0 = 自动）</translation>
+        <translation type="unfinished">噪点水平 %（0 = 自动）</translation>
     </message>
     <message>
         <source>Noise Reduction</source>
@@ -3290,7 +3235,7 @@
     </message>
     <message>
         <source>Noise Threshold (%)</source>
-        <translation type="unfinished">噪声阈值（%）</translation>
+        <translation type="unfinished">噪点阈值 (%)</translation>
     </message>
     <message>
         <source>None</source>
@@ -3314,7 +3259,7 @@
     </message>
     <message>
         <source>Notch Width (Hz)</source>
-        <translation type="unfinished">陷波宽度（Hz）</translation>
+        <translation type="unfinished">陷波宽度 (Hz)</translation>
     </message>
     <message>
         <source>OGraf Graphic</source>
@@ -3346,11 +3291,11 @@
     </message>
     <message>
         <source>Offset X (px)</source>
-        <translation type="unfinished">偏移 X（像素）</translation>
+        <translation type="unfinished">偏移 X (px)</translation>
     </message>
     <message>
         <source>Offset Y (px)</source>
-        <translation type="unfinished">偏移 Y（像素）</translation>
+        <translation type="unfinished">偏移 Y (px)</translation>
     </message>
     <message>
         <source>Omitted</source>
@@ -3362,23 +3307,23 @@
     </message>
     <message>
         <source>One numbered 10-bit DPX a frame, for film and broadcast finishing</source>
-        <translation type="unfinished">每帧生成一个带编号的 10 位 DPX 文件，适用于电影和广播电视精编交付</translation>
+        <translation type="unfinished">每帧一个带编号的 10 位 DPX，用于电影与广播精编交付</translation>
     </message>
     <message>
         <source>One numbered 16-bit TIFF a frame, for finishing and VFX</source>
-        <translation type="unfinished">每帧生成一个带编号的 16 位 TIFF 文件，适用于精编交付与视效制作</translation>
+        <translation type="unfinished">每帧一个带编号的 16 位 TIFF，用于精编交付与视效</translation>
     </message>
     <message>
         <source>One numbered PNG a frame, with transparency (name_000000.png...)</source>
-        <translation type="unfinished">每帧生成一个带编号的 PNG 文件，含透明度（name_000000.png…）</translation>
+        <translation type="unfinished">每帧一个带编号的 PNG，含透明度（name_000000.png...）</translation>
     </message>
     <message>
         <source>One numbered half-float OpenEXR a frame in scene-linear light, values above white kept: for compositing</source>
-        <translation type="unfinished">每帧生成一个半精度浮点、场景线性 OpenEXR 文件，保留超过白点的数值，适用于合成</translation>
+        <translation type="unfinished">每帧一个带编号的半精度浮点 OpenEXR，场景线性光，保留高于白色的数值：用于合成</translation>
     </message>
     <message>
         <source>Only From the Edge</source>
-        <translation type="unfinished">仅从边缘开始</translation>
+        <translation type="unfinished">仅从边缘</translation>
     </message>
     <message>
         <source>Opacity</source>
@@ -3386,11 +3331,11 @@
     </message>
     <message>
         <source>Open web format, Opus audio</source>
-        <translation type="unfinished">开放网络格式，Opus 音频</translation>
+        <translation type="unfinished">开放的网络格式，Opus 音频</translation>
     </message>
     <message>
         <source>OpenColorIO Transform</source>
-        <translation type="unfinished">OpenColorIO 变换</translation>
+        <translation type="unfinished">OpenColorIO 转换</translation>
     </message>
     <message>
         <source>OpenEXR Sequence (half float)</source>
@@ -3418,7 +3363,7 @@
     </message>
     <message>
         <source>Outline Width (px)</source>
-        <translation type="unfinished">描边宽度（像素）</translation>
+        <translation type="unfinished">描边宽度 (px)</translation>
     </message>
     <message>
         <source>Output (dB)</source>
@@ -3430,7 +3375,7 @@
     </message>
     <message>
         <source>Output Space</source>
-        <translation type="unfinished">输出色彩空间</translation>
+        <translation type="unfinished">输出空间</translation>
     </message>
     <message>
         <source>Output White</source>
@@ -3438,7 +3383,7 @@
     </message>
     <message>
         <source>P3-D65 PQ (HDR mastering)</source>
-        <translation type="unfinished">P3-D65 PQ（HDR 母版）</translation>
+        <translation type="unfinished">P3-D65 PQ (HDR mastering)</translation>
     </message>
     <message>
         <source>PIZ</source>
@@ -3450,7 +3395,7 @@
     </message>
     <message>
         <source>PXR24 (lossy for 32-bit)</source>
-        <translation type="unfinished">PXR24（32 位数据有损）</translation>
+        <translation type="unfinished">PXR24（32 位时有损）</translation>
     </message>
     <message>
         <source>Paint (Clone and Heal)</source>
@@ -3462,7 +3407,7 @@
     </message>
     <message>
         <source>Pan (°)</source>
-        <translation type="unfinished">水平转向（°）</translation>
+        <translation type="unfinished">水平转动 (°)</translation>
     </message>
     <message>
         <source>Panasonic V-Log / V-Gamut</source>
@@ -3490,7 +3435,7 @@
     </message>
     <message>
         <source>Path Radius (px)</source>
-        <translation type="unfinished">路径半径（像素）</translation>
+        <translation type="unfinished">路径半径 (px)</translation>
     </message>
     <message>
         <source>People</source>
@@ -3498,7 +3443,7 @@
     </message>
     <message>
         <source>Perforations</source>
-        <translation type="unfinished">齿孔</translation>
+        <translation type="unfinished">片孔</translation>
     </message>
     <message>
         <source>Phase</source>
@@ -3510,11 +3455,11 @@
     </message>
     <message>
         <source>Picture (Alpha)</source>
-        <translation type="unfinished">图像（Alpha）</translation>
+        <translation type="unfinished">图片 (Alpha)</translation>
     </message>
     <message>
         <source>Picture (Brightness)</source>
-        <translation type="unfinished">图像（亮度）</translation>
+        <translation type="unfinished">图片（亮度）</translation>
     </message>
     <message>
         <source>Pitch</source>
@@ -3530,11 +3475,11 @@
     </message>
     <message>
         <source>Place At X</source>
-        <translation type="unfinished">放置位置 X</translation>
+        <translation type="unfinished">放置于 X</translation>
     </message>
     <message>
         <source>Place At Y</source>
-        <translation type="unfinished">放置位置 Y</translation>
+        <translation type="unfinished">放置于 Y</translation>
     </message>
     <message>
         <source>Placement</source>
@@ -3542,11 +3487,11 @@
     </message>
     <message>
         <source>Play Numbered Splat Files One a Frame</source>
-        <translation type="unfinished">按帧播放带编号的高斯泼溅文件</translation>
+        <translation type="unfinished">逐帧播放编号的泼溅文件</translation>
     </message>
     <message>
         <source>Play Out Before the End (s, 0 none)</source>
-        <translation type="unfinished">结束前播完（秒，0 为关闭）</translation>
+        <translation type="unfinished">结束前播放退场（秒，0 为无）</translation>
     </message>
     <message>
         <source>Plugins</source>
@@ -3610,19 +3555,19 @@
     </message>
     <message>
         <source>Power B</source>
-        <translation type="unfinished">幂次 B</translation>
+        <translation type="unfinished">幂 B</translation>
     </message>
     <message>
         <source>Power G</source>
-        <translation type="unfinished">幂次 G</translation>
+        <translation type="unfinished">幂 G</translation>
     </message>
     <message>
         <source>Power R</source>
-        <translation type="unfinished">幂次 R</translation>
+        <translation type="unfinished">幂 R</translation>
     </message>
     <message>
         <source>Pre-Delay (ms)</source>
-        <translation type="unfinished">预延迟（ms）</translation>
+        <translation type="unfinished">预延迟（毫秒）</translation>
     </message>
     <message>
         <source>Preserve Luminance</source>
@@ -3646,11 +3591,11 @@
     </message>
     <message>
         <source>Printer Point (log E)</source>
-        <translation type="unfinished">印片光点值（log E）</translation>
+        <translation type="unfinished">印片光每点值 (log E)</translation>
     </message>
     <message>
         <source>Printing Density (10-bit Log)</source>
-        <translation type="unfinished">印片密度（10 位 Log）</translation>
+        <translation type="unfinished">印片密度（10 位对数）</translation>
     </message>
     <message>
         <source>Privacy</source>
@@ -3674,15 +3619,15 @@
     </message>
     <message>
         <source>ProRes 4444 (alpha)</source>
-        <translation type="unfinished">ProRes 4444（含 Alpha）</translation>
+        <translation type="unfinished">ProRes 4444（Alpha）</translation>
     </message>
     <message>
         <source>ProRes 4444 XQ (alpha)</source>
-        <translation type="unfinished">ProRes 4444 XQ（含 Alpha）</translation>
+        <translation type="unfinished">ProRes 4444 XQ（Alpha）</translation>
     </message>
     <message>
         <source>Projection</source>
-        <translation type="unfinished">投影方式</translation>
+        <translation type="unfinished">投影</translation>
     </message>
     <message>
         <source>Protect Highlights</source>
@@ -3694,7 +3639,7 @@
     </message>
     <message>
         <source>Quick review copy</source>
-        <translation type="unfinished">快速审片副本</translation>
+        <translation type="unfinished">快速审片拷贝</translation>
     </message>
     <message>
         <source>RED Log3G10 / REDWideGamutRGB</source>
@@ -3730,7 +3675,7 @@
     </message>
     <message>
         <source>Range (dB)</source>
-        <translation type="unfinished">范围（dB）</translation>
+        <translation type="unfinished">范围 (dB)</translation>
     </message>
     <message>
         <source>Rate (Hz)</source>
@@ -3746,15 +3691,15 @@
     </message>
     <message>
         <source>Readout (% of a frame)</source>
-        <translation type="unfinished">传感器读出时间（占帧时长百分比）</translation>
+        <translation type="unfinished">读出时间（占一帧的 %）</translation>
     </message>
     <message>
         <source>Rebate Width</source>
-        <translation type="unfinished">胶片边缘宽度</translation>
+        <translation type="unfinished">片边宽度</translation>
     </message>
     <message>
         <source>Rec.2020 (SDR)</source>
-        <translation type="unfinished">Rec.2020（SDR）</translation>
+        <translation type="unfinished">Rec.2020 (SDR)</translation>
     </message>
     <message>
         <source>Rec.2100 HLG</source>
@@ -3762,7 +3707,7 @@
     </message>
     <message>
         <source>Rec.2100 PQ (HDR10)</source>
-        <translation type="unfinished">Rec.2100 PQ（HDR10）</translation>
+        <translation type="unfinished">Rec.2100 PQ (HDR10)</translation>
     </message>
     <message>
         <source>Rec.709 (SDR video)</source>
@@ -3774,7 +3719,7 @@
     </message>
     <message>
         <source>Recording Crop</source>
-        <translation type="unfinished">拍摄裁切</translation>
+        <translation type="unfinished">录制裁切</translation>
     </message>
     <message>
         <source>Rectangle</source>
@@ -3794,7 +3739,7 @@
     </message>
     <message>
         <source>Red Hue (°)</source>
-        <translation type="unfinished">红色色相（°）</translation>
+        <translation type="unfinished">红色色相 (°)</translation>
     </message>
     <message>
         <source>Red Offset</source>
@@ -3802,15 +3747,15 @@
     </message>
     <message>
         <source>Red Output: Blue</source>
-        <translation type="unfinished">红色输出：蓝色</translation>
+        <translation type="unfinished">红输出：蓝</translation>
     </message>
     <message>
         <source>Red Output: Green</source>
-        <translation type="unfinished">红色输出：绿色</translation>
+        <translation type="unfinished">红输出：绿</translation>
     </message>
     <message>
         <source>Red Output: Red</source>
-        <translation type="unfinished">红色输出：红色</translation>
+        <translation type="unfinished">红输出：红</translation>
     </message>
     <message>
         <source>Red Saturation</source>
@@ -3818,15 +3763,15 @@
     </message>
     <message>
         <source>Red from Blue</source>
-        <translation type="unfinished">蓝色输入 → 红色输出</translation>
+        <translation type="unfinished">红取自蓝</translation>
     </message>
     <message>
         <source>Red from Green</source>
-        <translation type="unfinished">绿色输入 → 红色输出</translation>
+        <translation type="unfinished">红取自绿</translation>
     </message>
     <message>
         <source>Red from Red</source>
-        <translation type="unfinished">红色输入 → 红色输出</translation>
+        <translation type="unfinished">红取自红</translation>
     </message>
     <message>
         <source>Redact Faces</source>
@@ -3846,7 +3791,7 @@
     </message>
     <message>
         <source>Refine Edges</source>
-        <translation type="unfinished">边缘细化</translation>
+        <translation type="unfinished">细化边缘</translation>
     </message>
     <message>
         <source>Reframe 360°</source>
@@ -3858,11 +3803,11 @@
     </message>
     <message>
         <source>Relief</source>
-        <translation type="unfinished">凹凸深度</translation>
+        <translation type="unfinished">起伏</translation>
     </message>
     <message>
         <source>Relief (px)</source>
-        <translation type="unfinished">凹凸深度（像素）</translation>
+        <translation type="unfinished">浮雕深度 (px)</translation>
     </message>
     <message>
         <source>Relight</source>
@@ -3886,11 +3831,11 @@
     </message>
     <message>
         <source>Replace it</source>
-        <translation type="unfinished">替换原效果</translation>
+        <translation type="unfinished">替换它</translation>
     </message>
     <message>
         <source>Response (ms)</source>
-        <translation type="unfinished">响应时间（ms）</translation>
+        <translation type="unfinished">响应（毫秒）</translation>
     </message>
     <message>
         <source>Restoration</source>
@@ -3914,7 +3859,7 @@
     </message>
     <message>
         <source>Right onto Left</source>
-        <translation type="unfinished">右声道叠加至左声道</translation>
+        <translation type="unfinished">右映到左</translation>
     </message>
     <message>
         <source>Right to Both</source>
@@ -3934,15 +3879,15 @@
     </message>
     <message>
         <source>Roll (degrees clockwise)</source>
-        <translation type="unfinished">横滚（顺时针角度）</translation>
+        <translation type="unfinished">滚转（顺时针度数）</translation>
     </message>
     <message>
         <source>Roll (°)</source>
-        <translation type="unfinished">横滚（°）</translation>
+        <translation type="unfinished">滚转 (°)</translation>
     </message>
     <message>
         <source>Roll / Crawl</source>
-        <translation type="unfinished">纵向 / 横向滚动</translation>
+        <translation type="unfinished">上滚 / 横滚</translation>
     </message>
     <message>
         <source>Roll Up</source>
@@ -3950,11 +3895,11 @@
     </message>
     <message>
         <source>Rolling Credits</source>
-        <translation type="unfinished">滚动演职员表</translation>
+        <translation type="unfinished">滚动片尾</translation>
     </message>
     <message>
         <source>Rolling Shutter</source>
-        <translation type="unfinished">卷帘快门</translation>
+        <translation type="unfinished">果冻效应</translation>
     </message>
     <message>
         <source>Rolling Shutter Repair</source>
@@ -3962,7 +3907,7 @@
     </message>
     <message>
         <source>Room Level (dB)</source>
-        <translation type="unfinished">房间混响电平（dB）</translation>
+        <translation type="unfinished">房间电平 (dB)</translation>
     </message>
     <message>
         <source>Room Reverb Time (s, 0 = auto)</source>
@@ -3978,15 +3923,15 @@
     </message>
     <message>
         <source>Rotation (°)</source>
-        <translation type="unfinished">旋转（°）</translation>
+        <translation type="unfinished">旋转 (°)</translation>
     </message>
     <message>
         <source>Rotation Variation (°)</source>
-        <translation type="unfinished">旋转变化（°）</translation>
+        <translation type="unfinished">旋转变化 (°)</translation>
     </message>
     <message>
         <source>Round</source>
-        <translation type="unfinished">圆角</translation>
+        <translation type="unfinished">圆形</translation>
     </message>
     <message>
         <source>Rows</source>
@@ -4006,7 +3951,7 @@
     </message>
     <message>
         <source>Scale (solved camera, of its own units)</source>
-        <translation type="unfinished">缩放（已解算摄像机，使用自身单位）</translation>
+        <translation type="unfinished">缩放（求解摄像机，以自身单位计）</translation>
     </message>
     <message>
         <source>Scale Height</source>
@@ -4066,7 +4011,7 @@
     </message>
     <message>
         <source>Sensitivity (dB)</source>
-        <translation type="unfinished">灵敏度（dB）</translation>
+        <translation type="unfinished">灵敏度 (dB)</translation>
     </message>
     <message>
         <source>Shadow</source>
@@ -4078,15 +4023,15 @@
     </message>
     <message>
         <source>Shadow Distance (px)</source>
-        <translation type="unfinished">投影距离（像素）</translation>
+        <translation type="unfinished">阴影距离 (px)</translation>
     </message>
     <message>
         <source>Shadow Exposure (stops)</source>
-        <translation type="unfinished">阴影曝光（档）</translation>
+        <translation type="unfinished">阴影：曝光（档）</translation>
     </message>
     <message>
         <source>Shadow Falloff (stops)</source>
-        <translation type="unfinished">阴影衰减（档）</translation>
+        <translation type="unfinished">阴影：衰减（档）</translation>
     </message>
     <message>
         <source>Shadow G</source>
@@ -4102,11 +4047,11 @@
     </message>
     <message>
         <source>Shadow Saturation</source>
-        <translation type="unfinished">阴影饱和度</translation>
+        <translation type="unfinished">阴影：饱和度</translation>
     </message>
     <message>
         <source>Shadow Up To (stops)</source>
-        <translation type="unfinished">阴影上限（档）</translation>
+        <translation type="unfinished">阴影：终点（档）</translation>
     </message>
     <message>
         <source>Shadows</source>
@@ -4114,7 +4059,7 @@
     </message>
     <message>
         <source>Shadows Block Rays</source>
-        <translation type="unfinished">阴影遮挡光束</translation>
+        <translation type="unfinished">阴影遮挡光线</translation>
     </message>
     <message>
         <source>Shadows on the Ground</source>
@@ -4130,7 +4075,7 @@
     </message>
     <message>
         <source>Shapes Across</source>
-        <translation type="unfinished">横向形状数量</translation>
+        <translation type="unfinished">横向形状数</translation>
     </message>
     <message>
         <source>Sharp</source>
@@ -4146,7 +4091,7 @@
     </message>
     <message>
         <source>Shine</source>
-        <translation type="unfinished">闪耀</translation>
+        <translation type="unfinished">光泽</translation>
     </message>
     <message>
         <source>Show Detected</source>
@@ -4158,7 +4103,7 @@
     </message>
     <message>
         <source>Show Face Mask</source>
-        <translation type="unfinished">显示面部遮罩</translation>
+        <translation type="unfinished">显示面部蒙版</translation>
     </message>
     <message>
         <source>Show Face Mesh</source>
@@ -4174,7 +4119,7 @@
     </message>
     <message>
         <source>Show Matte</source>
-        <translation type="unfinished">显示蒙版</translation>
+        <translation type="unfinished">显示遮罩</translation>
     </message>
     <message>
         <source>Show Mesh</source>
@@ -4182,7 +4127,7 @@
     </message>
     <message>
         <source>Show Repaired</source>
-        <translation type="unfinished">显示修复结果</translation>
+        <translation type="unfinished">显示修复处</translation>
     </message>
     <message>
         <source>Show Spots Found</source>
@@ -4190,7 +4135,7 @@
     </message>
     <message>
         <source>Show Surface Directions</source>
-        <translation type="unfinished">显示表面法线</translation>
+        <translation type="unfinished">显示表面方向</translation>
     </message>
     <message>
         <source>Show Tracked Faces</source>
@@ -4206,7 +4151,7 @@
     </message>
     <message>
         <source>Shrink / Grow (px)</source>
-        <translation type="unfinished">收缩 / 扩张（像素）</translation>
+        <translation type="unfinished">收缩 / 扩展 (px)</translation>
     </message>
     <message>
         <source>Shutter Angle</source>
@@ -4222,11 +4167,11 @@
     </message>
     <message>
         <source>Sides</source>
-        <translation type="unfinished">边数</translation>
+        <translation type="unfinished">侧面</translation>
     </message>
     <message>
         <source>Sides / Points</source>
-        <translation type="unfinished">边数 / 顶点数</translation>
+        <translation type="unfinished">边数 / 角数</translation>
     </message>
     <message>
         <source>Silence</source>
@@ -4242,7 +4187,7 @@
     </message>
     <message>
         <source>Size (% of height)</source>
-        <translation type="unfinished">大小（画面高度百分比）</translation>
+        <translation type="unfinished">大小（占高度的 %）</translation>
     </message>
     <message>
         <source>Size (px)</source>
@@ -4250,7 +4195,7 @@
     </message>
     <message>
         <source>Size (px, own camera)</source>
-        <translation type="unfinished">大小（像素，自有摄像机）</translation>
+        <translation type="unfinished">大小（px，自带摄像机）</translation>
     </message>
     <message>
         <source>Size Variation</source>
@@ -4262,11 +4207,11 @@
     </message>
     <message>
         <source>Size in the File&apos;s Scene (px a unit)</source>
-        <translation type="unfinished">文件场景中的大小（像素/单位）</translation>
+        <translation type="unfinished">在文件场景中的大小（每单位 px）</translation>
     </message>
     <message>
         <source>Skin Centre (°)</source>
-        <translation type="unfinished">肤色中心（°）</translation>
+        <translation type="unfinished">肤色中心 (°)</translation>
     </message>
     <message>
         <source>Skin Density</source>
@@ -4274,7 +4219,7 @@
     </message>
     <message>
         <source>Skin Hue (°)</source>
-        <translation type="unfinished">肤色色相（°）</translation>
+        <translation type="unfinished">肤色色相 (°)</translation>
     </message>
     <message>
         <source>Skin Saturation</source>
@@ -4282,7 +4227,7 @@
     </message>
     <message>
         <source>Skin Width (°)</source>
-        <translation type="unfinished">肤色范围（°）</translation>
+        <translation type="unfinished">肤色宽度 (°)</translation>
     </message>
     <message>
         <source>Sky</source>
@@ -4290,7 +4235,7 @@
     </message>
     <message>
         <source>Sky Defocus (px)</source>
-        <translation type="unfinished">天空虚化（像素）</translation>
+        <translation type="unfinished">天空失焦 (px)</translation>
     </message>
     <message>
         <source>Sky Exposure (stops)</source>
@@ -4298,7 +4243,7 @@
     </message>
     <message>
         <source>Sky Matte</source>
-        <translation type="unfinished">天空蒙版</translation>
+        <translation type="unfinished">天空遮罩</translation>
     </message>
     <message>
         <source>Sky Replacement</source>
@@ -4306,7 +4251,7 @@
     </message>
     <message>
         <source>Sky Track (V number, 0: the one above)</source>
-        <translation type="unfinished">天空轨道（视频轨编号，0：上方轨道）</translation>
+        <translation type="unfinished">天空轨道（V 编号，0：上方轨道）</translation>
     </message>
     <message>
         <source>Slide</source>
@@ -4354,11 +4299,11 @@
     </message>
     <message>
         <source>Smooth Skin</source>
-        <translation type="unfinished">磨皮</translation>
+        <translation type="unfinished">平滑皮肤</translation>
     </message>
     <message>
         <source>Smoothness (s)</source>
-        <translation type="unfinished">平滑时间（秒）</translation>
+        <translation type="unfinished">平滑度（秒）</translation>
     </message>
     <message>
         <source>Snow</source>
@@ -4366,11 +4311,11 @@
     </message>
     <message>
         <source>Social - TikTok / Reels / Shorts</source>
-        <translation type="unfinished">社交平台 — TikTok / Reels / Shorts</translation>
+        <translation type="unfinished">Social - TikTok / Reels / Shorts</translation>
     </message>
     <message>
         <source>Social - YouTube (-14 LUFS)</source>
-        <translation type="unfinished">社交平台 — YouTube（-14 LUFS）</translation>
+        <translation type="unfinished">Social - YouTube (-14 LUFS)</translation>
     </message>
     <message>
         <source>Soft Discs</source>
@@ -4390,7 +4335,7 @@
     </message>
     <message>
         <source>Softness (px)</source>
-        <translation type="unfinished">柔和度（像素）</translation>
+        <translation type="unfinished">柔和度 (px)</translation>
     </message>
     <message>
         <source>Solid</source>
@@ -4402,7 +4347,7 @@
     </message>
     <message>
         <source>Solved by the 3D Camera Tracker</source>
-        <translation type="unfinished">由三维摄像机跟踪器解算</translation>
+        <translation type="unfinished">由 3D 摄像机跟踪求解</translation>
     </message>
     <message>
         <source>Sony S-Log3 / S-Gamut3</source>
@@ -4414,19 +4359,19 @@
     </message>
     <message>
         <source>Sony&apos;s broadcast MPEG-2: 1080 lines, 4:2:2 at 50 Mb/s, eight mono 24-bit tracks</source>
-        <translation type="unfinished">Sony 广播级 MPEG-2：1080 行、4:2:2、50 Mb/s，八条 24 位单声道音轨</translation>
+        <translation type="unfinished">Sony 广播用 MPEG-2：1080 行，50 Mb/s 4:2:2，八条 24 位单声道音轨</translation>
     </message>
     <message>
         <source>Sound From</source>
-        <translation type="unfinished">声音来源</translation>
+        <translation type="unfinished">声音来自</translation>
     </message>
     <message>
         <source>Source X (of the width)</source>
-        <translation type="unfinished">源位置 X（占宽度比例）</translation>
+        <translation type="unfinished">来源 X（占宽度）</translation>
     </message>
     <message>
         <source>Source Y (of the height)</source>
-        <translation type="unfinished">源位置 Y（占高度比例）</translation>
+        <translation type="unfinished">来源 Y（占高度）</translation>
     </message>
     <message>
         <source>Space</source>
@@ -4438,11 +4383,11 @@
     </message>
     <message>
         <source>Spatial Chroma</source>
-        <translation type="unfinished">空间色度降噪</translation>
+        <translation type="unfinished">空域色度</translation>
     </message>
     <message>
         <source>Spatial Luma</source>
-        <translation type="unfinished">空间亮度降噪</translation>
+        <translation type="unfinished">空域亮度</translation>
     </message>
     <message>
         <source>Spectral Repair</source>
@@ -4458,15 +4403,15 @@
     </message>
     <message>
         <source>Specular Exposure (stops)</source>
-        <translation type="unfinished">镜面高光曝光（档）</translation>
+        <translation type="unfinished">镜面高光：曝光（档）</translation>
     </message>
     <message>
         <source>Specular Falloff (stops)</source>
-        <translation type="unfinished">镜面高光衰减（档）</translation>
+        <translation type="unfinished">镜面高光：衰减（档）</translation>
     </message>
     <message>
         <source>Specular From (stops)</source>
-        <translation type="unfinished">镜面高光起点（档）</translation>
+        <translation type="unfinished">镜面高光：起点（档）</translation>
     </message>
     <message>
         <source>Specular G</source>
@@ -4478,7 +4423,7 @@
     </message>
     <message>
         <source>Specular Saturation</source>
-        <translation type="unfinished">镜面高光饱和度</translation>
+        <translation type="unfinished">镜面高光：饱和度</translation>
     </message>
     <message>
         <source>Speech</source>
@@ -4490,7 +4435,7 @@
     </message>
     <message>
         <source>Speed (px/s)</source>
-        <translation type="unfinished">速度（像素/秒）</translation>
+        <translation type="unfinished">速度（px/秒）</translation>
     </message>
     <message>
         <source>Speed (° per frame)</source>
@@ -4526,7 +4471,7 @@
     </message>
     <message>
         <source>Splat Files a Second (0: the sequence&apos;s rate)</source>
-        <translation type="unfinished">每秒高斯泼溅文件数（0：序列帧率）</translation>
+        <translation type="unfinished">每秒泼溅文件数（0：序列帧率）</translation>
     </message>
     <message>
         <source>Spot</source>
@@ -4538,15 +4483,15 @@
     </message>
     <message>
         <source>Spread (°)</source>
-        <translation type="unfinished">扩散角度（°）</translation>
+        <translation type="unfinished">扩散 (°)</translation>
     </message>
     <message>
         <source>Sprite (Picture or Clip)</source>
-        <translation type="unfinished">精灵（图像或片段）</translation>
+        <translation type="unfinished">精灵（图片或片段）</translation>
     </message>
     <message>
         <source>Sprites</source>
-        <translation type="unfinished">精灵</translation>
+        <translation type="unfinished">贴图精灵</translation>
     </message>
     <message>
         <source>Square</source>
@@ -4566,11 +4511,11 @@
     </message>
     <message>
         <source>Stand It on the Ground (solved camera)</source>
-        <translation type="unfinished">置于地面（已解算摄像机）</translation>
+        <translation type="unfinished">放在地面上（求解摄像机）</translation>
     </message>
     <message>
         <source>Stand Upright</source>
-        <translation type="unfinished">竖直放置</translation>
+        <translation type="unfinished">直立放置</translation>
     </message>
     <message>
         <source>Standard ProRes, 10-bit 4:2:2</source>
@@ -4586,11 +4531,11 @@
     </message>
     <message>
         <source>Start Color</source>
-        <translation type="unfinished">开始颜色</translation>
+        <translation type="unfinished">起始颜色</translation>
     </message>
     <message>
         <source>Start Off Screen</source>
-        <translation type="unfinished">起始于画外</translation>
+        <translation type="unfinished">从画外开始</translation>
     </message>
     <message>
         <source>Starts At Depth</source>
@@ -4602,7 +4547,7 @@
     </message>
     <message>
         <source>Steady Through the Shot</source>
-        <translation type="unfinished">全镜头稳定</translation>
+        <translation type="unfinished">整个镜头保持稳定</translation>
     </message>
     <message>
         <source>Steady on Perforations</source>
@@ -4662,7 +4607,7 @@
     </message>
     <message>
         <source>Strict (0 to 100 %)</source>
-        <translation type="unfinished">严格范围（0% 至 100%）</translation>
+        <translation type="unfinished">严格（0 至 100 %）</translation>
     </message>
     <message>
         <source>Stroke Color</source>
@@ -4674,11 +4619,11 @@
     </message>
     <message>
         <source>Stroke Width (px)</source>
-        <translation type="unfinished">描边宽度（像素）</translation>
+        <translation type="unfinished">描边宽度 (px)</translation>
     </message>
     <message>
         <source>Strokes Follow the Mask Track</source>
-        <translation type="unfinished">笔触跟随遮罩跟踪</translation>
+        <translation type="unfinished">笔触跟随蒙版跟踪</translation>
     </message>
     <message>
         <source>Strokes Last</source>
@@ -4690,7 +4635,7 @@
     </message>
     <message>
         <source>Style Lines After the First</source>
-        <translation type="unfinished">首行以外的样式</translation>
+        <translation type="unfinished">为首行之后的各行设样式</translation>
     </message>
     <message>
         <source>Stylize</source>
@@ -4698,7 +4643,7 @@
     </message>
     <message>
         <source>Subtract from it</source>
-        <translation type="unfinished">从原效果中减去</translation>
+        <translation type="unfinished">从中减去</translation>
     </message>
     <message>
         <source>Subtractive Saturation</source>
@@ -4718,7 +4663,7 @@
     </message>
     <message>
         <source>Surface Smoothing (px)</source>
-        <translation type="unfinished">表面平滑（像素）</translation>
+        <translation type="unfinished">表面平滑 (px)</translation>
     </message>
     <message>
         <source>Surround</source>
@@ -4726,11 +4671,11 @@
     </message>
     <message>
         <source>Surround Delay (ms)</source>
-        <translation type="unfinished">环绕声延迟（ms）</translation>
+        <translation type="unfinished">环绕延迟（毫秒）</translation>
     </message>
     <message>
         <source>Surround Depth</source>
-        <translation type="unfinished">环绕声深度</translation>
+        <translation type="unfinished">环绕深度</translation>
     </message>
     <message>
         <source>Swap Left and Right</source>
@@ -4738,7 +4683,7 @@
     </message>
     <message>
         <source>Swapped</source>
-        <translation type="unfinished">已交换</translation>
+        <translation type="unfinished">互换</translation>
     </message>
     <message>
         <source>Swing In</source>
@@ -4750,7 +4695,7 @@
     </message>
     <message>
         <source>Take The File&apos;s Camera From (USD, glTF; else the model)</source>
-        <translation type="unfinished">文件摄像机来源（USD、glTF；否则使用模型）</translation>
+        <translation type="unfinished">文件摄像机取自（USD、glTF；否则为模型）</translation>
     </message>
     <message>
         <source>Tape</source>
@@ -4762,15 +4707,15 @@
     </message>
     <message>
         <source>Tempo (BPM)</source>
-        <translation type="unfinished">速度（BPM）</translation>
+        <translation type="unfinished">速度 (BPM)</translation>
     </message>
     <message>
         <source>Temporal Frames Each Side</source>
-        <translation type="unfinished">前后时域参考帧数</translation>
+        <translation type="unfinished">时域前后各帧数</translation>
     </message>
     <message>
         <source>Temporal Strength</source>
-        <translation type="unfinished">时域降噪强度</translation>
+        <translation type="unfinished">时域强度</translation>
     </message>
     <message>
         <source>Text</source>
@@ -4794,43 +4739,43 @@
     </message>
     <message>
         <source>The File&apos;s Camera Number</source>
-        <translation type="unfinished">文件摄像机编号</translation>
+        <translation type="unfinished">文件中的摄像机编号</translation>
     </message>
     <message>
         <source>The File&apos;s Lights</source>
-        <translation type="unfinished">文件中的灯光</translation>
+        <translation type="unfinished">文件自带的灯光</translation>
     </message>
     <message>
         <source>The Mask&apos;s Track</source>
-        <translation type="unfinished">遮罩所在轨道</translation>
+        <translation type="unfinished">蒙版的跟踪</translation>
     </message>
     <message>
         <source>The Picture (Its Alpha)</source>
-        <translation type="unfinished">图像（使用其 Alpha）</translation>
+        <translation type="unfinished">画面（其 Alpha）</translation>
     </message>
     <message>
         <source>The Picture&apos;s Own Curve</source>
-        <translation type="unfinished">图像自带曲线</translation>
+        <translation type="unfinished">画面自身的曲线</translation>
     </message>
     <message>
         <source>The Whole Frame</source>
-        <translation type="unfinished">整个画面</translation>
+        <translation type="unfinished">整个画幅</translation>
     </message>
     <message>
         <source>The smallest ProRes, for offline editing</source>
-        <translation type="unfinished">最小体积的 ProRes，适用于离线剪辑</translation>
+        <translation type="unfinished">最小的 ProRes，适用于离线剪辑</translation>
     </message>
     <message>
         <source>Their Color</source>
-        <translation type="unfinished">粒子颜色</translation>
+        <translation type="unfinished">这些行的颜色</translation>
     </message>
     <message>
         <source>Their Size</source>
-        <translation type="unfinished">粒子大小</translation>
+        <translation type="unfinished">这些行的大小</translation>
     </message>
     <message>
         <source>Thickening</source>
-        <translation type="unfinished">加粗</translation>
+        <translation type="unfinished">变浓程度</translation>
     </message>
     <message>
         <source>Thickness</source>
@@ -4838,7 +4783,7 @@
     </message>
     <message>
         <source>Thinning With Height</source>
-        <translation type="unfinished">随高度变细</translation>
+        <translation type="unfinished">随高度变薄</translation>
     </message>
     <message>
         <source>This Frame</source>
@@ -4866,11 +4811,11 @@
     </message>
     <message>
         <source>Tilt (degrees up)</source>
-        <translation type="unfinished">俯仰（向上角度）</translation>
+        <translation type="unfinished">俯仰（向上度数）</translation>
     </message>
     <message>
         <source>Tilt (°)</source>
-        <translation type="unfinished">俯仰（°）</translation>
+        <translation type="unfinished">俯仰 (°)</translation>
     </message>
     <message>
         <source>Tilt-Shift Blur</source>
@@ -4882,7 +4827,7 @@
     </message>
     <message>
         <source>Time (ms)</source>
-        <translation type="unfinished">时间（ms）</translation>
+        <translation type="unfinished">时间（毫秒）</translation>
     </message>
     <message>
         <source>Time Remapping</source>
@@ -4894,7 +4839,7 @@
     </message>
     <message>
         <source>Title</source>
-        <translation type="unfinished">字幕</translation>
+        <translation type="unfinished">标题</translation>
     </message>
     <message>
         <source>Title Font</source>
@@ -4906,7 +4851,7 @@
     </message>
     <message>
         <source>Title Text</source>
-        <translation type="unfinished">字幕文字</translation>
+        <translation type="unfinished">标题文字</translation>
     </message>
     <message>
         <source>Title Text Bold</source>
@@ -4914,11 +4859,11 @@
     </message>
     <message>
         <source>Title Text Size (px)</source>
-        <translation type="unfinished">标题字号（像素）</translation>
+        <translation type="unfinished">标题文字大小 (px)</translation>
     </message>
     <message>
         <source>Title Width (% of its distance)</source>
-        <translation type="unfinished">标题宽度（占其距离百分比）</translation>
+        <translation type="unfinished">标题宽度（占距离的 %）</translation>
     </message>
     <message>
         <source>Titles</source>
@@ -4926,7 +4871,7 @@
     </message>
     <message>
         <source>To</source>
-        <translation type="unfinished">结束</translation>
+        <translation type="unfinished">到</translation>
     </message>
     <message>
         <source>To Depth</source>
@@ -4946,31 +4891,31 @@
     </message>
     <message>
         <source>Tone (Hz)</source>
-        <translation type="unfinished">测试音频率（Hz）</translation>
+        <translation type="unfinished">音调 (Hz)</translation>
     </message>
     <message>
         <source>Tone Level (dB)</source>
-        <translation type="unfinished">测试音电平（dB）</translation>
+        <translation type="unfinished">音调电平 (dB)</translation>
     </message>
     <message>
         <source>Top Left X</source>
-        <translation type="unfinished">左上角 X</translation>
+        <translation type="unfinished">左上 X</translation>
     </message>
     <message>
         <source>Top Left Y</source>
-        <translation type="unfinished">左上角 Y</translation>
+        <translation type="unfinished">左上 Y</translation>
     </message>
     <message>
         <source>Top Right X</source>
-        <translation type="unfinished">右上角 X</translation>
+        <translation type="unfinished">右上 X</translation>
     </message>
     <message>
         <source>Top Right Y</source>
-        <translation type="unfinished">右上角 Y</translation>
+        <translation type="unfinished">右上 Y</translation>
     </message>
     <message>
         <source>Top onto Bottom</source>
-        <translation type="unfinished">上层叠加至下层</translation>
+        <translation type="unfinished">上映到下</translation>
     </message>
     <message>
         <source>Track</source>
@@ -4982,11 +4927,11 @@
     </message>
     <message>
         <source>Tracking</source>
-        <translation type="unfinished">字距</translation>
+        <translation type="unfinished">字间距</translation>
     </message>
     <message>
         <source>Tracking Errors</source>
-        <translation type="unfinished">跟踪误差</translation>
+        <translation type="unfinished">磁迹跟踪错误</translation>
     </message>
     <message>
         <source>Tracking Out</source>
@@ -4998,7 +4943,7 @@
     </message>
     <message>
         <source>Tremolo</source>
-        <translation type="unfinished">震音</translation>
+        <translation type="unfinished">颤音</translation>
     </message>
     <message>
         <source>Tremolo / Auto-Pan</source>
@@ -5006,11 +4951,11 @@
     </message>
     <message>
         <source>Triangle</source>
-        <translation type="unfinished">三角形</translation>
+        <translation type="unfinished">三角</translation>
     </message>
     <message>
         <source>Trim End</source>
-        <translation type="unfinished">修剪结束</translation>
+        <translation type="unfinished">修剪终点</translation>
     </message>
     <message>
         <source>Trim Offset</source>
@@ -5018,7 +4963,7 @@
     </message>
     <message>
         <source>Trim Start</source>
-        <translation type="unfinished">修剪开始</translation>
+        <translation type="unfinished">修剪起点</translation>
     </message>
     <message>
         <source>Tube</source>
@@ -5030,7 +4975,7 @@
     </message>
     <message>
         <source>Turbulence (px/s)</source>
-        <translation type="unfinished">湍流（像素/秒）</translation>
+        <translation type="unfinished">湍流（px/秒）</translation>
     </message>
     <message>
         <source>Turbulence Change (per s)</source>
@@ -5038,7 +4983,7 @@
     </message>
     <message>
         <source>Turbulence Size (px)</source>
-        <translation type="unfinished">湍流尺度（像素）</translation>
+        <translation type="unfinished">湍流大小 (px)</translation>
     </message>
     <message>
         <source>Turbulent Displace</source>
@@ -5050,7 +4995,7 @@
     </message>
     <message>
         <source>Turn (degrees right)</source>
-        <translation type="unfinished">水平转向（向右角度）</translation>
+        <translation type="unfinished">转动（向右度数）</translation>
     </message>
     <message>
         <source>Turn (degrees)</source>
@@ -5070,15 +5015,15 @@
     </message>
     <message>
         <source>Uncompressed 10-bit (v210)</source>
-        <translation type="unfinished">未压缩 10 位（v210）</translation>
+        <translation type="unfinished">无压缩 10 位（v210）</translation>
     </message>
     <message>
         <source>Uncompressed 10-bit 4:2:2, for broadcast ingest</source>
-        <translation type="unfinished">未压缩 10 位 4:2:2，适用于广播采集</translation>
+        <translation type="unfinished">无压缩 10 位 4:2:2，用于广播收录</translation>
     </message>
     <message>
         <source>Uncompressed mixdown</source>
-        <translation type="unfinished">未压缩混缩文件</translation>
+        <translation type="unfinished">无压缩混音</translation>
     </message>
     <message>
         <source>Up</source>
@@ -5106,11 +5051,11 @@
     </message>
     <message>
         <source>VP9 (WebM)</source>
-        <translation type="unfinished">VP9（WebM）</translation>
+        <translation type="unfinished">VP9 (WebM)</translation>
     </message>
     <message>
         <source>Values Are Depth</source>
-        <translation type="unfinished">数值代表深度</translation>
+        <translation type="unfinished">数值即深度</translation>
     </message>
     <message>
         <source>Vertical</source>
@@ -5134,7 +5079,7 @@
     </message>
     <message>
         <source>Vignetting</source>
-        <translation type="unfinished">渐晕</translation>
+        <translation type="unfinished">暗角</translation>
     </message>
     <message>
         <source>Voice Isolation</source>
@@ -5150,7 +5095,7 @@
     </message>
     <message>
         <source>Wave Height (px)</source>
-        <translation type="unfinished">波高（像素）</translation>
+        <translation type="unfinished">波高 (px)</translation>
     </message>
     <message>
         <source>Wave Type</source>
@@ -5162,7 +5107,7 @@
     </message>
     <message>
         <source>Wave Width (px)</source>
-        <translation type="unfinished">波宽（像素）</translation>
+        <translation type="unfinished">波宽 (px)</translation>
     </message>
     <message>
         <source>Waveform</source>
@@ -5174,11 +5119,11 @@
     </message>
     <message>
         <source>Wavelet intermediate, 10-bit 4:2:2 (12-bit RGB with alpha)</source>
-        <translation type="unfinished">小波中间编码，10 位 4:2:2（含 Alpha 时为 12 位 RGB）</translation>
+        <translation type="unfinished">小波中间格式，10 位 4:2:2（带 Alpha 时为 12 位 RGB）</translation>
     </message>
     <message>
         <source>Web delivery, CRF 20</source>
-        <translation type="unfinished">网络交付，CRF 20</translation>
+        <translation type="unfinished">网络发布，CRF 20</translation>
     </message>
     <message>
         <source>Whip Pan</source>
@@ -5186,11 +5131,11 @@
     </message>
     <message>
         <source>White Is Far</source>
-        <translation type="unfinished">白色代表远处</translation>
+        <translation type="unfinished">白色为远</translation>
     </message>
     <message>
         <source>White Is Near</source>
-        <translation type="unfinished">白色代表近处</translation>
+        <translation type="unfinished">白色为近</translation>
     </message>
     <message>
         <source>Whites</source>
@@ -5206,7 +5151,7 @@
     </message>
     <message>
         <source>Widest Scratch (px)</source>
-        <translation type="unfinished">最宽划痕（像素）</translation>
+        <translation type="unfinished">最宽划痕 (px)</translation>
     </message>
     <message>
         <source>Width</source>
@@ -5214,19 +5159,19 @@
     </message>
     <message>
         <source>Width (px)</source>
-        <translation type="unfinished">宽度（像素）</translation>
+        <translation type="unfinished">宽度 (px)</translation>
     </message>
     <message>
         <source>Wind X (px/s²)</source>
-        <translation type="unfinished">风力 X（像素/秒²）</translation>
+        <translation type="unfinished">风 X（px/秒²）</translation>
     </message>
     <message>
         <source>Wind Y (px/s²)</source>
-        <translation type="unfinished">风力 Y（像素/秒²）</translation>
+        <translation type="unfinished">风 Y（px/秒²）</translation>
     </message>
     <message>
         <source>Wind Z (px/s², 3D)</source>
-        <translation type="unfinished">风力 Z（像素/秒²，3D）</translation>
+        <translation type="unfinished">风 Z（px/秒²，3D）</translation>
     </message>
     <message>
         <source>Wipe</source>
@@ -5242,11 +5187,11 @@
     </message>
     <message>
         <source>Working space</source>
-        <translation type="unfinished">工作色彩空间</translation>
+        <translation type="unfinished">工作空间</translation>
     </message>
     <message>
         <source>XDCAM HD422 (MXF)</source>
-        <translation type="unfinished">XDCAM HD422（MXF）</translation>
+        <translation type="unfinished">XDCAM HD422 (MXF)</translation>
     </message>
     <message>
         <source>Yellow</source>
@@ -5258,7 +5203,7 @@
     </message>
     <message>
         <source>Yellow Hue (°)</source>
-        <translation type="unfinished">黄色色相（°）</translation>
+        <translation type="unfinished">黄色色相 (°)</translation>
     </message>
     <message>
         <source>Yellow Saturation</source>
@@ -5282,7 +5227,7 @@
     </message>
     <message>
         <source>Zoom From Far</source>
-        <translation type="unfinished">由远处放大</translation>
+        <translation type="unfinished">由远推近</translation>
     </message>
     <message>
         <source>Zoom to Fill</source>
@@ -5350,11 +5295,11 @@
     </message>
     <message>
         <source>APV 10-bit 4:2:2 in MP4, AAC sound</source>
-        <translation type="unfinished">MP4 封装 APV 10 位 4:2:2，AAC 音频</translation>
+        <translation type="unfinished">MP4 中的 APV 10 位 4:2:2，AAC 声音</translation>
     </message>
     <message>
         <source>APV 12-bit 4:4:4 with transparency, for graphics and finishing</source>
-        <translation type="unfinished">APV 12 位 4:4:4，含透明度，适用于图文与精编交付</translation>
+        <translation type="unfinished">带透明度的 APV 12 位 4:4:4，用于图形与精编交付</translation>
     </message>
     <message>
         <source>APV 422 10-bit</source>
@@ -5366,7 +5311,7 @@
     </message>
     <message>
         <source>APV 4444 12-bit (alpha)</source>
-        <translation type="unfinished">APV 4444 12 位（含 Alpha）</translation>
+        <translation type="unfinished">APV 4444 12 位（Alpha）</translation>
     </message>
     <message>
         <source>Elastic Audio</source>
@@ -5378,7 +5323,7 @@
     </message>
     <message>
         <source>Open intra-frame intermediate, 10-bit 4:2:2</source>
-        <translation type="unfinished">开放式帧内中间编码，10 位 4:2:2</translation>
+        <translation type="unfinished">开放的帧内中间格式，10 位 4:2:2</translation>
     </message>
     <message>
         <source>Pitch Edits</source>
@@ -5390,7 +5335,7 @@
     </message>
     <message>
         <source>A Picture on the Surface</source>
-        <translation type="unfinished">表面上的图像</translation>
+        <translation type="unfinished">表面上的画面</translation>
     </message>
     <message>
         <source>Nothing (Only the Track)</source>
@@ -5402,19 +5347,19 @@
     </message>
     <message>
         <source>Picture Opacity</source>
-        <translation type="unfinished">图像不透明度</translation>
+        <translation type="unfinished">画面不透明度</translation>
     </message>
     <message>
         <source>Picture Width</source>
-        <translation type="unfinished">图像宽度</translation>
+        <translation type="unfinished">画面宽度</translation>
     </message>
     <message>
         <source>Picture X</source>
-        <translation type="unfinished">图像 X</translation>
+        <translation type="unfinished">画面 X</translation>
     </message>
     <message>
         <source>Picture Y</source>
-        <translation type="unfinished">图像 Y</translation>
+        <translation type="unfinished">画面 Y</translation>
     </message>
     <message>
         <source>Show</source>
@@ -5434,11 +5379,11 @@
     </message>
     <message>
         <source>The Surface Held Still</source>
-        <translation type="unfinished">稳定后的表面</translation>
+        <translation type="unfinished">表面保持静止</translation>
     </message>
     <message>
         <source>The Surface Put Back</source>
-        <translation type="unfinished">还原运动的表面</translation>
+        <translation type="unfinished">表面放回原位</translation>
     </message>
     <message>
         <source>3D Layer</source>
@@ -5458,7 +5403,7 @@
     </message>
     <message>
         <source>Aim at a Point</source>
-        <translation type="unfinished">朝向指定点</translation>
+        <translation type="unfinished">对准一点</translation>
     </message>
     <message>
         <source>As It Is</source>
@@ -5470,35 +5415,35 @@
     </message>
     <message>
         <source>Hide the Picture&apos;s Track</source>
-        <translation type="unfinished">隐藏图像轨道</translation>
+        <translation type="unfinished">隐藏图片所在轨道</translation>
     </message>
     <message>
         <source>Lens (own camera, field of view °)</source>
-        <translation type="unfinished">镜头（自有摄像机，视场角 °）</translation>
+        <translation type="unfinished">镜头（自带摄像机，视场角 °）</translation>
     </message>
     <message>
         <source>Lit by the Scene</source>
-        <translation type="unfinished">使用场景照明</translation>
+        <translation type="unfinished">由场景照明</translation>
     </message>
     <message>
         <source>On Material (0: all)</source>
-        <translation type="unfinished">指定材质（0：全部）</translation>
+        <translation type="unfinished">用于材质（0：全部）</translation>
     </message>
     <message>
         <source>Pan (Y°)</source>
-        <translation type="unfinished">水平转向（Y°）</translation>
+        <translation type="unfinished">水平转动 (Y°)</translation>
     </message>
     <message>
         <source>Picture From Track (0: none)</source>
-        <translation type="unfinished">图像来源轨道（0：无）</translation>
+        <translation type="unfinished">图片来自轨道（0：无）</translation>
     </message>
     <message>
         <source>Pivot X (from the middle)</source>
-        <translation type="unfinished">轴心 X（相对中心）</translation>
+        <translation type="unfinished">轴心 X（自中心）</translation>
     </message>
     <message>
         <source>Pivot Y (up, from the middle)</source>
-        <translation type="unfinished">轴心 Y（向上，相对中心）</translation>
+        <translation type="unfinished">轴心 Y（自中心向上）</translation>
     </message>
     <message>
         <source>Plane</source>
@@ -5506,7 +5451,7 @@
     </message>
     <message>
         <source>Position Z (back from where the frame fills the view)</source>
-        <translation type="unfinished">位置 Z（从画面填满视野处向后）</translation>
+        <translation type="unfinished">位置 Z（从画幅充满视野处向后）</translation>
     </message>
     <message>
         <source>Shape Colour</source>
@@ -5522,11 +5467,11 @@
     </message>
     <message>
         <source>Solved Footage or Camera Track (0: nearest below, or the highest)</source>
-        <translation type="unfinished">已解算素材或摄像机轨道（0：下方最近轨道，或最上方轨道）</translation>
+        <translation type="unfinished">已求解素材或摄像机所在轨道（0：下方最近的，或最高的）</translation>
     </message>
     <message>
         <source>Take The Camera From (USD, glTF)</source>
-        <translation type="unfinished">摄像机来源（USD、glTF）</translation>
+        <translation type="unfinished">摄像机取自（USD、glTF）</translation>
     </message>
     <message>
         <source>The File</source>
@@ -5534,7 +5479,7 @@
     </message>
     <message>
         <source>The Picture</source>
-        <translation type="unfinished">图像</translation>
+        <translation type="unfinished">图片</translation>
     </message>
     <message>
         <source>The Scene&apos;s Camera</source>
@@ -5542,15 +5487,15 @@
     </message>
     <message>
         <source>Width (solved or file camera, the scene&apos;s units)</source>
-        <translation type="unfinished">宽度（已解算或文件摄像机，使用场景单位）</translation>
+        <translation type="unfinished">宽度（求解或文件摄像机，场景单位）</translation>
     </message>
     <message>
         <source>Above</source>
-        <translation type="unfinished">上方</translation>
+        <translation type="unfinished">之上</translation>
     </message>
     <message>
         <source>Combine Paths</source>
-        <translation type="unfinished">组合路径</translation>
+        <translation type="unfinished">合并路径</translation>
     </message>
     <message>
         <source>Copies</source>
@@ -5558,19 +5503,19 @@
     </message>
     <message>
         <source>Copies Go</source>
-        <translation type="unfinished">副本排列方向</translation>
+        <translation type="unfinished">副本位置</translation>
     </message>
     <message>
         <source>Corner</source>
-        <translation type="unfinished">拐角</translation>
+        <translation type="unfinished">尖角</translation>
     </message>
     <message>
         <source>Corners</source>
-        <translation type="unfinished">拐角</translation>
+        <translation type="unfinished">转角</translation>
     </message>
     <message>
         <source>Dash Offset (px)</source>
-        <translation type="unfinished">虚线偏移（像素）</translation>
+        <translation type="unfinished">虚线偏移 (px)</translation>
     </message>
     <message>
         <source>End</source>
@@ -5582,7 +5527,7 @@
     </message>
     <message>
         <source>Even-Odd</source>
-        <translation type="unfinished">奇偶规则</translation>
+        <translation type="unfinished">奇偶</translation>
     </message>
     <message>
         <source>Exclude Overlaps</source>
@@ -5594,11 +5539,11 @@
     </message>
     <message>
         <source>First Copy&apos;s Opacity</source>
-        <translation type="unfinished">首个副本不透明度</translation>
+        <translation type="unfinished">首个副本的不透明度</translation>
     </message>
     <message>
         <source>Gradient End X (radial: its edge)</source>
-        <translation type="unfinished">渐变终点 X（径向渐变为边缘）</translation>
+        <translation type="unfinished">渐变终点 X（径向：其边缘）</translation>
     </message>
     <message>
         <source>Gradient End Y</source>
@@ -5618,11 +5563,11 @@
     </message>
     <message>
         <source>Inner Radius (px)</source>
-        <translation type="unfinished">内半径（像素）</translation>
+        <translation type="unfinished">内半径 (px)</translation>
     </message>
     <message>
         <source>Intersect</source>
-        <translation type="unfinished">交集</translation>
+        <translation type="unfinished">相交</translation>
     </message>
     <message>
         <source>Keep Each</source>
@@ -5630,11 +5575,11 @@
     </message>
     <message>
         <source>Last Copy&apos;s Opacity</source>
-        <translation type="unfinished">最后副本不透明度</translation>
+        <translation type="unfinished">末个副本的不透明度</translation>
     </message>
     <message>
         <source>Non-Zero</source>
-        <translation type="unfinished">非零环绕规则</translation>
+        <translation type="unfinished">非零</translation>
     </message>
     <message>
         <source>Offset Paths</source>
@@ -5642,11 +5587,11 @@
     </message>
     <message>
         <source>One After Another</source>
-        <translation type="unfinished">依次</translation>
+        <translation type="unfinished">逐个</translation>
     </message>
     <message>
         <source>Outer Radius (px)</source>
-        <translation type="unfinished">外半径（像素）</translation>
+        <translation type="unfinished">外半径 (px)</translation>
     </message>
     <message>
         <source>Path</source>
@@ -5658,23 +5603,23 @@
     </message>
     <message>
         <source>Pinch (-) or Bulge (+)</source>
-        <translation type="unfinished">收缩（-）或膨胀（+）</translation>
+        <translation type="unfinished">收缩 (-) 或凸起 (+)</translation>
     </message>
     <message>
         <source>Pinch and Bulge</source>
-        <translation type="unfinished">收缩与膨胀</translation>
+        <translation type="unfinished">收缩和凸起</translation>
     </message>
     <message>
         <source>Points</source>
-        <translation type="unfinished">点数</translation>
+        <translation type="unfinished">点</translation>
     </message>
     <message>
         <source>Points Every (px)</source>
-        <translation type="unfinished">点间距（像素）</translation>
+        <translation type="unfinished">每隔多少 px 一个点</translation>
     </message>
     <message>
         <source>Points Moving Together</source>
-        <translation type="unfinished">联动点数</translation>
+        <translation type="unfinished">一起移动的点</translation>
     </message>
     <message>
         <source>Repeater</source>
@@ -5682,7 +5627,7 @@
     </message>
     <message>
         <source>Ridges a Segment</source>
-        <translation type="unfinished">每段凸起数</translation>
+        <translation type="unfinished">每段的锯齿数</translation>
     </message>
     <message>
         <source>Round Corners</source>
@@ -5706,7 +5651,7 @@
     </message>
     <message>
         <source>Trim</source>
-        <translation type="unfinished">微调</translation>
+        <translation type="unfinished">修剪路径</translation>
     </message>
     <message>
         <source>Twist</source>
@@ -5718,11 +5663,11 @@
     </message>
     <message>
         <source>Wiggle</source>
-        <translation type="unfinished">摆动</translation>
+        <translation type="unfinished">抖动</translation>
     </message>
     <message>
         <source>Wiggles a Second</source>
-        <translation type="unfinished">每秒摆动次数</translation>
+        <translation type="unfinished">每秒抖动次数</translation>
     </message>
     <message>
         <source>Zig Zag</source>
@@ -5734,11 +5679,11 @@
     </message>
     <message>
         <source>Fix Polarity</source>
-        <translation type="unfinished">校正极性</translation>
+        <translation type="unfinished">修正极性</translation>
     </message>
     <message>
         <source>Flutter (over 4 Hz)</source>
-        <translation type="unfinished">抖晃（高于 4 Hz）</translation>
+        <translation type="unfinished">快抖（高于 4 Hz）</translation>
     </message>
     <message>
         <source>Follow Over Time</source>
@@ -5746,11 +5691,11 @@
     </message>
     <message>
         <source>Pilot Tone (Hz, 0 = find)</source>
-        <translation type="unfinished">导频（Hz，0 = 检测）</translation>
+        <translation type="unfinished">导频（Hz，0 = 自动查找）</translation>
     </message>
     <message>
         <source>Wow (under 4 Hz)</source>
-        <translation type="unfinished">慢晃（低于 4 Hz）</translation>
+        <translation type="unfinished">慢抖（低于 4 Hz）</translation>
     </message>
     <message>
         <source>Wow and Flutter</source>
@@ -5758,7 +5703,7 @@
     </message>
     <message>
         <source>Blue Hue (° towards Red)</source>
-        <translation type="unfinished">蓝色色相（°，朝红色方向）</translation>
+        <translation type="unfinished">蓝色色相（° 偏红）</translation>
     </message>
     <message>
         <source>Blue Strength</source>
@@ -5786,31 +5731,31 @@
     </message>
     <message>
         <source>Custom Blue x</source>
-        <translation type="unfinished">自定义蓝原色 x</translation>
+        <translation type="unfinished">自定义蓝 x</translation>
     </message>
     <message>
         <source>Custom Blue y</source>
-        <translation type="unfinished">自定义蓝原色 y</translation>
+        <translation type="unfinished">自定义蓝 y</translation>
     </message>
     <message>
         <source>Custom Green x</source>
-        <translation type="unfinished">自定义绿原色 x</translation>
+        <translation type="unfinished">自定义绿 x</translation>
     </message>
     <message>
         <source>Custom Green y</source>
-        <translation type="unfinished">自定义绿原色 y</translation>
+        <translation type="unfinished">自定义绿 y</translation>
     </message>
     <message>
         <source>Custom Red x</source>
-        <translation type="unfinished">自定义红原色 x</translation>
+        <translation type="unfinished">自定义红 x</translation>
     </message>
     <message>
         <source>Custom Red y</source>
-        <translation type="unfinished">自定义红原色 y</translation>
+        <translation type="unfinished">自定义红 y</translation>
     </message>
     <message>
         <source>Detail Kept (Replace)</source>
-        <translation type="unfinished">细节保留（替换）</translation>
+        <translation type="unfinished">保留细节（替换）</translation>
     </message>
     <message>
         <source>Exposure Fall-off (Stops)</source>
@@ -5822,7 +5767,7 @@
     </message>
     <message>
         <source>Green Hue (° towards Blue)</source>
-        <translation type="unfinished">绿色色相（°，朝蓝色方向）</translation>
+        <translation type="unfinished">绿色色相（° 偏蓝）</translation>
     </message>
     <message>
         <source>Green Strength</source>
@@ -5830,11 +5775,11 @@
     </message>
     <message>
         <source>Highest Exposure (Stops from Grey)</source>
-        <translation type="unfinished">最高曝光（相对灰点档数）</translation>
+        <translation type="unfinished">最高曝光（距灰的档数）</translation>
     </message>
     <message>
         <source>Lowest Exposure (Stops from Grey)</source>
-        <translation type="unfinished">最低曝光（相对灰点档数）</translation>
+        <translation type="unfinished">最低曝光（距灰的档数）</translation>
     </message>
     <message>
         <source>Model</source>
@@ -5846,35 +5791,35 @@
     </message>
     <message>
         <source>Model: Cluster Size (px at 1920 Wide)</source>
-        <translation type="unfinished">模型：颗粒团大小（1920 宽度下的像素）</translation>
+        <translation type="unfinished">模型：团簇大小（宽 1920 时的 px）</translation>
     </message>
     <message>
         <source>Model: Clusters</source>
-        <translation type="unfinished">模型：颗粒团</translation>
+        <translation type="unfinished">模型：团簇</translation>
     </message>
     <message>
         <source>Model: Colour Correlation</source>
-        <translation type="unfinished">模型：颜色相关性</translation>
+        <translation type="unfinished">模型：色彩相关</translation>
     </message>
     <message>
         <source>Model: Fine Grain Size (px at 1920 Wide)</source>
-        <translation type="unfinished">模型：细颗粒大小（1920 宽度下的像素）</translation>
+        <translation type="unfinished">模型：细颗粒大小（宽 1920 时的 px）</translation>
     </message>
     <message>
         <source>Model: Kurtosis (3 Gaussian)</source>
-        <translation type="unfinished">模型：峰度（高斯分布为 3）</translation>
+        <translation type="unfinished">模型：峰度（3 为高斯）</translation>
     </message>
     <message>
         <source>Model: Strength at Mid Grey (%)</source>
-        <translation type="unfinished">模型：中灰处强度（%）</translation>
+        <translation type="unfinished">模型：中灰处强度 (%)</translation>
     </message>
     <message>
         <source>Model: Tonal Response (0.5 Sensor, 1 Negative)</source>
-        <translation type="unfinished">模型：色调响应（0.5 传感器，1 负片）</translation>
+        <translation type="unfinished">模型：影调响应（0.5 传感器，1 负片）</translation>
     </message>
     <message>
         <source>Model: Towards Yellow-Blue</source>
-        <translation type="unfinished">模型：偏向黄蓝轴</translation>
+        <translation type="unfinished">模型：偏黄蓝</translation>
     </message>
     <message>
         <source>P3</source>
@@ -5890,7 +5835,7 @@
     </message>
     <message>
         <source>Red Hue (° towards Green)</source>
-        <translation type="unfinished">红色色相（°，朝绿色方向）</translation>
+        <translation type="unfinished">红色色相（° 偏绿）</translation>
     </message>
     <message>
         <source>Red Strength</source>
@@ -5922,7 +5867,7 @@
     </message>
     <message>
         <source>Made from the Picture</source>
-        <translation type="unfinished">根据画面生成</translation>
+        <translation type="unfinished">由画面生成</translation>
     </message>
     <message>
         <source>Plate</source>
@@ -5930,7 +5875,7 @@
     </message>
     <message>
         <source>Plate Blur (px)</source>
-        <translation type="unfinished">背景板模糊（像素）</translation>
+        <translation type="unfinished">背景板模糊 (px)</translation>
     </message>
     <message>
         <source>Plate Frame Spacing</source>
@@ -5946,11 +5891,11 @@
     </message>
     <message>
         <source>Plate Shrink (px)</source>
-        <translation type="unfinished">背景板收缩（像素）</translation>
+        <translation type="unfinished">背景板收缩 (px)</translation>
     </message>
     <message>
         <source>Plate Track (V number, 0: the one above)</source>
-        <translation type="unfinished">背景板轨道（视频轨编号，0：上方轨道）</translation>
+        <translation type="unfinished">背景板轨道（V 编号，0：上方轨道）</translation>
     </message>
     <message>
         <source>Screen Found</source>
@@ -5962,19 +5907,19 @@
     </message>
     <message>
         <source>Shrink (px)</source>
-        <translation type="unfinished">收缩（像素）</translation>
+        <translation type="unfinished">收缩 (px)</translation>
     </message>
     <message>
         <source>Solid From (alpha)</source>
-        <translation type="unfinished">实心起点（Alpha）</translation>
+        <translation type="unfinished">不透明起点 (Alpha)</translation>
     </message>
     <message>
         <source>A Camera of Its Own</source>
-        <translation type="unfinished">独立摄像机</translation>
+        <translation type="unfinished">自带的摄像机</translation>
     </message>
     <message>
         <source>A File&apos;s Camera</source>
-        <translation type="unfinished">文件摄像机</translation>
+        <translation type="unfinished">文件中的摄像机</translation>
     </message>
     <message>
         <source>ADX10 (film scan, 10-bit printing density)</source>
@@ -5986,7 +5931,7 @@
     </message>
     <message>
         <source>Adobe RGB (1998)</source>
-        <translation type="unfinished">Adobe RGB（1998）</translation>
+        <translation type="unfinished">Adobe RGB (1998)</translation>
     </message>
     <message>
         <source>Canon Log 2 / Cinema Gamut</source>
@@ -5994,7 +5939,7 @@
     </message>
     <message>
         <source>Cast Shadows (on other cards and the ground)</source>
-        <translation type="unfinished">投射阴影（至其他平面与地面）</translation>
+        <translation type="unfinished">投射阴影（到其他卡片和地面）</translation>
     </message>
     <message>
         <source>Depth of Field</source>
@@ -6002,39 +5947,39 @@
     </message>
     <message>
         <source>Frame Held (sequence frame)</source>
-        <translation type="unfinished">冻结帧（序列帧号）</translation>
+        <translation type="unfinished">定格帧（序列帧）</translation>
     </message>
     <message>
         <source>Ground Height (y)</source>
-        <translation type="unfinished">地面高度（y）</translation>
+        <translation type="unfinished">地面高度 (y)</translation>
     </message>
     <message>
         <source>Hide the Projected Picture&apos;s Track</source>
-        <translation type="unfinished">隐藏被投影图像轨道</translation>
+        <translation type="unfinished">隐藏投影图片所在轨道</translation>
     </message>
     <message>
         <source>Light Distance (card widths)</source>
-        <translation type="unfinished">光源距离（平面宽度倍数）</translation>
+        <translation type="unfinished">灯光距离（以卡片宽度计）</translation>
     </message>
     <message>
         <source>Lit by a Light</source>
-        <translation type="unfinished">使用灯光照明</translation>
+        <translation type="unfinished">受灯光照明</translation>
     </message>
     <message>
         <source>Project On Material (0: all)</source>
-        <translation type="unfinished">投影材质（0：全部）</translation>
+        <translation type="unfinished">投影到材质（0：全部）</translation>
     </message>
     <message>
         <source>Project One Frame Held</source>
-        <translation type="unfinished">投影冻结帧</translation>
+        <translation type="unfinished">投影一个定格帧</translation>
     </message>
     <message>
         <source>Project Picture From Track (0: none)</source>
-        <translation type="unfinished">投影图像来源轨道（0：无）</translation>
+        <translation type="unfinished">投影来自轨道的图片（0：无）</translation>
     </message>
     <message>
         <source>Project Through</source>
-        <translation type="unfinished">投影摄像机</translation>
+        <translation type="unfinished">投影所用</translation>
     </message>
     <message>
         <source>Projection Mix</source>
@@ -6042,19 +5987,19 @@
     </message>
     <message>
         <source>Projector Lens (field of view °)</source>
-        <translation type="unfinished">投影镜头（视场角 °）</translation>
+        <translation type="unfinished">投影机镜头（视场角 °）</translation>
     </message>
     <message>
         <source>Projector&apos;s Solved Footage or Camera Track (0: nearest below, or the highest)</source>
-        <translation type="unfinished">投影器的已解算素材或摄像机轨道（0：下方最近轨道，或最上方轨道）</translation>
+        <translation type="unfinished">投影机：已求解素材或摄像机所在轨道（0：下方最近的，或最高的）</translation>
     </message>
     <message>
         <source>Projector: Take The Camera From (USD, glTF)</source>
-        <translation type="unfinished">投影器：摄像机来源（USD、glTF）</translation>
+        <translation type="unfinished">投影机：摄像机取自（USD、glTF）</translation>
     </message>
     <message>
         <source>Projector: The File&apos;s Camera Number</source>
-        <translation type="unfinished">投影器：文件摄像机编号</translation>
+        <translation type="unfinished">投影机：文件中的摄像机编号</translation>
     </message>
     <message>
         <source>Roughness</source>
@@ -6062,27 +6007,27 @@
     </message>
     <message>
         <source>Scene Units a Metre (0: 1000 for its own or the scene&apos;s camera, else 1)</source>
-        <translation type="unfinished">每米场景单位（0：独立或场景摄像机为 1000，否则为 1）</translation>
+        <translation type="unfinished">每米的场景单位数（0：自带或场景摄像机为 1000，否则为 1）</translation>
     </message>
     <message>
         <source>Shadows on a Ground</source>
-        <translation type="unfinished">地面投影</translation>
+        <translation type="unfinished">地面阴影</translation>
     </message>
     <message>
         <source>Sony S-Log3 / S-Gamut3 (VENICE)</source>
-        <translation type="unfinished">Sony S-Log3 / S-Gamut3（VENICE）</translation>
+        <translation type="unfinished">Sony S-Log3 / S-Gamut3 (VENICE)</translation>
     </message>
     <message>
         <source>Sony S-Log3 / S-Gamut3.Cine (VENICE)</source>
-        <translation type="unfinished">Sony S-Log3 / S-Gamut3.Cine（VENICE）</translation>
+        <translation type="unfinished">Sony S-Log3 / S-Gamut3.Cine (VENICE)</translation>
     </message>
     <message>
         <source>The Camera Solved by the 3D Camera Tracker</source>
-        <translation type="unfinished">三维摄像机跟踪器解算的摄像机</translation>
+        <translation type="unfinished">由 3D 摄像机跟踪求解的摄像机</translation>
     </message>
     <message>
         <source>The Projected Picture</source>
-        <translation type="unfinished">投影图像</translation>
+        <translation type="unfinished">投影的图片</translation>
     </message>
     <message>
         <source>JPEG XL Sequence (lossless)</source>
@@ -6090,7 +6035,7 @@
     </message>
     <message>
         <source>One numbered lossless JPEG XL a frame, 16-bit (half float in linear light), with transparency</source>
-        <translation type="unfinished">每帧生成一个带编号的无损 JPEG XL 文件，16 位（线性光下为半精度浮点），含透明度</translation>
+        <translation type="unfinished">每帧一个带编号的无损 JPEG XL，16 位（线性光时为半精度浮点），含透明度</translation>
     </message>
     <message>
         <source>Bicubic</source>
@@ -6102,7 +6047,7 @@
     </message>
     <message>
         <source>Blur the Map (px)</source>
-        <translation type="unfinished">模糊置换图（像素）</translation>
+        <translation type="unfinished">模糊贴图 (px)</translation>
     </message>
     <message>
         <source>Clamp</source>
@@ -6114,7 +6059,7 @@
     </message>
     <message>
         <source>Contour Smear</source>
-        <translation type="unfinished">轮廓涂抹</translation>
+        <translation type="unfinished">沿轮廓涂抹</translation>
     </message>
     <message>
         <source>Displace by Layer</source>
@@ -6130,23 +6075,23 @@
     </message>
     <message>
         <source>Hide the Map Track</source>
-        <translation type="unfinished">隐藏置换图轨道</translation>
+        <translation type="unfinished">隐藏贴图轨道</translation>
     </message>
     <message>
         <source>Horizontal Amount (px)</source>
-        <translation type="unfinished">水平强度（像素）</translation>
+        <translation type="unfinished">水平数量 (px)</translation>
     </message>
     <message>
         <source>Horizontal From</source>
-        <translation type="unfinished">水平来源</translation>
+        <translation type="unfinished">水平来自</translation>
     </message>
     <message>
         <source>Map</source>
-        <translation type="unfinished">置换图</translation>
+        <translation type="unfinished">贴图</translation>
     </message>
     <message>
         <source>Map Track (V number, 0: the one above)</source>
-        <translation type="unfinished">置换图轨道（视频轨编号，0：上方轨道）</translation>
+        <translation type="unfinished">贴图轨道（V 编号，0：上方轨道）</translation>
     </message>
     <message>
         <source>Oil Paint</source>
@@ -6170,11 +6115,11 @@
     </message>
     <message>
         <source>Smear Length (px)</source>
-        <translation type="unfinished">涂抹长度（像素）</translation>
+        <translation type="unfinished">涂抹长度 (px)</translation>
     </message>
     <message>
         <source>Structure Smoothing (px)</source>
-        <translation type="unfinished">结构平滑（像素）</translation>
+        <translation type="unfinished">结构平滑 (px)</translation>
     </message>
     <message>
         <source>The Clip Itself</source>
@@ -6186,11 +6131,11 @@
     </message>
     <message>
         <source>Vertical Amount (px)</source>
-        <translation type="unfinished">垂直强度（像素）</translation>
+        <translation type="unfinished">垂直数量 (px)</translation>
     </message>
     <message>
         <source>Vertical From</source>
-        <translation type="unfinished">垂直来源</translation>
+        <translation type="unfinished">垂直来自</translation>
     </message>
     <message>
         <source>Wrap</source>
@@ -6198,19 +6143,19 @@
     </message>
     <message>
         <source>12 dB/oct</source>
-        <translation type="unfinished">12 dB/oct</translation>
+        <translation type="unfinished">12 dB/倍频程</translation>
     </message>
     <message>
         <source>24 dB/oct</source>
-        <translation type="unfinished">24 dB/oct</translation>
+        <translation type="unfinished">24 dB/倍频程</translation>
     </message>
     <message>
         <source>36 dB/oct</source>
-        <translation type="unfinished">36 dB/oct</translation>
+        <translation type="unfinished">36 dB/倍频程</translation>
     </message>
     <message>
         <source>48 dB/oct</source>
-        <translation type="unfinished">48 dB/oct</translation>
+        <translation type="unfinished">48 dB/倍频程</translation>
     </message>
     <message>
         <source>Band-Pass</source>
@@ -6246,95 +6191,95 @@
     </message>
     <message>
         <source>Band %1 (Hz)</source>
-        <translation type="unfinished">频段 %1（Hz）</translation>
+        <translation type="unfinished">频段 %1 (Hz)</translation>
     </message>
     <message>
         <source>Band %1 (dB)</source>
-        <translation type="unfinished">频段 %1（dB）</translation>
+        <translation type="unfinished">频段 %1 (dB)</translation>
     </message>
     <message>
         <source>Band %1 On</source>
-        <translation type="unfinished">启用频段 %1</translation>
+        <translation type="unfinished">频段 %1：开启</translation>
     </message>
     <message>
         <source>Band %1 Q</source>
-        <translation type="unfinished">频段 %1 Q 值</translation>
+        <translation type="unfinished">频段 %1 Q</translation>
     </message>
     <message>
         <source>Band %1 Slope</source>
-        <translation type="unfinished">频段 %1 斜率</translation>
+        <translation type="unfinished">频段 %1：斜率</translation>
     </message>
     <message>
         <source>Band %1 Type</source>
-        <translation type="unfinished">频段 %1 类型</translation>
+        <translation type="unfinished">频段 %1：类型</translation>
     </message>
     <message>
         <source>High Band (Hz)</source>
-        <translation type="unfinished">高频段（Hz）</translation>
+        <translation type="unfinished">高频段 (Hz)</translation>
     </message>
     <message>
         <source>High Band (dB)</source>
-        <translation type="unfinished">高频段（dB）</translation>
+        <translation type="unfinished">高频段 (dB)</translation>
     </message>
     <message>
         <source>High Band On</source>
-        <translation type="unfinished">启用高频段</translation>
+        <translation type="unfinished">高频段：开启</translation>
     </message>
     <message>
         <source>High Band Q</source>
-        <translation type="unfinished">高频段 Q 值</translation>
+        <translation type="unfinished">高频段 Q</translation>
     </message>
     <message>
         <source>High Band Slope</source>
-        <translation type="unfinished">高频段斜率</translation>
+        <translation type="unfinished">高频段：斜率</translation>
     </message>
     <message>
         <source>High Band Type</source>
-        <translation type="unfinished">高频段类型</translation>
+        <translation type="unfinished">高频段：类型</translation>
     </message>
     <message>
         <source>Low Band (Hz)</source>
-        <translation type="unfinished">低频段（Hz）</translation>
+        <translation type="unfinished">低频段 (Hz)</translation>
     </message>
     <message>
         <source>Low Band (dB)</source>
-        <translation type="unfinished">低频段（dB）</translation>
+        <translation type="unfinished">低频段 (dB)</translation>
     </message>
     <message>
         <source>Low Band On</source>
-        <translation type="unfinished">启用低频段</translation>
+        <translation type="unfinished">低频段：开启</translation>
     </message>
     <message>
         <source>Low Band Q</source>
-        <translation type="unfinished">低频段 Q 值</translation>
+        <translation type="unfinished">低频段 Q</translation>
     </message>
     <message>
         <source>Low Band Slope</source>
-        <translation type="unfinished">低频段斜率</translation>
+        <translation type="unfinished">低频段：斜率</translation>
     </message>
     <message>
         <source>Low Band Type</source>
-        <translation type="unfinished">低频段类型</translation>
+        <translation type="unfinished">低频段：类型</translation>
     </message>
     <message>
         <source>12-bit 4:4:4, keeps transparency for graphics</source>
-        <translation type="unfinished">12 位 4:4:4，为图文保留透明度</translation>
+        <translation type="unfinished">12 位 4:4:4，保留图形的透明度</translation>
     </message>
     <message>
         <source>A Mask on the Clip</source>
-        <translation type="unfinished">片段上的遮罩</translation>
+        <translation type="unfinished">片段上的蒙版</translation>
     </message>
     <message>
         <source>A Shape Layer&apos;s Path</source>
-        <translation type="unfinished">形状图层路径</translation>
+        <translation type="unfinished">形状图层的路径</translation>
     </message>
     <message>
         <source>AV2 (AVM, draft MP4 binding)</source>
-        <translation type="unfinished">AV2（AVM，MP4 封装草案）</translation>
+        <translation type="unfinished">AV2（AVM，MP4 封装为草案）</translation>
     </message>
     <message>
         <source>AV2 through its reference encoder (slow); its MP4 binding is a working draft, IVF or OBU by the file&apos;s extension</source>
-        <translation type="unfinished">通过参考编码器编码 AV2（速度较慢）；MP4 封装尚为草案，IVF 或 OBU 由文件扩展名决定</translation>
+        <translation type="unfinished">通过参考编码器输出 AV2（较慢）；其 MP4 封装为工作草案，IVF 或 OBU 由文件扩展名决定</translation>
     </message>
     <message>
         <source>Along the Path</source>
@@ -6342,7 +6287,7 @@
     </message>
     <message>
         <source>As the Text Is Aligned</source>
-        <translation type="unfinished">遵循文字对齐</translation>
+        <translation type="unfinished">按文字对齐方式</translation>
     </message>
     <message>
         <source>From the Start</source>
@@ -6350,15 +6295,15 @@
     </message>
     <message>
         <source>H.264 + AC-3 (MPEG-TS)</source>
-        <translation type="unfinished">H.264 + AC-3（MPEG-TS）</translation>
+        <translation type="unfinished">H.264 + AC-3 (MPEG-TS)</translation>
     </message>
     <message>
         <source>H.264 + E-AC-3 (MP4)</source>
-        <translation type="unfinished">H.264 + E-AC-3（MP4）</translation>
+        <translation type="unfinished">H.264 + E-AC-3 (MP4)</translation>
     </message>
     <message>
         <source>H.264 with E-AC-3 sound to 7.1, its dialogue level measured</source>
-        <translation type="unfinished">H.264，最高 7.1 声道 E-AC-3 音频，并测量对白电平</translation>
+        <translation type="unfinished">H.264 配最高 7.1 的 E-AC-3 声音，对白电平经测量</translation>
     </message>
     <message>
         <source>In the Middle</source>
@@ -6366,11 +6311,11 @@
     </message>
     <message>
         <source>Mask Number</source>
-        <translation type="unfinished">遮罩编号</translation>
+        <translation type="unfinished">蒙版编号</translation>
     </message>
     <message>
         <source>Mask or Shape Path From Clip</source>
-        <translation type="unfinished">片段中的遮罩或形状路径</translation>
+        <translation type="unfinished">取自片段的蒙版或形状路径</translation>
     </message>
     <message>
         <source>Motion Blur Samples</source>
@@ -6378,7 +6323,7 @@
     </message>
     <message>
         <source>On the Feather</source>
-        <translation type="unfinished">羽化区域</translation>
+        <translation type="unfinished">沿羽化边缘</translation>
     </message>
     <message>
         <source>Radial Blur</source>
@@ -6390,51 +6335,51 @@
     </message>
     <message>
         <source>Shape Track (0 the Nearest Below)</source>
-        <translation type="unfinished">形状轨道（0：下方最近轨道）</translation>
+        <translation type="unfinished">形状轨道（0 为下方最近的）</translation>
     </message>
     <message>
         <source>Spin (°)</source>
-        <translation type="unfinished">自转（°）</translation>
+        <translation type="unfinished">旋转 (°)</translation>
     </message>
     <message>
         <source>Spread From End to End</source>
-        <translation type="unfinished">从头至尾均匀分布</translation>
+        <translation type="unfinished">两端撑满</translation>
     </message>
     <message>
         <source>The highest-quality ProRes, 12-bit 4:4:4 with transparency</source>
-        <translation type="unfinished">最高画质 ProRes，12 位 4:4:4，含透明度</translation>
+        <translation type="unfinished">最高质量的 ProRes，带透明度的 12 位 4:4:4</translation>
     </message>
     <message>
         <source>To the End</source>
-        <translation type="unfinished">至终点</translation>
+        <translation type="unfinished">到终点</translation>
     </message>
     <message>
         <source>Transport stream for broadcast: H.264 with AC-3 sound to 5.1, its dialogue level measured</source>
-        <translation type="unfinished">广播传输流：H.264，最高 5.1 声道 AC-3 音频，并测量对白电平</translation>
+        <translation type="unfinished">广播用传输流：H.264 配最高 5.1 的 AC-3 声音，对白电平经测量</translation>
     </message>
     <message>
         <source>Aperture Blades (0: round)</source>
-        <translation type="unfinished">光圈叶片数（0：圆形）</translation>
+        <translation type="unfinished">光圈叶片（0：圆形）</translation>
     </message>
     <message>
         <source>Blade Rotation (°)</source>
-        <translation type="unfinished">叶片旋转（°）</translation>
+        <translation type="unfinished">叶片旋转 (°)</translation>
     </message>
     <message>
         <source>Depth of Field (through the scene&apos;s camera: the Camera clip&apos;s)</source>
-        <translation type="unfinished">景深（通过场景摄像机时使用摄像机片段的设置）</translation>
+        <translation type="unfinished">景深（通过场景摄像机：即摄像机片段）</translation>
     </message>
     <message>
         <source>Focal Length (mm on a 36 mm sensor; 0: from the field of view)</source>
-        <translation type="unfinished">焦距（36 mm 传感器对应的 mm；0：根据视场角计算）</translation>
+        <translation type="unfinished">焦距（36 mm 传感器上的 mm；0：由视场角得出）</translation>
     </message>
     <message>
         <source>Focus Distance (0: what is at the middle)</source>
-        <translation type="unfinished">对焦距离（0：画面中心物体）</translation>
+        <translation type="unfinished">对焦距离（0：画面中央的物体）</translation>
     </message>
     <message>
         <source>Scene Units a Metre</source>
-        <translation type="unfinished">每米场景单位</translation>
+        <translation type="unfinished">每米的场景单位数</translation>
     </message>
     <message>
         <source>JPEG XS 4:2:2 10-bit (MXF)</source>
@@ -6446,15 +6391,15 @@
     </message>
     <message>
         <source>JPEG XS at 8 bits a pixel, 12-bit 4:4:4, for finishing and graphics</source>
-        <translation type="unfinished">JPEG XS，8 bit/像素、12 位 4:4:4，适用于精编交付与图文</translation>
+        <translation type="unfinished">每像素 8 比特的 JPEG XS，12 位 4:4:4，用于精编交付与图形</translation>
     </message>
     <message>
         <source>Light intra-frame mezzanine at 5 bits a pixel, for live production and contribution</source>
-        <translation type="unfinished">轻量帧内中间编码，5 bit/像素，适用于现场制作与节目传输</translation>
+        <translation type="unfinished">每像素 5 比特的轻量帧内夹层格式，用于直播制作与信号回传</translation>
     </message>
     <message>
         <source>A Quarter of the Splats</source>
-        <translation type="unfinished">四分之一高斯泼溅点</translation>
+        <translation type="unfinished">四分之一的泼溅点</translation>
     </message>
     <message>
         <source>A Track&apos;s Picture</source>
@@ -6462,7 +6407,7 @@
     </message>
     <message>
         <source>An Eighth of the Splats</source>
-        <translation type="unfinished">八分之一高斯泼溅点</translation>
+        <translation type="unfinished">八分之一的泼溅点</translation>
     </message>
     <message>
         <source>As the Face</source>
@@ -6478,11 +6423,11 @@
     </message>
     <message>
         <source>Back Gradient&apos;s Bottom</source>
-        <translation type="unfinished">背面渐变底色</translation>
+        <translation type="unfinished">背面渐变底部</translation>
     </message>
     <message>
         <source>Back Picture&apos;s Track (V number)</source>
-        <translation type="unfinished">背面图像轨道（视频轨编号）</translation>
+        <translation type="unfinished">背面图片所在轨道（V 编号）</translation>
     </message>
     <message>
         <source>Colour Range</source>
@@ -6494,23 +6439,23 @@
     </message>
     <message>
         <source>Colour Range Width (each channel)</source>
-        <translation type="unfinished">颜色范围宽度（各通道）</translation>
+        <translation type="unfinished">颜色范围宽度（每通道）</translation>
     </message>
     <message>
         <source>Drop Splats Fainter Than (opacity)</source>
-        <translation type="unfinished">移除低于此不透明度的高斯泼溅点</translation>
+        <translation type="unfinished">去除淡于此值的泼溅点（不透明度）</translation>
     </message>
     <message>
         <source>Drop Splats Farther From Their Neighbours Than (0: none)</source>
-        <translation type="unfinished">移除与邻点距离超过此值的高斯泼溅点（0：关闭）</translation>
+        <translation type="unfinished">去除与邻近点距离超过此值的泼溅点（0：无）</translation>
     </message>
     <message>
         <source>Drop Splats Larger Than (the file&apos;s units, 0: none)</source>
-        <translation type="unfinished">移除大于此值的高斯泼溅点（文件单位，0：关闭）</translation>
+        <translation type="unfinished">去除大于此值的泼溅点（文件单位，0：无）</translation>
     </message>
     <message>
         <source>Drop the Splats in It</source>
-        <translation type="unfinished">移除范围内的高斯泼溅点</translation>
+        <translation type="unfinished">去除范围内的泼溅点</translation>
     </message>
     <message>
         <source>Edge Bevel</source>
@@ -6518,7 +6463,7 @@
     </message>
     <message>
         <source>Every Splat</source>
-        <translation type="unfinished">全部高斯泼溅点</translation>
+        <translation type="unfinished">全部泼溅点</translation>
     </message>
     <message>
         <source>Face Fill</source>
@@ -6526,19 +6471,19 @@
     </message>
     <message>
         <source>Face Gradient&apos;s Bottom</source>
-        <translation type="unfinished">正面渐变底色</translation>
+        <translation type="unfinished">正面渐变底部</translation>
     </message>
     <message>
         <source>Face Picture&apos;s Track (V number)</source>
-        <translation type="unfinished">正面图像轨道（视频轨编号）</translation>
+        <translation type="unfinished">正面图片所在轨道（V 编号）</translation>
     </message>
     <message>
         <source>Half the Splats</source>
-        <translation type="unfinished">一半高斯泼溅点</translation>
+        <translation type="unfinished">一半的泼溅点</translation>
     </message>
     <message>
         <source>Highlight Blend</source>
-        <translation type="unfinished">高光混合</translation>
+        <translation type="unfinished">高光混合模式</translation>
     </message>
     <message>
         <source>Highlight Color</source>
@@ -6554,15 +6499,15 @@
     </message>
     <message>
         <source>Keep Only the Splats in It</source>
-        <translation type="unfinished">仅保留范围内的高斯泼溅点</translation>
+        <translation type="unfinished">仅保留范围内的泼溅点</translation>
     </message>
     <message>
         <source>Keep the Splats Inside It</source>
-        <translation type="unfinished">保留内部高斯泼溅点</translation>
+        <translation type="unfinished">保留内部的泼溅点</translation>
     </message>
     <message>
         <source>Keep the Splats Outside It</source>
-        <translation type="unfinished">保留外部高斯泼溅点</translation>
+        <translation type="unfinished">保留外部的泼溅点</translation>
     </message>
     <message>
         <source>Layer Bevel</source>
@@ -6570,7 +6515,7 @@
     </message>
     <message>
         <source>Light Altitude (°)</source>
-        <translation type="unfinished">光源仰角（°）</translation>
+        <translation type="unfinished">光源高度角 (°)</translation>
     </message>
     <message>
         <source>Light Angle</source>
@@ -6578,11 +6523,11 @@
     </message>
     <message>
         <source>Model (glTF, GLB, OBJ, USD) or Splats (PLY, SPZ, glTF)</source>
-        <translation type="unfinished">模型（glTF、GLB、OBJ、USD）或高斯泼溅（PLY、SPZ、glTF）</translation>
+        <translation type="unfinished">模型（glTF、GLB、OBJ、USD）或泼溅点（PLY、SPZ、glTF）</translation>
     </message>
     <message>
         <source>Neighbours a Splat Needs Within That Distance</source>
-        <translation type="unfinished">该距离内所需的邻近高斯泼溅点数</translation>
+        <translation type="unfinished">在该距离内所需的邻近点数</translation>
     </message>
     <message>
         <source>Outer Bevel</source>
@@ -6594,7 +6539,7 @@
     </message>
     <message>
         <source>Shadow Blend</source>
-        <translation type="unfinished">阴影混合</translation>
+        <translation type="unfinished">阴影混合模式</translation>
     </message>
     <message>
         <source>Shadow Color</source>
@@ -6606,11 +6551,11 @@
     </message>
     <message>
         <source>Sides&apos; Gradient&apos;s Bottom</source>
-        <translation type="unfinished">侧面渐变底色</translation>
+        <translation type="unfinished">侧面渐变底部</translation>
     </message>
     <message>
         <source>Sides&apos; Picture&apos;s Track (V number)</source>
-        <translation type="unfinished">侧面图像轨道（视频轨编号）</translation>
+        <translation type="unfinished">侧面图片所在轨道（V 编号）</translation>
     </message>
     <message>
         <source>Sphere Centre X</source>
@@ -6626,11 +6571,11 @@
     </message>
     <message>
         <source>Sphere Radius (distance from its centre)</source>
-        <translation type="unfinished">球体半径（距球心距离）</translation>
+        <translation type="unfinished">球体半径（距球心）</translation>
     </message>
     <message>
         <source>Splats Removed by Hand (their numbers in the file)</source>
-        <translation type="unfinished">手动移除的高斯泼溅点（文件内编号）</translation>
+        <translation type="unfinished">手动移除的泼溅点（文件中的编号）</translation>
     </message>
     <message>
         <source>The Crop Box Keeps</source>
@@ -6638,19 +6583,19 @@
     </message>
     <message>
         <source>The Splats Inside It</source>
-        <translation type="unfinished">内部高斯泼溅点</translation>
+        <translation type="unfinished">框内的泼溅点</translation>
     </message>
     <message>
         <source>The Splats Outside It</source>
-        <translation type="unfinished">外部高斯泼溅点</translation>
+        <translation type="unfinished">框外的泼溅点</translation>
     </message>
     <message>
         <source>Their Centres as Points</source>
-        <translation type="unfinished">中心点</translation>
+        <translation type="unfinished">以点显示其中心</translation>
     </message>
     <message>
         <source>Thickness (px)</source>
-        <translation type="unfinished">厚度（像素）</translation>
+        <translation type="unfinished">厚度 (px)</translation>
     </message>
     <message>
         <source>While Editing, Draw</source>
@@ -6658,11 +6603,11 @@
     </message>
     <message>
         <source>Cast Shadows (in the 3D layers&apos; scene)</source>
-        <translation type="unfinished">投射阴影（三维图层场景中）</translation>
+        <translation type="unfinished">投射阴影（在 3D 图层场景中）</translation>
     </message>
     <message>
         <source>Focus Distance (0: the scene&apos;s middle depth)</source>
-        <translation type="unfinished">对焦距离（0：场景中心深度）</translation>
+        <translation type="unfinished">对焦距离（0：场景中间深度）</translation>
     </message>
     <message>
         <source>Focus Distance 0 Focuses on the Scene</source>
@@ -6670,7 +6615,7 @@
     </message>
     <message>
         <source>Follow Speed Changes and Time Remapping</source>
-        <translation type="unfinished">跟随变速与时间重映射</translation>
+        <translation type="unfinished">跟随速度变化和时间重映射</translation>
     </message>
     <message>
         <source>Shutter Phase (°)</source>
@@ -6678,7 +6623,7 @@
     </message>
     <message>
         <source>Stand in the 3D Layers&apos; Scene</source>
-        <translation type="unfinished">置于三维图层场景中</translation>
+        <translation type="unfinished">置于 3D 图层的场景中</translation>
     </message>
     <message>
         <source>Samples (0: Auto)</source>
@@ -6686,135 +6631,135 @@
     </message>
     <message>
         <source>Lit as Drawn Alone (in the 3D layers&apos; scene)</source>
-        <translation type="unfinished">立方公尺(在三维层的场景)</translation>
+        <translation type="unfinished">按单独绘制时照明（在 3D 图层场景中）</translation>
     </message>
     <message>
         <source>Above Threshold</source>
-        <translation type="unfinished">超过阈值</translation>
+        <translation type="unfinished">高于阈值</translation>
     </message>
     <message>
         <source>Band %1 Attack (ms)</source>
-        <translation type="unfinished">带状 %1 攻击(毫秒)</translation>
+        <translation type="unfinished">频段 %1：起音（毫秒）</translation>
     </message>
     <message>
         <source>Band %1 Dynamics</source>
-        <translation type="unfinished">带子 # %1 动态</translation>
+        <translation type="unfinished">频段 %1：动态</translation>
     </message>
     <message>
         <source>Band %1 Range (dB)</source>
-        <translation type="unfinished">带子 # %1 范围 (dB)</translation>
+        <translation type="unfinished">频段 %1：范围 (dB)</translation>
     </message>
     <message>
         <source>Band %1 Ratio</source>
-        <translation type="unfinished">带状 %1 比率</translation>
+        <translation type="unfinished">频段 %1：压缩比</translation>
     </message>
     <message>
         <source>Band %1 Release (ms)</source>
-        <translation type="unfinished">带子 %1 释放( ms)</translation>
+        <translation type="unfinished">频段 %1：释放（毫秒）</translation>
     </message>
     <message>
         <source>Band %1 Threshold (dB)</source>
-        <translation type="unfinished">带状 %1 阈值( dB)</translation>
+        <translation type="unfinished">频段 %1：阈值 (dB)</translation>
     </message>
     <message>
         <source>Below Threshold</source>
-        <translation type="unfinished">下阈值</translation>
+        <translation type="unfinished">低于阈值</translation>
     </message>
     <message>
         <source>Each Side Its Own</source>
-        <translation type="unfinished">每一边都拥有自己的</translation>
+        <translation type="unfinished">左右各自独立</translation>
     </message>
     <message>
         <source>Every Channel</source>
-        <translation type="unfinished">每一个频道</translation>
+        <translation type="unfinished">所有声道</translation>
     </message>
     <message>
         <source>Find in Speech</source>
-        <translation type="unfinished">在演讲中查找</translation>
+        <translation type="unfinished">在语音中查找</translation>
     </message>
     <message>
         <source>High Band Attack (ms)</source>
-        <translation type="unfinished">高频带攻击( ms)</translation>
+        <translation type="unfinished">高频段：起音（毫秒）</translation>
     </message>
     <message>
         <source>High Band Dynamics</source>
-        <translation type="unfinished">高频带动态</translation>
+        <translation type="unfinished">高频段：动态</translation>
     </message>
     <message>
         <source>High Band Range (dB)</source>
-        <translation type="unfinished">高频带范围( dB)</translation>
+        <translation type="unfinished">高频段：范围 (dB)</translation>
     </message>
     <message>
         <source>High Band Ratio</source>
-        <translation type="unfinished">高带比</translation>
+        <translation type="unfinished">高频段：压缩比</translation>
     </message>
     <message>
         <source>High Band Release (ms)</source>
-        <translation type="unfinished">高频带释放量</translation>
+        <translation type="unfinished">高频段：释放（毫秒）</translation>
     </message>
     <message>
         <source>High Band Threshold (dB)</source>
-        <translation type="unfinished">高频带阈值 (dB)</translation>
+        <translation type="unfinished">高频段：阈值 (dB)</translation>
     </message>
     <message>
         <source>Low Band Attack (ms)</source>
-        <translation type="unfinished">低频带攻击(毫秒)</translation>
+        <translation type="unfinished">低频段：起音（毫秒）</translation>
     </message>
     <message>
         <source>Low Band Dynamics</source>
-        <translation type="unfinished">低频带动态</translation>
+        <translation type="unfinished">低频段：动态</translation>
     </message>
     <message>
         <source>Low Band Range (dB)</source>
-        <translation type="unfinished">低频带范围( dB)</translation>
+        <translation type="unfinished">低频段：范围 (dB)</translation>
     </message>
     <message>
         <source>Low Band Ratio</source>
-        <translation type="unfinished">低带带比</translation>
+        <translation type="unfinished">低频段：压缩比</translation>
     </message>
     <message>
         <source>Low Band Release (ms)</source>
-        <translation type="unfinished">低频带释放量(毫秒)</translation>
+        <translation type="unfinished">低频段：释放（毫秒）</translation>
     </message>
     <message>
         <source>Low Band Threshold (dB)</source>
-        <translation type="unfinished">低频带阈值( dB)</translation>
+        <translation type="unfinished">低频段：阈值 (dB)</translation>
     </message>
     <message>
         <source>Right Decay at 1 kHz (s)</source>
-        <translation type="unfinished">1 kHz (s) 的右衰变</translation>
+        <translation type="unfinished">右侧 1 kHz 处衰减（秒）</translation>
     </message>
     <message>
         <source>Right Decay at 125 Hz (s)</source>
-        <translation type="unfinished">125赫兹(s)的右衰变</translation>
+        <translation type="unfinished">右侧 125 Hz 处衰减（秒）</translation>
     </message>
     <message>
         <source>Right Decay at 2 kHz (s)</source>
-        <translation type="unfinished">2 kHz (s) 的右衰变</translation>
+        <translation type="unfinished">右侧 2 kHz 处衰减（秒）</translation>
     </message>
     <message>
         <source>Right Decay at 250 Hz (s)</source>
-        <translation type="unfinished">250赫兹(s)下右衰变</translation>
+        <translation type="unfinished">右侧 250 Hz 处衰减（秒）</translation>
     </message>
     <message>
         <source>Right Decay at 4 kHz (s)</source>
-        <translation type="unfinished">4 kHz (s) 的右衰变</translation>
+        <translation type="unfinished">右侧 4 kHz 处衰减（秒）</translation>
     </message>
     <message>
         <source>Right Decay at 500 Hz (s)</source>
-        <translation type="unfinished">右下角为500赫兹(s)</translation>
+        <translation type="unfinished">右侧 500 Hz 处衰减（秒）</translation>
     </message>
     <message>
         <source>Right Decay at 8 kHz (s)</source>
-        <translation type="unfinished">8 kHz (s) 的右衰变</translation>
+        <translation type="unfinished">右侧 8 kHz 处衰减（秒）</translation>
     </message>
     <message>
         <source>Right Room Level (dB)</source>
-        <translation type="unfinished">右间级别( dB)</translation>
+        <translation type="unfinished">右侧房间电平 (dB)</translation>
     </message>
     <message>
         <source>Ring On Past the Clip&apos;s End</source>
-        <translation type="unfinished">环绕剪贴板的尽头</translation>
+        <translation type="unfinished">片段结束后继续余响</translation>
     </message>
     <message>
         <source>Static</source>
@@ -6826,175 +6771,175 @@
     </message>
     <message>
         <source>Works In</source>
-        <translation type="unfinished">工作在</translation>
+        <translation type="unfinished">工作于</translation>
     </message>
     <message>
         <source>Wow Rate in Speech (Hz, 0 = find)</source>
-        <translation type="unfinished">语音中速率( Hz, 0 = o o subject)</translation>
+        <translation type="unfinished">语音中的慢抖频率（Hz，0 = 自动查找）</translation>
     </message>
     <message>
         <source>A Set Line</source>
-        <translation type="unfinished">设置线条</translation>
+        <translation type="unfinished">指定的线</translation>
     </message>
     <message>
         <source>As the First Face</source>
-        <translation type="unfinished">以第一面为主</translation>
+        <translation type="unfinished">与第一张脸相同</translation>
     </message>
     <message>
         <source>Base colour</source>
-        <translation type="unfinished">底色</translation>
+        <translation type="unfinished">基底颜色</translation>
     </message>
     <message>
         <source>Base colour (times the title&apos;s colours)</source>
-        <translation type="unfinished">底色( 时间为标题的颜色)</translation>
+        <translation type="unfinished">基底颜色（乘以标题颜色）</translation>
     </message>
     <message>
         <source>Base colour from</source>
-        <translation type="unfinished">底色来自</translation>
+        <translation type="unfinished">基底颜色来自</translation>
     </message>
     <message>
         <source>Base weight</source>
-        <translation type="unfinished">基数</translation>
+        <translation type="unfinished">基底权重</translation>
     </message>
     <message>
         <source>Base weight from</source>
-        <translation type="unfinished">基准重量</translation>
+        <translation type="unfinished">基底权重来自</translation>
     </message>
     <message>
         <source>Coat</source>
-        <translation type="unfinished">外套( C)</translation>
+        <translation type="unfinished">清漆</translation>
     </message>
     <message>
         <source>Coat colour</source>
-        <translation type="unfinished">外套颜色</translation>
+        <translation type="unfinished">清漆颜色</translation>
     </message>
     <message>
         <source>Coat colour from</source>
-        <translation type="unfinished">外套颜色</translation>
+        <translation type="unfinished">清漆颜色来自</translation>
     </message>
     <message>
         <source>Coat from</source>
-        <translation type="unfinished">外套来源</translation>
+        <translation type="unfinished">清漆来自</translation>
     </message>
     <message>
         <source>Coat index of refraction</source>
-        <translation type="unfinished">折叠的外套索引</translation>
+        <translation type="unfinished">清漆折射率</translation>
     </message>
     <message>
         <source>Coat roughness</source>
-        <translation type="unfinished">外套粗糙</translation>
+        <translation type="unfinished">清漆粗糙度</translation>
     </message>
     <message>
         <source>Coat roughness from</source>
-        <translation type="unfinished">外套粗糙</translation>
+        <translation type="unfinished">清漆粗糙度来自</translation>
     </message>
     <message>
         <source>Emission (nits)</source>
-        <translation type="unfinished">排放量(单位:吨)</translation>
+        <translation type="unfinished">自发光（尼特）</translation>
     </message>
     <message>
         <source>Emission colour</source>
-        <translation type="unfinished">排放颜色</translation>
+        <translation type="unfinished">自发光颜色</translation>
     </message>
     <message>
         <source>Emission colour from</source>
-        <translation type="unfinished">排放颜色</translation>
+        <translation type="unfinished">自发光颜色来自</translation>
     </message>
     <message>
         <source>Emission from</source>
-        <translation type="unfinished">排放</translation>
+        <translation type="unfinished">自发光来自</translation>
     </message>
     <message>
         <source>Every Face, From the Left</source>
-        <translation type="unfinished">每个人,从左边</translation>
+        <translation type="unfinished">所有人脸，从左起</translation>
     </message>
     <message>
         <source>Faces</source>
-        <translation type="unfinished">脸</translation>
+        <translation type="unfinished">人脸</translation>
     </message>
     <message>
         <source>Follow the Planar Track</source>
-        <translation type="unfinished">跟随平面轨道</translation>
+        <translation type="unfinished">跟随平面跟踪</translation>
     </message>
     <message>
         <source>Fourth Face&apos;s Sound</source>
-        <translation type="unfinished">第四面的声音</translation>
+        <translation type="unfinished">第四张脸的声音</translation>
     </message>
     <message>
         <source>Keep Only What They Cover</source>
-        <translation type="unfinished">仅保留它们覆盖的</translation>
+        <translation type="unfinished">仅保留其覆盖的部分</translation>
     </message>
     <message>
         <source>Keep Water Detail</source>
-        <translation type="unfinished">保存水信息</translation>
+        <translation type="unfinished">保留水面细节</translation>
     </message>
     <message>
         <source>Leave Out What They Cover</source>
-        <translation type="unfinished">离开他们所覆盖的</translation>
+        <translation type="unfinished">排除其覆盖的部分</translation>
     </message>
     <message>
         <source>Lit as drawn</source>
-        <translation type="unfinished">绘制的光线</translation>
+        <translation type="unfinished">按绘制方式照明</translation>
     </message>
     <message>
         <source>Matte From</source>
-        <translation type="unfinished">马蒂</translation>
+        <translation type="unfinished">遮罩来自</translation>
     </message>
     <message>
         <source>Matte Track (0: none)</source>
-        <translation type="unfinished">音轨( 0: 无)</translation>
+        <translation type="unfinished">遮罩轨道（0：无）</translation>
     </message>
     <message>
         <source>Metalness</source>
-        <translation type="unfinished">金属</translation>
+        <translation type="unfinished">金属度</translation>
     </message>
     <message>
         <source>Metalness from</source>
-        <translation type="unfinished">金属来自</translation>
+        <translation type="unfinished">金属度来自</translation>
     </message>
     <message>
         <source>Mirror About</source>
-        <translation type="unfinished">镜像关于</translation>
+        <translation type="unfinished">镜像基准</translation>
     </message>
     <message>
         <source>Mirror Line (% of height)</source>
-        <translation type="unfinished">镜像线( 高度)</translation>
+        <translation type="unfinished">镜像线（占高度的 %）</translation>
     </message>
     <message>
         <source>Normal map from</source>
-        <translation type="unfinished">普通地图来源</translation>
+        <translation type="unfinished">法线贴图来自</translation>
     </message>
     <message>
         <source>Normal map strength</source>
-        <translation type="unfinished">普通地图强度</translation>
+        <translation type="unfinished">法线贴图强度</translation>
     </message>
     <message>
         <source>Open physically based</source>
-        <translation type="unfinished">打开基于物理的</translation>
+        <translation type="unfinished">Open physically based</translation>
     </message>
     <message>
         <source>Open surface on material (0: all)</source>
-        <translation type="unfinished">材料表面开放( 0: 全部)</translation>
+        <translation type="unfinished">开放表面用于材质（0：全部）</translation>
     </message>
     <message>
         <source>Planar Track&apos;s Reference Frame</source>
-        <translation type="unfinished">平面轨道的参考框架</translation>
+        <translation type="unfinished">平面跟踪的参考帧</translation>
     </message>
     <message>
         <source>Plane Bottom Left X</source>
-        <translation type="unfinished">平面左下</translation>
+        <translation type="unfinished">平面左下 X</translation>
     </message>
     <message>
         <source>Plane Bottom Left Y</source>
-        <translation type="unfinished">平面左下Y</translation>
+        <translation type="unfinished">平面左下 Y</translation>
     </message>
     <message>
         <source>Plane Bottom Right X</source>
-        <translation type="unfinished">平面右下</translation>
+        <translation type="unfinished">平面右下 X</translation>
     </message>
     <message>
         <source>Plane Bottom Right Y</source>
-        <translation type="unfinished">平面右下Y</translation>
+        <translation type="unfinished">平面右下 Y</translation>
     </message>
     <message>
         <source>Plane Top Left X</source>
@@ -7002,11 +6947,11 @@
     </message>
     <message>
         <source>Plane Top Left Y</source>
-        <translation type="unfinished">飞机左上Y</translation>
+        <translation type="unfinished">平面左上 Y</translation>
     </message>
     <message>
         <source>Plane Top Right X</source>
-        <translation type="unfinished">平面右上</translation>
+        <translation type="unfinished">平面右上 X</translation>
     </message>
     <message>
         <source>Plane Top Right Y</source>
@@ -7014,31 +6959,31 @@
     </message>
     <message>
         <source>Program</source>
-        <translation type="unfinished">节目</translation>
+        <translation type="unfinished">程序</translation>
     </message>
     <message>
         <source>Reflect in Water</source>
-        <translation type="unfinished">水中的反射</translation>
+        <translation type="unfinished">水面倒影</translation>
     </message>
     <message>
         <source>Reflection Blur (px)</source>
-        <translation type="unfinished">反射模糊( px)</translation>
+        <translation type="unfinished">倒影模糊 (px)</translation>
     </message>
     <message>
         <source>Reflection Darkening</source>
-        <translation type="unfinished">反射变暗</translation>
+        <translation type="unfinished">倒影变暗</translation>
     </message>
     <message>
         <source>Reflection Fade Toward Camera</source>
-        <translation type="unfinished">反射淡出相机</translation>
+        <translation type="unfinished">倒影向摄像机方向减弱</translation>
     </message>
     <message>
         <source>Reflection Strength</source>
-        <translation type="unfinished">反射力</translation>
+        <translation type="unfinished">倒影强度</translation>
     </message>
     <message>
         <source>Second Face&apos;s Sound</source>
-        <translation type="unfinished">第二面的声音</translation>
+        <translation type="unfinished">第二张脸的声音</translation>
     </message>
     <message>
         <source>Shader</source>
@@ -7046,43 +6991,43 @@
     </message>
     <message>
         <source>Smoothing (frames either side)</source>
-        <translation type="unfinished">平滑( 框架两边)</translation>
+        <translation type="unfinished">平滑（前后各多少帧）</translation>
     </message>
     <message>
         <source>Specular colour</source>
-        <translation type="unfinished">颜色</translation>
+        <translation type="unfinished">高光颜色</translation>
     </message>
     <message>
         <source>Specular colour from</source>
-        <translation type="unfinished">颜色</translation>
+        <translation type="unfinished">高光颜色来自</translation>
     </message>
     <message>
         <source>Specular index of refraction</source>
-        <translation type="unfinished">典型折射索引</translation>
+        <translation type="unfinished">高光折射率</translation>
     </message>
     <message>
         <source>Specular roughness</source>
-        <translation type="unfinished">特异性粗糙</translation>
+        <translation type="unfinished">高光粗糙度</translation>
     </message>
     <message>
         <source>Specular roughness from</source>
-        <translation type="unfinished">特异性粗糙</translation>
+        <translation type="unfinished">高光粗糙度来自</translation>
     </message>
     <message>
         <source>Specular weight</source>
-        <translation type="unfinished">显眼重量</translation>
+        <translation type="unfinished">高光权重</translation>
     </message>
     <message>
         <source>Specular weight from</source>
-        <translation type="unfinished">特质重量</translation>
+        <translation type="unfinished">高光权重来自</translation>
     </message>
     <message>
         <source>Splats lit by the scene</source>
-        <translation type="unfinished">现场闪烁的闪光</translation>
+        <translation type="unfinished">泼溅点由场景照明</translation>
     </message>
     <message>
         <source>Surface</source>
-        <translation type="unfinished">表面( L)</translation>
+        <translation type="unfinished">表面</translation>
     </message>
     <message>
         <source>Surface Track</source>
@@ -7090,75 +7035,75 @@
     </message>
     <message>
         <source>Surface opacity</source>
-        <translation type="unfinished">表面不透明</translation>
+        <translation type="unfinished">表面不透明度</translation>
     </message>
     <message>
         <source>Surface opacity from</source>
-        <translation type="unfinished">表面不透明源</translation>
+        <translation type="unfinished">表面不透明度来自</translation>
     </message>
     <message>
         <source>The Largest Face</source>
-        <translation type="unfinished">最张大的脸</translation>
+        <translation type="unfinished">最大的人脸</translation>
     </message>
     <message>
         <source>The Mask and Matte</source>
-        <translation type="unfinished">面具和马特</translation>
+        <translation type="unfinished">蒙版和遮罩</translation>
     </message>
     <message>
         <source>The Water&apos;s Top Edge</source>
-        <translation type="unfinished">水的顶端</translation>
+        <translation type="unfinished">水面上边缘</translation>
     </message>
     <message>
         <source>The file&apos;s materials</source>
-        <translation type="unfinished">档案材料</translation>
+        <translation type="unfinished">文件自带的材质</translation>
     </message>
     <message>
         <source>Third Face&apos;s Sound</source>
-        <translation type="unfinished">第三面的声音</translation>
+        <translation type="unfinished">第三张脸的声音</translation>
     </message>
     <message>
         <source>Transmission</source>
-        <translation type="unfinished">传输</translation>
+        <translation type="unfinished">透射</translation>
     </message>
     <message>
         <source>Transmission colour</source>
-        <translation type="unfinished">传输颜色</translation>
+        <translation type="unfinished">透射颜色</translation>
     </message>
     <message>
         <source>Transmission colour from</source>
-        <translation type="unfinished">传输颜色</translation>
+        <translation type="unfinished">透射颜色来自</translation>
     </message>
     <message>
         <source>Transmission from</source>
-        <translation type="unfinished">发送自</translation>
+        <translation type="unfinished">透射来自</translation>
     </message>
     <message>
         <source>Water Bottom (% of height)</source>
-        <translation type="unfinished">水底(高度)</translation>
+        <translation type="unfinished">水面底部（占高度的 %）</translation>
     </message>
     <message>
         <source>Water Edge Softness (px)</source>
-        <translation type="unfinished">水边软性( px)</translation>
+        <translation type="unfinished">水面边缘柔和度 (px)</translation>
     </message>
     <message>
         <source>Water Left (% of width)</source>
-        <translation type="unfinished">左边( %宽度)</translation>
+        <translation type="unfinished">水面左侧（占宽度的 %）</translation>
     </message>
     <message>
         <source>Water Right (% of width)</source>
-        <translation type="unfinished">水权(宽度)</translation>
+        <translation type="unfinished">水面右侧（占宽度的 %）</translation>
     </message>
     <message>
         <source>Water Top (% of height)</source>
-        <translation type="unfinished">水顶(高度)</translation>
+        <translation type="unfinished">水面顶部（占高度的 %）</translation>
     </message>
     <message>
         <source>Zoom Lens (focal length solved for every frame)</source>
-        <translation type="unfinished">显示镜头( 每个框架的焦距已解开)</translation>
+        <translation type="unfinished">变焦镜头（逐帧求解焦距）</translation>
     </message>
     <message>
         <source>DNxHR HQ in MXF OP1a, each channel a mono track</source>
-        <translation type="unfinished">MXF OP1a 封装的 DNxHR HQ，每声道独立为单声道音轨</translation>
+        <translation type="unfinished">MXF OP1a 中的 DNxHR HQ，每个声道一条单声道音轨</translation>
     </message>
     <message>
         <source>Kept</source>
@@ -7166,7 +7111,7 @@
     </message>
     <message>
         <source>Lens Distortion (Camera Gyro)</source>
-        <translation type="unfinished">镜头扭曲( Camera Gyro)</translation>
+        <translation type="unfinished">镜头畸变（陀螺仪）</translation>
     </message>
     <message>
         <source>Removed</source>
@@ -7174,120 +7119,999 @@
     </message>
     <message>
         <source>Fujifilm F-Log / F-Gamut</source>
-        <translation type="unfinished">藤胶卷 F - 雾 / F - Gamut</translation>
+        <translation type="unfinished">Fujifilm F-Log / F-Gamut</translation>
     </message>
     <message>
         <source>Insta360 I-Log / Rec.2020</source>
-        <translation type="unfinished">INSTA360 I-Log /Rec.202 记录</translation>
+        <translation type="unfinished">Insta360 I-Log / Rec.2020</translation>
     </message>
     <message>
         <source>Sony S-Log2 / S-Gamut</source>
-        <translation type="unfinished">索尼 S -Log2 / S -Gamut</translation>
+        <translation type="unfinished">Sony S-Log2 / S-Gamut</translation>
     </message>
     <message>
         <source>VVC / H.266 10-bit</source>
-        <translation type="unfinished">甚高频/ H. 266 10 位</translation>
+        <translation type="unfinished">VVC / H.266 10 位</translation>
     </message>
     <message>
         <source>VVC through VVenC: smaller than HEVC at the same quality, slow to encode</source>
-        <translation type="unfinished">VVC至VVVenC:质量与 HEVC 相比小,编码慢</translation>
-    </message>
-</context>
-<context>
-    <name>InterpretFootageDialog</name>
-    <message>
-        <source>Square Pixels (1.0)</source>
-        <translation type="unfinished">方形像素（1.0）</translation>
+        <translation type="unfinished">通过 VVenC 输出 VVC：同等画质下比 HEVC 更小，编码较慢</translation>
     </message>
     <message>
-        <source>D1/DV NTSC (0.9091)</source>
-        <translation type="unfinished">D1/DV NTSC（0.9091）</translation>
+        <source>%1 characters a second (%2 at most)</source>
+        <translation type="unfinished">每秒 %1 个字符（最多 %2）</translation>
     </message>
     <message>
-        <source>D1/DV NTSC Widescreen 16:9 (1.2121)</source>
-        <translation type="unfinished">D1/DV NTSC 宽银幕 16:9（1.2121）</translation>
+        <source>%1 lines (%2 at most)</source>
+        <translation type="unfinished">%1 行（最多 %2）</translation>
     </message>
     <message>
-        <source>D1/DV PAL (1.0940)</source>
-        <translation type="unfinished">D1/DV PAL（1.0940）</translation>
+        <source>16 mm (40 frames a foot)</source>
+        <translation type="unfinished">16 毫米（每英尺 40 帧）</translation>
     </message>
     <message>
-        <source>D1/DV PAL Widescreen 16:9 (1.4587)</source>
-        <translation type="unfinished">D1/DV PAL 宽银幕 16:9（1.4587）</translation>
+        <source>35 mm 2-perf (32 frames a foot)</source>
+        <translation type="unfinished">35 毫米 2 齿孔（每英尺 32 帧）</translation>
     </message>
     <message>
-        <source>HDV 1080 / DVCPRO HD 720 (1.3333)</source>
-        <translation type="unfinished">HDV 1080 / DVCPRO HD 720（1.3333）</translation>
+        <source>35 mm 3-perf (64 frames in 3 feet)</source>
+        <translation type="unfinished">35 毫米 3 齿孔（每 3 英尺 64 帧）</translation>
     </message>
     <message>
-        <source>DVCPRO HD 1080 (1.5)</source>
-        <translation type="unfinished">DVCPRO HD 1080（1.5）</translation>
+        <source>35 mm 4-perf (16 frames a foot)</source>
+        <translation type="unfinished">35 毫米 4 齿孔（每英尺 16 帧）</translation>
     </message>
     <message>
-        <source>Anamorphic 1.33x</source>
-        <translation type="unfinished">变形宽银幕 1.33x</translation>
+        <source>65 mm 5-perf (64 frames in 5 feet)</source>
+        <translation type="unfinished">65 毫米 5 齿孔（每 5 英尺 64 帧）</translation>
     </message>
     <message>
-        <source>Anamorphic 1.5x</source>
-        <translation type="unfinished">变形宽银幕 1.5x</translation>
+        <source>A sudden burst of speed in the middle</source>
+        <translation type="unfinished">中段突然加速</translation>
     </message>
     <message>
-        <source>Anamorphic 1.65x</source>
-        <translation type="unfinished">变形宽银幕 1.65x</translation>
+        <source>Accessible</source>
+        <translation type="unfinished">无障碍</translation>
     </message>
-    <message>
-        <source>Anamorphic 1.8x</source>
-        <translation type="unfinished">变形宽银幕 1.8x</translation>
-    </message>
-    <message>
-        <source>Anamorphic 2x</source>
-        <translation type="unfinished">变形宽银幕 2x</translation>
-    </message>
-</context>
-<context>
-    <name>MonitorPanel</name>
-    <message>
-        <source>Red</source>
-        <translation type="unfinished">红色</translation>
-    </message>
-    <message>
-        <source>Green</source>
-        <translation type="unfinished">绿色</translation>
-    </message>
-    <message>
-        <source>Blue</source>
-        <translation type="unfinished">蓝色</translation>
-    </message>
-    <message>
-        <source>Yellow</source>
-        <translation type="unfinished">黄色</translation>
-    </message>
-    <message>
-        <source>White</source>
-        <translation type="unfinished">白色</translation>
-    </message>
-</context>
-<context>
-    <name>ProjectHistoryDialog</name>
     <message>
         <source>Added</source>
         <translation type="unfinished">已添加</translation>
     </message>
     <message>
-        <source>Removed</source>
-        <translation type="unfinished">已移除</translation>
+        <source>Any Text</source>
+        <translation type="unfinished">任意文字</translation>
     </message>
     <message>
-        <source>Trimmed</source>
-        <translation type="unfinished">剪断</translation>
+        <source>Arabic</source>
+        <translation type="unfinished">阿拉伯语</translation>
+    </message>
+    <message>
+        <source>As-Broadcast Script</source>
+        <translation type="unfinished">播出脚本</translation>
+    </message>
+    <message>
+        <source>Audio</source>
+        <translation type="unfinished">音频</translation>
+    </message>
+    <message>
+        <source>Audio Channels</source>
+        <translation type="unfinished">音频声道</translation>
+    </message>
+    <message>
+        <source>Audio Codec</source>
+        <translation type="unfinished">音频编解码器</translation>
+    </message>
+    <message>
+        <source>Bend With the Surface Track</source>
+        <translation type="unfinished">随表面跟踪变形</translation>
+    </message>
+    <message>
+        <source>Bin</source>
+        <translation type="unfinished">素材箱</translation>
+    </message>
+    <message>
+        <source>Bold Yellow</source>
+        <translation type="unfinished">黄色粗体</translation>
+    </message>
+    <message>
+        <source>Box Depth</source>
+        <translation type="unfinished">立方体深度</translation>
+    </message>
+    <message>
+        <source>Box Height</source>
+        <translation type="unfinished">立方体高度</translation>
+    </message>
+    <message>
+        <source>Box Roll (Z)</source>
+        <translation type="unfinished">立方体滚转 (Z)</translation>
+    </message>
+    <message>
+        <source>Box Tilt (X)</source>
+        <translation type="unfinished">立方体俯仰 (X)</translation>
+    </message>
+    <message>
+        <source>Box Turn (Y)</source>
+        <translation type="unfinished">立方体转动 (Y)</translation>
+    </message>
+    <message>
+        <source>Box Width</source>
+        <translation type="unfinished">立方体宽度</translation>
+    </message>
+    <message>
+        <source>Broadcast (outline and shadow)</source>
+        <translation type="unfinished">广播（描边和投影）</translation>
+    </message>
+    <message>
+        <source>Bullet</source>
+        <translation type="unfinished">子弹时间</translation>
+    </message>
+    <message>
+        <source>Bézier</source>
+        <translation type="unfinished">贝塞尔</translation>
+    </message>
+    <message>
+        <source>CCSL</source>
+        <translation type="unfinished">CCSL</translation>
+    </message>
+    <message>
+        <source>Camera Model</source>
+        <translation type="unfinished">摄影机型号</translation>
+    </message>
+    <message>
+        <source>Caribbean</source>
+        <translation type="unfinished">加勒比蓝</translation>
+    </message>
+    <message>
+        <source>Cerulean</source>
+        <translation type="unfinished">蔚蓝色</translation>
+    </message>
+    <message>
+        <source>Changed</source>
+        <translation type="unfinished">已更改</translation>
+    </message>
+    <message>
+        <source>Channel Names</source>
+        <translation type="unfinished">声道名称</translation>
+    </message>
+    <message>
+        <source>Chinese</source>
+        <translation type="unfinished">中文</translation>
+    </message>
+    <message>
+        <source>Classic (boxed)</source>
+        <translation type="unfinished">经典（带底框）</translation>
+    </message>
+    <message>
+        <source>Combiner %1</source>
+        <translation type="unfinished">合并器 %1</translation>
+    </message>
+    <message>
+        <source>Comment</source>
+        <translation type="unfinished">注释</translation>
+    </message>
+    <message>
+        <source>Compound %1</source>
+        <translation type="unfinished">复合 %1</translation>
+    </message>
+    <message>
+        <source>Consolidate (px)</source>
+        <translation type="unfinished">填补空洞 (px)</translation>
+    </message>
+    <message>
+        <source>Content Credentials</source>
+        <translation type="unfinished">内容凭证</translation>
+    </message>
+    <message>
+        <source>Creator Pop</source>
+        <translation type="unfinished">创作者醒目</translation>
+    </message>
+    <message>
+        <source>Cryptomatte</source>
+        <translation type="unfinished">Cryptomatte</translation>
+    </message>
+    <message>
+        <source>Czech</source>
+        <translation type="unfinished">捷克语</translation>
+    </message>
+    <message>
+        <source>Danish</source>
+        <translation type="unfinished">丹麦语</translation>
+    </message>
+    <message>
+        <source>Dark Only</source>
+        <translation type="unfinished">仅暗色</translation>
+    </message>
+    <message>
+        <source>Date Recorded</source>
+        <translation type="unfinished">录制日期</translation>
+    </message>
+    <message>
+        <source>Default</source>
+        <translation type="unfinished">默认</translation>
+    </message>
+    <message>
+        <source>Deleted</source>
+        <translation type="unfinished">已删除</translation>
+    </message>
+    <message>
+        <source>Depth From (far)</source>
+        <translation type="unfinished">深度起点（远）</translation>
+    </message>
+    <message>
+        <source>Depth Pass Track</source>
+        <translation type="unfinished">深度通道轨道</translation>
+    </message>
+    <message>
+        <source>Depth Pass Values</source>
+        <translation type="unfinished">深度通道的数值</translation>
+    </message>
+    <message>
+        <source>Depth Qualifier</source>
+        <translation type="unfinished">深度限定器</translation>
+    </message>
+    <message>
+        <source>Depth Softness</source>
+        <translation type="unfinished">深度柔和度</translation>
+    </message>
+    <message>
+        <source>Depth To (near)</source>
+        <translation type="unfinished">深度终点（近）</translation>
+    </message>
+    <message>
+        <source>Dialogue</source>
+        <translation type="unfinished">对白</translation>
+    </message>
+    <message>
+        <source>Dialogue List</source>
+        <translation type="unfinished">对白清单</translation>
+    </message>
+    <message>
+        <source>Duration</source>
+        <translation type="unfinished">时长</translation>
+    </message>
+    <message>
+        <source>Dutch</source>
+        <translation type="unfinished">荷兰语</translation>
+    </message>
+    <message>
+        <source>Ease into Slow Motion</source>
+        <translation type="unfinished">渐入慢动作</translation>
+    </message>
+    <message>
+        <source>Ease out of Slow Motion</source>
+        <translation type="unfinished">渐出慢动作</translation>
+    </message>
+    <message>
+        <source>Effect %1</source>
+        <translation type="unfinished">效果 %1</translation>
+    </message>
+    <message>
+        <source>Effects</source>
+        <translation type="unfinished">音效</translation>
+    </message>
+    <message>
+        <source>English</source>
+        <translation type="unfinished">英语</translation>
+    </message>
+    <message>
+        <source>Estimated Depth</source>
+        <translation type="unfinished">估算的深度</translation>
+    </message>
+    <message>
+        <source>Expansion (px)</source>
+        <translation type="unfinished">扩展 (px)</translation>
+    </message>
+    <message>
+        <source>Extended</source>
+        <translation type="unfinished">已延长</translation>
+    </message>
+    <message>
+        <source>Faroese</source>
+        <translation type="unfinished">法罗语</translation>
+    </message>
+    <message>
+        <source>Fast in, almost stopped through the middle, fast out</source>
+        <translation type="unfinished">快速进入，中段几乎静止，快速离开</translation>
+    </message>
+    <message>
+        <source>Field of View Across</source>
+        <translation type="unfinished">水平视场角</translation>
+    </message>
+    <message>
+        <source>File</source>
+        <translation type="unfinished">文件</translation>
+    </message>
+    <message>
+        <source>Finnish</source>
+        <translation type="unfinished">芬兰语</translation>
+    </message>
+    <message>
+        <source>Flash In</source>
+        <translation type="unfinished">闪入</translation>
+    </message>
+    <message>
+        <source>Flash Out</source>
+        <translation type="unfinished">闪出</translation>
+    </message>
+    <message>
+        <source>Float</source>
+        <translation type="unfinished">漂浮</translation>
+    </message>
+    <message>
+        <source>Focus</source>
+        <translation type="unfinished">对焦</translation>
+    </message>
+    <message>
+        <source>Forest</source>
+        <translation type="unfinished">森林绿</translation>
+    </message>
+    <message>
+        <source>Frame Rate</source>
+        <translation type="unfinished">帧速率</translation>
+    </message>
+    <message>
+        <source>French</source>
+        <translation type="unfinished">法语</translation>
+    </message>
+    <message>
+        <source>German</source>
+        <translation type="unfinished">德语</translation>
+    </message>
+    <message>
+        <source>Grade %1</source>
+        <translation type="unfinished">调色 %1</translation>
+    </message>
+    <message>
+        <source>Greek</source>
+        <translation type="unfinished">希腊语</translation>
+    </message>
+    <message>
+        <source>HSL Qualifier</source>
+        <translation type="unfinished">HSL 限定器</translation>
+    </message>
+    <message>
+        <source>Hebrew</source>
+        <translation type="unfinished">希伯来语</translation>
+    </message>
+    <message>
+        <source>Hero</source>
+        <translation type="unfinished">英雄时刻</translation>
+    </message>
+    <message>
+        <source>Hide the Pass Track</source>
+        <translation type="unfinished">隐藏通道轨道</translation>
+    </message>
+    <message>
+        <source>Hindi</source>
+        <translation type="unfinished">印地语</translation>
+    </message>
+    <message>
+        <source>Hue Center</source>
+        <translation type="unfinished">色相中心</translation>
+    </message>
+    <message>
+        <source>Hue Width</source>
+        <translation type="unfinished">色相宽度</translation>
+    </message>
+    <message>
+        <source>Hungarian</source>
+        <translation type="unfinished">匈牙利语</translation>
+    </message>
+    <message>
+        <source>Indonesian</source>
+        <translation type="unfinished">印度尼西亚语</translation>
+    </message>
+    <message>
+        <source>Input %1</source>
+        <translation type="unfinished">输入 %1</translation>
+    </message>
+    <message>
+        <source>Inserted</source>
+        <translation type="unfinished">已插入</translation>
+    </message>
+    <message>
+        <source>Italian</source>
+        <translation type="unfinished">意大利语</translation>
+    </message>
+    <message>
+        <source>Japanese</source>
+        <translation type="unfinished">日语</translation>
+    </message>
+    <message>
+        <source>Jump Cut</source>
+        <translation type="unfinished">跳切</translation>
+    </message>
+    <message>
+        <source>Karaoke</source>
+        <translation type="unfinished">卡拉 OK</translation>
+    </message>
+    <message>
+        <source>Key %1</source>
+        <translation type="unfinished">抠像 %1</translation>
+    </message>
+    <message>
+        <source>Key Mixer %1</source>
+        <translation type="unfinished">键混合器 %1</translation>
+    </message>
+    <message>
+        <source>Keywords</source>
+        <translation type="unfinished">关键词</translation>
+    </message>
+    <message>
+        <source>Korean</source>
+        <translation type="unfinished">韩语</translation>
+    </message>
+    <message>
+        <source>Label</source>
+        <translation type="unfinished">标签</translation>
+    </message>
+    <message>
+        <source>Latch</source>
+        <translation type="unfinished">锁存</translation>
+    </message>
+    <message>
+        <source>Lavender</source>
+        <translation type="unfinished">薰衣草色</translation>
+    </message>
+    <message>
+        <source>Layer Mixer %1</source>
+        <translation type="unfinished">图层混合器 %1</translation>
+    </message>
+    <message>
+        <source>Lenient</source>
+        <translation type="unfinished">宽松</translation>
+    </message>
+    <message>
+        <source>Light Only</source>
+        <translation type="unfinished">仅亮色</translation>
+    </message>
+    <message>
+        <source>Lights</source>
+        <translation type="unfinished">亮部</translation>
+    </message>
+    <message>
+        <source>Lights B</source>
+        <translation type="unfinished">亮部 B</translation>
+    </message>
+    <message>
+        <source>Lights Exposure (stops)</source>
+        <translation type="unfinished">亮部：曝光（档）</translation>
+    </message>
+    <message>
+        <source>Lights Falloff (stops)</source>
+        <translation type="unfinished">亮部：衰减（档）</translation>
+    </message>
+    <message>
+        <source>Lights From (stops)</source>
+        <translation type="unfinished">亮部：起点（档）</translation>
+    </message>
+    <message>
+        <source>Lights G</source>
+        <translation type="unfinished">亮部 G</translation>
+    </message>
+    <message>
+        <source>Lights R</source>
+        <translation type="unfinished">亮部 R</translation>
+    </message>
+    <message>
+        <source>Lights Saturation</source>
+        <translation type="unfinished">亮部：饱和度</translation>
+    </message>
+    <message>
+        <source>Luma High</source>
+        <translation type="unfinished">亮度上限</translation>
+    </message>
+    <message>
+        <source>Luma Low</source>
+        <translation type="unfinished">亮度下限</translation>
+    </message>
+    <message>
+        <source>Malay</source>
+        <translation type="unfinished">马来语</translation>
+    </message>
+    <message>
+        <source>Mandarin Chinese</source>
+        <translation type="unfinished">普通话</translation>
+    </message>
+    <message>
+        <source>Mango</source>
+        <translation type="unfinished">芒果色</translation>
+    </message>
+    <message>
+        <source>Many languages</source>
+        <translation type="unfinished">多语言</translation>
+    </message>
+    <message>
+        <source>Mask %1</source>
+        <translation type="unfinished">蒙版 %1</translation>
+    </message>
+    <message>
+        <source>Mask Opacity</source>
+        <translation type="unfinished">蒙版不透明度</translation>
+    </message>
+    <message>
+        <source>Matches</source>
+        <translation type="unfinished">匹配</translation>
+    </message>
+    <message>
+        <source>Matte %1</source>
+        <translation type="unfinished">遮罩 %1</translation>
+    </message>
+    <message>
+        <source>Merge %1</source>
+        <translation type="unfinished">合并 %1</translation>
+    </message>
+    <message>
+        <source>Mine</source>
+        <translation type="unfinished">我的</translation>
+    </message>
+    <message>
+        <source>Minimal</source>
+        <translation type="unfinished">简约</translation>
+    </message>
+    <message>
+        <source>Missing</source>
+        <translation type="unfinished">缺失</translation>
+    </message>
+    <message>
+        <source>Montage</source>
+        <translation type="unfinished">Montage</translation>
     </message>
     <message>
         <source>Moved</source>
         <translation type="unfinished">已移动</translation>
     </message>
     <message>
-        <source>Changed</source>
-        <translation type="unfinished">已更改</translation>
+        <source>Music</source>
+        <translation type="unfinished">音乐</translation>
+    </message>
+    <message>
+        <source>Music Cue Sheet</source>
+        <translation type="unfinished">音乐清单</translation>
+    </message>
+    <message>
+        <source>Name</source>
+        <translation type="unfinished">名称</translation>
+    </message>
+    <message>
+        <source>Neon</source>
+        <translation type="unfinished">霓虹</translation>
+    </message>
+    <message>
+        <source>No match</source>
+        <translation type="unfinished">无匹配</translation>
+    </message>
+    <message>
+        <source>Node %1</source>
+        <translation type="unfinished">节点 %1</translation>
+    </message>
+    <message>
+        <source>Noise Evolution</source>
+        <translation type="unfinished">噪波演化</translation>
+    </message>
+    <message>
+        <source>Noise Size</source>
+        <translation type="unfinished">噪波大小</translation>
+    </message>
+    <message>
+        <source>Noise Threshold</source>
+        <translation type="unfinished">噪波阈值</translation>
+    </message>
+    <message>
+        <source>Norwegian</source>
+        <translation type="unfinished">挪威语</translation>
+    </message>
+    <message>
+        <source>Object</source>
+        <translation type="unfinished">对象</translation>
+    </message>
+    <message>
+        <source>One Word</source>
+        <translation type="unfinished">逐词显示</translation>
+    </message>
+    <message>
+        <source>Other take</source>
+        <translation type="unfinished">其他条次</translation>
+    </message>
+    <message>
+        <source>Paper (dark on light)</source>
+        <translation type="unfinished">纸张（浅底深字）</translation>
+    </message>
+    <message>
+        <source>Parallel Mixer %1</source>
+        <translation type="unfinished">并行混合器 %1</translation>
+    </message>
+    <message>
+        <source>Pass Track (0: Above)</source>
+        <translation type="unfinished">通道轨道（0：上方）</translation>
+    </message>
+    <message>
+        <source>Plays at an even pace, then rushes away</source>
+        <translation type="unfinished">匀速播放，然后疾速离开</translation>
+    </message>
+    <message>
+        <source>Polish</source>
+        <translation type="unfinished">波兰语</translation>
+    </message>
+    <message>
+        <source>Portuguese</source>
+        <translation type="unfinished">葡萄牙语</translation>
+    </message>
+    <message>
+        <source>Position Pass Track</source>
+        <translation type="unfinished">位置通道轨道</translation>
+    </message>
+    <message>
+        <source>Positions From</source>
+        <translation type="unfinished">位置来自</translation>
+    </message>
+    <message>
+        <source>Proxy</source>
+        <translation type="unfinished">代理</translation>
+    </message>
+    <message>
+        <source>Pulse</source>
+        <translation type="unfinished">脉动</translation>
+    </message>
+    <message>
+        <source>Quick, slow, quick, slow, quick: a rhythmic run of moments</source>
+        <translation type="unfinished">快、慢、快、慢、快：富有节奏的一连串瞬间</translation>
+    </message>
+    <message>
+        <source>Rating</source>
+        <translation type="unfinished">评级</translation>
+    </message>
+    <message>
+        <source>Read</source>
+        <translation type="unfinished">读取</translation>
+    </message>
+    <message>
+        <source>Refine Radius (px)</source>
+        <translation type="unfinished">细化半径 (px)</translation>
+    </message>
+    <message>
+        <source>Reframed</source>
+        <translation type="unfinished">已重新构图</translation>
+    </message>
+    <message>
+        <source>Resolution</source>
+        <translation type="unfinished">分辨率</translation>
+    </message>
+    <message>
+        <source>Romanian</source>
+        <translation type="unfinished">罗马尼亚语</translation>
+    </message>
+    <message>
+        <source>Rose</source>
+        <translation type="unfinished">玫瑰色</translation>
+    </message>
+    <message>
+        <source>Rushes in, then plays at an even pace</source>
+        <translation type="unfinished">疾速进入，然后匀速播放</translation>
+    </message>
+    <message>
+        <source>Russian</source>
+        <translation type="unfinished">俄语</translation>
+    </message>
+    <message>
+        <source>Same</source>
+        <translation type="unfinished">相同</translation>
+    </message>
+    <message>
+        <source>Saturation High</source>
+        <translation type="unfinished">饱和度上限</translation>
+    </message>
+    <message>
+        <source>Saturation Low</source>
+        <translation type="unfinished">饱和度下限</translation>
+    </message>
+    <message>
+        <source>Scene</source>
+        <translation type="unfinished">场</translation>
+    </message>
+    <message>
+        <source>Shader %1</source>
+        <translation type="unfinished">着色器 %1</translation>
+    </message>
+    <message>
+        <source>Shake</source>
+        <translation type="unfinished">抖动</translation>
+    </message>
+    <message>
+        <source>Shot</source>
+        <translation type="unfinished">镜头</translation>
+    </message>
+    <message>
+        <source>Show Mask</source>
+        <translation type="unfinished">显示蒙版</translation>
+    </message>
+    <message>
+        <source>Slipped</source>
+        <translation type="unfinished">已外滑</translation>
+    </message>
+    <message>
+        <source>Slow Push In</source>
+        <translation type="unfinished">缓慢推近</translation>
+    </message>
+    <message>
+        <source>Slows gradually to a third of the pace</source>
+        <translation type="unfinished">逐渐减慢到三分之一的速度</translation>
+    </message>
+    <message>
+        <source>Spanish</source>
+        <translation type="unfinished">西班牙语</translation>
+    </message>
+    <message>
+        <source>Speeds up, lingers on the moment in the middle, speeds away</source>
+        <translation type="unfinished">先加速，在中间的瞬间停留，再加速离开</translation>
+    </message>
+    <message>
+        <source>Sphere Radius</source>
+        <translation type="unfinished">球体半径</translation>
+    </message>
+    <message>
+        <source>Splitter %1</source>
+        <translation type="unfinished">分离器 %1</translation>
+    </message>
+    <message>
+        <source>Square Wave</source>
+        <translation type="unfinished">方波</translation>
+    </message>
+    <message>
+        <source>Standard</source>
+        <translation type="unfinished">标准</translation>
+    </message>
+    <message>
+        <source>Start Timecode</source>
+        <translation type="unfinished">起始时间码</translation>
+    </message>
+    <message>
+        <source>Starts in slow motion and gathers pace</source>
+        <translation type="unfinished">以慢动作开始并逐渐加快</translation>
+    </message>
+    <message>
+        <source>Stills</source>
+        <translation type="unfinished">静帧</translation>
+    </message>
+    <message>
+        <source>Swahili</source>
+        <translation type="unfinished">斯瓦希里语</translation>
+    </message>
+    <message>
+        <source>Swedish</source>
+        <translation type="unfinished">瑞典语</translation>
+    </message>
+    <message>
+        <source>Swing</source>
+        <translation type="unfinished">摇摆</translation>
+    </message>
+    <message>
+        <source>Take</source>
+        <translation type="unfinished">条次</translation>
+    </message>
+    <message>
+        <source>Tan</source>
+        <translation type="unfinished">棕褐色</translation>
+    </message>
+    <message>
+        <source>Tape / Roll</source>
+        <translation type="unfinished">磁带 / 卷</translation>
+    </message>
+    <message>
+        <source>Thai</source>
+        <translation type="unfinished">泰语</translation>
+    </message>
+    <message>
+        <source>Theirs</source>
+        <translation type="unfinished">对方的</translation>
+    </message>
+    <message>
+        <source>Touch</source>
+        <translation type="unfinished">触碰</translation>
+    </message>
+    <message>
+        <source>Track %1</source>
+        <translation type="unfinished">跟踪器 %1</translation>
+    </message>
+    <message>
+        <source>Tracker</source>
+        <translation type="unfinished">跟踪器</translation>
+    </message>
+    <message>
+        <source>Transcript</source>
+        <translation type="unfinished">文稿</translation>
+    </message>
+    <message>
+        <source>Transform %1</source>
+        <translation type="unfinished">变换 %1</translation>
+    </message>
+    <message>
+        <source>Trim Latch</source>
+        <translation type="unfinished">微调锁存</translation>
+    </message>
+    <message>
+        <source>Trim Touch</source>
+        <translation type="unfinished">微调触碰</translation>
+    </message>
+    <message>
+        <source>Trim Write</source>
+        <translation type="unfinished">微调写入</translation>
+    </message>
+    <message>
+        <source>Trimmed</source>
+        <translation type="unfinished">已修剪</translation>
+    </message>
+    <message>
+        <source>Turkish</source>
+        <translation type="unfinished">土耳其语</translation>
+    </message>
+    <message>
+        <source>Ukrainian</source>
+        <translation type="unfinished">乌克兰语</translation>
+    </message>
+    <message>
+        <source>Usage</source>
+        <translation type="unfinished">使用次数</translation>
+    </message>
+    <message>
+        <source>Video Codec</source>
+        <translation type="unfinished">视频编解码器</translation>
+    </message>
+    <message>
+        <source>Vietnamese</source>
+        <translation type="unfinished">越南语</translation>
+    </message>
+    <message>
+        <source>Violet</source>
+        <translation type="unfinished">紫罗兰色</translation>
+    </message>
+    <message>
+        <source>Volume Center X</source>
+        <translation type="unfinished">体积中心 X</translation>
+    </message>
+    <message>
+        <source>Volume Center Y</source>
+        <translation type="unfinished">体积中心 Y</translation>
+    </message>
+    <message>
+        <source>Volume Center Z (Depth)</source>
+        <translation type="unfinished">体积中心 Z（深度）</translation>
+    </message>
+    <message>
+        <source>Volume Mask (3D)</source>
+        <translation type="unfinished">体积蒙版 (3D)</translation>
+    </message>
+    <message>
+        <source>Volume Shape</source>
+        <translation type="unfinished">体积形状</translation>
+    </message>
+    <message>
+        <source>Volume Softness</source>
+        <translation type="unfinished">体积柔和度</translation>
+    </message>
+    <message>
+        <source>Write</source>
+        <translation type="unfinished">写入</translation>
+    </message>
+    <message>
+        <source>Zoom In</source>
+        <translation type="unfinished">放大</translation>
+    </message>
+    <message>
+        <source>Zoom Out</source>
+        <translation type="unfinished">缩小</translation>
+    </message>
+    <message>
+        <source>a line of %1 characters (%2 at most)</source>
+        <translation type="unfinished">一行有 %1 个字符（最多 %2）</translation>
+    </message>
+    <message>
+        <source>bottom</source>
+        <translation type="unfinished">底部</translation>
+    </message>
+    <message>
+        <source>bottom left</source>
+        <translation type="unfinished">左下</translation>
+    </message>
+    <message>
+        <source>bottom right</source>
+        <translation type="unfinished">右下</translation>
+    </message>
+    <message>
+        <source>contains</source>
+        <translation type="unfinished">包含</translation>
+    </message>
+    <message>
+        <source>does not contain</source>
+        <translation type="unfinished">不包含</translation>
+    </message>
+    <message>
+        <source>does not include</source>
+        <translation type="unfinished">不包括</translation>
+    </message>
+    <message>
+        <source>includes</source>
+        <translation type="unfinished">包括</translation>
+    </message>
+    <message>
+        <source>is</source>
+        <translation type="unfinished">是</translation>
+    </message>
+    <message>
+        <source>is at least</source>
+        <translation type="unfinished">至少为</translation>
+    </message>
+    <message>
+        <source>is at most</source>
+        <translation type="unfinished">至多为</translation>
+    </message>
+    <message>
+        <source>is empty</source>
+        <translation type="unfinished">为空</translation>
+    </message>
+    <message>
+        <source>is less than</source>
+        <translation type="unfinished">小于</translation>
+    </message>
+    <message>
+        <source>is more than</source>
+        <translation type="unfinished">大于</translation>
+    </message>
+    <message>
+        <source>is not</source>
+        <translation type="unfinished">不是</translation>
+    </message>
+    <message>
+        <source>is not empty</source>
+        <translation type="unfinished">不为空</translation>
+    </message>
+    <message>
+        <source>middle</source>
+        <translation type="unfinished">居中</translation>
+    </message>
+    <message>
+        <source>middle left</source>
+        <translation type="unfinished">左中</translation>
+    </message>
+    <message>
+        <source>middle right</source>
+        <translation type="unfinished">右中</translation>
+    </message>
+    <message>
+        <source>on screen %1 s (%2 s at least)</source>
+        <translation type="unfinished">显示 %1 秒（至少 %2 秒）</translation>
+    </message>
+    <message>
+        <source>on screen %1 s (%2 s at most)</source>
+        <translation type="unfinished">显示 %1 秒（最多 %2 秒）</translation>
+    </message>
+    <message>
+        <source>starts or ends within %1 frames of a shot change (start on it, or end %2 frames before it)</source>
+        <translation type="unfinished">在镜头切换的 %1 帧以内开始或结束（请在切换处开始，或在其前 %2 帧结束）</translation>
+    </message>
+    <message>
+        <source>starts with</source>
+        <translation type="unfinished">开头是</translation>
+    </message>
+    <message>
+        <source>stays up across a shot change (keep it there only if the speech does)</source>
+        <translation type="unfinished">跨镜头切换仍停留（仅当语音也跨过时才保留）</translation>
+    </message>
+    <message>
+        <source>the next one follows too closely (%1 frames apart at least)</source>
+        <translation type="unfinished">与下一条相隔太近（至少间隔 %1 帧）</translation>
+    </message>
+    <message>
+        <source>top</source>
+        <translation type="unfinished">顶部</translation>
+    </message>
+    <message>
+        <source>top left</source>
+        <translation type="unfinished">左上</translation>
+    </message>
+    <message>
+        <source>top right</source>
+        <translation type="unfinished">右上</translation>
     </message>
 </context>
 <context>
@@ -7382,7 +8206,7 @@
     </message>
     <message>
         <source>This is not a Montage keyboard layout</source>
-        <translation type="unfinished">这不是 Montage 快捷键配置</translation>
+        <translation type="unfinished">这不是 Montage 键盘布局</translation>
     </message>
     <message>
         <source>Select the video clip to calibrate</source>
@@ -7492,7 +8316,7 @@ Download it now?</source>
     </message>
     <message>
         <source>This build of Montage cannot pick objects: it was built without ONNX Runtime.</source>
-        <translation type="unfinished">此 Montage 构建未包含 ONNX Runtime，无法选择物体。</translation>
+        <translation type="unfinished">此 Montage 构建不含 ONNX Runtime，无法选取物体。</translation>
     </message>
     <message>
         <source>Picking objects uses EdgeTAM, a segmentation model from Meta (Apache-2.0) that runs on this computer.</source>
@@ -7504,7 +8328,7 @@ Download it now?</source>
     </message>
     <message>
         <source>This build of Montage cannot clone voices: it was built without ONNX Runtime.</source>
-        <translation type="unfinished">此 Montage 构建未包含 ONNX Runtime，无法克隆声音。</translation>
+        <translation type="unfinished">此 Montage 构建不含 ONNX Runtime，无法克隆声音。</translation>
     </message>
     <message>
         <source>Speaking in a cloned voice uses Chatterbox Multilingual (Resemble AI, MIT), which runs on this computer. Only clone a voice with its owner&apos;s consent: every file it makes notes that it is generated, and from whose voice.</source>
@@ -7516,7 +8340,7 @@ Download it now?</source>
     </message>
     <message>
         <source>This build of Montage cannot use Lip Sync: it was built without ONNX Runtime.</source>
-        <translation type="unfinished">此 Montage 构建未包含 ONNX Runtime，无法使用口型同步。</translation>
+        <translation type="unfinished">此 Montage 构建不含 ONNX Runtime，无法使用口型同步。</translation>
     </message>
     <message>
         <source>Lip Sync finds faces with YuNet and SFace (MIT and Apache-2.0), which run on this computer.</source>
@@ -7544,7 +8368,7 @@ Download it now?</source>
     </message>
     <message>
         <source>This build of Montage cannot use Super Scale: it was built without ONNX Runtime.</source>
-        <translation type="unfinished">此 Montage 构建未包含 ONNX Runtime，无法使用超分辨率缩放。</translation>
+        <translation type="unfinished">此 Montage 构建不含 ONNX Runtime，无法使用 Super Scale。</translation>
     </message>
     <message>
         <source>Super Scale uses Real-ESRGAN (BSD-3-Clause), an image model that runs on this computer.</source>
@@ -7556,7 +8380,7 @@ Download it now?</source>
     </message>
     <message>
         <source>This build of Montage cannot use Motion Deblur: it was built without ONNX Runtime.</source>
-        <translation type="unfinished">此 Montage 构建未包含 ONNX Runtime，无法去除运动模糊。</translation>
+        <translation type="unfinished">此 Montage 构建不含 ONNX Runtime，无法去除运动模糊。</translation>
     </message>
     <message>
         <source>Motion Deblur uses NAFNet (MIT, trained on the GoPro dataset, CC BY 4.0), an image model that runs on this computer. It takes seconds a frame, so the monitors show it once the frames are rendered (Sequence › Render In to Out); exports always include it.</source>
@@ -7568,7 +8392,7 @@ Download it now?</source>
     </message>
     <message>
         <source>This build of Montage cannot see depth: it was built without ONNX Runtime.</source>
-        <translation type="unfinished">此 Montage 构建未包含 ONNX Runtime，无法分析深度。</translation>
+        <translation type="unfinished">此 Montage 构建不含 ONNX Runtime，无法识别深度。</translation>
     </message>
     <message>
         <source>Depth effects use Depth Anything V2 Small (Apache-2.0), a model that works out how near each part of the picture is. It runs on this computer.</source>
@@ -7588,7 +8412,7 @@ Download it now?</source>
     </message>
     <message>
         <source>This build of Montage cannot remove objects: it was built without ONNX Runtime.</source>
-        <translation type="unfinished">此 Montage 构建未包含 ONNX Runtime，无法移除物体。</translation>
+        <translation type="unfinished">此 Montage 构建不含 ONNX Runtime，无法移除物体。</translation>
     </message>
     <message>
         <source>Object Removal fills what you mask with LaMa (Apache-2.0), an inpainting model that runs on this computer.</source>
@@ -7608,7 +8432,7 @@ Download it now?</source>
     </message>
     <message>
         <source>This build of Montage cannot find faces: it was built without ONNX Runtime.</source>
-        <translation type="unfinished">此 Montage 构建未包含 ONNX Runtime，无法检测人脸。</translation>
+        <translation type="unfinished">此 Montage 构建不含 ONNX Runtime，无法查找人脸。</translation>
     </message>
     <message>
         <source>Face Refinement, Blemish Remover, Redact Faces and Lens Blur&apos;s Nearest Face find faces with YuNet and SFace (MIT and Apache-2.0), which run on this computer. Without them no face is found.</source>
@@ -7640,7 +8464,7 @@ Download it now?</source>
     </message>
     <message>
         <source>This build of Montage cannot find people: it was built without ONNX Runtime.</source>
-        <translation type="unfinished">此 Montage 构建未包含 ONNX Runtime，无法检测人物。</translation>
+        <translation type="unfinished">此 Montage 构建不含 ONNX Runtime，无法查找人物。</translation>
     </message>
     <message>
         <source>Cutting people out uses MODNet (Apache-2.0), a portrait matting model that runs on this computer.</source>
@@ -7660,7 +8484,7 @@ Download it now?</source>
     </message>
     <message>
         <source>This build of Montage cannot make AI frames: it was built without ONNX Runtime.</source>
-        <translation type="unfinished">此 Montage 构建未包含 ONNX Runtime，无法使用 AI 补帧。</translation>
+        <translation type="unfinished">此 Montage 构建不含 ONNX Runtime，无法生成 AI 帧。</translation>
     </message>
     <message>
         <source>AI frames for slow motion use RIFE 4.26 (MIT), downloaded from its authors&apos; release. It runs on this computer.</source>
@@ -7672,7 +8496,7 @@ Download it now?</source>
     </message>
     <message>
         <source>This build of Montage cannot restore speech: it was built without ONNX Runtime.</source>
-        <translation type="unfinished">此 Montage 构建未包含 ONNX Runtime，无法修复语音。</translation>
+        <translation type="unfinished">此 Montage 构建不含 ONNX Runtime，无法修复语音。</translation>
     </message>
     <message>
         <source>Enhance Speech</source>
@@ -7680,7 +8504,7 @@ Download it now?</source>
     </message>
     <message>
         <source>This build of Montage cannot enhance speech: it was built without ONNX Runtime.</source>
-        <translation type="unfinished">此 Montage 构建未包含 ONNX Runtime，无法增强语音。</translation>
+        <translation type="unfinished">此 Montage 构建不含 ONNX Runtime，无法增强语音。</translation>
     </message>
     <message>
         <source>Enhance Speech uses DeepFilterNet3 (MIT or Apache-2.0), a speech model that runs on this computer.</source>
@@ -7742,7 +8566,7 @@ Download it now?</source>
     </message>
     <message>
         <source>%1 recorded only in a hash Montage does not compute:</source>
-        <translation type="unfinished">%1 仅记录了 Montage 不计算的哈希类型：</translation>
+        <translation type="unfinished">%1 仅以 Montage 不计算的哈希记录：</translation>
     </message>
     <message>
         <source>Recorded in a new generation, %1.</source>
@@ -8002,7 +8826,7 @@ Download it now?</source>
     </message>
     <message>
         <source>Montage cannot rebuild %1 media yet (H.264, HEVC, ProRes, AAC and PCM)</source>
-        <translation type="unfinished">Montage 尚无法重建 %1 媒体（目前支持 H.264、HEVC、ProRes、AAC 和 PCM）</translation>
+        <translation type="unfinished">Montage 尚不能重建 %1 媒体（支持 H.264、HEVC、ProRes、AAC 和 PCM）</translation>
     </message>
     <message>
         <source>The reference clip cannot be read</source>
@@ -8108,7 +8932,7 @@ Download it now?</source>
     </message>
     <message>
         <source>Montage does not know how to repair this kind of file</source>
-        <translation type="unfinished">Montage 不支持修复此类文件</translation>
+        <translation type="unfinished">Montage 不知道如何修复此类文件</translation>
     </message>
     <message>
         <source>Save the repair as a new file: the damaged file and the good clip are kept as they are</source>
@@ -8154,15 +8978,15 @@ Download it now?</source>
     </message>
     <message>
         <source>The MXF file&apos;s sound is wrapped as one clip, and its sample size is not given</source>
-        <translation type="unfinished">磁盘文件的音频以一个剪辑包起来, 且没有给定其样本大小</translation>
+        <translation type="unfinished">MXF 文件的声音封装为一整段，且未给出采样大小</translation>
     </message>
     <message>
         <source>The MXF file&apos;s sound clip has no room for its length</source>
-        <translation type="unfinished">磁盘文件的音频剪辑没有空间长度</translation>
+        <translation type="unfinished">MXF 文件的声音片段没有存放其长度的空间</translation>
     </message>
     <message>
         <source>The MXF file&apos;s sound clip is longer than its length field can say</source>
-        <translation type="unfinished">磁盘文件的音频剪辑比它长的字段长</translation>
+        <translation type="unfinished">MXF 文件的声音片段超出其长度字段可表示的范围</translation>
     </message>
     <message>
         <source>The reference clip&apos;s index gives a track no time scale; choose a clip that plays</source>
@@ -8216,45 +9040,6 @@ Download it now?</source>
     </message>
 </context>
 <context>
-    <name>TangentControl</name>
-    <message>
-        <source>Play / Stop</source>
-        <translation type="unfinished">播放 / 停止</translation>
-    </message>
-    <message>
-        <source>Next Node</source>
-        <translation type="unfinished">下一节点</translation>
-    </message>
-    <message>
-        <source>Previous Node</source>
-        <translation type="unfinished">上一节点</translation>
-    </message>
-    <message>
-        <source>Next Mode</source>
-        <translation type="unfinished">下一个模式</translation>
-    </message>
-    <message>
-        <source>Previous Mode</source>
-        <translation type="unfinished">上一个模式</translation>
-    </message>
-    <message>
-        <source>Primaries Mode</source>
-        <translation type="unfinished">原始模式</translation>
-    </message>
-    <message>
-        <source>HDR Palette Mode</source>
-        <translation type="unfinished">人类发展报告调色板模式</translation>
-    </message>
-    <message>
-        <source>Curves Mode</source>
-        <translation type="unfinished">曲线模式</translation>
-    </message>
-    <message>
-        <source>Colour Warper Mode</source>
-        <translation type="unfinished">颜色扭曲模式</translation>
-    </message>
-</context>
-<context>
     <name>montage::AdrPanel</name>
     <message>
         <source>Add Cue</source>
@@ -8302,7 +9087,7 @@ Download it now?</source>
     </message>
     <message>
         <source>The cue sheet, for the stage and the actor</source>
-        <translation type="unfinished">供录音棚及演员使用的补录表</translation>
+        <translation type="unfinished">供录音棚和演员使用的补录表</translation>
     </message>
     <message>
         <source>Sequence</source>
@@ -8728,7 +9513,7 @@ Download it now?</source>
     </message>
     <message>
         <source>The key is kept in Montage&apos;s settings on this computer. Requests go only to the endpoint above.</source>
-        <translation type="unfinished">密钥保存在本机 Montage 设置中，请求仅发送到上述服务地址。</translation>
+        <translation type="unfinished">密钥保存在此电脑的 Montage 设置中。请求只发送到上方的地址。</translation>
     </message>
     <message>
         <source>New conversation with %1</source>
@@ -9087,7 +9872,7 @@ Download it now?</source>
     </message>
     <message>
         <source>This build of Montage cannot describe pictures: it was built without ONNX Runtime.</source>
-        <translation type="unfinished">此 Montage 构建未包含 ONNX Runtime，无法描述画面。</translation>
+        <translation type="unfinished">此 Montage 构建不含 ONNX Runtime，无法描述画面。</translation>
     </message>
     <message>
         <source>Draft Audio Description</source>
@@ -9661,7 +10446,7 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>This build of Montage cannot translate: it was built without ONNX Runtime.</source>
-        <translation type="unfinished">此 Montage 构建未包含 ONNX Runtime，无法翻译。</translation>
+        <translation type="unfinished">此 Montage 构建不含 ONNX Runtime，无法翻译。</translation>
     </message>
     <message>
         <source>There is no translation from %1</source>
@@ -9693,7 +10478,7 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>This build of Montage cannot dub: it was built without ONNX Runtime.</source>
-        <translation type="unfinished">此 Montage 构建未包含 ONNX Runtime，无法配音。</translation>
+        <translation type="unfinished">此 Montage 构建不含 ONNX Runtime，无法配音。</translation>
     </message>
     <message>
         <source>There is no translation from %1 to English</source>
@@ -9799,7 +10584,7 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>For the deaf and hard of hearing (SDH)</source>
-        <translation type="unfinished">听障字幕（SDH）</translation>
+        <translation type="unfinished">供失聪和听障观众使用（SDH）</translation>
     </message>
     <message>
         <source>Brackets: [Door slams]  [Anna] Over here!</source>
@@ -9861,11 +10646,11 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Drafting captions for the deaf and hard of hearing…</source>
-        <translation type="unfinished">正在生成听障字幕草稿…</translation>
+        <translation type="unfinished">正在起草供失聪和听障观众使用的字幕…</translation>
     </message>
     <message>
         <source>Generate SDH Captions</source>
-        <translation type="unfinished">生成听障字幕</translation>
+        <translation type="unfinished">生成 SDH 字幕</translation>
     </message>
     <message>
         <source>SDH</source>
@@ -9874,7 +10659,7 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     <message numerus="yes">
         <source>%n SDH caption(s): </source>
         <translation type="unfinished">
-            <numerusform>%n 条听障字幕： </numerusform>
+            <numerusform>%n 条 SDH 听障字幕： </numerusform>
         </translation>
     </message>
     <message>
@@ -10462,7 +11247,7 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Import into the Captures bin</source>
-        <translation type="unfinished">导入“采集”素材箱</translation>
+        <translation type="unfinished">导入到采集素材箱</translation>
     </message>
     <message>
         <source>Not recording</source>
@@ -11419,7 +12204,7 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Mask</source>
-        <translation type="unfinished">遮罩</translation>
+        <translation type="unfinished">蒙版</translation>
     </message>
     <message>
         <source>Add a mask after the picked node (its second input can be a mask picture)</source>
@@ -11435,7 +12220,7 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Track</source>
-        <translation type="unfinished">跟踪</translation>
+        <translation type="unfinished">轨道</translation>
     </message>
     <message>
         <source>Add a tracker after the picked node: it moves with another clip&apos;s tracked transform or Corner Pin</source>
@@ -11586,6 +12371,10 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     <message>
         <source>Add a shader node after the picked node: a fragment program of your own, with up to 8 inputs</source>
         <translation type="unfinished">在选中节点后添加一个阴影节点:您自己的一个碎片程序,最多输入8个</translation>
+    </message>
+    <message>
+        <source>Tracker</source>
+        <translation type="unfinished">跟踪器</translation>
     </message>
 </context>
 <context>
@@ -11738,7 +12527,7 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Reference in viewer:</source>
-        <translation type="unfinished">查看器中的引用 :</translation>
+        <translation type="unfinished">监视器中的参考：</translation>
     </message>
     <message>
         <source>Matching the shots&apos; transforms to the reference…</source>
@@ -11809,7 +12598,7 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Vocal</source>
-        <translation type="unfinished">声乐</translation>
+        <translation type="unfinished">人声</translation>
     </message>
     <message>
         <source>Theme</source>
@@ -11858,6 +12647,26 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     <message>
         <source>Could not tell: %1</source>
         <translation type="unfinished">无法判断：%1</translation>
+    </message>
+    <message>
+        <source>Background</source>
+        <translation type="unfinished">背景音乐</translation>
+    </message>
+    <message>
+        <source>Visual</source>
+        <translation type="unfinished">画内音乐</translation>
+    </message>
+    <message>
+        <source>Instrumental</source>
+        <translation type="unfinished">器乐</translation>
+    </message>
+    <message>
+        <source>Main title</source>
+        <translation type="unfinished">片头音乐</translation>
+    </message>
+    <message>
+        <source>End title</source>
+        <translation type="unfinished">片尾音乐</translation>
     </message>
 </context>
 <context>
@@ -12037,7 +12846,7 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Montage no longer answers as a deck</source>
-        <translation type="unfinished">Montage 不再模拟录像机响应</translation>
+        <translation type="unfinished">Montage 不再作为录像机响应</translation>
     </message>
     <message>
         <source>program_start is not a timecode</source>
@@ -12045,7 +12854,7 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Montage answers as a deck on %1</source>
-        <translation type="unfinished">Montage 在 %1 模拟录像机响应</translation>
+        <translation type="unfinished">Montage 作为录像机在 %1 上响应</translation>
     </message>
     <message>
         <source>Chasing LTC</source>
@@ -12322,7 +13131,7 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Montage as a Deck</source>
-        <translation type="unfinished">Montage 录像机模拟</translation>
+        <translation type="unfinished">将 Montage 用作录像机</translation>
     </message>
     <message>
         <source>Disconnect</source>
@@ -12361,7 +13170,7 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Montage stopped while this ran</source>
-        <translation type="unfinished">Montage 在任务执行时停止</translation>
+        <translation type="unfinished">此任务运行时 Montage 已停止</translation>
     </message>
     <message numerus="yes">
         <source>Montage stopped %n time(s) while this ran: it was not taken up again</source>
@@ -12375,7 +13184,7 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Taken up again after Montage stopped: the project was copied to %1</source>
-        <translation type="unfinished">Montage 停止后已恢复任务，项目副本位于 %1</translation>
+        <translation type="unfinished">Montage 停止后已继续：项目已复制到 %1</translation>
     </message>
     <message numerus="yes">
         <source>, %n file(s) missing</source>
@@ -12389,7 +13198,7 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Taken up again after Montage stopped, but it failed: %1</source>
-        <translation type="unfinished">Montage 停止后恢复任务失败：%1</translation>
+        <translation type="unfinished">Montage 停止后已继续，但失败：%1</translation>
     </message>
     <message numerus="yes">
         <source>, %n file(s) already whole left as they were</source>
@@ -12676,11 +13485,11 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>A newer version of Montage saved this project: Save As to edit a copy in this version&apos;s format</source>
-        <translation type="unfinished">更新版本的 Montage 保存了此工程 : 保存为以此版本格式编辑副本</translation>
+        <translation type="unfinished">此项目由较新版本的 Montage 保存：请用“另存为”编辑此版本格式的副本</translation>
     </message>
     <message>
         <source>Opened read-only: a newer version of Montage saved this project. Save As keeps a copy in this version&apos;s format.</source>
-        <translation type="unfinished">已打开只读: 更新版本的 Montage 保存了此工程。 保存为保留此版本格式的复制件 。</translation>
+        <translation type="unfinished">以只读方式打开：此项目由较新版本的 Montage 保存。“另存为”会保存此版本格式的副本。</translation>
     </message>
     <message>
         <source>Opened read-only: a newer version of Montage saved this project, and saving it here would lose what this version does not know (%1). Save As keeps a copy without it.</source>
@@ -13931,7 +14740,7 @@ The certificate must be issued by a certificate authority (not signed by itself)
     </message>
     <message>
         <source>This build of Montage cannot sign (no C2PA library)</source>
-        <translation type="unfinished">此 Montage 构建缺少 C2PA 库，无法签名</translation>
+        <translation type="unfinished">此 Montage 构建无法签名（不含 C2PA 库）</translation>
     </message>
     <message>
         <source>Sign with Content Credentials (not possible here: exported unsigned)</source>
@@ -14462,7 +15271,7 @@ rather than by the scaler&apos;s faster fixed-point arithmetic (planar Y′CbCr 
     </message>
     <message>
         <source>Colour and HDR</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">颜色与 HDR</translation>
     </message>
     <message>
         <source>Sound</source>
@@ -14716,7 +15525,7 @@ rather than by the scaler&apos;s faster fixed-point arithmetic (planar Y′CbCr 
     </message>
     <message>
         <source>Compare the Program monitor with the still (drag the divider); double-click a still to do the same</source>
-        <translation type="unfinished">与节目监视器划像对比，拖动分隔线调整；双击静帧亦可</translation>
+        <translation type="unfinished">将节目监视器与静帧对比（拖动分隔线）；双击静帧效果相同</translation>
     </message>
     <message>
         <source>Apply Grade</source>
@@ -14724,7 +15533,7 @@ rather than by the scaler&apos;s faster fixed-point arithmetic (planar Y′CbCr 
     </message>
     <message>
         <source>Put the still&apos;s grade on the selected clips (or the clip at the playhead), in place of theirs</source>
-        <translation type="unfinished">将静帧调色应用到所选片段或播放头处片段，替换原调色</translation>
+        <translation type="unfinished">将静帧的调色应用到所选片段（或播放头处的片段），替换其原有调色</translation>
     </message>
     <message>
         <source>New Album</source>
@@ -14756,7 +15565,7 @@ rather than by the scaler&apos;s faster fixed-point arithmetic (planar Y′CbCr 
     </message>
     <message>
         <source>Delete this still and its grade from the gallery?</source>
-        <translation type="unfinished">从静帧库删除此静帧及其调色？</translation>
+        <translation type="unfinished">要从画廊中删除此静帧及其调色吗？</translation>
     </message>
     <message numerus="yes">
         <source>%1 at %2 in %3
@@ -14770,7 +15579,7 @@ Grabbed %4
     </message>
     <message>
         <source>Grabbed still %1 of %2</source>
-        <translation type="unfinished">已抓取静帧 %1 / %2</translation>
+        <translation type="unfinished">已从%2抓取静帧 %1</translation>
     </message>
     <message>
         <source>Pick a still to apply</source>
@@ -14790,7 +15599,7 @@ Grabbed %4
     </message>
     <message>
         <source>The still&apos;s picture is missing</source>
-        <translation type="unfinished">静帧图像缺失</translation>
+        <translation type="unfinished">静帧的图像缺失</translation>
     </message>
     <message>
         <source>Still %1: %2</source>
@@ -14822,7 +15631,7 @@ Grabbed %4
     </message>
     <message>
         <source>Saved the still to %1</source>
-        <translation type="unfinished">静帧已保存至 %1</translation>
+        <translation type="unfinished">静帧已保存到 %1</translation>
     </message>
     <message>
         <source>New Shared Album…</source>
@@ -14842,7 +15651,7 @@ Grabbed %4
     </message>
     <message>
         <source>Show the selected stills at once in the Program monitor, each in its part of the frame (drag the divider to see the picture)</source>
-        <translation type="unfinished">在程序监视器中同时显示所选的静态, 每一个在框架的部份( 将分隔符拉过以查看图片)</translation>
+        <translation type="unfinished">在节目监视器中同时显示所选静帧，各占画面的一部分（拖动分隔线查看画面）</translation>
     </message>
     <message>
         <source>Copy to Album</source>
@@ -14862,7 +15671,7 @@ Grabbed %4
     </message>
     <message>
         <source>OpenEXR, half float HDR (*.exr)</source>
-        <translation type="unfinished">OpenEXR, 一半浮动 HRDS (*.exr)</translation>
+        <translation type="unfinished">OpenEXR，半精度浮点 HDR (*.exr)</translation>
     </message>
     <message>
         <source>A shared album: every project&apos;s Gallery lists it</source>
@@ -14876,15 +15685,15 @@ HDR kept as OpenEXR</source>
     </message>
     <message>
         <source>Select two or more stills (up to %1) for a split screen</source>
-        <translation type="unfinished">选择两个或两个以上静态(最多 %1) 用于分割屏幕</translation>
+        <translation type="unfinished">请选择两个或更多静帧（最多 %1 个）以分屏显示</translation>
     </message>
     <message>
         <source>Stills %1</source>
-        <translation type="unfinished">静态 %1</translation>
+        <translation type="unfinished">静帧 %1</translation>
     </message>
     <message>
         <source>Pick the stills to copy</source>
-        <translation type="unfinished">选好静板来复制</translation>
+        <translation type="unfinished">请选择要复制的静帧</translation>
     </message>
     <message numerus="yes">
         <source>Copied %n still(s) to %1</source>
@@ -15218,11 +16027,11 @@ HDR kept as OpenEXR</source>
     </message>
     <message>
         <source>Matte</source>
-        <translation type="unfinished">蒙版</translation>
+        <translation type="unfinished">遮罩</translation>
     </message>
     <message>
         <source>Key the picked node by a picture from the bin</source>
-        <translation type="unfinished">键入从垃圾桶中选择的节点</translation>
+        <translation type="unfinished">用素材箱中的画面为所选节点抠像</translation>
     </message>
     <message>
         <source>Make Compound</source>
@@ -15322,7 +16131,7 @@ HDR kept as OpenEXR</source>
     </message>
     <message>
         <source>Add Matte</source>
-        <translation type="unfinished">添加蒙版</translation>
+        <translation type="unfinished">添加遮罩</translation>
     </message>
     <message>
         <source>Key as Alpha</source>
@@ -15538,7 +16347,7 @@ Projects it was inserted into play its pictures from there, so they would need r
     </message>
     <message>
         <source>No graphics device for HDR viewing</source>
-        <translation type="unfinished">没有支持 HDR 监看的图形设备</translation>
+        <translation type="unfinished">没有可用于 HDR 显示的图形设备</translation>
     </message>
     <message>
         <source>The graphics device has no half-float textures</source>
@@ -15586,7 +16395,7 @@ Projects it was inserted into play its pictures from there, so they would need r
     </message>
     <message>
         <source>The graphics device could not make the HDR viewer&apos;s shaders</source>
-        <translation type="unfinished">图形设备无法创建 HDR 监视器着色器</translation>
+        <translation type="unfinished">图形设备无法创建 HDR 监视器的着色器</translation>
     </message>
     <message>
         <source>The connection to the Wayland compositor failed</source>
@@ -15605,7 +16414,7 @@ Projects it was inserted into play its pictures from there, so they would need r
     <name>montage::HelpManual</name>
     <message>
         <source>Montage Manual</source>
-        <translation type="unfinished">蒙太奇手册</translation>
+        <translation type="unfinished">Montage 手册</translation>
     </message>
     <message>
         <source>Search the manual</source>
@@ -15906,7 +16715,7 @@ Projects it was inserted into play its pictures from there, so they would need r
     </message>
     <message>
         <source>Speed / Duration</source>
-        <translation type="unfinished">速度 / 持续时间</translation>
+        <translation type="unfinished">速度 / 时长</translation>
     </message>
     <message>
         <source>Enabled</source>
@@ -16596,7 +17405,7 @@ Put its Position on what it should follow first; Anchor then offsets it from tha
     </message>
     <message>
         <source>Title</source>
-        <translation type="unfinished">字幕</translation>
+        <translation type="unfinished">标题</translation>
     </message>
     <message>
         <source>Export Camera</source>
@@ -17734,7 +18543,7 @@ Drag the corners onto it in the Program monitor first; the clip beneath this one
     </message>
     <message>
         <source>A key from a bin item that is no longer there: none.</source>
-        <translation type="unfinished">已经不存在的垃圾桶中的密钥 。</translation>
+        <translation type="unfinished">来自素材箱中已不存在的项目的键：无。</translation>
     </message>
     <message>
         <source>The words of the text layer &quot;%1&quot; in this clip (in %2)</source>
@@ -17830,6 +18639,34 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     <message>
         <source>Analyze a clip with camera motion data first (GoPro, Sony, DJI, Insta360, Canon or Blackmagic RAW files, a CAMM track, or a .gcsv log beside the clip)</source>
         <translation type="unfinished">分析一个带相机动作数据的剪辑( GoPro, Sony, DJI, Insta360, Canon 或 Blackmagic RAW 文件, CAMM 跟踪, 或 片段旁边的 . gcsv 日志)</translation>
+    </message>
+    <message>
+        <source>Linear</source>
+        <translation type="unfinished">线性</translation>
+    </message>
+    <message>
+        <source>S-Curve (contrast)</source>
+        <translation type="unfinished">S 曲线（对比度）</translation>
+    </message>
+    <message>
+        <source>Soft Contrast</source>
+        <translation type="unfinished">柔和对比度</translation>
+    </message>
+    <message>
+        <source>Lift Shadows</source>
+        <translation type="unfinished">提升阴影</translation>
+    </message>
+    <message>
+        <source>Crush Blacks</source>
+        <translation type="unfinished">压暗黑位</translation>
+    </message>
+    <message>
+        <source>Fade</source>
+        <translation type="unfinished">褪色</translation>
+    </message>
+    <message>
+        <source>Invert</source>
+        <translation type="unfinished">反相</translation>
     </message>
 </context>
 <context>
@@ -18120,7 +18957,55 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Use frame rate from file: %1 fps (variable, %2 to %3)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">使用文件的帧速率：%1 fps（可变，%2 到 %3）</translation>
+    </message>
+    <message>
+        <source>Square Pixels (1.0)</source>
+        <translation type="unfinished">方形像素 (1.0)</translation>
+    </message>
+    <message>
+        <source>D1/DV NTSC (0.9091)</source>
+        <translation type="unfinished">D1/DV NTSC (0.9091)</translation>
+    </message>
+    <message>
+        <source>D1/DV NTSC Widescreen 16:9 (1.2121)</source>
+        <translation type="unfinished">D1/DV NTSC 宽屏 16:9 (1.2121)</translation>
+    </message>
+    <message>
+        <source>D1/DV PAL (1.0940)</source>
+        <translation type="unfinished">D1/DV PAL (1.0940)</translation>
+    </message>
+    <message>
+        <source>D1/DV PAL Widescreen 16:9 (1.4587)</source>
+        <translation type="unfinished">D1/DV PAL 宽屏 16:9 (1.4587)</translation>
+    </message>
+    <message>
+        <source>HDV 1080 / DVCPRO HD 720 (1.3333)</source>
+        <translation type="unfinished">HDV 1080 / DVCPRO HD 720 (1.3333)</translation>
+    </message>
+    <message>
+        <source>DVCPRO HD 1080 (1.5)</source>
+        <translation type="unfinished">DVCPRO HD 1080 (1.5)</translation>
+    </message>
+    <message>
+        <source>Anamorphic 1.33x</source>
+        <translation type="unfinished">变形宽银幕 1.33x</translation>
+    </message>
+    <message>
+        <source>Anamorphic 1.5x</source>
+        <translation type="unfinished">变形宽银幕 1.5x</translation>
+    </message>
+    <message>
+        <source>Anamorphic 1.65x</source>
+        <translation type="unfinished">变形宽银幕 1.65x</translation>
+    </message>
+    <message>
+        <source>Anamorphic 1.8x</source>
+        <translation type="unfinished">变形宽银幕 1.8x</translation>
+    </message>
+    <message>
+        <source>Anamorphic 2x</source>
+        <translation type="unfinished">变形宽银幕 2x</translation>
     </message>
 </context>
 <context>
@@ -18699,7 +19584,7 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>This copy of Montage was not packaged: it uses the Qt, FFmpeg and other libraries installed on this computer, under their own licences.</source>
-        <translation type="unfinished">此副本未打包，使用本机安装的 Qt、FFmpeg 等库，各自遵循其许可证。</translation>
+        <translation type="unfinished">此 Montage 副本未打包，使用本机安装的 Qt、FFmpeg 等库，各自遵循其许可证。</translation>
     </message>
     <message>
         <source>Bundled Libraries</source>
@@ -18711,7 +19596,7 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Only a packaged copy of Montage has a licences folder</source>
-        <translation type="unfinished">仅打包发行的 Montage 含许可证文件夹</translation>
+        <translation type="unfinished">只有打包的 Montage 副本才有许可证文件夹</translation>
     </message>
 </context>
 <context>
@@ -18944,7 +19829,7 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     <name>montage::LinkMediaDialog</name>
     <message>
         <source>Link Media</source>
-        <translation type="unfinished">重新链接媒体</translation>
+        <translation type="unfinished">链接媒体</translation>
     </message>
     <message>
         <source>These files cannot be found. Locate one and the others are looked for beside it, or search a folder for all of them. Clips using them show as Media Offline until then.</source>
@@ -19120,7 +20005,7 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Welcome to Montage — import media with Ctrl+I or drag files onto the Media bin</source>
-        <translation type="unfinished">欢迎使用 Montage — 按 Ctrl+I 导入媒体，或将文件拖入媒体库</translation>
+        <translation type="unfinished">欢迎使用 Montage — 按 Ctrl+I 导入媒体，或将文件拖到媒体素材箱</translation>
     </message>
     <message>
         <source>Open sequences: click to switch, drag to reorder, close to put away (double-click a sequence in the bin to open it)</source>
@@ -19292,7 +20177,7 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>HDR Viewer: %1; HDR is shown tone mapped to SDR</source>
-        <translation type="unfinished">HDR 监视器：%1；HDR 已色调映射至 SDR 显示</translation>
+        <translation type="unfinished">HDR 监视器：%1；HDR 已色调映射为 SDR 显示</translation>
     </message>
     <message>
         <source>&amp;File</source>
@@ -19612,7 +20497,7 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Remove Attributes…</source>
-        <translation type="unfinished">删除属性…</translation>
+        <translation type="unfinished">移除属性…</translation>
     </message>
     <message>
         <source>Remove Attributes</source>
@@ -19624,7 +20509,7 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Duplicate</source>
-        <translation type="unfinished">复制副本</translation>
+        <translation type="unfinished">创建副本</translation>
     </message>
     <message>
         <source>&amp;Delete (Lift)</source>
@@ -19668,7 +20553,7 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Enable / Disable</source>
-        <translation type="unfinished">启用 / 禁用</translation>
+        <translation type="unfinished">启用 / 停用</translation>
     </message>
     <message>
         <source>Spe&amp;lling</source>
@@ -19840,11 +20725,11 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Select the dialogue clips to split by speaker</source>
-        <translation type="unfinished">请选择要按说话人拆分的对白片段</translation>
+        <translation type="unfinished">选择要按说话人拆分的对白片段</translation>
     </message>
     <message>
         <source>Checkerboard by Speaker</source>
-        <translation type="unfinished">按说话人交错分轨</translation>
+        <translation type="unfinished">按说话人分轨</translation>
     </message>
     <message numerus="yes">
         <source>Split by speaker: %n people, each on their own track</source>
@@ -20442,7 +21327,7 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>New &amp;Colour Matte</source>
-        <translation type="unfinished">新建颜色遮罩(&amp;C)</translation>
+        <translation type="unfinished">新建纯色遮罩(&amp;C)</translation>
     </message>
     <message>
         <source>New Colour Matte</source>
@@ -20478,11 +21363,11 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>&amp;Duplicate Sequence</source>
-        <translation type="unfinished">复制序列(&amp;D)</translation>
+        <translation type="unfinished">创建序列副本(&amp;D)</translation>
     </message>
     <message>
         <source>Duplicate Sequence</source>
-        <translation type="unfinished">复制序列副本</translation>
+        <translation type="unfinished">创建序列副本</translation>
     </message>
     <message>
         <source>Auto &amp;Reframe Sequence…</source>
@@ -20530,7 +21415,7 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Global Mute: playback is silent (clips, tracks and exports are unchanged)</source>
-        <translation type="unfinished">全局静音：仅关闭播放声音，不更改片段、轨道或导出</translation>
+        <translation type="unfinished">全局静音：播放无声（片段、轨道和导出不变）</translation>
     </message>
     <message>
         <source>Global Mute off</source>
@@ -20918,7 +21803,7 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>turned off because Montage closed while starting it last time; turn it on again in the Playback menu</source>
-        <translation type="unfinished">上次启动此功能时 Montage 异常关闭，因此已停用；可在“播放”菜单中重新开启</translation>
+        <translation type="unfinished">因上次启动它时 Montage 关闭而停用；可在“播放”菜单中重新开启</translation>
     </message>
     <message>
         <source>GPU rendering is off: %1</source>
@@ -20966,7 +21851,7 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>This build has no HDR viewer (it needs Qt 6.7 or later)</source>
-        <translation type="unfinished">此构建不含 HDR 监视器（需要 Qt 6.7 或更高版本）</translation>
+        <translation type="unfinished">此构建没有 HDR 监视器（需要 Qt 6.7 或更高版本）</translation>
     </message>
     <message>
         <source>Full Screen Program</source>
@@ -21002,7 +21887,7 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Colourist&apos;s wipe</source>
-        <translation type="unfinished">调色划像对比</translation>
+        <translation type="unfinished">调色师的划像</translation>
     </message>
     <message>
         <source>Notes from Remote Grading</source>
@@ -21014,7 +21899,7 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Another Montage with its own media follows this one&apos;s grade, playhead and viewer live (or this one follows another)</source>
-        <translation type="unfinished">另一台使用本地媒体的 Montage 实时跟随本机调色、播放头和监看状态，或由本机跟随另一台</translation>
+        <translation type="unfinished">另一台使用自有媒体的 Montage 实时跟随本机的调色、播放头和监视器（或本机跟随另一台）</translation>
     </message>
     <message>
         <source>Monitor Calibration…</source>
@@ -21392,11 +22277,11 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Montage is in %1</source>
-        <translation type="unfinished">Montage 当前语言：%1</translation>
+        <translation type="unfinished">Montage 使用%1</translation>
     </message>
     <message>
         <source>Montage will be in %1 the next time it starts</source>
-        <translation type="unfinished">下次启动 Montage 时将使用 %1</translation>
+        <translation type="unfinished">Montage 下次启动时使用%1</translation>
     </message>
     <message>
         <source>Workspaces: the panels laid out for a task (Alt+Shift+1 to 6)</source>
@@ -21490,7 +22375,7 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Subclip &quot;%1&quot; added to the media bin</source>
-        <translation type="unfinished">子片段“%1”已添加至媒体库</translation>
+        <translation type="unfinished">已将子片段“%1”添加到媒体素材箱</translation>
     </message>
     <message>
         <source>Montage</source>
@@ -21564,7 +22449,7 @@ Take it over and edit it?</source>
     </message>
     <message>
         <source>No media is offline</source>
-        <translation type="unfinished">所有媒体均在线</translation>
+        <translation type="unfinished">没有脱机媒体</translation>
     </message>
     <message>
         <source>Save</source>
@@ -21784,7 +22669,7 @@ Take it over and edit it?</source>
     </message>
     <message>
         <source>Speed / Duration</source>
-        <translation type="unfinished">速度 / 持续时间</translation>
+        <translation type="unfinished">速度 / 时长</translation>
     </message>
     <message>
         <source>Speed:</source>
@@ -22414,7 +23299,7 @@ Take it over and edit it?</source>
     </message>
     <message>
         <source>With the agent link on, Claude and other MCP clients use Montage&apos;s tools on the project open here. Each change they make is one undo step named &quot;Assistant: …&quot;, and they can read and move the playhead and selection. Only programs on this computer that have the key can connect.</source>
-        <translation type="unfinished">启用后，Claude 等 MCP 客户端可操作当前项目、读取和移动播放头及选区。每次修改均可作为“助手：…”单独撤销。仅持有密钥的本机程序可连接。</translation>
+        <translation type="unfinished">启用后，Claude 等 MCP 客户端可用 Montage 的工具操作当前项目、读取和移动播放头及选区。每次修改均可作为“助手：…”单独撤销。仅持有密钥的本机程序可连接。</translation>
     </message>
     <message>
         <source>Let AI agents edit the project open in Montage</source>
@@ -23410,49 +24295,49 @@ Take it over and edit it?</source>
     </message>
     <message>
         <source>Making the IMF master of %1...</source>
-        <translation type="unfinished">正在制作 %1 的 IMF 母版…</translation>
+        <translation type="unfinished">正在制作 %1 的 IMF 母版...</translation>
     </message>
     <message>
         <source>IMF master cancelled</source>
-        <translation type="unfinished">IMF 母版制作已取消</translation>
+        <translation type="unfinished">已取消 IMF 母版</translation>
     </message>
     <message>
         <source>No IMF master: %1</source>
-        <translation type="unfinished">未生成 IMF 母版：%1</translation>
+        <translation type="unfinished">没有 IMF 母版：%1</translation>
     </message>
     <message>
         <source>IMF master %1 made; its check was stopped</source>
-        <translation type="unfinished">IMF 母版 %1 已制作；校验已停止</translation>
+        <translation type="unfinished">已制作 IMF 母版 %1；检查已停止</translation>
     </message>
     <message>
         <source>IMF master %1 made, but the check found: %2</source>
-        <translation type="unfinished">IMF 母版 %1 已制作，但校验发现：%2</translation>
+        <translation type="unfinished">已制作 IMF 母版 %1，但检查发现：%2</translation>
     </message>
     <message>
         <source>IMF master %1 made and checked (%2 x %3, %4-bit %5, %6 channels)</source>
-        <translation type="unfinished">IMF 母版 %1 制作并校验完成（%2 × %3、%4 位 %5、%6 声道）</translation>
+        <translation type="unfinished">已制作并检查 IMF 母版 %1（%2 x %3，%4 位 %5，%6 声道）</translation>
     </message>
     <message>
         <source>Making the immersive master of %1...</source>
-        <translation type="unfinished">正在制作 %1 的沉浸式音频母版…</translation>
+        <translation type="unfinished">正在制作 %1 的沉浸声母版...</translation>
     </message>
     <message>
         <source>Immersive master cancelled</source>
-        <translation type="unfinished">沉浸式音频母版制作已取消</translation>
+        <translation type="unfinished">已取消沉浸声母版</translation>
     </message>
     <message>
         <source>No immersive master: %1</source>
-        <translation type="unfinished">未生成沉浸式音频母版：%1</translation>
+        <translation type="unfinished">没有沉浸声母版：%1</translation>
     </message>
     <message numerus="yes">
         <source>Immersive master %1 written: a %2 bed and %n object(s)</source>
         <translation type="unfinished">
-            <numerusform>已写入沉浸式音频母版 %1：%2 声道床和 %n 个音频对象</numerusform>
+            <numerusform>已写入沉浸声母版 %1：%2 声床和 %n 个对象</numerusform>
         </translation>
     </message>
     <message>
         <source>Export Immersive Master</source>
-        <translation type="unfinished">导出沉浸式音频母版</translation>
+        <translation type="unfinished">导出沉浸声母版</translation>
     </message>
     <message>
         <source>%1 is mixed in stereo. Set an immersive layout (Sequence Settings) and mark tracks as audio objects (right-click their panners) to make an immersive master.
@@ -23464,7 +24349,7 @@ Export the stereo bed anyway?</source>
     </message>
     <message>
         <source>Export Immersive Master (ADM BWF)</source>
-        <translation type="unfinished">导出沉浸式音频母版（ADM BWF）</translation>
+        <translation type="unfinished">导出沉浸声母版（ADM BWF）</translation>
     </message>
     <message>
         <source>ADM BWF (*.wav)</source>
@@ -23484,7 +24369,7 @@ Export the stereo bed anyway?</source>
     </message>
     <message>
         <source>, %1 LUFS</source>
-        <translation type="unfinished">，%1 LUFS</translation>
+        <translation type="unfinished">, %1 LUFS</translation>
     </message>
     <message numerus="yes">
         <source>IAMF %1 written: %2 in %n substream(s)%3</source>
@@ -23582,7 +24467,7 @@ Export the stereo bed anyway?</source>
     </message>
     <message>
         <source>Archival master (Application #5, ACES OpenEXR)</source>
-        <translation type="unfinished">归档母版（Application #5，ACES OpenEXR）</translation>
+        <translation type="unfinished">存档母版（Application #5，ACES OpenEXR）</translation>
     </message>
     <message>
         <source>Master:</source>
@@ -23630,15 +24515,15 @@ Export the stereo bed anyway?</source>
     </message>
     <message>
         <source>Rec.709 (SDR)</source>
-        <translation type="unfinished">Rec.709（SDR）</translation>
+        <translation type="unfinished">Rec.709 (SDR)</translation>
     </message>
     <message>
         <source>P3-D65 PQ (HDR)</source>
-        <translation type="unfinished">P3-D65 PQ（HDR）</translation>
+        <translation type="unfinished">P3-D65 PQ (HDR)</translation>
     </message>
     <message>
         <source>Rec.2020 PQ (HDR10)</source>
-        <translation type="unfinished">Rec.2020 PQ（HDR10）</translation>
+        <translation type="unfinished">Rec.2020 PQ (HDR10)</translation>
     </message>
     <message>
         <source>Rec.2020 HLG</source>
@@ -23750,7 +24635,7 @@ Export the stereo bed anyway?</source>
     </message>
     <message>
         <source>Captions (deaf and hard of hearing)</source>
-        <translation type="unfinished">无障碍字幕（适用于失聪及听障观众）</translation>
+        <translation type="unfinished">字幕（供失聪和听障观众）</translation>
     </message>
     <message>
         <source>Forced narrative</source>
@@ -23774,7 +24659,7 @@ Export the stereo bed anyway?</source>
     </message>
     <message>
         <source>The Earlier IMF Package</source>
-        <translation type="unfinished">早期 IMF 包</translation>
+        <translation type="unfinished">先前的 IMF 包</translation>
     </message>
     <message>
         <source>Earlier package:</source>
@@ -23798,7 +24683,7 @@ Export the stereo bed anyway?</source>
     </message>
     <message>
         <source>Make the IMF Master In</source>
-        <translation type="unfinished">IMF 母版输出位置</translation>
+        <translation type="unfinished">IMF 母版制作位置</translation>
     </message>
     <message>
         <source>Make it in:</source>
@@ -23874,7 +24759,7 @@ Export the stereo bed anyway?</source>
     </message>
     <message>
         <source>Closed captions, for viewers&apos; own devices</source>
-        <translation type="unfinished">封闭字幕，供观众个人设备显示</translation>
+        <translation type="unfinished">隐藏式字幕，供观众自己的设备显示</translation>
     </message>
     <message>
         <source>Burned into the picture</source>
@@ -23946,11 +24831,11 @@ Export the stereo bed anyway?</source>
     </message>
     <message>
         <source>This build has no OpenSSL, so it cannot make KDMs</source>
-        <translation type="unfinished">此构建不含 OpenSSL，无法生成 KDM</translation>
+        <translation type="unfinished">此构建不含 OpenSSL，无法制作 KDM</translation>
     </message>
     <message>
         <source>Make KDMs</source>
-        <translation type="unfinished">生成 KDM 密钥消息</translation>
+        <translation type="unfinished">制作 KDM</translation>
     </message>
     <message>
         <source>DKDM:</source>
@@ -23982,7 +24867,7 @@ Export the stereo bed anyway?</source>
     </message>
     <message>
         <source>Put the KDMs In</source>
-        <translation type="unfinished">KDM 输出位置</translation>
+        <translation type="unfinished">KDM 存放位置</translation>
     </message>
     <message>
         <source>Put them in:</source>
@@ -23990,7 +24875,7 @@ Export the stereo bed anyway?</source>
     </message>
     <message>
         <source>No KDMs: %1</source>
-        <translation type="unfinished">未生成 KDM：%1</translation>
+        <translation type="unfinished">没有 KDM：%1</translation>
     </message>
     <message numerus="yes">
         <source>Made %n KDM(s) in %1: send each to its cinema</source>
@@ -24004,7 +24889,7 @@ Export the stereo bed anyway?</source>
     </message>
     <message>
         <source>Not opened again (no panel described; see the Script Console): %1</source>
-        <translation type="unfinished">未重新打开（缺少面板描述，请查看脚本控制台）：%1</translation>
+        <translation type="unfinished">未重新打开（未描述面板；请查看脚本控制台）：%1</translation>
     </message>
     <message>
         <source>Control Surface</source>
@@ -24036,7 +24921,7 @@ Export the stereo bed anyway?</source>
     </message>
     <message>
         <source>Connect when Montage starts</source>
-        <translation type="unfinished">启动 Montage 时连接</translation>
+        <translation type="unfinished">Montage 启动时连接</translation>
     </message>
     <message>
         <source>Connected to %1 (%2).</source>
@@ -24076,7 +24961,7 @@ Export the stereo bed anyway?</source>
     </message>
     <message>
         <source>Any program that can send to the port could then run Montage&apos;s agent tools on the open project, including ones that write files (renders, exports)</source>
-        <translation type="unfinished">任何可向此端口发送消息的程序均可对当前项目执行智能体工具，包括渲染、导出等文件写入操作</translation>
+        <translation type="unfinished">任何可向此端口发送消息的程序均可对当前项目执行 Montage 的智能体工具，包括渲染、导出等文件写入操作</translation>
     </message>
     <message>
         <source>Addresses…</source>
@@ -24220,7 +25105,7 @@ Export the stereo bed anyway?</source>
     </message>
     <message>
         <source>Trims are worked out from an HDR master (PQ or HLG); see Sequence Settings</source>
-        <translation type="unfinished">微调以 HDR 母版（PQ 或 HLG）为基础计算，请查看序列设置</translation>
+        <translation type="unfinished">微调由 HDR 母版（PQ 或 HLG）计算；请参阅序列设置</translation>
     </message>
     <message>
         <source>Add a trim target first (the Trims panel&apos;s +)</source>
@@ -24242,7 +25127,7 @@ Export the stereo bed anyway?</source>
     </message>
     <message>
         <source>Pick a trim target to see beside the master</source>
-        <translation type="unfinished">请选择要与母版并排查看的微调目标</translation>
+        <translation type="unfinished">选择要与母版并排查看的微调目标</translation>
     </message>
     <message>
         <source>Master</source>
@@ -24258,7 +25143,7 @@ Export the stereo bed anyway?</source>
     </message>
     <message>
         <source>Analyse HDR Light Levels</source>
-        <translation type="unfinished">分析 HDR 亮度级别</translation>
+        <translation type="unfinished">分析 HDR 亮度</translation>
     </message>
     <message>
         <source>MaxCLL %1 nits, MaxFALL %2 nits, %3 dynamic HDR metadata scenes</source>
@@ -24270,7 +25155,7 @@ Export the stereo bed anyway?</source>
     </message>
     <message>
         <source>HDR Light Levels</source>
-        <translation type="unfinished">HDR 亮度信息</translation>
+        <translation type="unfinished">HDR 亮度</translation>
     </message>
     <message>
         <source>MaxCLL %1 nits, the brightest pixel (at %2)
@@ -24890,7 +25775,7 @@ Adaptive HDR metadata (ST 2094-50): %n scene(s) fitted to their SDR renditions, 
     </message>
     <message>
         <source>Montage closed unexpectedly. Unsaved changes to “%1” from %2 can be recovered.</source>
-        <translation type="unfinished">Montage 异常关闭。可恢复“%1”在 %2 的未保存修改。</translation>
+        <translation type="unfinished">Montage 意外关闭。可恢复“%1”在 %2 的未保存更改。</translation>
     </message>
     <message>
         <source>Recover</source>
@@ -24914,7 +25799,7 @@ Adaptive HDR metadata (ST 2094-50): %n scene(s) fitted to their SDR renditions, 
     </message>
     <message>
         <source>Montage closed unexpectedly while audio plugins were in use. Start with audio plugins disabled for this session (safe mode)?</source>
-        <translation type="unfinished">Montage 使用音频插件时异常关闭。本次是否禁用音频插件，以安全模式启动？</translation>
+        <translation type="unfinished">Montage 在使用音频插件时意外关闭。是否在本次会话中禁用音频插件启动（安全模式）？</translation>
     </message>
     <message>
         <source>Safe mode: audio plugins are disabled until Montage is restarted</source>
@@ -25632,7 +26517,7 @@ Adaptive HDR metadata (ST 2094-50): %n scene(s) fitted to their SDR renditions, 
     </message>
     <message>
         <source>Renders are in progress. Stop them and quit? They render again when Montage next starts.</source>
-        <translation type="unfinished">正在渲染。是否停止并退出？下次启动 Montage 时会重新渲染。</translation>
+        <translation type="unfinished">正在渲染。要停止并退出吗？下次启动 Montage 时会重新渲染。</translation>
     </message>
     <message>
         <source>No edit points to reselect</source>
@@ -25736,7 +26621,7 @@ Adaptive HDR metadata (ST 2094-50): %n scene(s) fitted to their SDR renditions, 
     </message>
     <message>
         <source>Broadcast master (Application DPP (ProRes), RDD 59-1)</source>
-        <translation type="unfinished">播出母版（Application DPP (ProRes)，RDD 59-1）</translation>
+        <translation type="unfinished">广播母版（Application DPP (ProRes)，RDD 59-1）</translation>
     </message>
     <message>
         <source>ProRes 422 HQ at 1920 x 1080 or 3840 x 2160, progressive, in Rec.709, Rec.2020 PQ or HLG (4444 in Rec.2020 PQ or HLG), as UK and North American broadcasters&apos; IMF delivery specifications ask</source>
@@ -25876,7 +26761,7 @@ Adaptive HDR metadata (ST 2094-50): %n scene(s) fitted to their SDR renditions, 
 %2
 
 Trust a root only once the cinema or the device&apos;s maker has confirmed its thumbprint. KDMs are made for whoever holds these certificates.</source>
-        <translation type="unfinished">%1 的证书来自尚未受信任的根证书：
+        <translation type="unfinished">%1 的证书来自 Montage 尚未信任的根证书：
 
 %2
 
@@ -26012,7 +26897,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Taking up again what Montage was doing when it stopped: %1</source>
-        <translation type="unfinished">正在恢复 Montage 中断前的任务：%1</translation>
+        <translation type="unfinished">正在继续 Montage 停止时的工作：%1</translation>
     </message>
     <message>
         <source>Locked tracks keep their clips between In and Out where they are, outside the nested clip: %1.</source>
@@ -26246,7 +27131,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Making the sample project from Montage&apos;s own generators and music…</source>
-        <translation type="unfinished">利用蒙塔奇的发电机和音乐 来做样本项目…</translation>
+        <translation type="unfinished">正在用 Montage 自带的生成器和音乐制作示例项目…</translation>
     </message>
     <message>
         <source>Sample Project</source>
@@ -26278,7 +27163,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>kept off because Montage closed while starting it, though %1 asks for it on</source>
-        <translation type="unfinished">保持距离,因为蒙塔奇关闭 开始的时候,虽然 %1 开着它</translation>
+        <translation type="unfinished">虽然 %1 要求开启，但因启动它时 Montage 关闭而保持停用</translation>
     </message>
     <message>
         <source>Match EQ and Level to Reference…</source>
@@ -26478,7 +27363,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>IAMF in MP4 (*.mp4)</source>
-        <translation type="unfinished">MP4中的集成放大系数 (*.mp4)</translation>
+        <translation type="unfinished">IAMF（MP4）(*.mp4)</translation>
     </message>
     <message>
         <source>Lossy, High-Throughput (HTJ2K), %1 Mbit/s</source>
@@ -26506,7 +27391,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>SMPTE</source>
-        <translation type="unfinished">精电</translation>
+        <translation type="unfinished">SMPTE</translation>
     </message>
     <message>
         <source>Interop (for older servers)</source>
@@ -26552,23 +27437,23 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>asked for as Montage started</source>
-        <translation type="unfinished">蒙塔奇开始问</translation>
+        <translation type="unfinished">在 Montage 启动时要求</translation>
     </message>
     <message>
         <source>Shift was held as Montage started</source>
-        <translation type="unfinished">蒙塔奇开始时被控制</translation>
+        <translation type="unfinished">Montage 启动时按住了 Shift</translation>
     </message>
     <message>
         <source>Montage closed unexpectedly twice in a row</source>
-        <translation type="unfinished">蒙太奇连续两次被封</translation>
+        <translation type="unfinished">Montage 连续两次意外关闭</translation>
     </message>
     <message>
         <source>Safe mode (%1): plug-ins, GPU rendering, the saved window layout and control surfaces are off until Montage starts again</source>
-        <translation type="unfinished">安全模式 (E)%1:插件、 GPU 映射、 保存的窗口布局和控制表面都关闭, 直到 Montage 重开</translation>
+        <translation type="unfinished">安全模式（%1）：插件、GPU 渲染、已保存的窗口布局和控制台均已停用，重启 Montage 后恢复</translation>
     </message>
     <message>
         <source>safe mode; it is used again when Montage next starts</source>
-        <translation type="unfinished">安全模式; 当下次 Montage 启动时再次使用它</translation>
+        <translation type="unfinished">安全模式；下次启动 Montage 时恢复使用</translation>
     </message>
     <message>
         <source> (Safe Mode)</source>
@@ -26580,7 +27465,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Montage closed unexpectedly. A report of the crash was kept on this computer: Montage’s version, this computer’s system, how it ended, the last commands and the plug-ins loaded. It holds no project content, and nothing was sent anywhere.</source>
-        <translation type="unfinished">蒙太奇意外关闭。 崩溃报告保存在电脑上: 蒙太奇版本、 电脑系统、 如何结束、 最后的命令和插件。 它没有工程内容, 也没有发送到任何地方 。</translation>
+        <translation type="unfinished">Montage 意外关闭。此电脑上保存了一份崩溃报告：Montage 的版本、电脑系统、关闭方式、最近的命令和已加载的插件。其中不含项目内容，也未发送到任何地方。</translation>
     </message>
     <message>
         <source>Show Report</source>
@@ -26592,7 +27477,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Crash report copied</source>
-        <translation type="unfinished">崩溃报告复制</translation>
+        <translation type="unfinished">已复制崩溃报告</translation>
     </message>
     <message>
         <source>Cut to multicam angle %1</source>
@@ -26669,6 +27554,10 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message>
         <source>Saving %1…</source>
         <translation type="unfinished">正在保存 %1…</translation>
+    </message>
+    <message>
+        <source>Marker Colour</source>
+        <translation type="unfinished">标记颜色</translation>
     </message>
 </context>
 <context>
@@ -26838,11 +27727,11 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Variable frame rate: %1 to %2 fps</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">可变帧速率：%1 到 %2 fps</translation>
     </message>
     <message>
         <source>%1 (variable)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1（可变）</translation>
     </message>
 </context>
 <context>
@@ -26857,7 +27746,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Title</source>
-        <translation type="unfinished">字幕</translation>
+        <translation type="unfinished">标题</translation>
     </message>
     <message>
         <source>New title at the playhead</source>
@@ -27163,7 +28052,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Keep the camera&apos;s sound (muted)</source>
-        <translation type="unfinished">保留机内录音（静音）</translation>
+        <translation type="unfinished">保留摄像机声音（静音）</translation>
     </message>
     <message>
         <source>Could not merge the clips: %1</source>
@@ -27537,7 +28426,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Montage&apos;s cache</source>
-        <translation type="unfinished">Montage 缓存目录</translation>
+        <translation type="unfinished">Montage 的缓存</translation>
     </message>
     <message>
         <source>A Proxy folder beside each original</source>
@@ -27689,7 +28578,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>FuMa (Furse-Malham, to third order)</source>
-        <translation type="unfinished">Fuma(诅咒-Malham,第三批)</translation>
+        <translation type="unfinished">FuMa（Furse-Malham，最高三阶）</translation>
     </message>
     <message>
         <source>N3D (ACN, N3D)</source>
@@ -28796,7 +29685,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Cloned voices, with their owner&apos;s consent.</source>
-        <translation type="unfinished">被诅咒的声音, 得到他们的主人的同意。</translation>
+        <translation type="unfinished">经声音所有者同意的克隆声音。</translation>
     </message>
     <message>
         <source>Translation model (%1 to %2)</source>
@@ -28888,7 +29777,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Not downloaded (this build cannot run it)</source>
-        <translation type="unfinished">未下载( 此构建无法运行)</translation>
+        <translation type="unfinished">未下载（此构建无法运行）</translation>
     </message>
     <message>
         <source>Not downloaded</source>
@@ -28900,7 +29789,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>The %1 cannot be downloaded here: this build of Montage cannot run it.</source>
-        <translation type="unfinished">缩略语 %1 无法在此下载: 无法运行此 Montage 的建筑 。</translation>
+        <translation type="unfinished">无法在此下载 %1：此 Montage 构建无法运行它。</translation>
     </message>
     <message>
         <source>Every model chosen is on this computer.</source>
@@ -28971,7 +29860,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>The %1 is not offered: its licence (%2) is not one Montage accepts.</source>
-        <translation type="unfinished">缩略语 %1 其许可证(A/C.5/49/70,第1段)%2并不是蒙塔奇所接受的。</translation>
+        <translation type="unfinished">不提供 %1：其许可证（%2）不在 Montage 接受之列。</translation>
     </message>
     <message>
         <source>not stated</source>
@@ -28999,7 +29888,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>The %1&apos;s licence is not one Montage accepts</source>
-        <translation type="unfinished">缩略语 %1许可证不是蒙塔奇接受的</translation>
+        <translation type="unfinished">%1 的许可证不在 Montage 接受之列</translation>
     </message>
     <message>
         <source>Downloading the %1…</source>
@@ -29193,7 +30082,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Program</source>
-        <translation type="unfinished">节目</translation>
+        <translation type="unfinished">程序</translation>
     </message>
     <message>
         <source>Your own arguments for it, put before Montage&apos;s (a display type, a correction file)</source>
@@ -29456,7 +30345,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Colour</source>
-        <translation type="unfinished">调色</translation>
+        <translation type="unfinished">颜色</translation>
     </message>
     <message>
         <source>Sensitivity</source>
@@ -29545,6 +30434,26 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message>
         <source>Playback resolution (paused frames always render at full quality). Automatic lowers it while frames are late, and raises it again when there is time to spare</source>
         <translation type="unfinished">播放分辨率（暂停时始终以全质量渲染）。“自动”会在帧延迟时降低分辨率，有余量时再提高</translation>
+    </message>
+    <message>
+        <source>Red</source>
+        <translation type="unfinished">红色</translation>
+    </message>
+    <message>
+        <source>Green</source>
+        <translation type="unfinished">绿色</translation>
+    </message>
+    <message>
+        <source>Blue</source>
+        <translation type="unfinished">蓝色</translation>
+    </message>
+    <message>
+        <source>Yellow</source>
+        <translation type="unfinished">黄色</translation>
+    </message>
+    <message>
+        <source>White</source>
+        <translation type="unfinished">白色</translation>
     </message>
 </context>
 <context>
@@ -30110,7 +31019,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Speaker margin:</source>
-        <translation type="unfinished">说话人判定余量：</translation>
+        <translation type="unfinished">说话人边距：</translation>
     </message>
     <message numerus="yes">
         <source>%1 (%n speaker(s))</source>
@@ -30407,7 +31316,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>This display does not show HDR</source>
-        <translation type="unfinished">此显示不显示 HDR</translation>
+        <translation type="unfinished">此显示器不支持 HDR</translation>
     </message>
 </context>
 <context>
@@ -30580,7 +31489,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>%1 is not a Montage address (they start /montage/)</source>
-        <translation type="unfinished">%1 不是 Montage 地址，应以 /montage/ 开头</translation>
+        <translation type="unfinished">%1 不是 Montage 地址（应以 /montage/ 开头）</translation>
     </message>
     <message>
         <source>/montage/shuttle takes -1, 0 or 1</source>
@@ -30910,7 +31819,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Still</source>
-        <translation type="unfinished">静帧</translation>
+        <translation type="unfinished">静态图像</translation>
     </message>
     <message>
         <source>Same Person</source>
@@ -30922,7 +31831,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Subclip &quot;%1&quot; added to the media bin</source>
-        <translation type="unfinished">子片段“%1”已添加至媒体库</translation>
+        <translation type="unfinished">已将子片段“%1”添加到媒体素材箱</translation>
     </message>
 </context>
 <context>
@@ -31151,7 +32060,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Montage always searches the standard folders for each format. Add other folders here.</source>
-        <translation type="unfinished">Montage 始终搜索各格式标准目录，可在此添加其他文件夹。</translation>
+        <translation type="unfinished">Montage 始终搜索每种格式的标准文件夹。可在此添加其他文件夹。</translation>
     </message>
     <message>
         <source>Add Folder…</source>
@@ -31191,7 +32100,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>In Montage&apos;s own process (off)</source>
-        <translation type="unfinished">在 Montage 主进程中（不隔离）</translation>
+        <translation type="unfinished">在 Montage 自身进程中（关闭）</translation>
     </message>
     <message>
         <source>Run plug-ins:</source>
@@ -31272,7 +32181,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message numerus="yes">
         <source>%n plugin(s) found, %1 ready to use, %2 blocked. Plugins are loaded in a separate process while scanning, so one that crashes is blocked instead of closing Montage, and run in plug-in hosts of their own while you work (Hosting…).</source>
         <translation type="unfinished">
-            <numerusform>找到 %n 个插件，%1 个可用，%2 个被阻止。扫描时独立进程加载，崩溃插件被阻止；工作时使用独立宿主运行，可在“托管设置”中调整。</numerusform>
+            <numerusform>找到 %n 个插件，%1 个可用，%2 个被阻止。扫描时在独立进程中加载，崩溃的插件会被阻止而不会关闭 Montage；工作时在各自的宿主中运行（托管设置…）。</numerusform>
         </translation>
     </message>
     <message>
@@ -31328,7 +32237,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>The language Montage&apos;s menus and windows are in; the system&apos;s own unless one is chosen.</source>
-        <translation type="unfinished">蒙塔奇的菜单和窗口都在里面;系统本身,除非被选中。</translation>
+        <translation type="unfinished">Montage 菜单和窗口的语言；未选择时使用系统语言。</translation>
     </message>
     <message>
         <source>High contrast</source>
@@ -31412,7 +32321,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Where the depth of analysed video is kept; Montage&apos;s cache folder unless one is chosen.</source>
-        <translation type="unfinished">保存分析视频的深度; Montage 的缓存文件夹, 除非选中 。</translation>
+        <translation type="unfinished">已分析视频深度的存放位置；未选择时为 Montage 的缓存文件夹。</translation>
     </message>
     <message>
         <source>Depth analysis kept</source>
@@ -31432,7 +32341,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Where rendered browser graphics are kept; Montage&apos;s cache folder unless one is chosen.</source>
-        <translation type="unfinished">保存已设定的浏览器图形; Montage 的缓存文件夹, 除非选中了 。</translation>
+        <translation type="unfinished">已渲染浏览器图形的存放位置；未选择时为 Montage 的缓存文件夹。</translation>
     </message>
     <message>
         <source>Browser graphics kept</source>
@@ -31472,7 +32381,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Share the GPU with effects</source>
-        <translation type="unfinished">共享 GPU 效果</translation>
+        <translation type="unfinished">与效果共用 GPU</translation>
     </message>
     <message>
         <source>Plug-in effects that draw on the graphics card share its frames with the compositor instead of copying them.</source>
@@ -31496,11 +32405,11 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>HDR viewer</source>
-        <translation type="unfinished">人类发展报告查看器</translation>
+        <translation type="unfinished">HDR 监视器</translation>
     </message>
     <message>
         <source>The viewer shows HDR pictures in HDR on a display that can show them.</source>
-        <translation type="unfinished">浏览者在《人类发展报告》中展示《人类发展报告》的图片。</translation>
+        <translation type="unfinished">在支持的显示器上，监视器以 HDR 显示 HDR 画面。</translation>
     </message>
     <message>
         <source>Latch writes from the start</source>
@@ -31544,7 +32453,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Inside Montage</source>
-        <translation type="unfinished">蒙塔奇的内心</translation>
+        <translation type="unfinished">在 Montage 内</translation>
     </message>
     <message>
         <source>Blocks a plug-in may miss</source>
@@ -31632,7 +32541,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Where the lenses you calibrate are kept; Montage&apos;s data folder unless one is chosen.</source>
-        <translation type="unfinished">保存您校准的镜头; Montage 的数据文件夹, 除非选中了它 。</translation>
+        <translation type="unfinished">已校准镜头的存放位置；未选择时为 Montage 的数据文件夹。</translation>
     </message>
     <message>
         <source>Sound library</source>
@@ -31680,7 +32589,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Where downloaded models are kept; Montage&apos;s data folder unless one is chosen.</source>
-        <translation type="unfinished">保存下载模型; Montage 的数据文件夹,除非选中 。</translation>
+        <translation type="unfinished">已下载模型的存放位置；未选择时为 Montage 的数据文件夹。</translation>
     </message>
     <message>
         <source>Speech models</source>
@@ -31704,7 +32613,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>The folder the HDR picture quality model is looked for in; one beside Montage unless one is chosen.</source>
-        <translation type="unfinished">搜索的文件夹是《人类发展报告》的图片质量模型;一个是蒙塔奇的,除非选中一个。</translation>
+        <translation type="unfinished">查找 HDR 画质模型的文件夹；未选择时为 Montage 旁的文件夹。</translation>
     </message>
     <message>
         <source>Models run on</source>
@@ -31732,7 +32641,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Assistants on this computer may drive Montage through its agent link.</source>
-        <translation type="unfinished">电脑上的助理可以驾驶蒙塔奇 穿过它的代理链接。</translation>
+        <translation type="unfinished">此电脑上的助手可通过智能体连接操作 Montage。</translation>
     </message>
     <message>
         <source>OSC control</source>
@@ -31740,7 +32649,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Montage listens for OSC messages.</source>
-        <translation type="unfinished">蒙塔奇会听OSC的留言。</translation>
+        <translation type="unfinished">Montage 接收 OSC 消息。</translation>
     </message>
     <message>
         <source>OSC port</source>
@@ -31764,7 +32673,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>The port Montage&apos;s state is sent back to; 0 to send none.</source>
-        <translation type="unfinished">蒙塔奇港的状态被送回去,0号船没有。</translation>
+        <translation type="unfinished">回传 Montage 状态的端口；0 表示不发送。</translation>
     </message>
     <message>
         <source>OSC may run tools</source>
@@ -31788,7 +32697,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>The folder your project and sequence templates are kept in; Montage&apos;s data folder unless one is chosen.</source>
-        <translation type="unfinished">您的工程和序列模板的文件夹被保存在 : Montage 的数据文件夹, 除非选中了 。</translation>
+        <translation type="unfinished">存放项目和序列模板的文件夹；未选择时为 Montage 的数据文件夹。</translation>
     </message>
     <message>
         <source>Exact Y′CbCr conversion</source>
@@ -31812,7 +32721,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Where a new project is saved first; a Montage folder in your documents unless one is chosen.</source>
-        <translation type="unfinished">将新工程先保存;文档中有一个 Montage 文件夹,除非选中了它。</translation>
+        <translation type="unfinished">新项目首次保存的位置；未选择时为“文稿”中的 Montage 文件夹。</translation>
     </message>
     <message>
         <source>Cache folder</source>
@@ -31820,7 +32729,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Where Montage keeps what it can make again: rendered frames, analyses, proxies and beats; the system&apos;s cache folder unless one is chosen.</source>
-        <translation type="unfinished">蒙塔奇保存它能再次做的: 提供框架、分析、代理和节拍; 系统缓存文件夹, 除非选中 。</translation>
+        <translation type="unfinished">Montage 存放可重新生成内容的位置：渲染帧、分析、代理和节拍；未选择时为系统缓存文件夹。</translation>
     </message>
 </context>
 <context>
@@ -31867,7 +32776,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Montage settings (*.json)</source>
-        <translation type="unfinished">蒙太奇设置 (*.json)</translation>
+        <translation type="unfinished">Montage 设置 (*.json)</translation>
     </message>
     <message>
         <source>Read Settings</source>
@@ -31883,11 +32792,11 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Montage&apos;s own</source>
-        <translation type="unfinished">蒙塔奇的</translation>
+        <translation type="unfinished">Montage 自带</translation>
     </message>
     <message>
         <source>The one Montage finds</source>
-        <translation type="unfinished">蒙奇发现的那个</translation>
+        <translation type="unfinished">Montage 找到的那个</translation>
     </message>
     <message>
         <source>Choose…</source>
@@ -31907,7 +32816,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>the one Montage finds</source>
-        <translation type="unfinished">蒙奇发现</translation>
+        <translation type="unfinished">Montage 找到的那个</translation>
     </message>
     <message>
         <source>Default: %1</source>
@@ -31963,7 +32872,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Nothing in this file changes your settings. These were passed over (locked here, or not Montage&apos;s settings): %1</source>
-        <translation type="unfinished">此文件中没有任何东西会更改您的设置。 这些是传递到这里的( 是否在此锁定 Montage 的设置 ) : @ %1</translation>
+        <translation type="unfinished">此文件不会更改任何设置。以下已跳过（此处已锁定，或不是 Montage 的设置）：%1</translation>
     </message>
     <message>
         <source>%1 changes these settings. Only those ticked are set.</source>
@@ -31999,7 +32908,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Passed over (locked here, or not Montage&apos;s settings): %1</source>
-        <translation type="unfinished">过世( 锁定在这里, 或不是 Montage 设置) : @ %1</translation>
+        <translation type="unfinished">已跳过（此处已锁定，或不是 Montage 的设置）：%1</translation>
     </message>
     <message>
         <source>Apply</source>
@@ -32231,6 +33140,26 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
         <source>Kept beside the project, in %1, so it moves with it. Auto-saves stay on this computer.</source>
         <translation type="unfinished">被保留在项目之外, %1自动保存机留在电脑上。</translation>
     </message>
+    <message>
+        <source>Added</source>
+        <translation type="unfinished">已添加</translation>
+    </message>
+    <message>
+        <source>Removed</source>
+        <translation type="unfinished">已移除</translation>
+    </message>
+    <message>
+        <source>Trimmed</source>
+        <translation type="unfinished">已修剪</translation>
+    </message>
+    <message>
+        <source>Moved</source>
+        <translation type="unfinished">已移动</translation>
+    </message>
+    <message>
+        <source>Changed</source>
+        <translation type="unfinished">已更改</translation>
+    </message>
 </context>
 <context>
     <name>montage::ProjectManagerDialog</name>
@@ -32396,7 +33325,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>DNxHR HQ (.mov)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">DNxHR HQ (.mov)</translation>
     </message>
     <message>
         <source>H.265 (.mp4)</source>
@@ -32460,7 +33389,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Leave out clips nothing shows (disabled, or hidden under clips above)</source>
-        <translation type="unfinished">遗漏弹片,无任何显示(残疾或隐藏在以上弹片下)</translation>
+        <translation type="unfinished">忽略不显示的片段（已停用，或被上方片段遮住）</translation>
     </message>
     <message>
         <source>Bake in grades, effects and speed</source>
@@ -32565,7 +33494,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>(a new version of %1)</source>
-        <translation type="unfinished">(新版本的《联合国示范公约》) %1)</translation>
+        <translation type="unfinished">（%1 的新版本）</translation>
     </message>
     <message numerus="yes">
         <source>%n more waiting.</source>
@@ -32706,7 +33635,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>For captions for the deaf and hard of hearing (SDH): sound louder than -40 dBFS, outside the transcribed speech, that no caption of the shown track describes</source>
-        <translation type="unfinished">听障字幕检查：在转录语音之外，检测高于 -40 dBFS 且当前字幕轨道未描述的声音</translation>
+        <translation type="unfinished">SDH 听障字幕检查：在转录语音之外，检测高于 -40 dBFS 且当前字幕轨道未描述的声音</translation>
     </message>
     <message>
         <source>Linked clips out of sync</source>
@@ -32838,7 +33767,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>This copy of Montage was built without libvmaf</source>
-        <translation type="unfinished">此 Montage 构建不含 libvmaf</translation>
+        <translation type="unfinished">此 Montage 副本构建时未包含 libvmaf</translation>
     </message>
     <message>
         <source>Limits:</source>
@@ -33262,7 +34191,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Rec. 709, as the viewer shows it</source>
-        <translation type="unfinished">Rec.709，与监视器显示一致</translation>
+        <translation type="unfinished">Rec. 709，与监视器显示一致</translation>
     </message>
     <message>
         <source>Colour:</source>
@@ -33346,7 +34275,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>The %1 source&apos;s name (other computers see &quot;&lt;this computer&gt; (Montage)&quot;)</source>
-        <translation type="unfinished">%1 信号源名称，其他电脑将看到“&lt;this computer&gt; (Montage)”</translation>
+        <translation type="unfinished">%1 源的名称（其他电脑显示为“&lt;this computer&gt; (Montage)”）</translation>
     </message>
     <message>
         <source>The sequence&apos;s</source>
@@ -33482,7 +34411,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>JPEG XS (ST 2110-22)</source>
-        <translation type="unfinished">JPEG XS（ST 2110-22）</translation>
+        <translation type="unfinished">JPEG XS (ST 2110-22)</translation>
     </message>
     <message>
         <source>JPEG XS sends each frame in a constant number of bytes, a fraction of the uncompressed picture&apos;s, with a few lines&apos; delay</source>
@@ -33565,11 +34494,11 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>The colourist&apos;s project cannot be read here: %1</source>
-        <translation type="unfinished">无法在此读取调色师项目：%1</translation>
+        <translation type="unfinished">无法在此读取调色师的项目：%1</translation>
     </message>
     <message>
         <source>The colourist&apos;s stream (this shot&apos;s media is missing here)</source>
-        <translation type="unfinished">调色师视频流，本机缺少此镜头媒体</translation>
+        <translation type="unfinished">调色师的视频流（本机缺少此镜头的媒体）</translation>
     </message>
     <message>
         <source>Waiting for a client to join on port %1 (notes back on %2)</source>
@@ -33577,7 +34506,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>A client</source>
-        <translation type="unfinished">客户端</translation>
+        <translation type="unfinished">客户</translation>
     </message>
     <message numerus="yes">
         <source>%1 follows: %n change(s) sent</source>
@@ -33604,7 +34533,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message numerus="yes">
         <source>Following the colourist: %n change(s)</source>
         <translation type="unfinished">
-            <numerusform>正在跟随调色师：%n 项变更</numerusform>
+            <numerusform>正在跟随调色师：%n 项更改</numerusform>
         </translation>
     </message>
     <message numerus="yes">
@@ -33615,7 +34544,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>; this shot&apos;s media is missing here, so it shows the colourist&apos;s stream</source>
-        <translation type="unfinished">；本机缺少此镜头媒体，改显示调色师视频流</translation>
+        <translation type="unfinished">；本机缺少此镜头的媒体，改为显示调色师的视频流</translation>
     </message>
     <message>
         <source>Off</source>
@@ -33623,7 +34552,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Notes are sent while following a colourist (join first)</source>
-        <translation type="unfinished">跟随调色师时才能发送备注，请先加入会话</translation>
+        <translation type="unfinished">跟随调色师时才能发送备注（请先加入）</translation>
     </message>
     <message>
         <source>all of your own changes (they could not be merged: %1)</source>
@@ -33638,18 +34567,18 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     <message numerus="yes">
         <source> (%n the colourist also changed: yours shown)</source>
         <translation type="unfinished">
-            <numerusform> (%n 颜色也改变: 显示您的)</numerusform>
+            <numerusform> （调色师也更改了 %n 项：显示你的）</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>; %n of yours could not be kept (the colourist removed what they changed)</source>
         <translation type="unfinished">
-            <numerusform>; %n 无法保存( 色彩学家删除他们更改的)</numerusform>
+            <numerusform>；你的 %n 项更改无法保留（调色师删除了被更改的内容）</numerusform>
         </translation>
     </message>
     <message>
         <source>Only while following a colourist (join first)</source>
-        <translation type="unfinished">仅跟随色彩学家时( 加入第一位)</translation>
+        <translation type="unfinished">仅在跟随调色师时可用（请先加入）</translation>
     </message>
     <message>
         <source>action is status, host, join, note, take_theirs or stop</source>
@@ -33664,7 +34593,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Another Montage with its own copy of the media follows this one live: a client watching the grade on their own calibrated display, or a second colourist. What goes over is the work, not the picture, encrypted with the passphrase; the client renders every frame itself.</source>
-        <translation type="unfinished">另一台持有媒体副本的 Montage 实时跟随本机，可供客户在校准显示器审看或其他调色师协作。传输的是操作数据而非画面，以口令加密，客户端自行渲染各帧。</translation>
+        <translation type="unfinished">另一台拥有自己媒体副本的 Montage 实时跟随本机：可以是在自己的校准显示器上观看调色的客户，也可以是另一位调色师。传输的是工作内容而非画面，并以口令加密；每一帧由对方自行渲染。</translation>
     </message>
     <message>
         <source>srt://0.0.0.0:port takes a client on any of this computer&apos;s addresses; notes come back on the next port</source>
@@ -33708,7 +34637,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>The colourist&apos;s Remote Review stream, with the same passphrase: shown where a shot&apos;s media is missing here</source>
-        <translation type="unfinished">调色师远程审片流，使用相同口令；本机缺少镜头媒体时显示</translation>
+        <translation type="unfinished">调色师的远程审片视频流（使用相同口令）：本机缺少镜头媒体时显示</translation>
     </message>
     <message>
         <source>Their stream:</source>
@@ -33744,11 +34673,11 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Take the Colourist&apos;s</source>
-        <translation type="unfinished">拿着彩色画家的</translation>
+        <translation type="unfinished">采用调色师的版本</translation>
     </message>
     <message>
         <source>Let your own changes go and show the colourist&apos;s project as it is</source>
-        <translation type="unfinished">让你自己更改 并显示颜色 的工程</translation>
+        <translation type="unfinished">放弃自己的更改，按原样显示调色师的项目</translation>
     </message>
     <message>
         <source>Your changes:</source>
@@ -33756,12 +34685,12 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Your project is replaced by the colourist&apos;s while you follow (your media files are kept); changes you make are kept with theirs as they go on. Alt+click the Program monitor to point at something.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">跟随期间以调色师的项目代替你的项目（媒体文件保留）；你的更改会与对方后续的更改一并保留。按住 Alt 单击节目监视器可指出某处。</translation>
     </message>
     <message numerus="yes">
         <source>%n kept with the colourist&apos;s</source>
         <translation type="unfinished">
-            <numerusform>%n 与颜色主义者的</numerusform>
+            <numerusform>%n 项与调色师的更改一并保留</numerusform>
         </translation>
     </message>
     <message>
@@ -33770,7 +34699,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Also changed by the colourist (yours shown): %1</source>
-        <translation type="unfinished">也由颜色主义者( 您所显示的) %1 更改</translation>
+        <translation type="unfinished">调色师也更改了（显示你的）：%1</translation>
     </message>
     <message>
         <source>Could not be kept: %1</source>
@@ -33919,7 +34848,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>No reviewer %1 is watching</source>
-        <translation type="unfinished">没有审查者 %1 正在看着</translation>
+        <translation type="unfinished">没有名为 %1 的审片者在观看</translation>
     </message>
     <message>
         <source>action is status, start, stop or bring_back</source>
@@ -34004,7 +34933,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>As the viewer shows it (Rec. 709)</source>
-        <translation type="unfinished">按监视器显示（Rec.709）</translation>
+        <translation type="unfinished">按监视器显示（Rec. 709）</translation>
     </message>
     <message>
         <source>The sequence&apos;s own (HDR as HDR)</source>
@@ -34024,7 +34953,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Take markers from reviewers, on port</source>
-        <translation type="unfinished">接收审片者标记，端口</translation>
+        <translation type="unfinished">接收审片者的标记，端口</translation>
     </message>
     <message>
         <source>the stream&apos;s + 1</source>
@@ -34056,7 +34985,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Viewers open %1</source>
-        <translation type="unfinished">观看端打开 %1</translation>
+        <translation type="unfinished">观看者打开 %1</translation>
     </message>
     <message>
         <source> or </source>
@@ -34068,7 +34997,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>. In Montage: File › Watch Remote Review…</source>
-        <translation type="unfinished">。在 Montage 中：文件 › 查看远程审片…</translation>
+        <translation type="unfinished">。在 Montage 中：文件 › 观看远程审片…</translation>
     </message>
     <message>
         <source>; with FFmpeg: ffplay -fflags nobuffer &quot;%1?passphrase=%2&quot;</source>
@@ -34100,7 +35029,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>None: one Montage makes for this computer</source>
-        <translation type="unfinished">无：由 Montage 为本机生成</translation>
+        <translation type="unfinished">无：使用 Montage 为此电脑生成的证书</translation>
     </message>
     <message>
         <source>A certificate (PEM) for this computer&apos;s name, such as one from your own domain, so browsers trust the page without a warning. Without one, reviewers accept Montage&apos;s own once.</source>
@@ -34262,7 +35191,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>The secret your relay shares with Montage, for a relay set to make its logins from a shared secret. Each review then has a login of its own, which reviewers&apos; pages are given instead of one that lasts, and the review link and that login end after the time chosen: nobody new gets in, and anyone still watching is told the link has expired.</source>
-        <translation type="unfinished">与支持共享密钥认证的中继共用的密钥。每次审片生成独立临时登录，交给观看页面；登录和审片链接在指定时间一起失效，之后禁止新连接并通知仍在观看者。</translation>
+        <translation type="unfinished">中继与 Montage 共用的密钥，用于支持共享密钥认证的中继。每次审片生成独立临时登录，交给观看页面；登录和审片链接在指定时间一起失效，之后禁止新连接并通知仍在观看者。</translation>
     </message>
     <message>
         <source>A TURN relay you run (turn:host:3478, turn:host:3478?transport=tcp over TCP, or turns:host:5349 over TLS; an IPv6 address goes in square brackets), for viewers whose networks let nothing through directly. Reviewers&apos; pages are given it, with its user name and password, once they give the passphrase.</source>
@@ -34336,7 +35265,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>HDR</source>
-        <translation type="unfinished">人类发展报告</translation>
+        <translation type="unfinished">HDR</translation>
     </message>
     <message>
         <source>Bring Back</source>
@@ -34344,7 +35273,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Show this reviewer the live picture again</source>
-        <translation type="unfinished">重新显示此审查器的实况图片</translation>
+        <translation type="unfinished">再次向此审片者显示实时画面</translation>
     </message>
     <message>
         <source>srt://0.0.0.0:9000 listens on every network address of this computer; srt://server:port?streamid=… calls a relay; udp://host:port sends unencrypted on a local network; moqt://0.0.0.0:4443/montage/review serves the stream over Media over QUIC to any number of viewers</source>
@@ -34809,7 +35738,7 @@ montage-cli farm-server --database FILE, which prints its address with its key</
     </message>
     <message>
         <source>Where the editor&apos;s Montage takes markers (host:port), when the stream comes through a server or over UDP</source>
-        <translation type="unfinished">当经服务器或 UDP 传输时，指定剪辑师 Montage 的标记接收地址（host:port）</translation>
+        <translation type="unfinished">当视频流经服务器或 UDP 传来时，剪辑师的 Montage 接收标记的地址（host:port）</translation>
     </message>
     <message>
         <source>Not watching</source>
@@ -34833,7 +35762,7 @@ montage-cli farm-server --database FILE, which prints its address with its key</
     </message>
     <message>
         <source>Markers need a picture from Montage&apos;s stream first</source>
-        <translation type="unfinished">需先接收到 Montage 视频流画面才能发送标记</translation>
+        <translation type="unfinished">标记需要先收到 Montage 视频流的画面</translation>
     </message>
     <message>
         <source>Markers to is host:port</source>
@@ -35507,7 +36436,7 @@ Install them now?</source>
     </message>
     <message>
         <source>the script console was closed</source>
-        <translation type="unfinished">脚本控制台被关闭</translation>
+        <translation type="unfinished">脚本控制台已关闭</translation>
     </message>
 </context>
 <context>
@@ -35766,11 +36695,11 @@ MARY
     </message>
     <message>
         <source>Asking the HDR viewer what it shows</source>
-        <translation type="unfinished">问《人类发展报告》的浏览者它显示什么</translation>
+        <translation type="unfinished">正在查询 HDR 监视器的显示内容</translation>
     </message>
     <message>
         <source>Montage HDR check</source>
-        <translation type="unfinished">蒙塔奇 人类发展报告检查</translation>
+        <translation type="unfinished">Montage HDR 检查</translation>
     </message>
     <message>
         <source>Stopped</source>
@@ -35801,7 +36730,7 @@ MARY
     </message>
     <message>
         <source>Colour</source>
-        <translation type="unfinished">调色</translation>
+        <translation type="unfinished">颜色</translation>
     </message>
     <message>
         <source>Role</source>
@@ -35837,7 +36766,7 @@ MARY
     </message>
     <message>
         <source>Title</source>
-        <translation type="unfinished">字幕</translation>
+        <translation type="unfinished">标题</translation>
     </message>
     <message>
         <source>Generator</source>
@@ -35974,7 +36903,7 @@ Titles and graphics come in through it, so they look as designed on every displa
     </message>
     <message>
         <source>Filmic (Montage)</source>
-        <translation type="unfinished">电影风格（Montage）</translation>
+        <translation type="unfinished">Filmic (Montage)</translation>
     </message>
     <message>
         <source>ACES 2.0</source>
@@ -36315,7 +37244,7 @@ of a frame (180° is open for half of it)</source>
     </message>
     <message>
         <source>This build of Montage cannot search speech by meaning (no ONNX Runtime).</source>
-        <translation type="unfinished">此 Montage 构建不含 ONNX Runtime，无法按语义搜索对白。</translation>
+        <translation type="unfinished">此 Montage 构建不含 ONNX Runtime，无法按含义搜索语音。</translation>
     </message>
     <message>
         <source>Import and transcribe recordings to search what is said.</source>
@@ -36365,7 +37294,7 @@ of a frame (180° is open for half of it)</source>
     </message>
     <message>
         <source>Subclip &quot;%1&quot; added to the media bin</source>
-        <translation type="unfinished">子片段“%1”已添加至媒体库</translation>
+        <translation type="unfinished">已将子片段“%1”添加到媒体素材箱</translation>
     </message>
 </context>
 <context>
@@ -36897,7 +37826,7 @@ Sounds Like: what it sounds like (&quot;a heavy wooden door creaking&quot;), by 
     </message>
     <message>
         <source>This build of Montage cannot search sound by what it sounds like (no ONNX Runtime)</source>
-        <translation type="unfinished">此 Montage 构建不含 ONNX Runtime，无法按声音特征搜索</translation>
+        <translation type="unfinished">此 Montage 构建不含 ONNX Runtime，无法按听感搜索声音</translation>
     </message>
     <message>
         <source>Sound Library</source>
@@ -37123,7 +38052,7 @@ Sounds Like: what it sounds like (&quot;a heavy wooden door creaking&quot;), by 
     </message>
     <message>
         <source>I have this person&apos;s consent to clone their voice (or it is my own)</source>
-        <translation type="unfinished">我已取得本人同意，可克隆其声音，或该声音属于我本人</translation>
+        <translation type="unfinished">我已取得本人同意，可克隆其声音（或该声音属于我本人）</translation>
     </message>
     <message>
         <source>Speed:</source>
@@ -37171,7 +38100,7 @@ Sounds Like: what it sounds like (&quot;a heavy wooden door creaking&quot;), by 
     </message>
     <message>
         <source>This build of Montage cannot speak (no ONNX Runtime).</source>
-        <translation type="unfinished">此 Montage 构建不含 ONNX Runtime，无法合成语音。</translation>
+        <translation type="unfinished">此 Montage 构建不含 ONNX Runtime，无法朗读文字。</translation>
     </message>
     <message>
         <source>A cloned voice is sped up or slowed down by time-stretching, its pitch kept</source>
@@ -37320,6 +38249,146 @@ Sounds Like: what it sounds like (&quot;a heavy wooden door creaking&quot;), by 
         <source>At %1</source>
         <translation type="unfinished">位于 %1</translation>
     </message>
+    <message>
+        <source>Wheel: jog</source>
+        <translation type="unfinished">滚轮：逐帧搜索</translation>
+    </message>
+    <message>
+        <source>Wheel: shuttle</source>
+        <translation type="unfinished">滚轮：变速播放</translation>
+    </message>
+    <message>
+        <source>Wheel: scroll</source>
+        <translation type="unfinished">滚轮：滚动</translation>
+    </message>
+    <message>
+        <source>Source monitor</source>
+        <translation type="unfinished">源监视器</translation>
+    </message>
+    <message>
+        <source>Timeline (Program monitor)</source>
+        <translation type="unfinished">时间线（节目监视器）</translation>
+    </message>
+    <message>
+        <source>Stop / play</source>
+        <translation type="unfinished">停止 / 播放</translation>
+    </message>
+    <message>
+        <source>Trim the incoming side (wheel)</source>
+        <translation type="unfinished">修剪入场一侧（滚轮）</translation>
+    </message>
+    <message>
+        <source>Trim the outgoing side (wheel)</source>
+        <translation type="unfinished">修剪出场一侧（滚轮）</translation>
+    </message>
+    <message>
+        <source>Roll the edit (wheel)</source>
+        <translation type="unfinished">滚动编辑点（滚轮）</translation>
+    </message>
+    <message>
+        <source>Slide the clip (wheel)</source>
+        <translation type="unfinished">内滑片段（滚轮）</translation>
+    </message>
+    <message>
+        <source>Slip the clip after the edit (wheel)</source>
+        <translation type="unfinished">外滑编辑点后的片段（滚轮）</translation>
+    </message>
+    <message>
+        <source>Slip the clip before the edit (wheel)</source>
+        <translation type="unfinished">外滑编辑点前的片段（滚轮）</translation>
+    </message>
+    <message>
+        <source>Audio level (hold, wheel)</source>
+        <translation type="unfinished">音频电平（按住，滚轮）</translation>
+    </message>
+    <message>
+        <source>Transition length (hold, wheel)</source>
+        <translation type="unfinished">转场时长（按住，滚轮）</translation>
+    </message>
+    <message>
+        <source>Cut at the edit</source>
+        <translation type="unfinished">编辑点处直接切换</translation>
+    </message>
+    <message>
+        <source>Dissolve at the edit</source>
+        <translation type="unfinished">编辑点处叠化</translation>
+    </message>
+    <message>
+        <source>Smooth cut at the edit</source>
+        <translation type="unfinished">编辑点处平滑剪接</translation>
+    </message>
+    <message>
+        <source>End trimming, slipping or sliding</source>
+        <translation type="unfinished">结束修剪、外滑或内滑</translation>
+    </message>
+    <message>
+        <source>Multicam angle 1</source>
+        <translation type="unfinished">多机位角度 1</translation>
+    </message>
+    <message>
+        <source>Multicam angle 2</source>
+        <translation type="unfinished">多机位角度 2</translation>
+    </message>
+    <message>
+        <source>Multicam angle 3</source>
+        <translation type="unfinished">多机位角度 3</translation>
+    </message>
+    <message>
+        <source>Multicam angle 4</source>
+        <translation type="unfinished">多机位角度 4</translation>
+    </message>
+    <message>
+        <source>Multicam angle 5</source>
+        <translation type="unfinished">多机位角度 5</translation>
+    </message>
+    <message>
+        <source>Multicam angle 6</source>
+        <translation type="unfinished">多机位角度 6</translation>
+    </message>
+    <message>
+        <source>Multicam angle 7</source>
+        <translation type="unfinished">多机位角度 7</translation>
+    </message>
+    <message>
+        <source>Multicam angle 8</source>
+        <translation type="unfinished">多机位角度 8</translation>
+    </message>
+    <message>
+        <source>Multicam angle 9</source>
+        <translation type="unfinished">多机位角度 9</translation>
+    </message>
+    <message>
+        <source>Live overwrite (angles cut when stopped too)</source>
+        <translation type="unfinished">实时覆盖（停止时角度也会切换）</translation>
+    </message>
+    <message>
+        <source>Timecode entry (type it, then DUR ENTER)</source>
+        <translation type="unfinished">输入时间码（键入后按 DUR ENTER）</translation>
+    </message>
+    <message>
+        <source>Timecode entry: 00</source>
+        <translation type="unfinished">输入时间码：00</translation>
+    </message>
+    <message>
+        <source>Go to the timecode typed (or trim by it)</source>
+        <translation type="unfinished">转到键入的时间码（或按其修剪）</translation>
+    </message>
+    <message>
+        <source>Readouts in timecode or feet and frames</source>
+        <translation type="unfinished">以时间码或英尺加帧显示读数</translation>
+    </message>
+    <message>
+        <source>Media bin in order of camera</source>
+        <translation type="unfinished">素材箱按摄影机排序</translation>
+    </message>
+    <message>
+        <source>Media bin in order of date recorded</source>
+        <translation type="unfinished">素材箱按录制日期排序</translation>
+    </message>
+    <message>
+        <source>Media bin in order of name</source>
+        <translation type="unfinished">素材箱按名称排序</translation>
+    </message>
 </context>
 <context>
     <name>montage::StackedTimelineCanvas</name>
@@ -37429,7 +38498,7 @@ Sounds Like: what it sounds like (&quot;a heavy wooden door creaking&quot;), by 
     </message>
     <message>
         <source>Montage works without downloading anything. Some features use a model (for masks, speech, sound, translation…): each offers to download its own the first time, or download them all now, see their sizes and licences, and remove them from the model manager. Everything you change here is in Preferences too.</source>
-        <translation type="unfinished">Montage 无需下载任何内容即可使用。部分功能会用到模型（遮罩、语音、声音、翻译…）：首次使用时会提示下载各自的模型；你也可以在模型管理器中现在全部下载、查看大小和许可证，或将其移除。此处更改的内容在首选项中也能找到。</translation>
+        <translation type="unfinished">Montage 无需下载任何内容即可使用。部分功能会用到模型（蒙版、语音、声音、翻译…）：首次使用时会提示下载各自的模型；你也可以在模型管理器中现在全部下载、查看大小和许可证，或将其移除。此处更改的内容在首选项中也能找到。</translation>
     </message>
     <message>
         <source>Manage Models…</source>
@@ -37657,7 +38726,7 @@ Sounds Like: what it sounds like (&quot;a heavy wooden door creaking&quot;), by 
     </message>
     <message>
         <source>Title Text</source>
-        <translation type="unfinished">字幕文字</translation>
+        <translation type="unfinished">标题文字</translation>
     </message>
     <message>
         <source>None</source>
@@ -37836,7 +38905,7 @@ Sounds Like: what it sounds like (&quot;a heavy wooden door creaking&quot;), by 
     </message>
     <message>
         <source>Title</source>
-        <translation type="unfinished">字幕</translation>
+        <translation type="unfinished">标题</translation>
     </message>
     <message>
         <source>Move Clip</source>
@@ -37862,7 +38931,7 @@ Sounds Like: what it sounds like (&quot;a heavy wooden door creaking&quot;), by 
     </message>
     <message>
         <source>The titles row holds titles: drop pictures and videos on the story row</source>
-        <translation type="unfinished">字幕行只放字幕：请将图片和视频拖到故事行</translation>
+        <translation type="unfinished">标题行只放标题：请将图片和视频拖到故事行</translation>
     </message>
     <message>
         <source>Swap Clips</source>
@@ -37977,6 +39046,42 @@ Right-click: width, LFE, height and audio object.</source>
         <source>Panel map %1 not used: %2</source>
         <translation type="unfinished">面板图 # %1 未使用: # %2</translation>
     </message>
+    <message>
+        <source>Play / Stop</source>
+        <translation type="unfinished">播放 / 停止</translation>
+    </message>
+    <message>
+        <source>Next Node</source>
+        <translation type="unfinished">下一个节点</translation>
+    </message>
+    <message>
+        <source>Previous Node</source>
+        <translation type="unfinished">上一个节点</translation>
+    </message>
+    <message>
+        <source>Next Mode</source>
+        <translation type="unfinished">下一个模式</translation>
+    </message>
+    <message>
+        <source>Previous Mode</source>
+        <translation type="unfinished">上一个模式</translation>
+    </message>
+    <message>
+        <source>Primaries Mode</source>
+        <translation type="unfinished">一级校色模式</translation>
+    </message>
+    <message>
+        <source>HDR Palette Mode</source>
+        <translation type="unfinished">HDR 调色板模式</translation>
+    </message>
+    <message>
+        <source>Curves Mode</source>
+        <translation type="unfinished">曲线模式</translation>
+    </message>
+    <message>
+        <source>Colour Warper Mode</source>
+        <translation type="unfinished">色彩扭曲模式</translation>
+    </message>
 </context>
 <context>
     <name>montage::Templates</name>
@@ -37986,7 +39091,7 @@ Right-click: width, LFE, height and audio object.</source>
     </message>
     <message>
         <source>1920 × 1080 at 24 frames a second: tracks for picture and titles, dialogue, effects and music, an opening title and an end title.</source>
-        <translation type="unfinished">1920 × 1080，每秒 24 帧：画面与字幕、对白、音效和音乐轨道，含片头和片尾字幕。</translation>
+        <translation type="unfinished">1920 × 1080，每秒 24 帧：画面与标题、对白、音效和音乐轨道，含片头和片尾标题。</translation>
     </message>
     <message>
         <source>Interview, 25 fps</source>
@@ -37994,7 +39099,7 @@ Right-click: width, LFE, height and audio object.</source>
     </message>
     <message>
         <source>1920 × 1080 at 25 frames a second: tracks for the interview and cutaways, a sound track for each voice and the music, a name title to fill in.</source>
-        <translation type="unfinished">1920 × 1080，每秒 25 帧：采访与空镜轨道，每个人声和音乐各一条音轨，含待填写的人名字幕。</translation>
+        <translation type="unfinished">1920 × 1080，每秒 25 帧：采访与空镜轨道，每个人声和音乐各一条音轨，含待填写的人名条。</translation>
     </message>
     <message>
         <source>Vertical video, 30 fps</source>
@@ -38002,7 +39107,7 @@ Right-click: width, LFE, height and audio object.</source>
     </message>
     <message>
         <source>1080 × 1920 upright at 30 frames a second for phones, with a title at the start.</source>
-        <translation type="unfinished">1080 × 1920 竖版，每秒 30 帧，适合手机，开头带字幕。</translation>
+        <translation type="unfinished">1080 × 1920 竖版，每秒 30 帧，适合手机，开头带标题。</translation>
     </message>
     <message>
         <source>UHD HDR, 25 fps</source>
@@ -38174,7 +39279,7 @@ Right-click: width, LFE, height and audio object.</source>
     </message>
     <message>
         <source>Tethered: shots taken on the camera or here land in the bin &quot;%1&quot;</source>
-        <translation type="unfinished">系上:照相机上拍摄的照片或这里在垃圾箱里降落 &quot; 。%1&quot;</translation>
+        <translation type="unfinished">联机拍摄：在相机上或此处拍摄的照片存入素材箱&quot;%1&quot;</translation>
     </message>
     <message>
         <source>Shot %1 could not be read: %2</source>
@@ -38449,7 +39554,7 @@ Right-click: width, LFE, height and audio object.</source>
     </message>
     <message>
         <source>Mute Folder</source>
-        <translation type="unfinished">静音文件夹组</translation>
+        <translation type="unfinished">静音文件夹</translation>
     </message>
     <message>
         <source>Lock Track</source>
@@ -39159,7 +40264,7 @@ Right-click: width, LFE, height and audio object.</source>
     </message>
     <message>
         <source>This build of Montage was built without ONNX Runtime</source>
-        <translation type="unfinished">此 Montage 构建未包含 ONNX Runtime</translation>
+        <translation type="unfinished">此 Montage 构建不含 ONNX Runtime</translation>
     </message>
     <message>
         <source>The model (%1) is downloaded once and kept for next time.</source>
@@ -39258,21 +40363,21 @@ Right-click: width, LFE, height and audio object.</source>
     </message>
     <message>
         <source>Bleep Selected Words</source>
-        <translation type="unfinished">为所选词加消音提示音</translation>
+        <translation type="unfinished">消音所选词语</translation>
     </message>
     <message>
         <source>Bleep Profanity</source>
-        <translation type="unfinished">敏感词消音</translation>
+        <translation type="unfinished">消音粗口</translation>
     </message>
     <message numerus="yes">
         <source>Bleep Profanity (%n word(s))</source>
         <translation type="unfinished">
-            <numerusform>敏感词消音（%n 个词）</numerusform>
+            <numerusform>消音粗口（%n 个词）</numerusform>
         </translation>
     </message>
     <message>
         <source>Bleep Profanity (none found)</source>
-        <translation type="unfinished">敏感词消音（未检测到）</translation>
+        <translation type="unfinished">消音粗口（未发现）</translation>
     </message>
     <message>
         <source>Correct</source>
@@ -39370,7 +40475,7 @@ Right-click: width, LFE, height and audio object.</source>
     </message>
     <message>
         <source>I have this person&apos;s consent to clone their voice (or it is my own)</source>
-        <translation type="unfinished">我已取得本人同意，可克隆其声音，或该声音属于我本人</translation>
+        <translation type="unfinished">我已取得本人同意，可克隆其声音（或该声音属于我本人）</translation>
     </message>
     <message>
         <source>Regenerate</source>
@@ -39506,7 +40611,7 @@ so the jump in the picture morphs across instead of cutting</source>
     </message>
     <message>
         <source>Bleep Words</source>
-        <translation type="unfinished">词语消音</translation>
+        <translation type="unfinished">消音词语</translation>
     </message>
     <message numerus="yes">
         <source>Bleeped %n word(s)</source>
@@ -39516,7 +40621,7 @@ so the jump in the picture morphs across instead of cutting</source>
     </message>
     <message>
         <source>No profanity found</source>
-        <translation type="unfinished">未检测到敏感词</translation>
+        <translation type="unfinished">未发现粗口</translation>
     </message>
     <message>
         <source>Correct Transcript</source>
@@ -39638,6 +40743,29 @@ so the jump in the picture morphs across instead of cutting</source>
     </message>
 </context>
 <context>
+    <name>montage::TransformOverlay</name>
+    <message>
+        <source>Move</source>
+        <translation type="unfinished">移动</translation>
+    </message>
+    <message>
+        <source>Scale</source>
+        <translation type="unfinished">缩放</translation>
+    </message>
+    <message>
+        <source>Stretch</source>
+        <translation type="unfinished">拉伸</translation>
+    </message>
+    <message>
+        <source>Rotate</source>
+        <translation type="unfinished">旋转</translation>
+    </message>
+    <message>
+        <source>Move Keyframe</source>
+        <translation type="unfinished">移动关键帧</translation>
+    </message>
+</context>
+<context>
     <name>montage::TrimPanel</name>
     <message>
         <source>The display the Program monitor shows the cut on, and the one the trims below are for</source>
@@ -39665,7 +40793,7 @@ so the jump in the picture morphs across instead of cutting</source>
     </message>
     <message>
         <source>How the HDR master is made into this SDR target, before its trims</source>
-        <translation type="unfinished">应用微调之前，将 HDR 母版转换为此 SDR 目标的方式</translation>
+        <translation type="unfinished">在微调之前，HDR 母版如何转换为此 SDR 目标</translation>
     </message>
     <message>
         <source>Tone mapping:</source>
@@ -39709,7 +40837,7 @@ so the jump in the picture morphs across instead of cutting</source>
     </message>
     <message>
         <source>Split the Program monitor: the master on the left of the divider, the target on the right</source>
-        <translation type="unfinished">分割节目监视器，左侧显示母版，右侧显示目标</translation>
+        <translation type="unfinished">拆分节目监视器：分隔线左侧为母版，右侧为目标</translation>
     </message>
     <message>
         <source>Queue Passes…</source>
@@ -39777,11 +40905,39 @@ so the jump in the picture morphs across instead of cutting</source>
     </message>
     <message>
         <source>Master Beside as two whole pictures, the master on the left and the target on the right, rather than split by a divider</source>
-        <translation type="unfinished">师傅除了两张图片 左边的主人和右边的目标 而不是被分开的</translation>
+        <translation type="unfinished">母版并排显示为两幅完整画面，母版在左，目标在右，而不是用分隔线划开</translation>
     </message>
     <message>
         <source>Shot: %1, trimmed inside %2 on %3</source>
         <translation type="unfinished">中弹 : %1剪了内 %2 开 %3</translation>
+    </message>
+    <message>
+        <source>Lift</source>
+        <translation type="unfinished">暗部</translation>
+    </message>
+    <message>
+        <source>Gamma</source>
+        <translation type="unfinished">中间调</translation>
+    </message>
+    <message>
+        <source>Gain</source>
+        <translation type="unfinished">亮部</translation>
+    </message>
+    <message>
+        <source>Saturation</source>
+        <translation type="unfinished">饱和度</translation>
+    </message>
+    <message>
+        <source>Highlight Roll-off</source>
+        <translation type="unfinished">高光过渡</translation>
+    </message>
+    <message>
+        <source>Mid-tone Contrast</source>
+        <translation type="unfinished">中间调对比度</translation>
+    </message>
+    <message>
+        <source>Shot Peak (nits)</source>
+        <translation type="unfinished">镜头峰值（尼特）</translation>
     </message>
 </context>
 <context>
@@ -39985,7 +41141,7 @@ so the jump in the picture morphs across instead of cutting</source>
     </message>
     <message>
         <source>HLG</source>
-        <translation type="unfinished">高频</translation>
+        <translation type="unfinished">HLG</translation>
     </message>
     <message>
         <source>PQ (converted from HLG)</source>
@@ -39997,19 +41153,19 @@ so the jump in the picture morphs across instead of cutting</source>
     </message>
     <message>
         <source>HDR</source>
-        <translation type="unfinished">人类发展报告</translation>
+        <translation type="unfinished">HDR</translation>
     </message>
     <message>
         <source>SDR</source>
-        <translation type="unfinished">特别提款权</translation>
+        <translation type="unfinished">SDR</translation>
     </message>
     <message>
         <source>SDR: this display does not take HDR</source>
-        <translation type="unfinished">SDR: 显示不包含 HRDS</translation>
+        <translation type="unfinished">SDR：此显示器不支持 HDR</translation>
     </message>
     <message>
         <source>SDR: %1</source>
-        <translation type="unfinished">特别提款权:%1</translation>
+        <translation type="unfinished">SDR: %1</translation>
     </message>
 </context>
 <context>
@@ -40044,7 +41200,7 @@ so the jump in the picture morphs across instead of cutting</source>
     </message>
     <message>
         <source>I have this person&apos;s consent to use their voice (or it is my own)</source>
-        <translation type="unfinished">我已取得本人同意使用其声音，或该声音属于我本人</translation>
+        <translation type="unfinished">我已取得本人同意，可使用其声音（或该声音属于我本人）</translation>
     </message>
     <message>
         <source>Convert</source>
@@ -40072,7 +41228,7 @@ so the jump in the picture morphs across instead of cutting</source>
     </message>
     <message>
         <source>Confirm that you have the speaker&apos;s consent to use their voice.</source>
-        <translation type="unfinished">请确认已取得说话人同意使用其声音。</translation>
+        <translation type="unfinished">请确认已取得说话人同意，可使用其声音。</translation>
     </message>
     <message>
         <source>Pick a recording of the voice</source>
@@ -40350,7 +41506,7 @@ so the jump in the picture morphs across instead of cutting</source>
     </message>
     <message>
         <source>Every command has Montage&apos;s own key again.</source>
-        <translation type="unfinished">全部命令已恢复 Montage 默认快捷键。</translation>
+        <translation type="unfinished">所有命令已恢复 Montage 默认按键。</translation>
     </message>
     <message>
         <source>Keys now follow the %1 layout.</source>

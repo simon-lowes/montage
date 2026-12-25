@@ -5,6 +5,7 @@
 // fix, shifting, syncing to two points, and find and replace.
 #pragma once
 
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -71,7 +72,11 @@ double captionCps(const Caption& c, Rational fps);
 std::vector<unsigned> checkCaptions(const std::vector<Caption>& captions, Rational fps, const CaptionLimits& limits = {},
                                     const std::vector<FrameTime>& shotChanges = {});
 // What is wrong with a caption, in words ("23 characters a second (20 at most)"), one issue a line.
-std::string describeCaptionIssues(unsigned issues, const Caption& c, Rational fps, const CaptionLimits& limits = {});
+// `translate` puts each sentence into the interface's language: it is given the sentence with its numbers as %1 and %2
+// (captionIssueTexts lists them all); without it they are in English.
+std::string describeCaptionIssues(unsigned issues, const Caption& c, Rational fps, const CaptionLimits& limits = {},
+                                  const std::function<std::string(const std::string&)>& translate = {});
+std::vector<std::string> captionIssueTexts();
 
 // Fixes what timing can: each caption ends at least minGapFrames before the
 // next, short or fast ones stay up longer into the time after them (not past

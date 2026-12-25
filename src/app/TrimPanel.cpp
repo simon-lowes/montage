@@ -62,6 +62,9 @@ TrimPanel::TrimPanel(EditorState* state, QWidget* parent) : QWidget(parent), sta
     shotLabel_->setWordWrap(true);
     v->addWidget(shotLabel_);
     auto* form = new QFormLayout;
+    // (trimControls' names, for lupdate to find)
+    [[maybe_unused]] static const char* const names[] = {QT_TR_NOOP("Lift"), QT_TR_NOOP("Gamma"), QT_TR_NOOP("Gain"), QT_TR_NOOP("Saturation"),
+                                                         QT_TR_NOOP("Highlight Roll-off"), QT_TR_NOOP("Mid-tone Contrast"), QT_TR_NOOP("Shot Peak (nits)")};
     for (const TrimControl& c : trimControls()) {
         auto* box = new QDoubleSpinBox(this);
         box->setObjectName(QStringLiteral("trim_") + QLatin1String(c.name));

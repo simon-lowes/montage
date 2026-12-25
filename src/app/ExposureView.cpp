@@ -100,11 +100,11 @@ QImage focusPeakingView(const QImage& picture, const QColor& colour, int sensiti
 }
 
 const std::vector<std::pair<QColor, const char*>>& peakingColours() {
-    static const std::vector<std::pair<QColor, const char*>> colours{{QColor(255, 40, 40), QT_TRANSLATE_NOOP("MonitorPanel", "Red")},
-                                                                     {QColor(60, 255, 60), QT_TRANSLATE_NOOP("MonitorPanel", "Green")},
-                                                                     {QColor(60, 140, 255), QT_TRANSLATE_NOOP("MonitorPanel", "Blue")},
-                                                                     {QColor(255, 235, 40), QT_TRANSLATE_NOOP("MonitorPanel", "Yellow")},
-                                                                     {QColor(255, 255, 255), QT_TRANSLATE_NOOP("MonitorPanel", "White")}};
+    static const std::vector<std::pair<QColor, const char*>> colours{{QColor(255, 40, 40), QT_TRANSLATE_NOOP("montage::MonitorPanel", "Red")},
+                                                                     {QColor(60, 255, 60), QT_TRANSLATE_NOOP("montage::MonitorPanel", "Green")},
+                                                                     {QColor(60, 140, 255), QT_TRANSLATE_NOOP("montage::MonitorPanel", "Blue")},
+                                                                     {QColor(255, 235, 40), QT_TRANSLATE_NOOP("montage::MonitorPanel", "Yellow")},
+                                                                     {QColor(255, 255, 255), QT_TRANSLATE_NOOP("montage::MonitorPanel", "White")}};
     return colours;
 }
 

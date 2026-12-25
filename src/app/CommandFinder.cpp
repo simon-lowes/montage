@@ -91,7 +91,7 @@ void CommandFinder::gather() {
         e.id = keymap::idOf(a);
         e.name = plain(a->text());
         e.where = menuPath(a);
-        if (e.where.isEmpty()) e.where = e.id.section('/', 0, 0);
+        if (e.where.isEmpty()) e.where = keymap::shownMenu(a);
         e.search = e.name + ' ' + e.where + ' ' + e.id;
         e.action = a;
         entries_.push_back(std::move(e));

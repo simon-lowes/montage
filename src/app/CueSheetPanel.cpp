@@ -33,12 +33,12 @@ struct Choice {
     const char* value;
     const char* label;
 };
-const std::vector<Choice> kUses{{"background", QT_TRANSLATE_NOOP("CueSheetPanel", "Background")},
-                                {"visual", QT_TRANSLATE_NOOP("CueSheetPanel", "Visual")}};
-const std::vector<Choice> kVocals{{"", ""}, {"vocal", QT_TRANSLATE_NOOP("CueSheetPanel", "Vocal")},
-                                  {"instrumental", QT_TRANSLATE_NOOP("CueSheetPanel", "Instrumental")}};
-const std::vector<Choice> kThemes{{"", ""}, {"main title", QT_TRANSLATE_NOOP("CueSheetPanel", "Main title")},
-                                  {"end title", QT_TRANSLATE_NOOP("CueSheetPanel", "End title")}};
+const std::vector<Choice> kUses{{"background", QT_TRANSLATE_NOOP("montage::CueSheetPanel", "Background")},
+                                {"visual", QT_TRANSLATE_NOOP("montage::CueSheetPanel", "Visual")}};
+const std::vector<Choice> kVocals{{"", ""}, {"vocal", QT_TRANSLATE_NOOP("montage::CueSheetPanel", "Vocal")},
+                                  {"instrumental", QT_TRANSLATE_NOOP("montage::CueSheetPanel", "Instrumental")}};
+const std::vector<Choice> kThemes{{"", ""}, {"main title", QT_TRANSLATE_NOOP("montage::CueSheetPanel", "Main title")},
+                                  {"end title", QT_TRANSLATE_NOOP("montage::CueSheetPanel", "End title")}};
 
 }  // namespace
 

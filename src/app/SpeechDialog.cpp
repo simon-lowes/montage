@@ -23,6 +23,7 @@
 #include <memory>
 
 #include "EditorState.h"
+#include "Language.h"
 #include "ModelPacks.h"
 #include "core/Captions.h"
 #include "core/EditOps.h"
@@ -248,7 +249,7 @@ SpeechDialog::SpeechDialog(EditorState* state, QWidget* parent) : QDialog(parent
     form->addRow(tr("Voice:"), voice_);
     language_ = new QComboBox(this);
     language_->setObjectName(QStringLiteral("speechLanguage"));
-    for (const CloneLanguage& l : voiceCloneLanguages()) language_->addItem(QString::fromUtf8(l.name), QString::fromUtf8(l.code));
+    for (const CloneLanguage& l : voiceCloneLanguages()) language_->addItem(language::engine(l.name), QString::fromUtf8(l.code));
     form->addRow(tr("Language:"), language_);
     sample_ = new QLabel(this);
     sample_->setObjectName(QStringLiteral("speechSample"));

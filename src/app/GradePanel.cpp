@@ -436,7 +436,7 @@ void GradePanel::refresh() {
         titleText_ = tr("No clip at the playhead");
     } else {
         titleText_ = QString::fromStdString(c->name);
-        if (const GradeNode* n = on[0].node ? findGradeNode(c->grade, on[0].node) : nullptr) titleText_ += QStringLiteral(" · ") + QString::fromStdString(gradeNodeName(*n));
+        if (const GradeNode* n = on[0].node ? findGradeNode(c->grade, on[0].node) : nullptr) titleText_ += QStringLiteral(" · ") + language::engineUnlessNamed(n->label, gradeNodeName(*n));
         if (on.size() > 1) titleText_ += QStringLiteral(" · ") + tr("%n clip(s) picked", "", int(on.size()));
     }
     showTitle();

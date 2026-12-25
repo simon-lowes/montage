@@ -316,8 +316,13 @@ bool normalizeFieldValue(const Project& p, const Sequence& tpl, const TemplateFi
             out = std::to_string(int(x));
             return true;
         }
+        // (names some choices had before, in templates and scripts written then)
+        static const std::map<std::string, std::string> before{
+            {"fill", "fill frame"}, {"square", "square wave"}, {"dark", "dark only"}, {"light", "light only"}};
+        const std::string asked = lower(trim(in));
+        const auto now = before.find(asked);
         for (size_t i = 0; i < pi.choices.size(); ++i)
-            if (lower(pi.choices[i]) == lower(trim(in))) {
+            if (const std::string c = lower(pi.choices[i]); c == asked || (now != before.end() && c == now->second)) {
                 out = std::to_string(i);
                 return true;
             }

@@ -2320,9 +2320,9 @@ void MainWindow::buildMenus() {
         // Speed ramp presets on the selected clips: the same footage in the same length, paced differently.
         QMenu* ramps = menuIn(clipM, QT_TR_NOOP("Speed &Ramp"));
         for (const edit::SpeedRampPreset& r : edit::speedRampPresets()) {
-            QAction* a = add(ramps, Name(tr(r.name.c_str()), QString::fromStdString(r.name)), QKeySequence(), [this, id = r.id, name = r.name] { speedRamp(id, tr(name.c_str())); });
+            QAction* a = add(ramps, Name(language::engine(r.name), QString::fromStdString(r.name)), QKeySequence(), [this, id = r.id, name = r.name] { speedRamp(id, language::engine(name)); });
             a->setObjectName(QString::fromStdString("ramp_" + r.id));
-            a->setStatusTip(tr(r.description.c_str()));
+            a->setStatusTip(language::engine(r.description));
         }
         ramps->addSeparator();
         add(ramps, QT_TR_NOOP("Remove Ramp"), QKeySequence(), [this] { speedRamp("none", tr("Remove Ramp")); })
@@ -2900,14 +2900,15 @@ void MainWindow::buildMenus() {
         dlg.exec();
     })->setObjectName(QStringLiteral("qualityCheck"));
     add(seqM, QT_TR_NOOP("Dialogue &Intelligibility…"), QKeySequence(), [this] {
-            QStringList presets;
-            for (const std::string& n : intelligibilityPresetNames()) presets << QString::fromStdString(n);
+            QStringList names, presets;  // (as they are kept, and as shown)
+            for (const std::string& n : intelligibilityPresetNames()) names << QString::fromStdString(n), presets << language::engine(n);
             bool ok = false;
-            const QString preset = QInputDialog::getItem(this, tr("Dialogue Intelligibility"),
+            const QString chosen = QInputDialog::getItem(this, tr("Dialogue Intelligibility"),
                                                          tr("How well the dialogue can be followed over the music and effects, judged as:"),
-                                                         presets, std::max<qsizetype>(0, presets.indexOf(appSettings().value("intelligibility/preset", "Standard").toString())),
+                                                         presets, std::max<qsizetype>(0, names.indexOf(appSettings().value("intelligibility/preset", "Standard").toString())),
                                                          false, &ok);
             if (!ok) return;
+            const QString preset = names.value(presets.indexOf(chosen));
             appSettings().setValue("intelligibility/preset", preset);
             analyseIntelligibility(preset);
         })->setObjectName(QStringLiteral("analyseIntelligibility"));
@@ -4927,7 +4928,7 @@ void MainWindow::vfxPullDialog() {
     clipOver->setObjectName(QStringLiteral("vfxClipOver"));
     clipOver->setChecked(appSettings().value("vfx/clipOver", false).toBool());
     if (exrAvailable()) {
-        for (const std::string& c : exrCompressions()) compression->addItem(QString::fromStdString(exrCompressionLabel(c)), QString::fromStdString(c));
+        for (const std::string& c : exrCompressions()) compression->addItem(language::engine(exrCompressionLabel(c)), QString::fromStdString(c));
         compression->setCurrentIndex(std::max(0, compression->findData(appSettings().value("vfx/compression", "zip").toString())));
         form->addRow(tr("OpenEXR compression:"), compression);
         form->addRow(sourceLayers);
@@ -5530,7 +5531,7 @@ bool MainWindow::exportMarkersPdf(const QString& path) {
                        .arg(QLocale().toString(QDateTime::currentDateTime(), QLocale::ShortFormat));
     html += QStringLiteral("<table cellspacing='0' cellpadding='4' border='1' style='border-collapse:collapse' width='100%'>"
                            "<tr style='background:#eee'><th></th><th>#</th><th>%1</th><th>%2</th><th>%3</th><th>%4</th><th>%5</th></tr>")
-                .arg(tr("Marker"), tr("Timecode"), tr("Duration"), tr("Colour"), tr("Notes"));
+                .arg(tr("Marker"), tr("Timecode"), tr("Duration"), tr("Marker Colour"), tr("Notes"));
     RenderOptions o;
     o.scale = std::min(1.0, 192.0 / std::max(1, s->width));
     o.displaySpace = "rec709";
@@ -5549,7 +5550,7 @@ bool MainWindow::exportMarkersPdf(const QString& path) {
         }
         const QColor colour = theme::labelColor(mk.color);
         const QString swatch = colour.isValid() ? QStringLiteral("<span style='background:%1'>&nbsp;&nbsp;&nbsp;&nbsp;</span> %2")
-                                                      .arg(colour.name(), QString::fromUtf8(theme::labelName(mk.color)))
+                                                      .arg(colour.name(), language::engine(theme::labelName(mk.color)))
                                                 : QString();
         html += QStringLiteral("<tr><td>%1</td><td>%2</td><td><b>%3</b>%4</td><td>%5</td><td>%6</td><td>%7</td><td>%8</td></tr>")
                     .arg(picture)
@@ -6631,7 +6632,7 @@ bool MainWindow::exportPaperwork(const QString& list, const QString& path) {
     const Project p = state_->project();
     const Sequence seq = *s;
     const std::string file = path.toStdString();
-    const bool ok = runWithProgress(this, state_, tr("Writing the %1…").arg(tr(paperworkListName(which))),
+    const bool ok = runWithProgress(this, state_, tr("Writing the %1…").arg(language::engine(paperworkListName(which))),
                                     [&](const auto&, const std::atomic<bool>* cancel, std::string* err) {
                                         o.cancel = cancel;
                                         return writePaperwork(p, seq, which, file, o, err);
@@ -6646,9 +6647,9 @@ void MainWindow::exportPaperworkDialog(const QString& list) {
     if (!s || !paperworkListFromId(list.toStdString(), which)) return;
     const bool text = which == PaperworkList::DialogueList || which == PaperworkList::AsBroadcast;
     QString filter;
-    const QString name = QStringLiteral("%1 %2").arg(QString::fromStdString(s->name), tr(paperworkListName(which)));
+    const QString name = QStringLiteral("%1 %2").arg(QString::fromStdString(s->name), language::engine(paperworkListName(which)));
     QString path = QFileDialog::getSaveFileName(
-        this, tr("Export %1").arg(tr(paperworkListName(which))),
+        this, tr("Export %1").arg(language::engine(paperworkListName(which))),
         QDir(appSettings().value(QStringLiteral("export/lastDirectory")).toString()).filePath(name),
         tr("Excel workbook (*.xlsx);;CSV (*.csv);;PDF (*.pdf)") + (text ? tr(";;Text (*.txt)") : QString()), &filter);
     if (path.isEmpty()) return;
@@ -10700,7 +10701,7 @@ QDialog* MainWindow::speedEditorKeysDialog(QWidget* parent) {
     QList<std::pair<QString, QString>> choices = {{QString(), tr("Nothing")}};
     for (const QString& id : SpeedEditorControl::builtIns()) choices.push_back({id, SpeedEditorControl::builtInLabel(id)});
     for (QAction* a : keymap::actions(this))
-        if (const QString id = keymap::idOf(a); !id.isEmpty()) choices.push_back({id, id});
+        if (const QString id = keymap::idOf(a); !id.isEmpty()) choices.push_back({id, keymap::shownMenu(a) + '/' + keymap::shownName(a)});
     int row = 0;
     for (speed::Key k : speed::allKeys()) {
         QString label = QString::fromStdString(speed::keyLabel(k));
@@ -11107,7 +11108,7 @@ void MainWindow::shortsDialog() {
     auto* looks = new QComboBox(&dlg);
     looks->setObjectName(QStringLiteral("shortsLook"));
     looks->addItem(tr("No captions"), QString());
-    for (const CaptionLook& l : captionLooks()) looks->addItem(QString::fromStdString(l.name), QString::fromStdString(l.id));
+    for (const CaptionLook& l : captionLooks()) looks->addItem(language::engine(l.name), QString::fromStdString(l.id));
     const int look = looks->findData(st.value(QStringLiteral("shorts/look"), QStringLiteral("creator_pop")).toString());
     looks->setCurrentIndex(look < 0 ? 0 : look);
     form->addRow(tr("Captions:"), looks);

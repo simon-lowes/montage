@@ -85,15 +85,15 @@ std::string shortName(const std::string& label) {
     return label.substr(0, 9);
 }
 
-const char* kBuiltIns[][2] = {{"tangent:play", QT_TRANSLATE_NOOP("TangentControl", "Play / Stop")},
-                              {"tangent:next_node", QT_TRANSLATE_NOOP("TangentControl", "Next Node")},
-                              {"tangent:previous_node", QT_TRANSLATE_NOOP("TangentControl", "Previous Node")},
-                              {"tangent:next_mode", QT_TRANSLATE_NOOP("TangentControl", "Next Mode")},
-                              {"tangent:previous_mode", QT_TRANSLATE_NOOP("TangentControl", "Previous Mode")},
-                              {"tangent:mode:primaries", QT_TRANSLATE_NOOP("TangentControl", "Primaries Mode")},
-                              {"tangent:mode:hdr", QT_TRANSLATE_NOOP("TangentControl", "HDR Palette Mode")},
-                              {"tangent:mode:curves", QT_TRANSLATE_NOOP("TangentControl", "Curves Mode")},
-                              {"tangent:mode:warper", QT_TRANSLATE_NOOP("TangentControl", "Colour Warper Mode")}};
+const char* kBuiltIns[][2] = {{"tangent:play", QT_TRANSLATE_NOOP("montage::TangentControl", "Play / Stop")},
+                              {"tangent:next_node", QT_TRANSLATE_NOOP("montage::TangentControl", "Next Node")},
+                              {"tangent:previous_node", QT_TRANSLATE_NOOP("montage::TangentControl", "Previous Node")},
+                              {"tangent:next_mode", QT_TRANSLATE_NOOP("montage::TangentControl", "Next Mode")},
+                              {"tangent:previous_mode", QT_TRANSLATE_NOOP("montage::TangentControl", "Previous Mode")},
+                              {"tangent:mode:primaries", QT_TRANSLATE_NOOP("montage::TangentControl", "Primaries Mode")},
+                              {"tangent:mode:hdr", QT_TRANSLATE_NOOP("montage::TangentControl", "HDR Palette Mode")},
+                              {"tangent:mode:curves", QT_TRANSLATE_NOOP("montage::TangentControl", "Curves Mode")},
+                              {"tangent:mode:warper", QT_TRANSLATE_NOOP("montage::TangentControl", "Colour Warper Mode")}};
 
 // A map's menu names and their ids.
 uint32_t menuOf(const std::string& target) {
@@ -411,7 +411,7 @@ tangent::ControlSystem TangentControl::controls() const {
             if (command == QLatin1String(b[0])) builtIn = true, group = tr("Montage"), label = tr(b[1]);
         if (!builtIn) {
             QAction* act = window_ ? keymap::find(window_, command) : nullptr;
-            group = command.section('/', 0, 0);
+            group = act ? keymap::shownMenu(act) : command.section('/', 0, 0);
             label = act ? act->text().remove('&') : command.section('/', 1);
         }
         a.name = label.toStdString();

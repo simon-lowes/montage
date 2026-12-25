@@ -20,6 +20,7 @@
 
 #include "DialogJobs.h"
 #include "EditorState.h"
+#include "Language.h"
 #include "core/EditOps.h"
 
 namespace montage {
@@ -158,7 +159,7 @@ void AutoMixDialog::fillTable() {
             role = new QComboBox(table_);
             role->setObjectName(QStringLiteral("autoMixRole%1").arg(r));
             for (AudioRole a : {AudioRole::Dialogue, AudioRole::Music, AudioRole::Effects, AudioRole::Silence})
-                role->addItem(tr(audioRoleName(a)), int(a));
+                role->addItem(language::engine(audioRoleName(a)), int(a));
             connect(role, &QComboBox::activated, this, [this, r, role](int i) { setRole(r, AudioRole(role->itemData(i).toInt())); });
             table_->setCellWidget(r, 1, role);
         }
@@ -167,7 +168,7 @@ void AutoMixDialog::fillTable() {
             role->setCurrentIndex(role->findData(int(m.role)));
         }
         role->setToolTip(tr("Heard as %1 (speech %2, music %3)")
-                             .arg(tr(audioRoleName(m.guess.role)))
+                             .arg(language::engine(audioRoleName(m.guess.role)))
                              .arg(m.guess.speech, 0, 'f', 2)
                              .arg(m.guess.music, 0, 'f', 2));
         auto* measured = new QTableWidgetItem(m.guess.loudness > -69 ? tr("%1 LUFS").arg(m.guess.loudness, 0, 'f', 1) : tr("silent"));

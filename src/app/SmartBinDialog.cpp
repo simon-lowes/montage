@@ -11,6 +11,7 @@
 #include <QToolButton>
 #include <QVBoxLayout>
 
+#include "Language.h"
 #include "Theme.h"
 #include "core/MediaLog.h"
 
@@ -85,7 +86,7 @@ void SmartBinDialog::addRule(const SmartRule& rule) {
     row.field = new QComboBox(row.box);
     row.field->setObjectName(QStringLiteral("ruleField"));
     for (const MediaField& f : mediaFields())
-        if (f.rule) row.field->addItem(tr(f.label), QString::fromLatin1(f.key));
+        if (f.rule) row.field->addItem(language::engine(f.label), QString::fromLatin1(f.key));
     row.op = new QComboBox(row.box);
     row.op->setObjectName(QStringLiteral("ruleOp"));
     row.text = new QLineEdit(row.box);
@@ -144,7 +145,7 @@ void SmartBinDialog::fieldChanged(Row& row) {
     const QString op = row.op->currentData().toString();
     row.op->blockSignals(true);
     row.op->clear();
-    for (const RuleOp& o : ruleOps(f->type)) row.op->addItem(tr(o.label), QString::fromLatin1(o.id));
+    for (const RuleOp& o : ruleOps(f->type)) row.op->addItem(language::engine(o.label), QString::fromLatin1(o.id));
     row.op->setCurrentIndex(std::max(0, row.op->findData(op)));
     row.op->blockSignals(false);
 
@@ -163,7 +164,7 @@ void SmartBinDialog::fieldChanged(Row& row) {
             for (int i = 1; i < theme::labelCount(); ++i) {
                 QPixmap sw(10, 10);
                 sw.fill(theme::labelColor(i));
-                row.choice->addItem(QIcon(sw), tr(labelName(i)), QString::fromLatin1(labelName(i)));
+                row.choice->addItem(QIcon(sw), language::engine(labelName(i)), QString::fromLatin1(labelName(i)));
             }
             break;
         case FieldType::Kind:

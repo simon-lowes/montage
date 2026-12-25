@@ -322,7 +322,8 @@ bool TransformOverlay::eventFilter(QObject* obj, QEvent* e) {
             posX_ = c->motion.p("pos_x", lt), posY_ = c->motion.p("pos_y", lt);
             scale_ = c->motion.p("scale", lt, 100), scaleX_ = c->motion.p("scale_x", lt, 100), scaleY_ = c->motion.p("scale_y", lt, 100);
             rotation_ = c->motion.p("rotation", lt);
-            static const char* const kLabels[] = {"", "Move", "Scale", "Stretch", "Stretch", "Rotate", "Move Keyframe"};
+            static const char* const kLabels[] = {"",                  QT_TR_NOOP("Move"),   QT_TR_NOOP("Scale"),        QT_TR_NOOP("Stretch"),
+                                                QT_TR_NOOP("Stretch"), QT_TR_NOOP("Rotate"), QT_TR_NOOP("Move Keyframe")};
             state_->beginGesture(tr(kLabels[int(g)]));
             return true;
         }
