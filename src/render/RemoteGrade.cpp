@@ -1095,6 +1095,11 @@ bool GradeClient::takeProject(Project& out, uint64_t* revision, std::string* err
     return true;
 }
 
+bool GradeClient::hasProject() const {
+    std::lock_guard lock(d_->m);
+    return d_->changed && d_->haveDoc;
+}
+
 bool GradeClient::view(ViewState& out, int64_t* ageMs) const {
     std::lock_guard lock(d_->m);
     if (!d_->haveView) return false;

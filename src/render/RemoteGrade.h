@@ -111,6 +111,9 @@ public:
     // One from a newer Montage (core/ProjectCompat.h) is refused, unless `origin` is given: then it is read as far as this
     // build knows it, and `origin` says so, for the caller to tell the person.
     bool takeProject(Project& out, uint64_t* revision = nullptr, std::string* error = nullptr, ProjectOrigin* origin = nullptr);
+    // Whether takeProject has one to give. (takeProject reads the whole project, so it may be called on another thread
+    // than the rest, one call at a time.)
+    bool hasProject() const;
     // The colourist's view, and how long ago it came (ms); false before the first.
     bool view(ViewState& out, int64_t* ageMs = nullptr) const;
     void sendNote(const output::RemoteMarker& m);

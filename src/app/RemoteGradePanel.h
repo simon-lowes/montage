@@ -13,6 +13,7 @@
 #include <QObject>
 #include <QPointer>
 #include <functional>
+#include <future>
 #include <memory>
 #include <vector>
 
@@ -81,6 +82,8 @@ public:
     QStringList ownDropped() const;
     // Following: the client's own edits let go, the colourist's project taken as it is.
     void takeColouristsProject();
+    // (Testing: called where the colourist's project is read and merged, before it is.)
+    static std::function<void()> mergingForTest;
     // The viewer state the hooks give, as sent (for testing).
     static QJsonObject viewerJson(const QString& text);
     // The Program monitor: following, Alt+click on it points there; drawn over it, the client's pointers (hosting) or
@@ -107,6 +110,12 @@ private:
     void tick();
     void hostTick();
     void followTick();
+    // The colourist's next project, read and merged with the client's own edits on another thread than the window's (a
+    // long project's takes a while), and then taken here.
+    struct Arrived;
+    static std::shared_ptr<Arrived> read(remote::GradeClient& client, const Project& local, const std::string& base, const std::shared_ptr<const Project>& mine);
+    void takeArrived(Arrived& a);
+    void dropArriving();
 
     EditorState* state_;
     QPointer<PlaybackController> program_;
@@ -120,7 +129,8 @@ private:
     QTimer* timer_;
     QPointer<QWidget> viewer_;
     std::function<QRectF()> pictureRect_;
-    bool projectDirty_ = false;
+    bool projectDirty_ = false;  // (following: edited since the project being merged was looked at)
+    std::future<std::shared_ptr<Arrived>> arriving_;
     // Hosting: the wipe's picture as sent.
     qint64 compareKey_ = -1;
     std::string compareBytes_;

@@ -25,6 +25,8 @@
 #include <QDockWidget>
 #include <QDoubleSpinBox>
 #include <QRadioButton>
+#include <QScopeGuard>
+#include <QSemaphore>
 #include <QInputDialog>
 #include <QTreeWidgetItemIterator>
 #include <atomic>
@@ -41320,6 +41322,37 @@ print("added " + ui["name"])
         host.publish(theirs);
         QTRY_VERIFY_WITH_TIMEOUT(state()->project().name == "Colourist's, third", 10000);
         QVERIFY(mine("Client's blue") && mine("Red")->effects.back().params.at("exposure").value == 0.1);
+
+        // Nightly 25 Dec: the colourist's project is read and merged on another thread than the window's (a long one's
+        // takes seconds, and it froze Montage each time one came), and an edit made here meanwhile is kept as well.
+        {
+            std::atomic<int> merging{0};
+            std::atomic<bool> besideTheWindow{false};
+            QSemaphore goOn;
+            RemoteGradeController::mergingForTest = [&] {
+                besideTheWindow = QThread::currentThread() != QCoreApplication::instance()->thread();
+                ++merging;
+                if (besideTheWindow) goOn.tryAcquire(1, 20000);
+            };
+            const auto tidy = qScopeGuard([&] {
+                goOn.release(1000);
+                if (QTest::currentTestFailed()) controller->stop();  // (waits for the one being merged)
+                RemoteGradeController::mergingForTest = {};
+            });
+            theirs.name = "Colourist's, meanwhile";
+            host.publish(theirs);
+            QTRY_VERIFY_WITH_TIMEOUT(merging > 0, 10000);
+            QVERIFY(besideTheWindow);
+            QVERIFY(state()->project().name == "Colourist's, third");
+            QVERIFY(state()->edit("Client's edit meanwhile", [&](Project&, Sequence& s) {
+                s.markers.push_back(Marker{24, 0, "Client mark meanwhile"});
+                return true;
+            }));
+            goOn.release();
+            QTRY_VERIFY_WITH_TIMEOUT(state()->project().name == "Colourist's, meanwhile", 10000);
+            QVERIFY2(markerNames().contains("Client mark meanwhile") && markerNames().contains("Colourist mark"), qPrintable(markerNames().join(", ")));
+            QVERIFY(mine("Client's blue") && mine("Red")->effects.back().params.at("exposure").value == 0.1);
+        }
 
         // The colourist changes Red's exposure too: the client's value shows, and the panel says the colourist changed it.
         clipIn(*ts, "Red")->effects.back().params["exposure"] = 0.9;
