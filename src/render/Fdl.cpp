@@ -117,6 +117,19 @@ FdlCanvas canvasOf(fdl_canvas_t* cv) {
     return c;
 }
 
+// Numbered frames as an FDL names them ("shot.@@@@.exr", its `idx` standing for the digits), as mediaFileName does.
+std::string framesName(std::string value, const std::string& idx) {
+    if (idx.size() != 1 || idx == "#") return value;
+    size_t at = 0, length = 0;  // (the longest run of it, the last of those: a letter may be in the name too)
+    for (size_t i = 0; i < value.size();) {
+        size_t n = 0;
+        while (i + n < value.size() && value[i + n] == idx[0]) ++n;
+        if (n > 0 && n >= length) at = i, length = n;
+        i += std::max<size_t>(1, n);
+    }
+    return value.replace(at, length, length, '#');
+}
+
 FdlDocument documentOf(fdl_doc_t* d) {
     FdlDocument out;
     out.uuid = text(fdl_doc_get_uuid(d));
@@ -144,6 +157,10 @@ FdlDocument documentOf(fdl_doc_t* d) {
             fdl_clip_id_t* id = fdl_context_clip_id(cx);
             c.clipName = text(fdl_clip_id_get_clip_name(id));
             if (fdl_clip_id_has_file(id)) c.clipFile = text(fdl_clip_id_get_file(id));
+            else if (fdl_clip_id_has_sequence(id)) {
+                fdl_file_sequence_t* s = fdl_clip_id_sequence(id);
+                c.clipFile = framesName(text(fdl_file_sequence_get_value(s)), text(fdl_file_sequence_get_idx(s)));
+            }
         }
         for (uint32_t k = 0, m = fdl_context_canvases_count(cx); k < m; ++k) c.canvases.push_back(canvasOf(fdl_context_canvas_at(cx, k)));
         out.contexts.push_back(std::move(c));
@@ -193,8 +210,13 @@ int sizeMatch(const FdlCanvas& c, const MediaItem& m) {
     return 0;
 }
 
-bool namesMedia(const std::string& name, const MediaItem& m) {
-    if (name.empty()) return false;
+// Whether a file is named as Montage holds it, with how it is read or its frames' range.
+bool marked(const std::string& name) { return name.find_first_of("\x1d\x1e") != std::string::npos; }
+
+bool namesMedia(const std::string& given, const MediaItem& m) {
+    if (given.empty()) return false;
+    // (earlier versions of Montage wrote the file with how it is read, and frames by their pattern and range)
+    const std::string name = marked(given) ? mediaFileName(given) : given;
     const QString n = QFileInfo(QString::fromStdString(name)).fileName().toLower();
     const QString nBase = QFileInfo(n).completeBaseName();
     for (const std::string& s : {m.name, mediaFileName(m.path)}) {
@@ -772,11 +794,10 @@ bool clipContext(const Project& p, const Sequence& seq, const Clip& c, int width
         cw = fc.width;
         ch = fc.height;
         squeeze = fc.squeeze;
-        // (its clip_id, when it names this footage: an FDL attached by size may name another clip)
-        if (const QJsonValue cid = mctx.value("clip_id");
-            cid.isObject() && (namesMedia(cid.toObject().value("clip_name").toString().toStdString(), *m) ||
-                               namesMedia(cid.toObject().value("file").toString().toStdString(), *m)))
-            ctx["clip_id"] = cid;
+        // (its clip_id, when it names this footage: an FDL attached by size may name another clip; not one that names it
+        // as Montage holds it)
+        if (const FdlDocument* doc = cachedDocument(m->fdl); doc && !doc->contexts.empty() && !marked(doc->contexts[0].clipFile))
+            if (const FdlContext& own = doc->contexts[0]; namesMedia(own.clipName, *m) || namesMedia(own.clipFile, *m)) ctx["clip_id"] = mctx.value("clip_id");
     }
     if (canvas.isEmpty()) canvas = QJsonObject{{"label", QString::fromStdString(m->name)}, {"id", "1"}, {"source_canvas_id", "1"},
                                                {"dimensions", dimsJson(mw, mh)}, {"anamorphic_squeeze", 1.0}, {"framing_decisions", QJsonArray()}};

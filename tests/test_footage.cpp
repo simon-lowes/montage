@@ -1454,6 +1454,52 @@ private slots:
         const QJsonObject id = QJsonDocument::fromJson(QByteArray::fromStdString(numbered)).object().value("contexts").toArray()[0].toObject().value("clip_id").toObject();
         QCOMPARE(id.value("sequence").toObject().value("value").toString(), QString("shot 100%.####.png"));
         QCOMPARE(id.value("sequence").toObject().value("max").toInt(), 1010);
+        // They are found again by it, whatever the item is called and whichever of them are used, also as another program
+        // writes it; and by what earlier versions wrote, which named the file as Montage holds it.
+        QCOMPARE(doc.contexts[0].clipFile, std::string("shot 100%.####.png"));
+        auto found = [&](const std::string& file, const std::string& of) {
+            FdlDocument d = doc;
+            d.contexts[0].clipName = "Another name", d.contexts[0].clipFile = file;
+            MediaItem x = m;
+            x.name = "Take one", x.path = of;
+            return fdlContextFor(d, x, false) == 0;
+        };
+        ImageSequence fewer = frames;
+        fewer.first = 1004, fewer.last = 1007;
+        const std::string all = imageSequencePath(frames), some = imageSequencePath(fewer);
+        QVERIFY(found(doc.contexts[0].clipFile, all) && found(doc.contexts[0].clipFile, some) && found(doc.contexts[0].clipFile, interpretedPath(some, in)));
+        QVERIFY(found(QFileInfo(QString::fromStdString(all)).fileName().toStdString(), some));
+        QVERIFY(found(QFileInfo(QString::fromStdString(interpretedPath(all, in))).fileName().toStdString(), all));
+        QVERIFY(!found("shot 101%.####.png", all));
+        Interpretation wide;
+        wide.par = 1.5;
+        const std::string movie = path("clip.mov"), before15 = QFileInfo(QString::fromStdString(interpretedPath(movie, wide))).fileName().toStdString();
+        QVERIFY2(before15 != "clip.mov" && before15.find('.', 8) != std::string::npos, before15.c_str());
+        QVERIFY(found(before15, movie) && found(before15, interpretedPath(movie, wide)));
+        QByteArray at = QByteArray::fromStdString(numbered);
+        at.replace("shot 100%.####.png", "shot 100%.@@@@.png").replace("\"#\"", "\"@\"");
+        FdlDocument other;
+        QVERIFY2(parseFdl(at.toStdString(), other, &err), err.c_str());
+        QCOMPARE(other.contexts[0].clipFile, std::string("shot 100%.####.png"));
+        // Attached to the frames, renamed since, and written again: their FDL's own clip_id is kept; an earlier version's
+        // that names them as Montage held them is not handed on.
+        for (const bool old : {false, true}) {
+            QJsonObject root = QJsonDocument::fromJson(QByteArray::fromStdString(numbered)).object();
+            QJsonArray contexts = root.value("contexts").toArray();
+            QJsonObject context = contexts[0].toObject(), clip = context.value("clip_id").toObject();
+            clip["clip_name"] = "Of its own";
+            if (old) {
+                clip.remove("sequence");
+                clip["file"] = QFileInfo(QString::fromStdString(m.path)).fileName();
+            }
+            context["clip_id"] = clip, contexts[0] = context, root["contexts"] = contexts;
+            Project with = made.project;
+            with.media.back().fdl = QJsonDocument(root).toJson().toStdString();
+            const std::string again = sequenceFdl(with, *with.active(), {}, &err);
+            QVERIFY2(parseFdl(again, other, &err), err.c_str());
+            QCOMPARE(other.contexts[0].clipName, std::string(old ? "Take one" : "Of its own"));
+            QCOMPARE(other.contexts[0].clipFile, std::string("shot 100%.####.png"));
+        }
         // And the history's comparison, of a version from before it was interpreted.
         Project before = made.project;
         before.media.back().path = imageSequencePath(frames);
