@@ -6,6 +6,7 @@
 #include "FlowLayout.h"
 #include "Language.h"
 #include "Settings.h"
+#include "WorkThreads.h"
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -1959,7 +1960,7 @@ void ExportDialog::startExport() {
     Project snap = state_->project();
     const Id seqId = seq->id;
     const int stems = stemsMode_;
-    watcher_.setFuture(QtConcurrent::run([snap = std::move(snap), seqId, s, onProgress, cancel, stems]() -> Result {
+    watcher_.setFuture(QtConcurrent::run(longWork(), [snap = std::move(snap), seqId, s, onProgress, cancel, stems]() -> Result {
         Result r;
         try {
             const Sequence* sq = snap.findSequence(seqId);

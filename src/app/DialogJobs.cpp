@@ -24,6 +24,7 @@
 #include <mutex>
 
 #include "EditorState.h"
+#include "WorkThreads.h"
 #include "core/EditOps.h"
 #include "core/ProjectCompat.h"
 #include "core/ProjectIO.h"
@@ -393,7 +394,7 @@ void DialogJobs::startNext() {
     emit resumed(title);
     connect(&run_->watcher, &QFutureWatcher<bool>::finished, this, &DialogJobs::runEnded);
     // (everything the thread touches is shared with it, so it may outlive this object's wait in suspend())
-    run_->watcher.setFuture(QtConcurrent::run([project = run_->project, options = run_->options, result = run_->result, error = run_->error,
+    run_->watcher.setFuture(QtConcurrent::run(longWork(), [project = run_->project, options = run_->options, result = run_->result, error = run_->error,
                                                done = run_->done, cancel = run_->cancel] {
         return consolidateProject(*project, options, result.get(), [done](double f) { *done = f; }, cancel.get(), error.get());
     }));

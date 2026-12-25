@@ -9,6 +9,7 @@
 #include <algorithm>
 
 #include "Settings.h"
+#include "WorkThreads.h"
 #include "core/ProjectIO.h"
 #include "render/BackgroundJobs.h"
 #include "render/GpuCompositor.h"
@@ -313,7 +314,7 @@ void RenderQueue::next() {
         const int stems = j->stems;
         std::atomic<bool>* cancel = &r->cancel;
         std::atomic<double>* progress = &r->progress;
-        r->watcher.setFuture(QtConcurrent::run([project, seq, settings, stems, cancel, progress]() -> Result {
+        r->watcher.setFuture(QtConcurrent::run(longWork(), [project, seq, settings, stems, cancel, progress]() -> Result {
             Result res;
             res.ok = renderExport(*project, seq, settings, stems, [progress](double f, FrameTime) { *progress = f; }, cancel, &res.error,
                                   &res.encoder, &res.keptUnsigned);

@@ -380,6 +380,7 @@
 #include "PlaybackController.h"
 #include "Recovery.h"
 #include "RenderQueue.h"
+#include "WorkThreads.h"
 #include "RenderQueuePanel.h"
 #include "media/HwAccel.h"
 #include "media/Inference.h"
@@ -27119,6 +27120,96 @@ const auto seq = [this] { return state()->sequence(); };
         QVERIFY(!queue->running());
         QVERIFY(!QFileInfo::exists(dir_.path() + "/long.mp4"));
         QVERIFY(queue->remove(longJob));
+    }
+
+    void rendersLeaveTheWindowItsThreads() {
+        // 25 Dec. As many renders at once as Qt shares threads stopped the window until one of them ended, perhaps hours
+        // later: scaling a larger picture smoothly waits for one of those threads. Renders have threads of their own now,
+        // and so has other work of minutes. (Two threads shared here, so that two renders are enough.)
+        loadDemo();
+        QThreadPool* const shared = QThreadPool::globalInstance();
+        const int threads = shared->maxThreadCount();
+        shared->setMaxThreadCount(2);
+        // Should the window's thread be held up again, more threads let it go, and the test fails rather than hangs.
+        std::atomic<bool> heldUp{false}, over{false};
+        std::atomic<int> beats{0};
+        std::thread rescue([&] {
+            QElapsedTimer still;
+            still.start();
+            for (int seen = beats; !over; std::this_thread::sleep_for(std::chrono::milliseconds(50))) {
+                if (seen != beats) seen = beats, still.restart();
+                if (still.elapsed() < 15000 || heldUp) continue;
+                heldUp = true;
+                shared->setMaxThreadCount(64);
+            }
+        });
+        const auto end = qScopeGuard([&] {
+            over = true;
+            rescue.join();
+            shared->setMaxThreadCount(threads);
+        });
+        QTimer beat;
+        connect(&beat, &QTimer::timeout, this, [&] { ++beats; });
+        beat.start(50);
+        auto drawn = [&] {
+            QImage picture(1920, 1080, QImage::Format_ARGB32_Premultiplied);
+            picture.fill(Qt::darkCyan);
+            QElapsedTimer t;
+            t.start();
+            const QImage less = picture.scaled(1280, 720, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+            ++beats;
+            // (and a thread is free, whether or not this Qt draws with them)
+            QSemaphore ran;
+            shared->start([&ran] { ran.release(); });
+            const bool free = ran.tryAcquire(1, 5000);
+            if (!free) {
+                heldUp = true;
+                shared->setMaxThreadCount(64);
+                ran.acquire();
+            }
+            return free && !heldUp && less.width() == 1280 && t.elapsed() < 5000;
+        };
+        QVERIFY(state()->edit("Long", [](Project&, Sequence& s) {
+            s.videoTracks[0].clips.back().duration = 300000;
+            return true;
+        }));
+        const Project project = state()->project();
+        const Id seq = state()->sequence()->id;
+        ExportSettings st = findExportPreset("H.264 - High Quality")->settings;
+        st.preset = "ultrafast";
+        QTemporaryDir store;
+        QVERIFY(store.isValid());
+        {
+            RenderQueue queue(nullptr, store.path());
+            queue.setAtOnce(3);
+            int job[3];
+            for (int i = 0; i < 3; ++i) {
+                st.path = (store.path() + QStringLiteral("/%1.mp4").arg(i)).toStdString();
+                job[i] = queue.add(QString::number(i), "H.264", project, seq, st);
+            }
+            queue.start();
+            QTRY_VERIFY_WITH_TIMEOUT(queue.job(job[0])->progress > 0 && queue.job(job[1])->progress > 0, 60000);
+            QVERIFY(drawn());
+            // (a queue set to three renders three, however few threads are shared)
+            QTRY_VERIFY_WITH_TIMEOUT(queue.job(job[2])->progress > 0, 60000);
+            QVERIFY(drawn());
+            queue.stop();
+            QTRY_VERIFY_WITH_TIMEOUT(!queue.running(), 60000);
+            queue.clearFinished();
+        }
+        // The export dialog's too.
+        {
+            shared->setMaxThreadCount(1);
+            ExportDialog d(state(), win_.get());
+            d.show();
+            const QString file = store.path() + "/dialog.mp4";
+            d.findChild<QLineEdit*>("exportPath")->setText(file);
+            d.findChild<QPushButton*>("exportButton")->click();
+            QTRY_VERIFY_WITH_TIMEOUT(QFileInfo::exists(file), 60000);
+            QVERIFY(drawn());
+        }
+        QVERIFY(!heldUp);
+        state()->undo();
     }
 
     void renderQueueSideBySideAndResumed() {
