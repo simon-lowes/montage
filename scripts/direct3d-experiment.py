@@ -222,14 +222,18 @@ def main():
         print(name, "compiled" if code else "REFUSED", "made" if s else "NOT MADE", flush=True)
         if s:
             compiled[name] = s
-    dummy = bytes(256)
+    for n, text, profile in check.shaders():
+        if profile == "cs_5_0":
+            code = blob_of(text, 0)
+            print(n, "made" if code and d.shader(code) else "NOT MADE", flush=True)
+    dummies = [bytes(256), bytes(260), bytes(264)]  # (each its own buffer)
     for name, op, threads, a, b, c, p, want in every:
         groups = (threads + 63) // 64
         u = pack([I(op), I(threads), I(groups * 64), 0.0] + p)
         u += bytes(256 - len(u))
         by = {id(x): x.tobytes() + bytes(-len(x) * 4 % 16) for x in (a, b, c) if x is not None}
         out = bytes((len(want) * 4 + 15) // 16 * 16)
-        slots = [by[id(c)] if c is not None else dummy, by[id(a)], by[id(b)] if b is not None else dummy, out]
+        slots = [by[id(c)] if c is not None else dummies[0], by[id(a)], by[id(b)] if b is not None else dummies[1], out]
         span = max(want) - min(want)
         said = []
         for form, s in compiled.items():
