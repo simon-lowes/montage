@@ -15049,6 +15049,37 @@ private slots:
         QVERIFY(commonMergeBase(base, copy, found));
         QCOMPARE(json(found.base), json(base));
 
+        // Review of 3a4dea7: a base that a newer Montage recorded was dropped without a word, and an older one taken in its
+        // place (what both already had was merged in a second time), or the merge refused as having none.
+        {
+            auto byNewer = [](Project& p) {
+                QJsonObject o = QJsonDocument::fromJson(QByteArray::fromStdString(*p.mergeBase)).object();
+                o["level"] = kProjectLevel + 1;
+                p.mergeBase = std::make_shared<const std::string>(QJsonDocument(o).toJson(QJsonDocument::Compact).toStdString());
+            };
+            Project here = base;
+            setMergeBase(here, base);
+            place(here, fx.media, V1, 600, 20);  // (added here, and sent on)
+            Project sent = here;
+            sent.mergeBase.reset();
+            Project there = here;
+            setMergeBase(there, here);
+            byNewer(there);
+            Project b2;
+            QVERIFY(mergeBaseOf(there, b2));
+            QCOMPARE(b2.active()->videoTracks[0].clips.size(), here.active()->videoTracks[0].clips.size());
+            MergeBase common;
+            QVERIFY(commonMergeBase(here, there, common));
+            QVERIFY(!common.baseInTheirIds);  // (theirs, the later one)
+            QCOMPARE(json(common.base), json(sent));
+            const MergeResult both = mergeProjects(common, here, there);
+            QVERIFY(both.ok && both.conflicts.empty());
+            QCOMPARE(both.project.active()->videoTracks.size(), here.active()->videoTracks.size());
+            QCOMPARE(both.project.active()->videoTracks[0].clips.size(), here.active()->videoTracks[0].clips.size());
+            QVERIFY(commonMergeBase(sent, there, common));
+            QCOMPARE(json(common.base), json(sent));
+        }
+
         // Both add an effect to C: the same order whichever side is mine.
         Project fxMine = base, fxTheirs = base;
         clipById(*fxMine.active(), c)->effects.push_back(makeEffect(fxMine, "color_correct"));

@@ -784,7 +784,9 @@ MergeResult mergeProjects(const Project& base, const Project& mine, const Projec
 bool mergeBaseOf(const Project& p, Project& base) {
     if (!p.mergeBase || p.mergeBase->empty()) return false;
     Project b;
-    if (!projectFromJson(*p.mergeBase, b)) return false;
+    // (one a newer Montage recorded too: the project holding it has been asked about, and an older base in its place would
+    // bring in a second time what both have)
+    if (!projectFromJson(*p.mergeBase, b, nullptr, {}, NewerProject::Read)) return false;
     base = std::move(b);
     return true;
 }
