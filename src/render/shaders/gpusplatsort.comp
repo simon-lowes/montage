@@ -16,9 +16,11 @@
 // Gaussians are blended as the CPU blends them, a 16-pixel tile at a time: each splat is an entry in each tile it
 // reaches (ents: its tile and the splat), the entries sorted by depth as above, then 6 each key replaced by its
 // entry's tile and sorted again by that (stable, so each tile's entries stay nearest first), then 7 each tile's
-// pixels (a workgroup a tile, p[1].x tiles across, p[1].yz the picture's size) through its entries (from starts),
-// the blend carried in `state` from batch to batch (p[1].w the first batch, p[2].x the last, which writes the picture:
-// colour premultiplied and coverage).
+// pixels (a workgroup a tile, p[1].x tiles across, p[1].yz the picture's size) through its entries (each tile's first
+// from hist, which holds the tiles' starts in that step), the blend carried in vals from batch to batch (p[1].w the
+// first batch, p[2].x the last, which writes the picture: colour premultiplied and coverage).
+// (Eight buffers and pictures and no more, as Direct3D 11 lets a compute shader have no more and makes no shader with
+// more; so two buffers serve another step each: hist also holds the starts, vals step 5's copies or step 7's blend.)
 layout(local_size_x = 256) in;
 layout(std140, binding = 0) uniform Params { vec4 p[16]; };
 layout(std430, binding = 1) readonly buffer KeysIn { uvec2 kin[]; };
@@ -26,11 +28,9 @@ layout(std430, binding = 2) writeonly buffer KeysOut { uvec2 kout[]; };
 layout(std430, binding = 3) buffer Hist { uint hist[]; };
 layout(std430, binding = 4) buffer Sums { uint sums[]; };
 layout(std430, binding = 5) readonly buffer Records { vec4 rec[]; };
-layout(std430, binding = 6) writeonly buffer Instances { vec4 inst[]; };
+layout(std430, binding = 6) buffer Values { vec4 vals[]; };
 layout(std430, binding = 7) readonly buffer Entries { uvec2 ents[]; };
-layout(std430, binding = 8) readonly buffer Starts { uint starts[]; };
-layout(std430, binding = 9) buffer State { vec4 state[]; };
-layout(rgba32f, binding = 10) uniform writeonly image2D picture;
+layout(rgba32f, binding = 8) uniform writeonly image2D picture;
 
 shared uint s[2048];  // (the scatter's counts, 8 x 256; a scan's 256 sums)
 
@@ -104,7 +104,7 @@ void main() {
         const uint i = b * 256u + t;
         if (i < count) {
             const uint from = kin[i].y, to = p[1].x > 0.5 ? count - 1u - i : i;
-            for (uint c = 0u; c < 3u; ++c) inst[to * 3u + c] = rec[from * 3u + c];
+            for (uint c = 0u; c < 3u; ++c) vals[to * 3u + c] = rec[from * 3u + c];
         }
     } else if (mode == 6) {
         const uint i = b * 256u + t, e = kin[i].y;
@@ -114,13 +114,13 @@ void main() {
         if (x >= W || y >= H) return;
         const uint tile = gl_WorkGroupID.y * uint(p[1].x) + gl_WorkGroupID.x, at = y * W + x;
         // (T below 0: stopped, as the CPU stops, where the next splat would leave less than 1e-4 of the light)
-        vec4 st = p[1].w > 0.5 ? vec4(0.0, 0.0, 0.0, 1.0) : state[at];
+        vec4 st = p[1].w > 0.5 ? vec4(0.0, 0.0, 0.0, 1.0) : vals[at];
         if (st.w > 0.0) {
             float T = st.w;
             precise vec3 rgb = st.rgb;
             bool stopped = false;
             const float cx = float(x) + 0.5, cy = float(y) + 0.5;
-            [[dont_unroll]] for (uint k = starts[tile]; k < starts[tile + 1u]; ++k) {
+            [[dont_unroll]] for (uint k = hist[tile]; k < hist[tile + 1u]; ++k) {
                 const uint j = ents[kin[k].y].y;
                 const vec4 a = rec[j * 3u], q = rec[j * 3u + 1u], c = rec[j * 3u + 2u];
                 const float dx = a.x - cx, dy = a.y - cy;
@@ -138,7 +138,7 @@ void main() {
             }
             st = vec4(rgb, stopped ? -T : T);
         }
-        state[at] = st;
+        vals[at] = st;
         if (p[2].x > 0.5) imageStore(picture, ivec2(int(x), int(y)), vec4(st.rgb, 1.0 - abs(st.w)));
     }
 }

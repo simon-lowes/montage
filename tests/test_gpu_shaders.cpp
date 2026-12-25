@@ -175,6 +175,16 @@ QStringList functionsLeavingTooOften(const QString& shader) {
     return out;
 }
 
+// The buffers and pictures a shader has bound for writing. Direct3D 11.0, which is what Qt asks for, lets a compute shader
+// have eight, and Qt binds the buffers it only reads as it does those it writes.
+constexpr int kMostBound = 8;
+int boundForWriting(const QString& shader) {
+    static const QRegularExpression bound("\\bbuffer\\s+\\w+\\s*\\{|\\buniform\\s+(\\w+\\s+)*[iu]?image\\w+\\s+\\w+\\s*;");
+    int count = 0;
+    for (auto it = bound.globalMatch(withoutComments(shader)); it.hasNext(); it.next()) ++count;
+    return count;
+}
+
 QString sourceOf(const QString& name) {
     QFile f(QStringLiteral(MONTAGE_SHADER_DIR "/") + name);
     return f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.readAll()) : QString();
@@ -206,6 +216,8 @@ private slots:
         };
         QCOMPARE(functionsLeavingTooOften(leaving(kMostEarlyLeaves + 1)).size(), 1);
         QCOMPARE(functionsLeavingTooOften(leaving(kMostEarlyLeaves) + leaving(kMostEarlyLeaves)).size(), 0);
+        QCOMPARE(boundForWriting(head + "}\nlayout(std430, binding = 2) buffer B { float b[]; };\n// buffer C { float c[]; };\n"
+                                        "layout(binding = 3, rgba32f) uniform writeonly image2D shown;\nlayout(std140, binding = 0) uniform U { vec4 p[4]; };"), 3);
     }
 
     // Nightly 25 Dec #19: the depth network's tiled kernels waited for each other (barrier) after threads past the last had
@@ -227,7 +239,10 @@ private slots:
         QVERIFY2(waits.isEmpty(), qPrintable(waits.join("; ")));
         const QStringList crowded = functionsLeavingTooOften(source);
         QVERIFY2(crowded.isEmpty(), qPrintable(crowded.join("; ")));
-        if (name.endsWith(".comp")) QVERIFY(source.contains("barrier()"));
+        // (the splats' sort had ten, and no Windows computer drew splats on the GPU)
+        const int bound = boundForWriting(source);
+        QVERIFY2(bound <= kMostBound, qPrintable(QString("%1 buffers and pictures, %2 at the most").arg(bound).arg(kMostBound)));
+        if (name.endsWith(".comp")) QVERIFY(source.contains("barrier()") && bound > 1);
     }
 
     // Every shader as it is shipped, compiled by Direct3D's compiler, with no graphics device needed.
@@ -381,6 +396,15 @@ private slots:
         step.p[8] = whole(0), step.p[9] = whole(0), step.p[12] = whole(1);
         program.steps = {step};
         QVERIFY2(gpu::runNet(program, {{2, in.data()}}, {{3, out.data()}}, &why), why.c_str());
+        // A step that reads one buffer in two places is refused, whether by its number or as the same weights twice:
+        // Direct3D 11 reads nothing in one of the two, and the network's depths came out wrong on every Windows computer.
+        gpu::NetProgram twice = program;
+        twice.steps[0].b = 1;
+        QVERIFY(!gpu::runNet(twice, {{2, in.data()}}, {{3, out.data()}}, &why));
+        QVERIFY2(why.find("two bindings") != std::string::npos, why.c_str());
+        twice = program;
+        twice.constants[1] = weights;
+        QVERIFY(!gpu::runNet(twice, {{2, in.data()}}, {{3, out.data()}}, &why));
         for (int r = 0; r < rows; ++r)
             for (int j = 0; j < outs; ++j) {
                 const float want = in[size_t(r)] * (*weights)[size_t(j)] + 2.0f, got = out[size_t(r) * outs + size_t(j)];

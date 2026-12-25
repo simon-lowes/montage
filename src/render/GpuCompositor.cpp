@@ -539,7 +539,7 @@ private:
     size_t storageLimit_ = 0;
     QRhiComputePipeline* netPs_ = nullptr;
     QRhiShaderResourceBindings* netLayout_ = nullptr;
-    QRhiBuffer* netDummy_ = nullptr;
+    QRhiBuffer* netDummy_[4] = {};  // (what a step's unused bindings hold: each its own, see runNet)
     struct NetConstant {
         std::weak_ptr<const std::vector<float>> values;
         QRhiBuffer* buf = nullptr;
@@ -1160,8 +1160,9 @@ void Device::destroy() {
     for (QRhiBuffer* b : ubufs_) delete b;
     ubufs_.clear();
     while (!splatSets_.empty()) dropSplatSet(splatSets_.size() - 1);
-    delete netPs_, delete netLayout_, delete netDummy_;
-    netPs_ = nullptr, netLayout_ = nullptr, netDummy_ = nullptr;
+    delete netPs_, delete netLayout_;
+    for (QRhiBuffer*& b : netDummy_) delete b, b = nullptr;
+    netPs_ = nullptr, netLayout_ = nullptr;
     for (auto& [key, k] : netConstants_) delete k.buf;
     netConstants_.clear();
     for (QRhiBuffer* b : netUniforms_) delete b;
@@ -2150,8 +2151,8 @@ bool Device::makeSplatPipelines() {
     const auto C = B::ComputeStage;
     sortLayout_ = rhi_->newShaderResourceBindings();
     sortLayout_->setBindings({B::uniformBuffer(0, C, ubufs_[0]), B::bufferLoad(1, C, d), B::bufferStore(2, C, d), B::bufferLoadStore(3, C, d),
-                              B::bufferLoadStore(4, C, d), B::bufferLoad(5, C, d), B::bufferStore(6, C, d), B::bufferLoad(7, C, d),
-                              B::bufferLoad(8, C, d), B::bufferLoadStore(9, C, d), B::imageStore(10, C, splatDummyPicture_, 0)});
+                              B::bufferLoadStore(4, C, d), B::bufferLoad(5, C, d), B::bufferLoadStore(6, C, d), B::bufferLoad(7, C, d),
+                              B::imageStore(8, C, splatDummyPicture_, 0)});
     if (!sortLayout_->create()) return false;
     sortPs_ = rhi_->newComputePipeline();
     sortPs_->setShaderStage({QRhiShaderStage::Compute, shader(kSplatsortCompQsb, sizeof kSplatsortCompQsb)});
@@ -2195,9 +2196,13 @@ bool Device::runNet(const NetProgram& program, const std::vector<std::pair<int, 
         return false;
     }
     if (!netPs_) {
-        if (!netDummy_) {
-            netDummy_ = rhi_->newBuffer(QRhiBuffer::Static, QRhiBuffer::StorageBuffer, 256);
-            if (!netDummy_->create()) {
+        // (one for each binding: Direct3D 11 writes to a buffer through one binding at a time, and Qt binds even those a
+        // shader only reads for writing, so a buffer in two of them reads as nothing in one)
+        for (QRhiBuffer*& b : netDummy_) {
+            if (b) continue;
+            b = rhi_->newBuffer(QRhiBuffer::Static, QRhiBuffer::StorageBuffer, 256);
+            if (!b->create()) {
+                delete b, b = nullptr;
                 why = "the graphics device could not make a buffer";
                 return false;
             }
@@ -2208,8 +2213,8 @@ bool Device::runNet(const NetProgram& program, const std::vector<std::pair<int, 
             ubufs_.push_back(b);
         }
         netLayout_ = rhi_->newShaderResourceBindings();
-        netLayout_->setBindings({B::uniformBuffer(0, C, ubufs_[0]), B::bufferLoad(1, C, netDummy_), B::bufferLoad(2, C, netDummy_),
-                                 B::bufferLoad(3, C, netDummy_), B::bufferStore(4, C, netDummy_)});
+        netLayout_->setBindings({B::uniformBuffer(0, C, ubufs_[0]), B::bufferLoad(1, C, netDummy_[0]), B::bufferLoad(2, C, netDummy_[1]),
+                                 B::bufferLoad(3, C, netDummy_[2]), B::bufferStore(4, C, netDummy_[3])});
         netPs_ = rhi_->newComputePipeline();
         netPs_->setShaderStage({QRhiShaderStage::Compute, shader(kNetCompQsb, sizeof kNetCompQsb)});
         netPs_->setShaderResourceBindings(netLayout_);
@@ -2226,6 +2231,15 @@ bool Device::runNet(const NetProgram& program, const std::vector<std::pair<int, 
         for (int k : {st.a, st.b, st.c}) fits = fits && k >= -1 && k < int(count) && k != st.out;
         if (!fits) {
             why = "a step names a buffer the program does not have, or reads the one it writes";
+            return false;
+        }
+        // (nor one buffer twice, which Direct3D 11 would read as nothing in one of the two; the same constant listed
+        // twice is one buffer)
+        auto same = [&](int j, int k) {
+            return j >= 0 && k >= 0 && (j == k || (j < int(constants) && k < int(constants) && program.constants[size_t(j)] == program.constants[size_t(k)]));
+        };
+        if (same(st.a, st.b) || same(st.a, st.c) || same(st.b, st.c)) {
+            why = "a step reads one buffer through two bindings";
             return false;
         }
     }
@@ -2326,10 +2340,10 @@ bool Device::runNet(const NetProgram& program, const std::vector<std::pair<int, 
         const int gx = int(std::min<size_t>(groups, 32768)), gy = int((groups + size_t(gx) - 1) / size_t(gx));
         q[0] = NetStep::whole(st.op), q[1] = NetStep::whole(int(st.threads)), q[2] = NetStep::whole(gx * 64);
         QRhiBuffer* ub = uniforms(u, q);
-        auto in = [&](int k) { return k >= 0 ? bufs[size_t(k)] : netDummy_; };
+        auto in = [&](int k, int slot) { return k >= 0 ? bufs[size_t(k)] : netDummy_[slot]; };
         QRhiShaderResourceBindings* srb = rhi_->newShaderResourceBindings();
-        srb->setBindings({B::uniformBuffer(0, C, ub), B::bufferLoad(1, C, in(st.a)), B::bufferLoad(2, C, in(st.b)),
-                          B::bufferLoad(3, C, in(st.c)), B::bufferStore(4, C, bufs[size_t(st.out)])});
+        srb->setBindings({B::uniformBuffer(0, C, ub), B::bufferLoad(1, C, in(st.a, 0)), B::bufferLoad(2, C, in(st.b, 1)),
+                          B::bufferLoad(3, C, in(st.c, 2)), B::bufferStore(4, C, bufs[size_t(st.out)])});
         srb->create();
         frameSrbs_.push_back(srb);
         cb_->beginComputePass(u);
@@ -2619,12 +2633,12 @@ QRhiTexture* Device::splatLayer(const SplatLayer& s, QRhiResourceUpdateBatch*& u
             QRhiBuffer* out = fromA ? set->keysB : set->keysA;
             const auto C = B::ComputeStage;
             QRhiShaderResourceBindings* srb = rhi_->newShaderResourceBindings();
-            // (points: what the blend takes bound to buffers read or written the same way already)
-            srb->setBindings({B::uniformBuffer(0, C, ub), B::bufferLoad(1, C, in), B::bufferStore(2, C, out), B::bufferLoadStore(3, C, set->hist),
-                              B::bufferLoadStore(4, C, set->sums), B::bufferLoad(5, C, set->rec), B::bufferStore(6, C, set->inst),
-                              B::bufferLoad(7, C, s.points ? set->rec : set->ents), B::bufferLoad(8, C, s.points ? set->rec : set->starts),
-                              B::bufferLoadStore(9, C, s.points ? set->sums : set->state),
-                              B::imageStore(10, C, s.points ? splatDummyPicture_ : set->picture, 0)});
+            // (the blend, 7, takes the tiles' starts where the sort has its counts; each buffer in one place only)
+            srb->setBindings({B::uniformBuffer(0, C, ub), B::bufferLoad(1, C, in), B::bufferStore(2, C, out),
+                              B::bufferLoadStore(3, C, mode == 7 ? set->starts : set->hist), B::bufferLoadStore(4, C, set->sums),
+                              B::bufferLoad(5, C, set->rec), B::bufferLoadStore(6, C, s.points ? set->inst : set->state),
+                              B::bufferLoad(7, C, s.points ? splatDummy_ : set->ents),
+                              B::imageStore(8, C, s.points ? splatDummyPicture_ : set->picture, 0)});
             srb->create();
             frameSrbs_.push_back(srb);
             dispatches.push_back({srb, groupsX, groupsY, fromA});

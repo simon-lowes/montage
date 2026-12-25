@@ -16,6 +16,8 @@ import zlib
 BAKED = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src", "render", "shaders", "GpuShaders.inc")
 # What only a shader of that kind says in its HLSL, and the kind's profile (shader model 5.0, as Qt asks for it).
 KINDS = ((b"SV_Target", "ps_5_0"), (b"SV_Position", "vs_5_0"), (b"[numthreads", "cs_5_0"))
+# How many a device of feature level 11.0, which is what Qt asks for, lets a compute shader have.
+MOST_BOUND = 8
 
 
 def hlsl_of(baked):
@@ -62,6 +64,11 @@ def compile_with_direct3d(source, profile):
     return result >= 0 and bool(code), said
 
 
+def bound_for_writing(source):
+    """How many buffers and pictures a compute shader has bound for writing (Qt binds those it only reads so too)."""
+    return len(set(re.findall(r"register\((u\d+)", source)))
+
+
 def main():
     if len(sys.argv) == 3 and sys.argv[1] == "--write":
         os.makedirs(sys.argv[2], exist_ok=True)
@@ -77,6 +84,10 @@ def main():
         began = time.monotonic()
         ok, said = compile_with_direct3d(source, profile)
         print(f"{name} ({profile}): {'compiled' if ok else 'REFUSED'} in {time.monotonic() - began:.1f} s", flush=True)
+        if bound_for_writing(source) > MOST_BOUND:
+            refused += 1
+            print(f"  it has {bound_for_writing(source)} buffers and pictures; a Direct3D 11.0 device takes {MOST_BOUND}")
+            continue
         if ok:
             continue
         refused += 1
