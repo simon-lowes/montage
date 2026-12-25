@@ -197,6 +197,7 @@
 #include "media/Psd.h"
 #include "media/MicBleed.h"
 #include "core/GraphicsTemplate.h"
+#include "core/ResourceUse.h"
 #include "core/Storyboard.h"
 #include "render/ProjectManager.h"
 #include "PsdWriter.h"
@@ -355,6 +356,10 @@ extern "C" {
 #include <libavutil/iamf.h>
 #endif
 }
+
+#if defined(__SANITIZE_ADDRESS__)
+extern "C" void __sanitizer_purge_allocator();  // (AddressSanitizer's own: what it keeps of freed memory, handed back)
+#endif
 
 using namespace montage;
 
@@ -11416,12 +11421,20 @@ private slots:
             for (const bool keepPitch : {true, false}) {
                 in.keepPitch = keepPitch;
                 for (const auto& [file, channels] : {std::pair{interpretedPath(tenMinutes, in), std::vector<int>{}}, std::pair{tenMinutes, std::vector<int>{0}}}) {
+                    // (What earlier tests freed is handed back first: left with the allocator, it may take the block's
+                    // memory without a sign of it, or go back while the file is read, and less be held than before.)
+                    handBackFreeMemory();
+#if defined(__SANITIZE_ADDRESS__)
+                    __sanitizer_purge_allocator();
+#endif
                     const long long before = resident();
-                    long long grew = -1;
-                    QVERIFY2(decodeAudioStereoBlocks(file, rate, 4096, [&](const std::vector<float>&) { return grew = resident() - before, false; }, &err, nullptr,
-                                                     channels),
+                    long long grew = 0;
+                    int blocks = 0;
+                    QVERIFY2(decodeAudioStereoBlocks(file, rate, 4096, [&](const std::vector<float>&) { return ++blocks, grew = resident() - before, false; }, &err,
+                                                     nullptr, channels),
                              err.c_str());
-                    QVERIFY2(grew >= 0 && grew < 100 << 20, qPrintable(QString("%1 %2: %3 MB").arg(QString::fromStdString(file)).arg(channels.size()).arg(grew >> 20)));
+                    QCOMPARE(blocks, 1);
+                    QVERIFY2(grew < 100 << 20, qPrintable(QString("%1 %2: %3 MB").arg(QString::fromStdString(file)).arg(channels.size()).arg(grew >> 20)));
                 }
             }
             std::remove(tenMinutes.c_str());
