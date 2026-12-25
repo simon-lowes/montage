@@ -1,0 +1,29 @@
+name: Shaders
+
+# The GPU compositor's shaders through Direct3D's compiler, in a minute: Package's Windows job, which runs the tests that
+# draw with them, takes hours.
+on:
+  push:
+    branches: [main]
+    paths: ['src/render/shaders/**', 'scripts/check-direct3d-shaders.py', '.github/workflows/shaders.yml']
+  pull_request:
+    paths: ['src/render/shaders/**', 'scripts/check-direct3d-shaders.py', '.github/workflows/shaders.yml']
+
+concurrency:
+  group: shaders-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  direct3d:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Direct3D compiles the baked shaders
+        run: python scripts/check-direct3d-shaders.py
+      - name: Ways to write the loop
+        if: always()
+        run: python scripts/direct3d-experiment.py
