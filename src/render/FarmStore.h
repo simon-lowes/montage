@@ -15,6 +15,7 @@
 #include <QString>
 #include <QStringList>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -77,5 +78,7 @@ public:
 // restarted meanwhile is reached again and the operation done once.
 void setFarmServerPatience(int ms);
 int farmServerPatience();
+// (Testing: called by a folder's lost() when it finds the farm out of reach, before it says so.)
+extern std::function<void()> farmFolderLostForTest;
 
 }  // namespace montage

@@ -38109,6 +38109,150 @@ private slots:
         server.stop();
     }
 
+    // Review of 475399e: a farm that is a shared folder, gone as a render ends. Back between two looks at it, with the job
+    // another node's by then, the render was put over that node's file; and a node stopped while it waited to say how a job
+    // had ended went on trying, then counted the job as ended.
+    void farmFolderGoneAsARenderEnds() {
+        QTemporaryDir dir;
+        const std::string farm = (dir.path() + "/farm").toStdString();
+        const QString jobs = dir.path() + "/farm/jobs", aside = dir.path() + "/farm/jobs-away";
+        std::mutex logged;
+        QStringList nodeLog;
+        std::function<void(const QString&)> onLine;
+        auto log = [&] {
+            std::lock_guard<std::mutex> lock(logged);
+            return nodeLog.join('\n');
+        };
+        std::string err;
+        struct Node {
+            std::thread t;
+            std::atomic<bool> stop{false};
+            // Held as it renders (asked whether to stop, every half second) until let go: what is done to the farm meanwhile
+            // comes before the render's end however fast or slow the computer is.
+            std::atomic<bool> hold{false}, rendering{false}, held{false};
+            int rendered = 0;
+            bool stopped() {
+                while (hold && rendering) {
+                    held = true;
+                    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+                }
+                return stop;
+            }
+            void end() {
+                hold = false;
+                stop = true;
+                if (t.joinable()) t.join();
+            }
+            ~Node() { end(); }
+        };
+        auto run = [&](Node& n, const char* name) {
+            {
+                std::lock_guard<std::mutex> lock(logged);
+                nodeLog.clear();
+            }
+            FarmNodeOptions o;
+            o.farm = farm;
+            o.name = name;
+            o.pollMs = 200;
+            o.stopped = [&n] { return n.stopped(); };
+            o.log = [&](const std::string& l) {
+                const QString line = QString::fromStdString(l);
+                if (line.startsWith("Rendering ")) n.rendering = true;
+                {
+                    std::lock_guard<std::mutex> lock(logged);
+                    nodeLog << line;
+                }
+                if (onLine) onLine(line);
+            };
+            n.t = std::thread([o, &n] { runFarmNode(o, &n.rendered); });
+        };
+        Project p = makeDefaultProject();
+        Sequence& seq = *p.active();
+        seq.width = 1280;
+        seq.height = 720;
+        edit::overwrite(p, seq, {TrackKind::Video, 0}, makeGeneratorClip(p, "color", 500));
+        auto submit = [&](const char* name, std::string& id, std::string& out) {
+            ExportSettings st;
+            st.audioCodec = "none";
+            st.videoCodec = "prores_ks";
+            st.profile = "4444";
+            st.path = out = (dir.path() + "/out/" + name + ".mov").toStdString();
+            return submitFarmJob(farm, name, p, seq.id, st, 0, &id, &err);
+        };
+        auto job = [&](const std::string& id) {
+            for (const FarmJob& j : farmJobs(farm))
+                if (j.id == id) return j;
+            return FarmJob{};
+        };
+        auto put = [](const QString& file, const QByteArray& text) {
+            QFile f(file);
+            return f.open(QIODevice::WriteOnly) && f.write(text) == text.size();
+        };
+        auto get = [](const QString& file) {
+            QFile f(file);
+            return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+        };
+
+        std::string first, firstOut;
+        QVERIFY2(submit("First", first, firstOut), err.c_str());
+        {
+            std::atomic<bool> armed{false};
+            struct Hook {
+                ~Hook() { farmFolderLostForTest = {}; }
+            } hook;  // (after the node, which ends first)
+            farmFolderLostForTest = [&] {
+                if (armed.exchange(false)) QDir().rename(aside, jobs);
+            };
+            Node node;
+            node.hold = true;
+            run(node, "Slow");
+            QTRY_VERIFY_WITH_TIMEOUT(node.held, 60000);
+            QVERIFY(QDir().rename(jobs, aside));
+            node.hold = false;
+            QTRY_VERIFY2_WITH_TIMEOUT(log().contains("waits for it"), qPrintable(log()), 120000);
+            // Another node has taken the job back meanwhile, and rendered it.
+            const QString there = aside + "/" + QString::fromStdString(first);
+            const QByteArray theirs = "{\"state\": \"done\", \"progress\": 1, \"node\": \"Other\"}";
+            QVERIFY(put(there + "/claim", "Other-1") && put(there + "/status.json", theirs));
+            QVERIFY(put(QString::fromStdString(firstOut), "the other node's"));
+            armed = true;
+            QTRY_VERIFY2_WITH_TIMEOUT(log().contains("Lost ") || log().contains("Done "), qPrintable(log()), 60000);
+            node.end();
+            QCOMPARE(get(QString::fromStdString(firstOut)), QByteArray("the other node's"));
+            QCOMPARE(get(jobs + "/" + QString::fromStdString(first) + "/status.json"), theirs);
+            QCOMPARE(node.rendered, 0);
+        }
+
+        // A job that fails with the farm gone (its project cannot be read): said once the farm is back; and with the node
+        // stopped before that, nothing is said of it.
+        std::string second, secondOut;
+        QVERIFY2(submit("Second", second, secondOut), err.c_str());
+        onLine = [&](const QString& line) {
+            if (line.startsWith("Rendering ")) QDir().rename(jobs, aside);
+        };
+        {
+            Node leaving;
+            run(leaving, "Leaving");
+            QTRY_VERIFY2_WITH_TIMEOUT(log().contains("is told once it is"), qPrintable(log()), 60000);
+            leaving.end();
+            QVERIFY2(log().contains("Gave up ") && !log().contains("Failed "), qPrintable(log()));
+            QCOMPARE(leaving.rendered, 0);
+        }
+        QVERIFY(QDir(jobs).removeRecursively() && QDir().rename(aside, jobs));
+        QVERIFY(job(second).state != FarmState::Failed);
+        QVERIFY(QFile::remove(jobs + "/" + QString::fromStdString(second) + "/claim"));
+        {
+            Node steady;
+            run(steady, "Steady");
+            QTRY_VERIFY2_WITH_TIMEOUT(log().contains("is told once it is"), qPrintable(log()), 60000);
+            QVERIFY(QDir(jobs).removeRecursively() && QDir().rename(aside, jobs));
+            QTRY_VERIFY2_WITH_TIMEOUT(job(second).state == FarmState::Failed, qPrintable(log()), 60000);
+            QTRY_VERIFY_WITH_TIMEOUT(log().contains("Failed "), 10000);
+            steady.end();
+            QCOMPARE(steady.rendered, 1);
+        }
+    }
+
     // Nightly 25 Dec: a render that ends while its farm's server is away is put in place and done once the server is
     // back; a node stopped meanwhile puts nothing in place and does not say it is done, so another node renders it.
     // (Before, the job came back as done with no file where it should be.)
@@ -38137,8 +38281,19 @@ private slots:
         struct Node {
             std::thread t;
             std::atomic<bool> stop{false};
+            // Held as it renders (asked whether to stop, every half second) until let go: what is done to the farm meanwhile
+            // comes before the render's end however fast or slow the computer is.
+            std::atomic<bool> hold{false}, rendering{false}, held{false};
             int rendered = 0;
+            bool stopped() {
+                while (hold && rendering) {
+                    held = true;
+                    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+                }
+                return stop;
+            }
             void end() {
+                hold = false;
                 stop = true;
                 if (t.joinable()) t.join();
             }
@@ -38150,10 +38305,11 @@ private slots:
             o.name = name;
             o.staleMs = 3000;
             o.pollMs = 200;
-            o.stopped = [&n] { return n.stop.load(); };
+            o.stopped = [&n] { return n.stopped(); };
             o.log = [&](const std::string& l) {
                 std::lock_guard<std::mutex> lock(logged);
                 nodeLog << QString::fromStdString(l);
+                if (nodeLog.back().startsWith("Rendering ")) n.rendering = true;
             };
             n.t = std::thread([o, &n] { runFarmNode(o, &n.rendered); });
         };
@@ -38161,7 +38317,7 @@ private slots:
         Sequence& seq = *p.active();
         seq.width = 1280;
         seq.height = 720;
-        edit::overwrite(p, seq, {TrackKind::Video, 0}, makeGeneratorClip(p, "color", 1500));
+        edit::overwrite(p, seq, {TrackKind::Video, 0}, makeGeneratorClip(p, "color", 500));
         auto submit = [&](const char* name, std::string& id, std::string& out) {
             ExportSettings st;
             st.audioCodec = "none";
@@ -38181,9 +38337,11 @@ private slots:
         QVERIFY2(submit("First", first, firstOut), err.c_str());
         {
             Node steady;
+            steady.hold = true;
             run(steady, "Steady");
-            QTRY_VERIFY_WITH_TIMEOUT(job(first).progress > 0, 60000);
+            QTRY_VERIFY_WITH_TIMEOUT(steady.held, 60000);
             server.stop();
+            steady.hold = false;
             QTRY_VERIFY2_WITH_TIMEOUT(log().contains("waits for it"), qPrintable(log()), 120000);
             QVERIFY(!QFileInfo::exists(QString::fromStdString(firstOut)));
             // Back: put in place, and only then done.
@@ -38201,9 +38359,11 @@ private slots:
         }
         {
             Node leaving;
+            leaving.hold = true;
             run(leaving, "Leaving");
-            QTRY_VERIFY_WITH_TIMEOUT(job(second).progress > 0, 60000);
+            QTRY_VERIFY_WITH_TIMEOUT(leaving.held, 60000);
             server.stop();
+            leaving.hold = false;
             QTRY_VERIFY2_WITH_TIMEOUT(log().contains("waits for it"), qPrintable(log()), 120000);
             leaving.stop = true;
             // (back before it has ended: what it says of the job is heard)

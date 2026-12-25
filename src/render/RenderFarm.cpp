@@ -1820,42 +1820,54 @@ struct Node {
     // Whether this node still holds the job's claim (another may have taken it back while this one was silent). Its
     // claim counts while another node has it aside for a moment, checking whether it was the stale one. While the farm
     // cannot be reached the claim is not known to be lost, so it counts (the render goes on, and is asked about again
-    // once the farm answers).
-    bool holds(const QString& d) const {
+    // once the farm answers), and `unread` is set: nothing may be put in place or written on that. (Asked here, by whoever
+    // reads the claim: a share asked again a moment later may be back, with the job another node's by now.)
+    bool holds(const QString& d, bool* unread = nullptr) const {
+        if (unread) *unread = false;
+        auto away = [&] {
+            if (!fs.lost()) return false;
+            if (unread) *unread = true;
+            return true;
+        };
         const QString claim = in(d, "claim");
         auto mine = [&](const QString& key) {
             QByteArray held;
             return fs.read(key, &held) && held == QByteArray::fromStdString(token);
         };
         if (mine(claim)) return true;
-        if (fs.lost()) return true;  // (not read: the farm out of reach)
+        if (away()) return true;  // (not read: the farm out of reach)
         if (fs.exists(claim)) {
             // Another node's, unless the read before failed as the farm came back: read again.
             QByteArray held;
             if (fs.read(claim, &held)) return held == QByteArray::fromStdString(token);
-            return fs.lost();
+            return away();
         }
-        if (fs.lost()) return true;
+        if (away()) return true;
         // No claim: one aside holding this node's token counts while there is still none (a claim made meanwhile is
         // another's, and wins); the claim is read again after, as it may have been put back while looking.
         const QStringList files = fs.list(d, FarmStore::Kind::Files);
-        if (fs.lost()) return true;
+        if (away()) return true;
         for (const QString& f : files)
-            if (f.startsWith(QLatin1String(".claim-")) && mine(in(d, f))) return !fs.exists(claim) || mine(claim);
-        return mine(claim) || fs.lost();
+            if (f.startsWith(QLatin1String(".claim-")) && mine(in(d, f))) {
+                if (fs.exists(claim)) return mine(claim) || away();
+                away();
+                return true;
+            }
+        return mine(claim) || away();
     }
 
     // While the farm cannot be reached, what a finished render still has to ask or write waits for it: whether to stop
     // waiting (this node stopping, or, one that ends when out of work, after ten minutes).
     bool waitedEnough(int64_t since) const { return stopped() || (o.once && nowMs() - since > 10 * 60 * 1000); }
     // Whether a finished render may be put in place: the job's claim read from the farm and this node's. False too when
-    // the farm never answered (fs.lost()): then nothing may be put in place, nor said of the job.
-    bool mayPlace(const QString& d, const std::string& id) {
+    // the farm never answered (`away`): then nothing may be put in place, nor said of the job.
+    bool mayPlace(const QString& d, const std::string& id, bool* away) {
         bool said = false;
         for (const int64_t since = nowMs();;) {
-            const bool held = holds(d);
-            if (!fs.lost()) return held;
-            if (waitedEnough(since)) return false;
+            bool unread = false;
+            const bool held = holds(d, &unread);
+            if (!unread) return held;
+            if (waitedEnough(since)) return *away = true, false;
             if (!said) log("The farm " + FarmStore::shown(o.farm) + " cannot be reached: the finished render of " + id + " waits for it");
             said = true;
             std::this_thread::sleep_for(std::chrono::milliseconds(500));
@@ -1941,33 +1953,50 @@ struct Node {
         const QJsonObject job = readJson(fs, in(d, "job.json"));
         const std::string started = nowIso();
         int64_t jobBeat = 0;
-        auto status = [&](const char* state, double progress, const std::string& error = {}, const std::string& encoder = {}) {
+        auto status = [&](const char* state, double progress, const std::string& error = {}, const std::string& encoder = {}, bool* away = nullptr) {
             QJsonObject s{{"state", state}, {"progress", progress}, {"node", qs(name)}, {"started", qs(started)}, {"beat", double(++jobBeat)}};
             if (!error.empty()) s["error"] = qs(error);
             if (!encoder.empty()) s["encoder"] = qs(encoder);
             if (std::string(state) != "rendering") s["finished"] = qs(nowIso());
-            return holds(d) && writeJson(fs, in(d, "status.json"), s);
+            // (never on a claim that was not read: another node may have the job by now, and have said more of it)
+            bool unread = false;
+            const bool written = holds(d, &unread) && !unread && writeJson(fs, in(d, "status.json"), s);
+            if (away) *away = !written && (unread || fs.lost());
+            return written;
         };
         // An ending written until it is (a share busy for a moment, or the farm out of reach for as long as it is), as
-        // long as the job is this node's.
+        // long as the job is this node's. Given up as soon as this node is to stop with the farm still out of reach: the
+        // job is then said to be left (`unsaid`), as nothing is known of it.
+        bool unsaid = false;
         auto finish = [&](const char* state, double progress, const std::string& error = {}, const std::string& encoder = {}) {
             const int64_t since = nowMs();
+            bool waiting = false;
             for (int tries = 0; tries < 40 && holds(d);) {
-                if (status(state, progress, error, encoder)) return true;
-                if (!fs.lost() || waitedEnough(since)) ++tries;
+                bool away = false;
+                if (status(state, progress, error, encoder, &away)) return true;
+                if (!away) ++tries;
+                else if (waitedEnough(since)) return unsaid = true, false;
+                else if (!waiting) log("The farm " + FarmStore::shown(o.farm) + " cannot be reached: how " + id + " ended is told once it is"), waiting = true;
                 std::this_thread::sleep_for(std::chrono::milliseconds(250));
             }
             return false;
         };
+        auto leftUnsaid = [&](const std::string& how) {
+            log("Gave up " + id + ", " + how + ": the farm could not be reached to say so. It is taken up again once it is");
+            return false;
+        };
         // What a segment or a first pass measured, written as its ending is. False when it could not be: `err` then says
-        // so, or, the farm still out of reach, `away` is set (nothing is known of the job, so nothing is said of it).
-        auto record = [&](const char* file, const QJsonObject& o, bool* away) {
-            for (const int64_t since = nowMs(); !writeJson(fs, in(d, file), o);) {
-                if (!fs.lost()) return false;
+        // so; or the job is another node's by now (`gone`: its own measure stands); or, the farm still out of reach, `away`
+        // is set (nothing is known of the job, so nothing is said of it).
+        auto record = [&](const char* file, const QJsonObject& o, bool* away, bool* gone) {
+            for (const int64_t since = nowMs();;) {
+                bool unread = false;
+                if (!holds(d, &unread)) return *gone = true, false;
+                if (!unread && writeJson(fs, in(d, file), o)) return true;
+                if (!unread && !fs.lost()) return false;
                 if (waitedEnough(since)) return *away = true, false;
                 std::this_thread::sleep_for(std::chrono::milliseconds(500));
             }
-            return true;
         };
         const int segment = job.value("segment").toInt();
         const bool join = job.value("join").toBool();
@@ -1988,8 +2017,10 @@ struct Node {
                 log("Segment " + id + " failed (" + e + "): it waits to be rendered again");
                 return false;
             }
+            const bool said = finish("failed", 0, e);
+            if (unsaid) return leftUnsaid("which failed (" + e + ")");
             log("Failed " + id + ": " + e);
-            if (finish("failed", 0, e)) told("failed", e);
+            if (said) told("failed", e);
             return true;
         };
         log("Rendering " + id + " (" + ss(job.value("name").toString()) + ")");
@@ -2289,10 +2320,7 @@ struct Node {
         // this node's any more, or could not be read, is given up whole: nothing of it is put in place, and nothing
         // says the job is done.
         bool away = false;
-        if (!lost && (ok || kept) && !mayPlace(d, id)) {
-            lost = true;
-            away = fs.lost();
-        }
+        if (!lost && (ok || kept) && !mayPlace(d, id, &away)) lost = true;
         if (lost) {
         } else if (ok && !package.empty() && !join) {
             // (A package segment's codestreams, beside the other segments'.)
@@ -2350,19 +2378,16 @@ struct Node {
         QDir(scratch).removeRecursively();
         // (The keys of a package that was not put in place: no DKDM is left for it.)
         if (!dkdm.empty() && !placed) QFile::remove(qs(dkdm));
-        if (ok && !lost && pass == 1 && holds(d) && !record("pass.json", QJsonObject{{"bytes", double(made.bytes)}}, &away)) {
+        if (ok && !lost && pass == 1 && !record("pass.json", QJsonObject{{"bytes", double(made.bytes)}}, &away, &lost)) {
             ok = false;
             err = "Cannot write the first pass's measure in the render farm folder";
         }
-        if (ok && !lost && segment > 0 && pass != 1 && holds(d) &&
-            !record("segment.json", QJsonObject{{"frames", double(made.frames)}, {"bytes", double(made.bytes)}, {"sha256", qs(made.sha256)}}, &away)) {
+        if (ok && !lost && segment > 0 && pass != 1 &&
+            !record("segment.json", QJsonObject{{"frames", double(made.frames)}, {"bytes", double(made.bytes)}, {"sha256", qs(made.sha256)}}, &away, &lost)) {
             ok = false;
             err = "Cannot write the segment's check in the render farm folder";
         }
-        if (away) {
-            log("Gave up " + id + ", rendered: the farm could not be reached to say so. It is rendered again once it is");
-            return false;
-        }
+        if (away) return leftUnsaid("rendered");
         if (lost || (ok && !holds(d))) {
             log("Lost " + id + " (taken back by another node)");
             return false;
@@ -2388,6 +2413,7 @@ struct Node {
         if (ok) {
             // The segments' files, joined, go once the join is done (an image sequence's frames are the output).
             const bool finished = finish("done", 1, {}, encoder);
+            if (unsaid) return leftUnsaid("rendered");
             if (finished && join && !package.empty()) {
                 if (QFileInfo(qs(codestreams)).fileName().startsWith(QStringLiteral(".montage-segments-"))) QDir(qs(codestreams)).removeRecursively();
             } else if (finished && join && !exportIsImageSequence(st) && !segSettings.empty()) {
@@ -2398,6 +2424,7 @@ struct Node {
             if (finished) told("done");
         } else if (cancelled) {
             finish("cancelled", progress, "Cancelled");
+            if (unsaid) return leftUnsaid("which was cancelled");
             log("Cancelled " + id);
         } else {
             return failJob(err);

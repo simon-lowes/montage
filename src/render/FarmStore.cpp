@@ -21,6 +21,8 @@
 
 namespace montage {
 
+std::function<void()> farmFolderLostForTest;
+
 namespace {
 
 std::atomic<int> gPatience{20000};
@@ -111,7 +113,11 @@ public:
         if (started) *started = 0;
         return 0;
     }
-    bool lost() const override { return !QFileInfo::exists(path(QStringLiteral("jobs"))); }
+    bool lost() const override {
+        if (QFileInfo::exists(path(QStringLiteral("jobs")))) return false;
+        if (farmFolderLostForTest) farmFolderLostForTest();
+        return true;
+    }
 
 private:
     QString path(const QString& key) const { return key.isEmpty() ? root_ : QDir(root_).filePath(key); }
