@@ -35,6 +35,7 @@
 #include <QtCore/qfloat16.h>
 #include <algorithm>
 #include <condition_variable>
+#include <deque>
 #include <limits>
 #include <numeric>
 #include <cmath>
@@ -2979,6 +2980,72 @@ bool decodeMlvSound(const std::string& file, int sampleRate, int ordinal, std::v
 // mixed to stereo (ordinal -1), or the ordinal-th audio stream with its own channels. `channels` says how many.
 // With `drain`, it is handed `samples` after each decoded frame (it may take some off the front; false stops the decode)
 // and once more at the end with `last` set, instead of all of them being kept.
+// Where a file's sound belongs, frame by frame, as its timestamps say: the frames are not always one after another. A
+// recording that lost sound, a stream joined or paused, and the first frames of a file written in fragments leave a gap
+// or an overlap (and laid end to end, everything after it is early or late against the picture); a recorder whose sound
+// card and clock run apart drifts from them. A frame is judged with those that follow it, so one whose time is off by
+// itself, or times that wander about the true one (browsers', in whole milliseconds), change nothing.
+class SoundTimes {
+public:
+    struct Verdict {
+        double silence = 0;  // seconds of it to put before the frame
+        double drop = 0;     // seconds to leave out from its start on
+        double drift = 0;    // seconds to make up, a little at a time
+    };
+    static constexpr double kApart = 0.020;    // (as far as a frame of sound: below it lips and sound are together)
+    static constexpr size_t kFollowing = 8;  // the frames looked at, with the one judged
+
+    // `end`: when the file's sound is over at the latest (0 = unknown); a time past it is not believed.
+    explicit SoundTimes(double end) : end_(end) {}
+    // The frame that begins at `ts` seconds (NaN: it does not say), `seconds` long, with those after it, in order.
+    Verdict judge(const std::deque<std::pair<double, double>>& frames, bool last) {
+        const double ts = frames.front().first, length = frames.front().second;
+        Verdict v;
+        if (!started_) {
+            if (std::isnan(ts)) return v;
+            started_ = true;
+            at_ = ts;
+        } else if (!std::isnan(ts)) {
+            // Each frame's time against where it would be played.
+            std::vector<double> off;
+            double at = at_ + shift_;
+            for (const auto& [t, d] : frames) {
+                if (!std::isnan(t)) off.push_back(t - at);
+                at += d;
+            }
+            const auto [lo, hi] = std::minmax_element(off.begin(), off.end());
+            const bool apart = *lo >= kApart || *hi <= -kApart;
+            if (apart && (off.size() >= 3 || last)) {
+                std::vector<double> sorted = off;
+                std::nth_element(sorted.begin(), sorted.begin() + int64_t(sorted.size() / 2), sorted.end());
+                const double by = sorted[sorted.size() / 2];
+                if (by < -1.0 || (end_ > 0 && ts > end_ + 1.0)) shift_ += by;  // its clock was set anew: carried on from here
+                else if (std::fabs(off.front() - was_) < kApart / 2 && std::fabs(by) < 2 * kApart) v.drift = by, at_ += by;
+                else if (by > 0) v.silence = by, at_ += by;
+                else v.drop = -by, at_ += by;
+                was_ = 0;
+            } else {
+                was_ = off.front();
+            }
+        }
+        at_ += length;
+        return v;
+    }
+
+private:
+    double end_ = 0;
+    bool started_ = false;
+    double at_ = 0;     // where the next frame is played, in the file's seconds
+    double shift_ = 0;  // the file's clock against that, since it was set anew
+    double was_ = 0;    // how far off the frame before was
+};
+
+// Files whose timestamps place their sound (others count it: a WAV's, an MXF's).
+bool timesItsSound(const AVFormatContext* fmt) {
+    const char* name = fmt->iformat ? fmt->iformat->name : nullptr;
+    return name && (std::strstr(name, "mov") || std::strstr(name, "matroska") || !std::strcmp(name, "flv") || !std::strcmp(name, "mpegts"));
+}
+
 bool decodeAudioStream(const std::string& path, int sampleRate, int ordinal, std::vector<float>& samples, int& channels,
                        std::string* error, const std::atomic<bool>* cancel, AVChannelLayout* layoutOut = nullptr,
                        const std::function<bool(std::vector<float>& samples, bool last)>* drain = nullptr, double seekTo = 0) {
@@ -3062,6 +3129,7 @@ bool decodeAudioStream(const std::string& path, int sampleRate, int ordinal, std
         avcodec_flush_buffers(c.ctx);
     bool first = true;
     int64_t dropLeading = 0;
+    int64_t dropNext = 0;  // samples of the stream still to leave out, from the next on (SoundTimes)
     std::vector<float> tmp;
 
     auto append = [&](const uint8_t** in, int nb) {
@@ -3078,11 +3146,31 @@ bool decodeAudioStream(const std::string& path, int sampleRate, int ordinal, std
         }
         samples.insert(samples.end(), tmp.begin() + start * int64_t(nch), tmp.begin() + int64_t(got) * int64_t(nch));
     };
-    auto handleFrame = [&]() {  // (false: `drain` has all it wants)
+    auto timeOf = [](const AVFrame* f) { return f->best_effort_timestamp != AV_NOPTS_VALUE ? f->best_effort_timestamp : f->pts; };
+    // Silence through the resampler, so what it holds of the sound before stays before it.
+    double silenceLeft = drain ? 24.0 * 3600.0 : double((size_t(1) << 28) / std::max<size_t>(1, nch)) / std::max(1, sampleRate);
+    auto silence = [&](double seconds) {
+        seconds = std::min(seconds, silenceLeft);
+        silenceLeft -= seconds;
+        constexpr int kPiece = 8192;
+        uint8_t* zero[AV_NUM_DATA_POINTERS] = {};
+        const bool planar = av_sample_fmt_is_planar(c.ctx->sample_fmt);
+        const int planes = planar ? c.ctx->ch_layout.nb_channels : 1;
+        std::vector<uint8_t> quiet(size_t(kPiece) * size_t(av_get_bytes_per_sample(c.ctx->sample_fmt)) * size_t(planar ? 1 : c.ctx->ch_layout.nb_channels));
+        zero[0] = quiet.data();
+        av_samples_set_silence(zero, 0, kPiece, planar ? 1 : c.ctx->ch_layout.nb_channels, planar ? av_get_packed_sample_fmt(c.ctx->sample_fmt) : c.ctx->sample_fmt);
+        const std::vector<const uint8_t*> in(size_t(planes), quiet.data());
+        for (int64_t left = std::llround(seconds * c.ctx->sample_rate); left > 0; left -= kPiece) {
+            if (cancel && cancel->load()) return true;  // (the caller sees it)
+            append(const_cast<const uint8_t**>(in.data()), int(std::min<int64_t>(left, kPiece)));
+            if (drain && !(*drain)(samples, false)) return false;
+        }
+        return true;
+    };
+    auto handleFrame = [&](const AVFrame* frame, const SoundTimes::Verdict& verdict) {  // (false: `drain` has all it wants)
         if (first) {
             first = false;
-            int64_t ts = c.frame->best_effort_timestamp;
-            if (ts == AV_NOPTS_VALUE) ts = c.frame->pts;
+            const int64_t ts = timeOf(frame);
             const double startSec = ts == AV_NOPTS_VALUE ? 0.0 : double(ts) * tb - origin;
             if (std::isfinite(startSec) && std::isfinite(seekTo) && sampleRate > 0 && nch > 0) {
                 const double deltaFrames = (startSec - seekTo) * double(sampleRate);
@@ -3105,8 +3193,50 @@ bool decodeAudioStream(const std::string& path, int sampleRate, int ordinal, std
                 }
             }
         }
-        append(const_cast<const uint8_t**>(c.frame->extended_data), c.frame->nb_samples);
+        if (verdict.silence > 0 && !silence(verdict.silence)) return false;
+        if (verdict.drift != 0) {
+            // Over ten seconds: a fifteenth of a semitone at most.
+            const int by = int(std::lround(verdict.drift * sampleRate));
+            swr_set_compensation(c.swr, by, sampleRate * 10);
+        }
+        const int rate = std::max(1, frame->sample_rate > 0 ? frame->sample_rate : c.ctx->sample_rate);
+        dropNext += int64_t(std::llround(verdict.drop * rate));
+        const int skip = int(std::min<int64_t>(dropNext, frame->nb_samples));
+        dropNext -= skip;
+        if (!skip) {
+            append(const_cast<const uint8_t**>(frame->extended_data), frame->nb_samples);
+        } else if (skip < frame->nb_samples) {
+            const AVSampleFormat format = AVSampleFormat(frame->format);
+            const bool planar = av_sample_fmt_is_planar(format);
+            const int count = frame->ch_layout.nb_channels;
+            std::vector<const uint8_t*> in(size_t(planar ? count : 1));
+            const size_t step = size_t(av_get_bytes_per_sample(format)) * size_t(planar ? 1 : count);
+            for (size_t i = 0; i < in.size(); ++i) in[i] = frame->extended_data[i] + size_t(skip) * step;
+            append(in.data(), frame->nb_samples - skip);
+        }
         return true;
+    };
+    // The frames decoded and not yet played: each is placed with those after it in view (SoundTimes).
+    struct Waiting {
+        std::deque<AVFrame*> frames;
+        ~Waiting() {
+            for (AVFrame*& f : frames) av_frame_free(&f);
+        }
+    } waiting;
+    const bool timed = timesItsSound(fmt);
+    double end = st->duration != AV_NOPTS_VALUE && st->duration > 0 ? double(st->duration) * tb - origin + (st->start_time != AV_NOPTS_VALUE ? double(st->start_time) * tb : 0) : 0;
+    if (fmt->duration > 0) end = std::max(end, double(fmt->duration) / AV_TIME_BASE);
+    SoundTimes times(end);
+    std::deque<std::pair<double, double>> whens;
+    // Plays the first waiting frame (false: enough).
+    auto play = [&](bool last) {
+        AVFrame* f = waiting.frames.front();
+        const SoundTimes::Verdict verdict = times.judge(whens, last);
+        waiting.frames.pop_front();
+        whens.pop_front();
+        const bool more = handleFrame(f, verdict) && !(drain && !(*drain)(samples, false));
+        av_frame_free(&f);
+        return more;
     };
 
     bool eof = false;
@@ -3114,8 +3244,19 @@ bool decodeAudioStream(const std::string& path, int sampleRate, int ordinal, std
         if (cancel && cancel->load()) return false;
         rc = avcodec_receive_frame(c.ctx, c.frame);
         if (rc == 0) {
-            if (!handleFrame()) return true;
-            if (drain && !(*drain)(samples, false)) return true;
+            if (!timed) {
+                if (!handleFrame(c.frame, {})) return true;
+                if (drain && !(*drain)(samples, false)) return true;
+                continue;
+            }
+            AVFrame* kept = av_frame_alloc();
+            if (!kept) break;
+            av_frame_move_ref(kept, c.frame);
+            waiting.frames.push_back(kept);
+            const int64_t ts = timeOf(kept);
+            const int rate = std::max(1, kept->sample_rate > 0 ? kept->sample_rate : c.ctx->sample_rate);
+            whens.emplace_back(ts == AV_NOPTS_VALUE ? std::numeric_limits<double>::quiet_NaN() : double(ts) * tb - origin, double(kept->nb_samples) / rate);
+            if (waiting.frames.size() >= SoundTimes::kFollowing && !play(false)) return true;
             continue;
         }
         if (rc == AVERROR_EOF) break;
@@ -3129,6 +3270,10 @@ bool decodeAudioStream(const std::string& path, int sampleRate, int ordinal, std
         }
         if (c.pkt->stream_index == stream) avcodec_send_packet(c.ctx, c.pkt);
         av_packet_unref(c.pkt);
+    }
+    while (!waiting.frames.empty()) {
+        if (cancel && cancel->load()) return false;
+        if (!play(waiting.frames.size() < 3)) return true;
     }
     append(nullptr, 0);  // flush the resampler
     if (drain) (*drain)(samples, true);
