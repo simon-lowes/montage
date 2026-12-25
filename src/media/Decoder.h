@@ -218,8 +218,8 @@ private:
 };
 
 // Tests: the video decoders' reads fail `count` times, as a drive's do that goes away for a moment, after `after` more
-// packets have been read.
-void failReadsForTesting(int after, int count);
+// packets have been read; with a path, those of that file alone.
+void failReadsForTesting(int after, int count, const std::string& path = {});
 
 struct AudioBuffer {
     int sampleRate = 48000;

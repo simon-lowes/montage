@@ -13,9 +13,12 @@
 #include <QJsonObject>
 #include <QTemporaryDir>
 #include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <cmath>
 #include <random>
 #include <set>
+#include <thread>
 #include <tuple>
 
 #include "Footage.h"
@@ -33,6 +36,7 @@
 #include "render/Compositor.h"
 #include "render/Exporter.h"
 #include "render/FrameRepair.h"
+#include "render/FrameSpread.h"
 
 using namespace montage;
 using footage::seconds;
@@ -667,6 +671,74 @@ private slots:
         // Back again: what stood in for the frames that could not be read was not kept.
         failReadsForTesting(0, 0);
         for (int i : {60, 150, 239}) QTRY_COMPARE_WITH_TIMEOUT(shown(made, i).number, i, 10000);
+    }
+
+    // What another part of the program cannot read meanwhile (a thumbnail, the monitor, another render), of a file that is
+    // not in the export, does not make a good export fail. What the export itself could not read does, on whichever of its
+    // threads the frame was made.
+    void whatOthersCannotReadIsNotTheExports() {
+        std::string err;
+        for (const char* name : {"export-good.mp4", "export-bad.mp4"}) {
+            Spec s;
+            s.path = path(name), s.times = steady(120, {30, 1}), s.sound.clear(), s.bFrames = 0;
+            QVERIFY2(footage::make(s, &err), err.c_str());
+        }
+        Made made;
+        place(path("export-good.mp4"), made);
+        if (QTest::currentTestFailed()) return;
+        const std::string bad = path("export-bad.mp4");
+        struct Reset {
+            ~Reset() { failReadsForTesting(0, 0), MediaPool::instance().clear(); }
+        } reset;
+        MediaPool::instance().clear();
+        failReadsForTesting(20, 1 << 30, bad);
+        std::atomic<bool> done{false};
+        std::atomic<int> unread{0};
+        std::thread other([&] {
+            const UnreadFootage watch;
+            for (int k = 0; !done; ++k) {
+                MediaPool::instance().videoFrame(bad, 0.01 + 0.03 * (k % 120));
+                if (watch.file() == bad) ++unread;
+            }
+        });
+        ExportSettings e;
+        e.path = path("good-export.mp4"), e.preset = "ultrafast", e.crf = 14, e.smartRender = false;
+        // (sure to be while the export runs)
+        int before = -1;
+        const bool ok = exportSequence(made.project, made.seq(), e, [&](double, FrameTime) {
+            if (before < 0)
+                for (before = unread; unread < before + 3;) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }, nullptr, &err);
+        done = true;
+        other.join();
+        QVERIFY2(ok, err.c_str());
+        QVERIFY(before >= 0);
+        int k = 0;
+        for (const auto& [at, r] : footage::readAll(e.path)) QCOMPARE(r.number, k++);
+        QCOMPARE(k, 120);
+
+        // Frames made on threads of the export's own (several GPUs).
+        MediaPool::instance().clear();
+        const UnreadFootage outer;
+        {
+            const UnreadFootage watch;
+            FrameSpread spread(0, 60, 2, [&](FrameTime f) {
+                MediaPool::instance().videoFrame(path("export-good.mp4"), 0.01 + double(f) / 30);
+                return Image(2, 2);
+            });
+            for (FrameTime f = 0; f < 60; ++f) spread.take(f);
+            QCOMPARE(watch.file(), std::string());
+        }
+        {
+            const UnreadFootage watch;
+            FrameSpread spread(0, 60, 2, [&](FrameTime f) {
+                MediaPool::instance().videoFrame(bad, 0.01 + double(f) / 30);
+                return Image(2, 2);
+            });
+            for (FrameTime f = 0; f < 60; ++f) spread.take(f);
+            QCOMPARE(watch.file(), bad);
+        }
+        QCOMPARE(outer.file(), bad);
     }
 
     // A file cut off in the middle (a copy that stopped) shows what is there and then its last frame, and that is no error.

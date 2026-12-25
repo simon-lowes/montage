@@ -31,19 +31,48 @@ int ambisonicAudioKeyOrder(const std::string& key);
 // The normalisation an ambisonic key names ("", "fuma" or "n3d").
 std::string ambisonicAudioKeyNormalisation(const std::string& key);
 
+// What could not be read of the footage asked for while this stands, by the thread it was made on and by those it is lent
+// to (On): what other threads read meanwhile, of the same files or others, is not its concern. One made while another
+// stands on the thread tells that one too.
+class UnreadFootage {
+public:
+    UnreadFootage();
+    ~UnreadFootage();
+    UnreadFootage(const UnreadFootage&) = delete;
+    UnreadFootage& operator=(const UnreadFootage&) = delete;
+    // The first file not all of which could be read ("" none).
+    std::string file() const;
+
+    static UnreadFootage* here();                // the one that stands on this thread (null: none)
+    static void note(const std::string& path);   // this thread was given something in place of what could not be read
+    // A thread at work for the one `watch` stands on (null: for none).
+    class On {
+    public:
+        explicit On(UnreadFootage* watch);
+        ~On();
+        On(const On&) = delete;
+        On& operator=(const On&) = delete;
+
+    private:
+        UnreadFootage* was_;
+    };
+
+private:
+    UnreadFootage* outer_;
+    mutable std::mutex m_;
+    std::string file_;
+};
+
 class MediaPool {
 public:
     static MediaPool& instance();
 
     // Decoded video frame at media time t, scaled to w x h (0 = native). With `planes`, Y′CbCr as decoded where the
-    // decoder can (VideoDecoder::frameAt), for the GPU.
+    // decoder can (VideoDecoder::frameAt), for the GPU. One that only stands in for a frame that could not be read
+    // (VideoDecoder::stoodIn) is noted (UnreadFootage): an export that was given one is not whole.
     Frame16Ptr videoFrame(const std::string& path, double t, int w = 0, int h = 0, bool highQuality = false, bool planes = false);
     // Native display size of the video (0,0 if it cannot be opened).
     bool videoSize(const std::string& path, int& w, int& h);
-
-    // How many frames so far only stood in for one that could not be read (VideoDecoder::stoodIn), and the file of the
-    // last of them: an export during which one did is not whole.
-    uint64_t framesNotRead(std::string* path = nullptr) const;
 
     // Fully decoded stereo audio at `sampleRate` (blocking on first use), of a file or an audioKey.
     AudioBufferPtr audio(const std::string& path, int sampleRate);
@@ -110,8 +139,6 @@ private:
     std::list<std::pair<FrameKey, Frame16Ptr>> lru_;
     std::unordered_map<FrameKey, decltype(lru_)::iterator, FrameKeyHash> index_;
     size_t cacheBytes_ = 0;
-    uint64_t notRead_ = 0;
-    std::string notReadPath_;
     size_t budget_ = size_t(1) << 30;  // 1 GiB
 
     std::mutex audioM_;

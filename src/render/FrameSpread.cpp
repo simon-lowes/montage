@@ -4,6 +4,7 @@
 #include <algorithm>
 
 #include "GpuCompositor.h"
+#include "media/MediaPool.h"
 
 namespace montage {
 
@@ -11,7 +12,11 @@ FrameSpread::FrameSpread(FrameTime from, FrameTime to, int devices, Make make, i
     : from_(from), to_(std::max(from, to)), next_(from), taken_(from), make_(std::move(make)) {
     devices = std::max(1, devices);
     ahead_ = ahead > 0 ? ahead : 2 * devices;
-    for (int d = 0; d < devices; ++d) threads_.emplace_back([this, d] { work(d); });
+    for (int d = 0; d < devices; ++d)
+        threads_.emplace_back([this, d, unread = UnreadFootage::here()] {
+            const UnreadFootage::On watched(unread);  // (what they cannot read is the caller's to know of)
+            work(d);
+        });
 }
 
 FrameSpread::~FrameSpread() {

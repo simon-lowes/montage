@@ -1804,11 +1804,21 @@ int VideoDecoder::pickFormat(AVCodecContext* ctx, const int* formats) {
 
 namespace {
 std::atomic<int> gReadsBeforeFailing{0}, gReadsToFail{0};
-bool readFailsForTesting() { return gReadsToFail > 0 && gReadsBeforeFailing-- <= 0 && gReadsToFail-- > 0; }
+std::mutex gFailingM;
+std::string gFailingPath;
+bool readFailsForTesting(const std::string& path) {
+    if (gReadsToFail <= 0) return false;
+    if (std::lock_guard lock(gFailingM); !gFailingPath.empty() && uninterpretedPath(path) != gFailingPath) return false;
+    return gReadsBeforeFailing-- <= 0 && gReadsToFail-- > 0;
+}
 }  // namespace
 
-void failReadsForTesting(int after, int count) {
+void failReadsForTesting(int after, int count, const std::string& path) {
     gReadsToFail = 0;
+    {
+        std::lock_guard lock(gFailingM);
+        gFailingPath = path;
+    }
     gReadsBeforeFailing = after;
     gReadsToFail = count;
 }
@@ -1855,7 +1865,7 @@ bool VideoDecoder::decodeNext(AVFrame* into) {
         if (rc != AVERROR(EAGAIN)) return false;
         if (eof_) return false;
         rc = av_read_frame(fmt_, pkt_);
-        if (rc >= 0 && readFailsForTesting()) {
+        if (rc >= 0 && readFailsForTesting(path_)) {
             av_packet_unref(pkt_);
             rc = AVERROR(EIO);
             if (fmt_->pb) fmt_->pb->error = rc;

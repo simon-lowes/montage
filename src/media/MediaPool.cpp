@@ -83,6 +83,32 @@ std::string audioKeyFile(const std::string& key, std::vector<int>* channels) {
     return mark == std::string::npos ? key : key.substr(0, mark);
 }
 
+namespace {
+thread_local UnreadFootage* tUnread = nullptr;
+}
+
+UnreadFootage::UnreadFootage() : outer_(tUnread) { tUnread = this; }
+
+UnreadFootage::~UnreadFootage() { tUnread = outer_; }
+
+std::string UnreadFootage::file() const {
+    std::lock_guard lock(m_);
+    return file_;
+}
+
+UnreadFootage* UnreadFootage::here() { return tUnread; }
+
+void UnreadFootage::note(const std::string& path) {
+    for (UnreadFootage* u = tUnread; u; u = u->outer_) {
+        std::lock_guard lock(u->m_);
+        if (u->file_.empty()) u->file_ = path;
+    }
+}
+
+UnreadFootage::On::On(UnreadFootage* watch) : was_(tUnread) { tUnread = watch; }
+
+UnreadFootage::On::~On() { tUnread = was_; }
+
 MediaPool& MediaPool::instance() {
     static MediaPool pool;
     return pool;
@@ -178,12 +204,6 @@ void MediaPool::setOpenFiles(std::optional<std::set<std::string>> paths) {
     }
 }
 
-uint64_t MediaPool::framesNotRead(std::string* path) const {
-    std::lock_guard lock(m_);
-    if (path) *path = notReadPath_;
-    return notRead_;
-}
-
 Frame16Ptr MediaPool::videoFrame(const std::string& path, double t, int w, int h, bool highQuality, bool planes) {
     FrameKey key{path, int64_t(std::llround(t * 1e6)), w, h, highQuality, planes};
     {
@@ -204,8 +224,8 @@ Frame16Ptr MediaPool::videoFrame(const std::string& path, double t, int w, int h
         standsIn = dec->stoodIn();
         release(dec);
     }
+    if (standsIn) UnreadFootage::note(path);
     std::lock_guard lock(m_);
-    if (standsIn) ++notRead_, notReadPath_ = path;
     if (!f || standsIn) return f;  // (one that stands in for a frame that could not be read is not kept: it may be read next time)
     if (index_.count(key)) return f;
     lru_.emplace_front(key, f);
