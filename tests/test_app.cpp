@@ -3739,6 +3739,18 @@ private slots:
             }
             return all;
         };
+        // An IPv4 address is one address however it is written: where the computer has IPv6 the socket takes both kinds, and
+        // names an IPv4 sender ::ffff:10.1.2.3. (Written so here, as this computer may have none.)
+        QCOMPARE(OscControl::plainAddress(QHostAddress("::ffff:10.1.2.3")), QHostAddress("10.1.2.3"));
+        for (const char* same : {"10.1.2.3", "::1", "2001:db8::7", "fe80::1%7"}) QCOMPARE(OscControl::plainAddress(QHostAddress(same)), QHostAddress(same));
+        QVERIFY(!osc->handle({"/x", {}}, QHostAddress("::ffff:10.1.2.3"), &err));
+        QCOMPARE(refused.takeFirst().at(0).toString(), QString("10.1.2.3"));
+        QVERIFY(osc->handle({"/montage/key", {osc::string("k3y-for-the-tests")}}, QHostAddress("::ffff:10.1.2.3"), &err));
+        QVERIFY2(osc->handle({"/montage/start", {}}, QHostAddress("10.1.2.3"), &err), qPrintable(err));
+        osc->setKey(QString());
+        osc->setKey(QStringLiteral("k3y-for-the-tests"));  // (and let go again)
+        handled.clear();
+        clock += 1000;
         // A stranger: refused, here and in the settings, and sent nothing, whatever it sends.
         QDialog* dlg = win_->controlSurfaceDialog();
         for (int k = 0; k < 20; ++k) sendOsc({"/x", {}});

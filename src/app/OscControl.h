@@ -85,6 +85,9 @@ public:
     // A menu command's address part ("Sequence/Add Marker" -> "sequence/add_marker"), and every command's full address
     // with its id, in menu order (for the settings dialog).
     static QString slug(const QString& commandId);
+    // An IPv4 address as itself when it is given as an IPv6 one (::ffff:10.1.2.3): a socket that takes both kinds, as
+    // this one is where the computer has IPv6, names its IPv4 senders so. Any other address as it is.
+    static QHostAddress plainAddress(const QHostAddress& a);
     QList<std::pair<QString, QString>> commandAddresses() const;
     // The milliseconds that how long a sender was quiet is counted in (null: this computer's; tests give their own).
     void setClock(std::function<qint64()> ms) { clock_ = std::move(ms); }

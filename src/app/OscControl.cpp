@@ -116,22 +116,28 @@ QString OscControl::makeKey() {
 bool OscControl::isRunning() const { return socket_ != nullptr; }
 quint16 OscControl::port() const { return socket_ ? socket_->localPort() : 0; }
 
+QHostAddress OscControl::plainAddress(const QHostAddress& a) {
+    bool ok = false;
+    const quint32 v4 = a.toIPv4Address(&ok);
+    return ok && a.protocol() == QAbstractSocket::IPv6Protocol ? QHostAddress(v4) : a;
+}
+
 void OscControl::readPending() {
     // A few hundred at a time, then back to the event loop (a flood cannot hold the window).
     for (int n = 0; n < 256 && socket_ && socket_->hasPendingDatagrams(); ++n) {
         const QNetworkDatagram d = socket_->receiveDatagram();
+        const QHostAddress from = plainAddress(d.senderAddress());
         // (Its own datagrams, should a feedback port point back at it, are not read as messages.)
-        if (d.senderPort() == socket_->localPort() && (d.senderAddress().isLoopback() || d.senderAddress() == socket_->localAddress())) continue;
+        if (d.senderPort() == socket_->localPort() && (from.isLoopback() || from == plainAddress(socket_->localAddress()))) continue;
         std::vector<osc::Message> messages;
         std::string err;
         const QByteArray data = d.data();
         if (!osc::parse(std::string(data.constData(), size_t(data.size())), messages, &err)) {
             // (answered, not taken as the feedback peer; one not let in is not answered)
-            const QHostAddress from = d.senderAddress();
             if (from.isLoopback() || letIn(from)) sendError(QString::fromStdString(err), from);
             continue;
         }
-        for (const osc::Message& m : messages) handle(m, d.senderAddress());
+        for (const osc::Message& m : messages) handle(m, from);
     }
     if (socket_ && socket_->hasPendingDatagrams()) QTimer::singleShot(0, this, &OscControl::readPending);
 }
@@ -326,7 +332,8 @@ bool OscControl::adm(const osc::Message& m, QString* error) {
     return true;
 }
 
-bool OscControl::handle(const osc::Message& m, const QHostAddress& from, QString* error) {
+bool OscControl::handle(const osc::Message& m, const QHostAddress& source, QString* error) {
+    const QHostAddress from = plainAddress(source);
     const QString address = QString::fromStdString(m.address);
     // Montage's own feedback (another Montage's, or its own sent back): never answered.
     if (address.startsWith(QLatin1String("/montage/state/")) || address.startsWith(QLatin1String("/montage/reply/")) ||
