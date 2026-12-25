@@ -930,8 +930,9 @@ SwsContext* rgbScaler(SwsContext* sws, int* kept, const AVFrame* f, int w, int h
 // An HDR picture's R'G'B' code values at w by h.
 bool lightOf(SwsContext* sws, const AVFrame* f, int w, int h, Image& out) {
     std::vector<uint16_t> deep(size_t(w) * size_t(h) * 4);
-    uint8_t* dst[1] = {reinterpret_cast<uint8_t*>(deep.data())};
-    const int stride[1] = {w * 8};
+    // (four of each, here and below: the scaler reads them all, whatever the format uses)
+    uint8_t* dst[4] = {reinterpret_cast<uint8_t*>(deep.data())};
+    const int stride[4] = {w * 8};
     if (sws_scale(sws, f->data, f->linesize, 0, f->height, dst, stride) <= 0) return false;
     out = Image(w, h, Image::Uninitialized{});
     for (int y = 0; y < h; ++y) {
@@ -1022,8 +1023,8 @@ void LiveFeed::picture(const AVFrame* f) {
             img = sdrView(std::move(light), hdr);
         } else {
             img = QImage(w, h, QImage::Format_RGB32);
-            uint8_t* dst[1] = {img.bits()};
-            const int stride[1] = {int(img.bytesPerLine())};
+            uint8_t* dst[4] = {img.bits()};
+            const int stride[4] = {int(img.bytesPerLine())};
             sws_scale(sws_, f->data, f->linesize, 0, f->height, dst, stride);
         }
     }
@@ -1088,8 +1089,8 @@ LiveFeed::Full LiveFeed::full(int maxWidth, int maxHeight, int64_t after) const 
             }
         } else if (fullSws_) {
             out.picture = QImage(w, h, QImage::Format_RGB32);
-            uint8_t* dst[1] = {out.picture.bits()};
-            const int stride[1] = {int(out.picture.bytesPerLine())};
+            uint8_t* dst[4] = {out.picture.bits()};
+            const int stride[4] = {int(out.picture.bytesPerLine())};
             ok = sws_scale(fullSws_, f->data, f->linesize, 0, f->height, dst, stride) > 0;
         }
     }
