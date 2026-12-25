@@ -1988,6 +1988,9 @@ bool projectFromJson(const std::string& json, Project& out, std::string* error, 
         bump(c.generator.id);
         bump(c.timing.id);
         for (const auto& e : c.effects) bump(e.id);
+        for (const GradeVersion& v : c.gradeVersions)
+            for (const auto& e : v.effects) bump(e.id);
+        for (const auto& [target, e] : c.trims) bump(e.id);
         for (const CompositeNode& n : c.composite.nodes) {
             bump(n.id);
             bump(n.generator.id);

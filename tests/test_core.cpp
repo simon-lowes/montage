@@ -6733,6 +6733,57 @@ private slots:
             QVERIFY(projectFromJson(saved, back));
             QCOMPARE(projectToJson(back), saved);
         }
+        // Nightly 25 Dec: and for the effects of the grades put aside and of the trim passes, which kept the ids they had
+        // where they were copied: showing the other grade then put two effects of one id in the project.
+        {
+            Project q = makeDefaultProject();
+            Sequence& qs = *q.active();
+            Clip title = makeGeneratorClip(q, "title", 10);
+            const Id first = title.id;
+            title.effects = {makeEffect(q, "color_correct")};
+            QVERIFY(edit::overwrite(q, qs, {TrackKind::Video, 0}, title).ok);
+            QVERIFY(edit::addGradeVersion(q, qs, first, "Warm", false).ok);
+            QVERIFY(edit::addGradeVersion(q, qs, first, "Cold", false).ok);
+            qs.videoTracks[0].clips[0].trims["hdr"] = makeEffect(q, "trim");
+            const auto copied = edit::copyClips(qs, {first});
+            const SequenceRange range = edit::copySequenceClips(qs, {first});
+            QVERIFY(edit::pasteClips(q, qs, copied, 100, false).ok);
+            QVERIFY(edit::pasteRange(q, qs, range, 200, 0, 0, false).ok);
+            Clip bare = makeGeneratorClip(q, "title", 10);
+            bare.start = 300;
+            const Id bareId = bare.id;
+            QVERIFY(edit::overwrite(q, qs, {TrackKind::Video, 0}, bare).ok);
+            const Clip from = qs.videoTracks[0].clips[0];
+            QVERIFY(edit::pasteAttributes(q, qs, from, TrackKind::Video, {bareId}, edit::AttrTrims).ok);
+            QCOMPARE(qs.videoTracks[0].clips.size(), size_t(4));
+            auto once = [&] {
+                std::set<Id> ids;
+                int all = 0;
+                auto add = [&](const Effect& e) {
+                    if (e.id) ++all, ids.insert(e.id);
+                };
+                for (const Clip& c : qs.videoTracks[0].clips) {
+                    for (const Effect* e : {&c.motion, &c.audio, &c.generator, &c.timing}) add(*e);
+                    for (const Effect& e : c.effects) add(e);
+                    for (const GradeVersion& v : c.gradeVersions)
+                        for (const Effect& e : v.effects) add(e);
+                    for (const auto& [target, e] : c.trims) add(e);
+                }
+                return all > 0 && int(ids.size()) == all && *ids.rbegin() < q.nextId;
+            };
+            QVERIFY(once());
+            // One pasted before this from a project further on: its numbers are counted when it is opened.
+            Project early = q, opened;
+            early.active()->videoTracks[0].clips[0].gradeVersions[0].effects.at(0).id = 9000;
+            early.active()->videoTracks[0].clips[0].trims["hdr"].id = 9001;
+            QVERIFY(projectFromJson(projectToJson(early), opened));
+            QCOMPARE(opened.nextId, Id(9002));
+            for (size_t i = 0; i < 3; ++i) {
+                QCOMPARE(qs.videoTracks[0].clips[i].gradeVersions.size(), size_t(3));
+                QVERIFY(edit::switchGradeVersion(qs, qs.videoTracks[0].clips[i].id, int(i)).ok || i == 2);
+                QVERIFY(once());
+            }
+        }
         QVERIFY(edit::makeCompound(p, *p.active(), {id}, "Nest").ok);
         const Sequence* nest = nullptr;
         for (const Sequence& q : p.sequences)

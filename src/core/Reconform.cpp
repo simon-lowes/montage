@@ -552,8 +552,7 @@ ReconformResult reconformSequence(Project& p, Id sourceId, const CutChanges& cha
             if (added) it->second = p.newId();
             piece.linkGroup = it->second;
         }
-        for (Effect* e : {&piece.generator, &piece.motion, &piece.audio, &piece.timing}) renew(*e);
-        for (Effect& e : piece.effects) renew(e);
+        edit::freshEffectIds(p, piece);
         freshCompositeIds(p, piece);
         remapSharedNodes(piece, sharedIds);
         return piece;

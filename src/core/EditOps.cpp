@@ -1451,18 +1451,15 @@ std::vector<ClipboardItem> copyClips(const Sequence& s, const std::vector<Id>& i
     return items;
 }
 
-namespace {
-
-// Fresh ids for a pasted clip's effects, its own (transform, sound, generator, timing) with those added to it: it may
-// come from another project, whose numbers this one has yet to give out, and an effect given one of them later would be
-// taken for the clip's own.
 void freshEffectIds(Project& p, Clip& c) {
     for (Effect* e : {&c.motion, &c.audio, &c.generator, &c.timing})
         if (e->id) e->id = p.newId();
     for (Effect& e : c.effects) e.id = p.newId();
+    for (GradeVersion& v : c.gradeVersions)  // (the grades put aside: they come into the stack as they are)
+        for (Effect& e : v.effects) e.id = p.newId();
+    for (auto& [target, trim] : c.trims)
+        if (trim.id) trim.id = p.newId();
 }
-
-}  // namespace
 
 Result pasteClips(Project& p, Sequence& s, const std::vector<ClipboardItem>& items, FrameTime at, bool insertMode) {
     if (items.empty()) return Result::fail("Clipboard is empty");
@@ -1899,6 +1896,8 @@ Result pasteAttributes(Project& p, Sequence& s, const Clip& from, TrackKind from
         if (video && (what & AttrTrims) && fromKind == TrackKind::Video && !from.trims.empty()) {
             // (keyed to the source's start: they play the same way on a clip as long)
             c.trims = from.trims;
+            for (auto& [target, trim] : c.trims)
+                if (trim.id) trim.id = p.newId();
             changed = true;
         }
         if (changed) res.created.push_back(id);
