@@ -247,6 +247,7 @@ void startTranscription(EditorState* state, const std::vector<Id>& media, const 
         if (total > 0) dlg->setValue(int(1000 * got / total));
         meter->note(got, total, download->received());
     });
+    QObject::connect(download, &ModelPackDownload::checking, meter, &DownloadMeter::checking);
     QObject::connect(meter, &DownloadMeter::said, dlg, [dlg, label](const QString& text) {
         dlg->setLabelText(QObject::tr("Downloading the %1 speech model: %2").arg(label, text));
     });

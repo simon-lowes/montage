@@ -130,11 +130,18 @@ bool modelPackChecked(const ModelPack& pack, std::string* error) {
     return !pack.files.empty();
 }
 
-bool modelFileVerified(const std::string& path, const ModelFile& f) {
+bool modelFileVerified(const std::string& path, const ModelFile& f, const std::atomic<bool>* cancel) {
     QFile file(QString::fromStdString(path));
     if (file.size() != f.bytes || !file.open(QIODevice::ReadOnly)) return false;
     QCryptographicHash h(QCryptographicHash::Sha256);
-    if (!h.addData(&file)) return false;
+    std::vector<char> piece(size_t(1) << 20);
+    for (qint64 left = file.size(); left > 0;) {
+        if (cancel && *cancel) return false;
+        const qint64 n = file.read(piece.data(), qint64(piece.size()));
+        if (n <= 0) return false;
+        h.addData(QByteArrayView(piece.data(), n));
+        left -= n;
+    }
     return h.result().toHex().toStdString() == f.sha256;
 }
 

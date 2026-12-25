@@ -12115,6 +12115,119 @@ private slots:
 #endif
     }
 
+    void aWholeFileIsCheckedOffTheWindowsThread() {
+        // Nightly 23 Dec. A model's files are read whole to check them, seconds for a large one: on a thread of its own, so
+        // the window goes on answering, says so, and Cancel ends it at once with the part kept. It was the window's thread.
+        QTemporaryDir folder;
+        const EnvironmentKept kept{"MONTAGE_TEST_CHECK_DIR", "MONTAGE_TEST_CHECK_URL"};
+        qputenv("MONTAGE_TEST_CHECK_DIR", QFile::encodeName(folder.path()));
+        qputenv("MONTAGE_TEST_CHECK_URL", "http://127.0.0.1:9");  // (nobody there: nothing is to be fetched)
+        ModelPack pack;
+        pack.id = "test-check";
+        pack.title = "test model";
+        pack.directoryEnv = "MONTAGE_TEST_CHECK_DIR";
+        pack.urlEnv = "MONTAGE_TEST_CHECK_URL";
+        // 256 MB of zeros, there as a part an earlier download did not get to rename.
+        const int64_t size = int64_t(256) << 20;
+        pack.files = {{"big.bin", "https://example.invalid/big.bin", "a6d72ac7690f53be6ae46ba88506bd97302a093f7108472bd9efc3cefda06484", size}};
+        const QString file = folder.path() + "/big.bin", part = file + ".part";
+        auto put = [&] {
+            QFile f(part);
+            return f.open(QIODevice::WriteOnly) && f.resize(size);
+        };
+        QVERIFY(put());
+        // Stopped as it is checked: the part is as it was, and nothing is said to be wrong.
+        {
+            ModelPackDownload dl(pack);
+            QSignalSpy done(&dl, &ModelPackDownload::finished);
+            connect(&dl, &ModelPackDownload::checking, &dl, &ModelPackDownload::abort, Qt::QueuedConnection);
+            dl.start();
+            QVERIFY(done.wait(30000));
+            QVERIFY(!done.at(0).at(0).toBool());
+            QCOMPARE(done.at(0).at(1).toString(), QString());
+            QCOMPARE(QFileInfo(part).size(), qint64(size));
+            QVERIFY(!QFileInfo::exists(file));
+        }
+        // Let go as it is checked (a dialog closed).
+        {
+            auto dl = std::make_unique<ModelPackDownload>(pack);
+            QSignalSpy checking(dl.get(), &ModelPackDownload::checking);
+            dl->start();
+            QTRY_COMPARE_WITH_TIMEOUT(checking.size(), 1, 30000);
+            dl.reset();
+            QVERIFY(QFileInfo::exists(part));
+        }
+        // Left to end: events are answered all the while.
+        {
+            ModelPackDownload dl(pack);
+            DownloadMeter meter;
+            QStringList said;
+            connect(&dl, &ModelPackDownload::progress, &meter, [&](qint64 got, qint64 total) { meter.note(got, total, dl.received()); });
+            connect(&dl, &ModelPackDownload::checking, &meter, &DownloadMeter::checking);
+            connect(&meter, &DownloadMeter::said, this, [&](const QString& text) { said << text; });
+            bool checking = false;
+            int answered = 0;
+            QTimer events;
+            connect(&events, &QTimer::timeout, this, [&] { answered += checking; });
+            connect(&dl, &ModelPackDownload::checking, this, [&] { checking = true; });
+            events.start(5);
+            QSignalSpy done(&dl, &ModelPackDownload::finished);
+            dl.start();
+            QVERIFY(done.wait(120000));
+            QVERIFY2(done.at(0).at(0).toBool(), qPrintable(done.at(0).at(1).toString()));
+            QVERIFY2(answered >= 3, qPrintable(QString::number(answered)));
+            QVERIFY2(!said.isEmpty() && said.last().endsWith(", checking it"), qPrintable(said.join('|')));
+            QCOMPARE(QFileInfo(file).size(), qint64(size));
+            QVERIFY(!QFileInfo::exists(part));
+        }
+    }
+
+    void moreThanTheModelIsNotFetched() {
+        // Nightly 25 Dec. A server that sends more than the model's size is not sending the model: the download ends at the
+        // first byte too many, and the part goes. It wrote whatever came, for as long as it came.
+        ModelServer server;
+        QVERIFY(server.listening());
+        QTemporaryDir folder;
+        const EnvironmentKept kept{"MONTAGE_TEST_MORE_DIR", "MONTAGE_TEST_MORE_URL"};
+        qputenv("MONTAGE_TEST_MORE_DIR", QFile::encodeName(folder.path()));
+        qputenv("MONTAGE_TEST_MORE_URL", server.address());
+        QByteArray body(3000000, 0);
+        for (int i = 0; i < body.size(); ++i) body[i] = char(i * 7 + i / 251);
+        const QByteArray model = body.left(100000);  // (what comes begins as the model does)
+        server.files["m.bin"] = body;
+        ModelPack pack;
+        pack.id = "test-more";
+        pack.title = "test model";
+        pack.directoryEnv = "MONTAGE_TEST_MORE_DIR";
+        pack.urlEnv = "MONTAGE_TEST_MORE_URL";
+        pack.files = {{"m.bin", "https://example.invalid/m.bin", QCryptographicHash::hash(model, QCryptographicHash::Sha256).toHex().toStdString(),
+                       int64_t(model.size())}};
+        const QString file = folder.path() + "/m.bin", part = file + ".part";
+        for (const bool resumed : {false, true}) {
+            if (resumed) {
+                QFile f(part);
+                QVERIFY(f.open(QIODevice::WriteOnly) && f.write(model.left(60000)) == 60000);
+            }
+            // (its end never comes: what waits for it waits for good)
+            server.holdAt["m.bin"] = 2000000;
+            qint64 most = 0;
+            ModelPackDownload dl(pack);
+            connect(&dl, &ModelPackDownload::progress, this, [&](qint64 got, qint64) { most = std::max(most, got); });
+            QSignalSpy done(&dl, &ModelPackDownload::finished);
+            dl.start();
+            QVERIFY(done.wait(60000));
+            QVERIFY(!done.at(0).at(0).toBool());
+            QVERIFY2(done.at(0).at(1).toString().contains("damaged"), qPrintable(done.at(0).at(1).toString()));
+            QVERIFY2(most <= model.size(), qPrintable(QString::number(most)));
+            QVERIFY(!QFileInfo::exists(part) && !QFileInfo::exists(file));
+        }
+        // The model itself is taken as ever.
+        server.files["m.bin"] = model;
+        QString err;
+        QVERIFY2(fetched(pack, &err), qPrintable(err));
+        QVERIFY(modelFileVerified(file.toStdString(), pack.files[0]));
+    }
+
     void transcribeFromMediaBin() {
         const QString model = qEnvironmentVariable("MONTAGE_TEST_WHISPER_MODEL");
         if (model.isEmpty() || !QFileInfo::exists(model))

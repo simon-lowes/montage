@@ -2,6 +2,7 @@
 // each pack lives, which files it needs, and how to check them.
 #pragma once
 
+#include <atomic>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -40,8 +41,9 @@ struct ModelPack {
 
 // The folder downloaded models go in (app data location).
 std::string modelsDirectory();
-// SHA-256 of the file matches (and its size).
-bool modelFileVerified(const std::string& path, const ModelFile& f);
+// SHA-256 of the file matches (and its size). It reads the whole file, some seconds for a large one: not for the window's
+// thread. Setting `cancel` ends it early, with false.
+bool modelFileVerified(const std::string& path, const ModelFile& f, const std::atomic<bool>* cancel = nullptr);
 // Whether a model's weights may be downloaded for Montage under this licence (SPDX): permissive licences that put no
 // limit on use (MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, CC0-1.0, CC-BY-4.0). Not stated, or any other: false.
 bool modelLicenceAccepted(const std::string& spdx);

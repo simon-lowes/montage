@@ -453,6 +453,7 @@ void ModelManager::next() {
         bar_->setValue(int(1000 * std::min<qint64>(got, total) / total));
         meter->note(std::min<qint64>(got, total), total, current_->received());
     });
+    connect(current_, &ModelPackDownload::checking, meter, &DownloadMeter::checking);
     connect(meter, &DownloadMeter::said, this, [this, name = m->name](const QString& text) {
         if (current_ && !stopped_) status_->setText(tr("Downloading the %1: %2").arg(name, text));
     });

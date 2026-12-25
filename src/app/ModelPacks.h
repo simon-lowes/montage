@@ -7,8 +7,10 @@
 #include <QObject>
 #include <QString>
 #include <QUrl>
+#include <atomic>
 #include <cstdint>
 #include <deque>
+#include <functional>
 #include <memory>
 #include <string>
 
@@ -50,6 +52,8 @@ public:
     explicit DownloadMeter(QObject* parent = nullptr);
     // `got` of `total` bytes are here, `received` of them since this download began (the rest an earlier one left).
     void note(qint64 got, qint64 total, qint64 received);
+    // What came is being checked, until the next note: said instead of the speed.
+    void checking();
 
 signals:
     void said(const QString& text);
@@ -61,6 +65,7 @@ private:
     QElapsedTimer clock_;
     QTimer* tick_;
     qint64 got_ = 0, total_ = 0, received_ = 0, saidAt_ = -1000;
+    bool checking_ = false;
 };
 
 // Downloads every file of a model pack that is missing, one after another. A file is written to <name>.part and kept
@@ -71,6 +76,8 @@ private:
 // seems to be offline (offlineError). A disk without room for what is still to come is said before anything is fetched,
 // and one that fills on the way stops the download there, the part kept. One download at a time writes a .part, whoever
 // asked for it (the model manager, a feature's own question, another Montage): a lock file beside it says it is taken.
+// Files are checked on a thread of their own (checking says when), so the window is never held: a large one takes
+// seconds. More than the file's size is never written: a server that sends more is sending something else.
 class ModelPackDownload : public QObject {
     Q_OBJECT
 public:
@@ -90,10 +97,18 @@ public:
 
 signals:
     void progress(qint64 received, qint64 total);
+    // A whole file's checksum is being checked; progress was emitted before it, with the file counted as here.
+    void checking();
     void finished(bool ok, const QString& error);
 
 private:
     void next();
+    void fetch();                             // the current file: from its .part, or the server
+    void request(qint64 have, bool made);  // ... asked of the server from `have` on (`made`: its folder is there)
+    void fileDone();
+    // Checks `path` against the current file's checksum off this thread, then calls `then`; not once aborted (that ends
+    // the download with what is there kept).
+    void check(const QString& path, std::function<void(bool)> then);
     void fail(const QString& error);
     void begin();  // the reply's first answer: carry on the part, or start it again
     bool keep(const QByteArray& got);  // writes it to the part; once that fails nothing more is written (writeError_)
@@ -105,6 +120,8 @@ private:
     QFile* file_ = nullptr;
     std::unique_ptr<QLockFile> lock_;  // the current .part is this download's
     QString writeError_;               // why the part could not be written
+    std::shared_ptr<std::atomic<bool>> cancelCheck_;  // while a file is being checked
+    bool tooLong_ = false;  // the server sent more than the file's size
     size_t index_ = 0;
     qint64 done_ = 0;    // bytes of the files already finished
     qint64 offset_ = 0;  // bytes of the current file already in its .part when it was asked for

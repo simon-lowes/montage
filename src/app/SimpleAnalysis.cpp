@@ -737,6 +737,7 @@ void ModelOfferDialog::next() {
         bar_->setValue(int(1000 * std::min<int64_t>(total, done_ + got) / total));
         meter->note(got, offered_[index_].pack.bytes(), current_->received());
     });
+    connect(current_, &ModelPackDownload::checking, meter, &DownloadMeter::checking);
     connect(meter, &DownloadMeter::said, this, [this, title = QString::fromStdString(pack.title)](const QString& text) {
         if (current_) status_->setText(tr("Downloading the %1: %2").arg(title, text));
     });
