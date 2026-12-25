@@ -453,7 +453,7 @@ if(MONTAGE_GPU AND Qt6_VERSION VERSION_GREATER_EQUAL 6.6)
     # Hardware-decoded frames mapped into the compositor's API (Vulkan, EGL, Metal through CoreVideo, Direct3D 11).
     target_sources(montage_engine PRIVATE render/GpuHardware.h render/GpuHardware.cpp)
     if(APPLE)
-      target_link_libraries(montage_engine PRIVATE "-framework CoreVideo")
+      target_link_libraries(montage_engine PRIVATE "-framework CoreVideo" objc)
     endif()
     message(STATUS "GPU compositor: on (Qt ${Qt6_VERSION})")
     # Shaders compiled while running (OpenColorIO's), with Qt Shader Tools where it is installed (QShaderBaker is in

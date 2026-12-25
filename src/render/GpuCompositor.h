@@ -283,6 +283,9 @@ bool runNet(const NetProgram& program, const std::vector<std::pair<int, const fl
             const std::vector<std::pair<int, float*>>& outputs, std::string* why = nullptr);
 // Whether the device in scope runs them (it has compute).
 bool runsNets(std::string* why = nullptr);
+// The most bytes a shader may read of one buffer on the device in scope (a network with a larger one is not run there):
+// 0 with no device, or without compute.
+size_t storageBufferLimit();
 
 struct Stats {
     long gpuFrames = 0, cpuFrames = 0;  // frames asked of the GPU path: drawn there, or fallen back

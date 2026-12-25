@@ -110,6 +110,8 @@ class GpuStages : public VideoDepthStages {
 public:
     std::map<std::string, VideoDepthTensor> weights;
 
+    bool tooLarge() const override { return tooLarge_; }
+
     // A weight by its name, of the shape given; where the graphs hold one tensor for several equal ones (the temporal
     // modules' positions, and only those: a layer's own weights are never another layer's), another of the same name
     // but its numbers and of that shape. Null where there is none.
@@ -298,8 +300,10 @@ private:
     std::mutex mutex_;
     std::map<std::pair<int, int>, Values> positions_;  // (by the patches' grid)
     std::map<int, Values> groupNorms_;                // (each temporal module's scale and shift together)
+    std::atomic<bool> tooLarge_{false};
 
-    static bool fail(std::string* error, const std::string& why) {
+    bool fail(std::string* error, const std::string& why) {
+        tooLarge_ = false;
         if (error) *error = why;
         return false;
     }
@@ -314,9 +318,14 @@ private:
         }
         return out;
     }
-    static bool run(const gpu::NetProgram& program, const std::vector<std::pair<int, const float*>>& inputs,
-                    const std::vector<std::pair<int, float*>>& outputs, std::string* error) {
-        return gpu::runNet(program, inputs, outputs, error);
+    bool run(const gpu::NetProgram& program, const std::vector<std::pair<int, const float*>>& inputs,
+             const std::vector<std::pair<int, float*>>& outputs, std::string* error) {
+        tooLarge_ = false;
+        if (gpu::runNet(program, inputs, outputs, error)) return true;
+        const size_t limit = gpu::storageBufferLimit() / sizeof(float);
+        tooLarge_ = limit > 0 && (std::any_of(program.buffers.begin(), program.buffers.end(), [&](size_t n) { return n > limit; }) ||
+                                  std::any_of(program.constants.begin(), program.constants.end(), [&](const Values& v) { return v && v->size() > limit; }));
+        return false;
     }
 
     // The positions for an h x w grid of patches: the class token's, then the 37 x 37 grid's resized (rows, then columns;

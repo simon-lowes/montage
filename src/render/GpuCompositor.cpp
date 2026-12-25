@@ -121,6 +121,7 @@ bool runsNets(std::string* why) {
     if (why) *why = kNoGpu;
     return false;
 }
+size_t storageBufferLimit() { return 0; }
 bool execute(const Frame&, Image*, QImage*, std::string*) { return false; }
 std::string mappedHardware() { return {}; }
 std::vector<HlslShader> hlslShadersForTesting() { return {}; }
@@ -157,6 +158,9 @@ void setIdleReleaseForTesting(int) {}
 #include <map>
 #include <rhi/qrhi.h>
 #include <shared_mutex>
+#ifdef __APPLE__
+#include <objc/message.h>
+#endif
 #ifdef MONTAGE_WITH_GPU_SHADERS
 #include <rhi/qshaderbaker.h>
 #endif
@@ -345,6 +349,9 @@ public:
         std::lock_guard lock(brokenMutex_);
         return mappedNames_;
     }
+
+    // The most bytes a shader may read of a buffer (0: not said), or what a test says in its place.
+    size_t storageLimit() const { return gStorageLimit ? gStorageLimit.load() : storageLimit_; }
 
 private:
     void loop();
@@ -1220,7 +1227,19 @@ size_t Device::storageBufferLimit() const {
         current->functions()->glGetIntegerv(0x90DE, &most);
         return most > 0 ? size_t(most) : 0;
     }
-    // (Direct3D and Metal: the buffers' own limits, which their devices do not tell through Qt)
+#ifdef __APPLE__
+    if (backend_ == QRhi::Metal) {
+        // (a buffer may be read whole: what the device lets one hold, 256 MB at the least)
+        const auto* native = static_cast<const QRhiMetalNativeHandles*>(rhi_->nativeHandles());
+        if (!native || !native->dev) return 0;
+        using Asked = unsigned long (*)(id, SEL);
+        return size_t(reinterpret_cast<Asked>(objc_msgSend)(reinterpret_cast<id>(native->dev), sel_registerName("maxBufferLength")));
+    }
+#endif
+#ifdef _WIN32
+    // (Direct3D: a buffer read as bytes is seen through a view of at most 2^27 words, however large it could be made)
+    if (backend_ == QRhi::D3D11 || backend_ == QRhi::D3D12) return size_t(1) << 29;
+#endif
     return 0;
 }
 
@@ -2137,7 +2156,7 @@ bool Device::runNet(const NetProgram& program, const std::vector<std::pair<int, 
         }
     // A buffer a step binds is no larger than the device lets a shader read (past it, what the shader reads is not
     // the buffer's): a network that needs a larger one is not run here.
-    const size_t limit = gStorageLimit ? gStorageLimit.load() : storageLimit_;
+    const size_t limit = storageLimit();
     size_t overLimit = 0;
     std::vector<QRhiBuffer*> bufs(count, nullptr), made;
     std::vector<std::pair<QRhiBuffer*, const std::vector<float>*>> uploads;
@@ -3192,6 +3211,12 @@ bool runsNets(std::string* why) {
     if (!d->runsNets() && why)
         *why = !d->problem().empty() ? d->problem() : "the graphics device has no compute shaders (OpenGL below 4.3, or OpenGL ES below 3.1)";
     return d->runsNets();
+}
+
+size_t storageBufferLimit() {
+    DeviceLock lock;
+    Device* d = scoped();
+    return d && d->ready() && d->runsNets() ? d->storageLimit() : 0;
 }
 
 bool runNet(const NetProgram& program, const std::vector<std::pair<int, const float*>>& inputs,

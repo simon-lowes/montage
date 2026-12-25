@@ -40458,6 +40458,65 @@ colorspaces:
         }
     }
 
+    // A device that lets a shader read less of a buffer than the network at its default sizes needs (128 MB on many):
+    // the batches are made to fit, and a part of the network that still does not (the temporal pass, a window at once)
+    // runs on ONNX Runtime while the rest stays on the GPU. (The first buffer too large once sent all that was left of
+    // the analysis to ONNX Runtime: nightly 25 Dec.) Here 4 MB, where eight frames at 112 x 70 are decoded in 8 MB.
+    void gpuVideoDepthWithinADevicesLimit() {
+        std::string why;
+        if (!videoDepthAvailable()) QSKIP("This build has no ONNX Runtime");
+        if (!gpu::initialize(&why)) QSKIP(why.c_str());
+        if (!gpu::runsNets(&why)) QSKIP(why.c_str());
+        const size_t said = gpu::storageBufferLimit();
+        qInfo("%s lets a shader read %zu MB", gpu::deviceName().c_str(), said >> 20);
+        QVERIFY(said >= size_t(128) << 20);
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const std::string folder = dir.path().toStdString();
+        QVERIFY2(makeVideoDepthStandIn(folder, 7, &why), why.c_str());
+        const auto onGpu = videoDepthGpu(folder, &why);
+        QVERIFY2(onGpu, why.c_str());
+        const auto back = qScopeGuard([] { gpu::setStorageBufferLimitForTesting(0); });
+        const int N = 22;
+        auto frameAt = [](int i, Image& img) {
+            img = Image(112, 70);
+            for (int y = 0; y < 70; ++y)
+                for (int x = 0; x < 112; ++x) {
+                    float* q = img.at(x, y);
+                    q[0] = float((x + 3 * i) % 97) / 97, q[1] = float(y) / 70, q[2] = 0.5f - float(x) / 300, q[3] = 1;
+                }
+            return true;
+        };
+        int asked = 0;
+        auto analyse = [&](std::shared_ptr<VideoDepthStages> gpuStages, std::vector<std::vector<float>>& depth) {
+            depth.assign(size_t(N), {});
+            float lo, hi;
+            return estimateVideoDepth(std::move(gpuStages), [&](std::string* e) { return ++asked, videoDepthOnnx(folder, e); }, N, frameAt,
+                                      [&](int i, const DepthMap& d) { return depth[size_t(i)] = d.values, true; }, lo, hi, 70, {}, &why);
+        };
+        std::vector<std::vector<float>> got, want;
+        QVERIFY2(analyse(nullptr, want), why.c_str());
+        gpu::setStorageBufferLimitForTesting(size_t(4) << 20);
+        QCOMPARE(gpu::storageBufferLimit(), size_t(4) << 20);
+        gpu::resetStats();
+        asked = 0;
+        QVERIFY2(analyse(onGpu, got), why.c_str());
+        // (one window, filled up to 32 frames: encoded in 5 runs, the first frame on its own and up to eight at a time then,
+        // and decoded four at a time in 8; the temporal passes between them elsewhere)
+        QCOMPARE(asked, 1);
+        QCOMPARE(gpu::stats().netRuns, 5L + 8L);
+        double worst = 0, lo = 1e300, hi = -1e300;
+        for (size_t i = 0; i < size_t(N); ++i) {
+            QCOMPARE(got[i].size(), want[i].size());
+            for (size_t k = 0; k < want[i].size(); ++k) {
+                worst = std::max(worst, double(std::fabs(got[i][k] - want[i][k])));
+                lo = std::min(lo, double(want[i][k])), hi = std::max(hi, double(want[i][k]));
+            }
+        }
+        qInfo("%.3g of the range from ONNX Runtime's at worst", worst / std::max(1e-6, hi - lo));
+        QVERIFY2(worst <= 1e-3 * std::max(1e-6, hi - lo), qPrintable(QString::number(worst / std::max(1e-6, hi - lo))));
+    }
+
     // The video depth network on the GPU (render/VideoDepthGpu.h) against ONNX Runtime on the processor, part by part
     // on the same inputs: a stand-in model (the graphs, weights drawn at random) on pictures of 3 x 4 and 2 x 5 patches
     // (the fourth feature map halved to 2 x 2 and 1 x 3), each output within 1e-3 of its range (largest less smallest)
