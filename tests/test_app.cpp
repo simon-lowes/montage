@@ -39486,6 +39486,146 @@ print("added " + ui["name"])
                                                missing.join('\n')));
     }
 
+    void everyTextAskedForIsInTheTranslations() {
+        // What the interface asks to have translated is in the translation files under the name it is asked by. A name
+        // from a table given to tr() as a variable, or listed for lupdate under another name than its class's, is in
+        // none of them: it stays English in every language, and neither the test language nor lupdate shows it.
+        struct Recorder : QTranslator {
+            mutable std::mutex m;
+            mutable std::set<std::pair<QString, QString>> asked;
+            bool isEmpty() const override { return false; }
+            QString translate(const char* context, const char* source, const char*, int) const override {
+                const std::lock_guard<std::mutex> lock(m);
+                asked.insert({QString::fromUtf8(context), QString::fromUtf8(source)});
+                return {};  // (the language below answers)
+            }
+        } recorder;
+        QCOMPARE(language::install("de"), QString("de"));
+        qApp->installTranslator(&recorder);
+        std::unique_ptr<MainWindow> w;
+        auto back = qScopeGuard([&] {
+            w.reset();
+            qApp->removeTranslator(&recorder);
+            language::uninstall();
+        });
+        w = std::make_unique<MainWindow>();
+        w->resize(1280, 680);
+        w->show();
+        QVERIFY(QTest::qWaitForWindowExposed(w.get()));
+        const QString path = dir_.filePath("asked.montage");
+        Project demo = demoProject();
+        QImage card(320, 180, QImage::Format_RGB32);
+        card.fill(Qt::darkGreen);
+        MediaItem still;
+        still.id = demo.newId();
+        still.kind = MediaKind::Image;
+        still.name = "Card";
+        still.path = dir_.filePath("asked.png").toStdString();
+        still.width = 320;
+        still.height = 180;
+        still.hasVideo = true;
+        QVERIFY(card.save(QString::fromStdString(still.path)));
+        demo.media.push_back(still);
+        QVERIFY(saveProject(demo, path.toStdString()));
+        QVERIFY(w->openProject(path));
+        EditorState* st = w->state();
+        QVERIFY(st->sequence() && !st->project().media.empty());
+        // Every panel, with nothing selected and with each clip; then every workspace.
+        for (auto* d : w->findChildren<QDockWidget*>()) d->show();
+        std::vector<Id> clips{0};
+        for (const auto* tracks : {&st->sequence()->videoTracks, &st->sequence()->audioTracks})
+            for (const Track& t : *tracks)
+                for (const Clip& c : t.clips) clips.push_back(c.id);
+        for (const Id id : clips) {
+            st->setSelection(id ? std::vector<Id>{id} : std::vector<Id>{});
+            if (const Clip* c = id ? edit::clipById(*st->sequence(), id) : nullptr) st->setPlayhead(c->start + 1);
+            QTest::qWait(60);
+        }
+        for (const QString& name : MainWindow::builtInWorkspaces()) {
+            w->applyWorkspace(name);
+            QTest::qWait(60);
+        }
+        const std::vector<std::function<QDialog*()>> dialogs{
+            [&] { return new ExportDialog(st, w.get()); },
+            [&] { return new ConformCheckDialog(st, w.get()); },
+            [&] { return new QualityCheckDialog(st, w.get()); },
+            [&] { return new ProjectManagerDialog(st, w.get()); },
+            [&] { return new SequenceSettingsDialog(w.get()); },
+            [&] { return new TranscribeDialog(1, w.get()); },
+            [&] { return new AudioDescriptionDialog(st, w.get()); },
+            [&] { return new GraphicsTemplatesDialog(st, w.get()); },
+            [&] { return new PreferencesDialog(w.get()); },
+            [&] { return new keymap::Dialog(w.get()); },
+            [&] { return new InterpretFootageDialog(st->project().media.front(), 1, w.get()); },
+            [&] { return new SmartBinDialog(st->project(), SmartBin{}, w.get()); },
+        };
+        for (const auto& make : dialogs) {
+            const std::unique_ptr<QDialog> d(make());
+            d->show();
+            QCoreApplication::processEvents();
+        }
+        // An album, a mode of the faders and a clip's label are shown in the language, and kept in English.
+        auto* albums = w->findChild<QComboBox*>("galleryAlbum");
+        QVERIFY(albums && albums->count() > 0);
+        QCOMPARE(albums->itemData(0).toString(), QString::fromStdString(kDefaultAlbum));
+        QCOMPARE(albums->itemText(0), language::engine(kDefaultAlbum));
+        QVERIFY(language::engine("Read") != QString("Read") && std::string(automationModeName(AutomationMode::Read)) == "Read");
+
+        // (a German file at hand holds what every language's does: everyTranslatableTextIsFound)
+        QFile f(QStringLiteral(MONTAGE_SOURCE_DIR "/translations/montage_de.ts"));
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        std::set<std::pair<QString, QString>> held;
+        QXmlStreamReader x(&f);
+        QString context;
+        while (!x.atEnd()) {
+            x.readNext();
+            if (!x.isStartElement()) continue;
+            if (x.name() == QLatin1String("name")) context = x.readElementText();
+            else if (x.name() == QLatin1String("source")) held.insert({context, x.readElementText()});
+        }
+        // (a name with a number that reads the same in German is asked for by its pattern too: "ProRes %1" for "ProRes 422")
+        static const QRegularExpression word(QStringLiteral("[A-Za-z]{2}")), number(QStringLiteral("\\d+"));
+        const auto pattern = [](QString text) {
+            const QRegularExpressionMatch n = number.match(text);
+            return n.hasMatch() ? text.replace(n.capturedStart(), n.capturedLength(), QLatin1String("%1")) : QString();
+        };
+        std::set<QString> patterns;
+        for (const auto& [c, text] : held)
+            if (c == QLatin1String("Engine")) patterns.insert(pattern(text));
+        QStringList missing;
+        int checked = 0;
+        const std::lock_guard<std::mutex> lock(recorder.m);
+        for (const auto& [c, text] : recorder.asked) {
+            const bool engine = c == QLatin1String("Engine");
+            if (!engine && !c.startsWith(QLatin1String("montage::"))) continue;
+            // (names and numbers with no word in them read the same in every language)
+            if (!text.contains(word)) continue;
+            ++checked;
+            if (held.count({c, text})) continue;
+            // (the engine's texts with a number in them are listed by their pattern: "Band %1 Q")
+            if (engine && (held.count({c, pattern(text)}) || patterns.count(text))) continue;
+            missing << c + QStringLiteral(": ") + text;
+        }
+        QVERIFY(checked > 2000);
+        QVERIFY2(missing.isEmpty(), qPrintable(QStringLiteral("%1 asked for and in no translation:\n").arg(missing.size()) + missing.join('\n')));
+        // Texts listed for lupdate by hand are listed under a name the interface asks by: its class's, in full.
+        static const QRegularExpression listed(QStringLiteral("QT_TRANSLATE_NOOP\\(\"([^\"]+)\""));
+        const QStringList others{"Engine", "QObject", "Accessibility", "AutoMix"};
+        QStringList misnamed;
+        QDirIterator it(QStringLiteral(MONTAGE_SOURCE_DIR "/src"), {QStringLiteral("*.cpp"), QStringLiteral("*.h")}, QDir::Files, QDirIterator::Subdirectories);
+        while (it.hasNext()) {
+            QFile s(it.next());
+            QVERIFY(s.open(QIODevice::ReadOnly));
+            const QString code = QString::fromUtf8(s.readAll());
+            for (auto m = listed.globalMatch(code); m.hasNext();) {
+                const QString name = m.next().captured(1);
+                if (!name.startsWith(QLatin1String("montage::")) && !others.contains(name)) misnamed << QFileInfo(s.fileName()).fileName() + ": " + name;
+            }
+        }
+        misnamed.removeDuplicates();
+        QVERIFY2(misnamed.isEmpty(), qPrintable(misnamed.join('\n')));
+    }
+
     void rightToLeftMirrorsPanelsNotTheTimeline() {
         // Arabic: the window's panels and docks mirror; the timeline, its rulers, the keyframes and the monitors still
         // run left to right.
