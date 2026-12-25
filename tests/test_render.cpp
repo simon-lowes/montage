@@ -31563,12 +31563,16 @@ colorspaces:
         QVERIFY(tab.until("__montage.frame >= 360 && __montage.history.length >= 8", 20));
         // A swipe to the left across the picture holds a frame five back; a tap on Back to live follows again.
         const QPointF picture = centre("#stage");
-        const int shownBefore = tab.js("__montage.frame").toInt();
+        // (the frame on screen as the finger's move comes to the page, before the page acts on it: playing goes on
+        // between asking the page and the finger's move, by more frames the slower the computer)
+        tab.js("(() => { addEventListener('pointermove', () => { if (!__montage.held) window.shownAtHold = __montage.frame; }, true); return true; })()");
         QVERIFY2(drag(picture + QPointF(60, 0), QPointF(-120, 0)), why.c_str());
         QVERIFY2(tab.until("!__montage.following && !!__montage.held", 5), qPrintable(tab.js("JSON.stringify({ f: __montage.following, h: __montage.heldFrame })").toString()));
         const int held = tab.js("__montage.heldFrame").toInt();
         QCOMPARE(tab.js("__montage.held.i").toInt(), tab.js("__montage.held.list.length").toInt() - 5);
-        QVERIFY2(held < shownBefore + 2, qPrintable(QStringLiteral("%1 held, %2 shown").arg(held).arg(shownBefore)));
+        const int shownAtHold = tab.js("window.shownAtHold").toInt();
+        QCOMPARE(tab.js("__montage.held.list[__montage.held.list.length - 1].tag.f").toInt(), shownAtHold);
+        QVERIFY2(held <= shownAtHold - 4, qPrintable(QStringLiteral("%1 held, %2 shown").arg(held).arg(shownAtHold)));
         QVERIFY(waitFor([&] { const auto w = rig.review->stats().watchers; return w.size() == 1 && !w[0].following && w[0].heldFrame == held; }, 10));
         QCOMPARE(tab.js(reviewLayoutScript(true)).toString(), QStringLiteral("390:"));  // (Back to live in Hold's place)
         QVERIFY2(tap("#live"), why.c_str());
