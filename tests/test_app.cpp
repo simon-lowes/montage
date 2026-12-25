@@ -7274,6 +7274,11 @@ private slots:
             if (m->mode() == MonitorPanel::Mode::Program) program = m;
         QVERIFY(program);
         auto* controller = win_->findChild<PlaybackController*>();
+        // (compared with frames rendered here on the CPU: where there is a GPU the monitor draws the plate on it, equal
+        // only within 1/1023)
+        const bool onGpu = controller->gpuRendering();
+        controller->setGpuRendering(false);
+        const auto gpuBack = qScopeGuard([&] { controller->setGpuRendering(onGpu); });
         state()->setSelection({});
         state()->setPlayhead(5);
         // What it should show: the cleaned frame with frame 5's grain on it.
