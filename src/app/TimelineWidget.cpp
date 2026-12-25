@@ -3341,8 +3341,12 @@ void TimelineWidget::dropMedia(const QMimeData* mime, const QPoint& pos, bool in
         edit::Result last = edit::Result::fail("Nothing to place");
         TrackRef v{TrackKind::Video, std::min(vt, int(sq.videoTracks.size()) - 1)};
         TrackRef a{TrackKind::Audio, std::min(at, int(sq.audioTracks.size()) - 1)};
+        // (what was marked, and where it was dropped, are counted at the rate the sequence had)
+        const double was = sq.fpsValue();
         if (const MediaItem* first = p.findMedia(refs.front().id); first && edit::matchSequenceToMedia(sq, *first))
             matched = QString::fromStdString(first->name);
+        const double rate = sq.fpsValue() / was;
+        if (rate != 1) f = FrameTime(std::llround(double(f) * rate));
         for (const auto& r : refs) {
             const MediaItem* m = p.findMedia(r.id);
             if (!m) continue;
@@ -3350,8 +3354,8 @@ void TimelineWidget::dropMedia(const QMimeData* mime, const QPoint& pos, bool in
                 last = edit::Result::fail("A sequence cannot be placed inside itself");
                 continue;
             }
-            double in = r.in >= 0 ? double(r.in) : 0.0;
-            double out = r.out >= 0 ? double(r.out + 1) : -1.0;
+            double in = r.in >= 0 ? double(r.in) * rate : 0.0;
+            double out = r.out >= 0 ? double(r.out + 1) * rate : -1.0;
             // With Insert Sequences as Clips, a sequence at this frame rate comes in as its clips.
             const Sequence* src = m->kind == MediaKind::Sequence && state_->sequencesAsClips() ? p.findSequence(m->sequenceId) : nullptr;
             if (src && !(src->fps == sq.fps)) {

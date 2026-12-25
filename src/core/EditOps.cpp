@@ -14,6 +14,7 @@
 #include <functional>
 #include <limits>
 #include <map>
+#include <numeric>
 #include <set>
 #include <sstream>
 
@@ -2765,18 +2766,56 @@ FrameTime prevEdit(const Sequence& s, FrameTime frame) {
     return best < 0 ? 0 : best;
 }
 
+Rational sequenceRateFor(Rational fps) {
+    if (!fps.valid()) return fps;
+    const double f = fps.toDouble();
+    auto standard = [](double x) {
+        for (double r : {24.0, 25.0, 30.0, 48.0, 50.0, 60.0})
+            if (std::fabs(x / r - 1) < 0.0005 || std::fabs(x * 1.001 / r - 1) < 0.0005) return true;
+        return false;
+    };
+    auto over = [](int64_t num, int64_t den) {
+        const int64_t g = std::gcd(num, den);
+        return Rational{int(num / g), int(den / g)};
+    };
+    if (f > 60.5) {
+        for (int n = 2; n <= 10; ++n)
+            if (f / n < 60.5 && standard(f / n)) return over(fps.num, int64_t(fps.den) * n);
+    } else if (f < 23) {
+        for (int n = 2; n <= 30; ++n)
+            if (standard(f * n)) return over(int64_t(fps.num) * n, fps.den);
+    }
+    return fps;
+}
+
 bool matchSequenceToMedia(Sequence& s, const MediaItem& m) {
     if (s.duration() > 0 || m.kind != MediaKind::Video || !m.hasVideo) return false;
     if (m.width <= 0 || m.height <= 0) return false;
     bool changed = false;
+    // HDR footage is cut in its own colour space, not squeezed into the Rec.709 a new sequence starts in (where that has
+    // been chosen otherwise, or graded scene-referred, it stays); an export to share is tone mapped from it.
+    const std::string& space = m.colorOverride.empty() ? m.colorSpace : m.colorOverride;
+    if ((space == "rec2100hlg" || space == "rec2100pq") && s.colorSpace == "rec709" && s.workingSpace.empty() && s.outputTransform.empty()) {
+        s.colorSpace = space;
+        changed = true;
+    }
     int w = m.width + (m.width & 1), h = m.height + (m.height & 1);
     if (s.width != w || s.height != h) {
         s.width = w;
         s.height = h;
         changed = true;
     }
-    if (m.fps.valid() && m.fps.toDouble() >= 1 && m.fps.toDouble() <= 240 && !(s.fps == m.fps)) {
-        s.fps = m.fps;
+    const Rational fps = sequenceRateFor(m.fps);
+    if (fps.valid() && fps.toDouble() >= 1 && fps.toDouble() <= 240 && !(s.fps == fps)) {
+        // What is marked on it stays at the same moment.
+        const double k = fps.toDouble() / std::max(1e-6, s.fps.toDouble());
+        auto moved = [k](FrameTime t) { return t < 0 ? t : FrameTime(std::llround(double(t) * k)); };
+        // (the In to Out it covers: up to the Out frame's end)
+        if (s.outPoint >= 0) s.outPoint = std::max<FrameTime>(0, moved(s.outPoint + 1) - 1);
+        s.playhead = moved(s.playhead);
+        s.inPoint = moved(s.inPoint);
+        for (Marker& mk : s.markers) mk.t = moved(mk.t), mk.duration = moved(mk.duration);
+        s.fps = fps;
         changed = true;
     }
     return changed;

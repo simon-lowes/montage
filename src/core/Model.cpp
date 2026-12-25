@@ -412,6 +412,14 @@ Clip makeClip(Project& p, const MediaItem& media, TrackKind kind, const Sequence
     if (len >= kInfiniteFrames) len = FrameTime(std::llround(5.0 * seq.fpsValue()));  // stills default to 5 s
     c.duration = len;
     c.motion = makeEffect(p, "transform");
+    // A picture shown at its own size with an odd width or height in an even frame (a screen recording of 1366x767, in the
+    // 1366x768 sequence made for it) would sit half a pixel off, every line of it mixed with the next: it is set against
+    // the top or left edge instead, so its pixels are the sequence's.
+    if (kind == TrackKind::Video && media.width > 0 && media.height > 0 &&
+        std::min(double(seq.width) / media.width, double(seq.height) / media.height) == 1.0) {
+        if ((seq.width - media.width) & 1) c.motion.params["pos_x"].value = -0.5;
+        if ((seq.height - media.height) & 1) c.motion.params["pos_y"].value = -0.5;
+    }
     c.audio = makeEffect(p, "volume");
     c.timing = makeEffect(p, "time");
     if (kind == TrackKind::Audio) c.channels = newClipChannels(media);

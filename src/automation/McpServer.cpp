@@ -995,6 +995,7 @@ QJsonObject mediaJson(const MediaItem& m) {
         o["width"] = m.width;
         o["height"] = m.height;
         o["fps"] = m.fps.toDouble();
+        if (m.fastestFps > 0) o["variable_frame_rate"] = QJsonObject{{"slowest_fps", m.slowestFps}, {"fastest_fps", m.fastestFps}};
         o["video_codec"] = QString::fromStdString(m.videoCodec);
         o["color_space"] = QString::fromStdString(m.colorSpace.empty() ? std::string("rec709") : m.colorSpace);
         if (m.maxCll > 0) {
@@ -12594,7 +12595,7 @@ void McpServer::Impl::addTools() {
                 m->duration = fresh.duration;
                 m->hasVideo = fresh.hasVideo, m->hasAudio = fresh.hasAudio;
                 if (fresh.width > 0) m->width = fresh.width, m->height = fresh.height;
-                if (fresh.fps.valid()) m->fps = fresh.fps;
+                if (fresh.fps.valid()) m->fps = fresh.fps, m->slowestFps = fresh.slowestFps, m->fastestFps = fresh.fastestFps, m->frameLead = fresh.frameLead;
                 m->sampleRate = fresh.sampleRate, m->channels = fresh.channels;
             }
             if (!changed.isEmpty()) save(l);

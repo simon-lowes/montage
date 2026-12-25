@@ -1372,6 +1372,7 @@ bool EditorState::sourceEdit(SourceEdit mode) {
     }
     std::vector<Id> created;
     bool matched = false;
+    double rate = 1;  // (the sequence's new frame rate over the one it had)
     const QString label = mode == SourceEdit::Overwrite         ? tr("Overwrite")
                           : mode == SourceEdit::Append          ? tr("Append at End")
                           : mode == SourceEdit::PlaceOnTop      ? tr("Place on Top")
@@ -1384,7 +1385,14 @@ bool EditorState::sourceEdit(SourceEdit mode) {
     bool nestedInstead = false;
     FrameTime placedEnd = -1;  // where the sequence's clips end (the first created is not the last)
     bool ok = apply(label, [&](Project& p, Sequence& sq) {
+        const double was = sq.fpsValue();
         matched = edit::matchSequenceToMedia(sq, *m);
+        // (what was marked, and where it goes, were counted at the rate the sequence had)
+        if (rate = sq.fpsValue() / was; rate != 1) {
+            in *= rate;
+            if (out >= 0) out *= rate;
+            at = FrameTime(std::llround(double(at) * rate));
+        }
         if (asClips) {
             const Sequence* src = p.findSequence(m->sequenceId);
             if (src && src->fps == sq.fps) {
@@ -1405,6 +1413,12 @@ bool EditorState::sourceEdit(SourceEdit mode) {
         return r;
     });
     if (ok && nestedInstead) message(tr("%1 runs at another frame rate, so it went in nested").arg(QString::fromStdString(m->name)), 6000);
+    if (ok && rate != 1) {
+        // The marks in the Source monitor stay on the same pictures.
+        if (sourceIn_ >= 0) sourceIn_ = FrameTime(std::llround(double(sourceIn_) * rate));
+        if (sourceOut_ >= 0) sourceOut_ = std::max(sourceIn_, FrameTime(std::llround(double(sourceOut_ + 1) * rate)) - 1);
+        emit sourceChanged();
+    }
     if (ok && !created.empty()) {
         if (placedEnd >= 0) setPlayhead(placedEnd);
         else if (const Clip* c = edit::clipById(*sequence(), created.front())) setPlayhead(c->end());

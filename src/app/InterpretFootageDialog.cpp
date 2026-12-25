@@ -15,6 +15,7 @@
 #include <cctype>
 #include <cmath>
 
+#include "media/FrameTiming.h"
 #include "media/ImageSequence.h"
 #include "media/Interpret.h"
 #include "media/Pulldown.h"
@@ -59,7 +60,11 @@ InterpretFootageDialog::InterpretFootageDialog(const MediaItem& first, int count
     auto* rateBox = new QGroupBox(tr("Frame Rate"), this);
     auto* rateLay = new QVBoxLayout(rateBox);
     const double fileFps = fileFrameRate(first).toDouble();
+    std::string slowest, fastest;
+    const bool varies = !sequence && variableRateText(first, slowest, fastest);
     fileRate_ = new QRadioButton(sequence ? tr("Keep the sequence's frame rate: %1 fps").arg(rateText(fileFps))
+                                 : varies ? tr("Use frame rate from file: %1 fps (variable, %2 to %3)")
+                                                .arg(rateText(fileFps), QString::fromStdString(slowest), QString::fromStdString(fastest))
                                           : tr("Use frame rate from file: %1 fps").arg(rateText(fileFps)), rateBox);
     fileRate_->setObjectName(QStringLiteral("interpretFileRate"));
     assumeRate_ = new QRadioButton(tr("Assume this frame rate:"), rateBox);

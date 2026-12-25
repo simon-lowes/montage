@@ -15,6 +15,7 @@
 #include "ThumbnailCache.h"
 #include "core/History.h"
 #include "core/MediaLog.h"
+#include "media/FrameTiming.h"
 #include "render/ColorSpace.h"
 
 namespace montage {
@@ -271,6 +272,8 @@ QString MediaBinModel::toolTip(const MediaItem& m) const {
                    .arg(m.height)
                    .arg(m.fps.toDouble(), 0, 'f', 3)
                    .arg(QString::fromStdString(m.videoCodec));
+    if (std::string slowest, fastest; variableRateText(m, slowest, fastest))
+        tip += "<br>" + tr("Variable frame rate: %1 to %2 fps").arg(QString::fromStdString(slowest), QString::fromStdString(fastest));
     if (m.hasVideo && m.kind != MediaKind::Sequence)
         tip += "<br>" + tr("Colour: %1").arg(language::engine(mediaColorSpace(m).label)) +
                (m.colorOverride.empty() ? QString() : tr(" (interpreted)"));
@@ -323,6 +326,8 @@ QVariant MediaBinModel::data(const QModelIndex& index, int role) const {
             if (key == "kind") return kindLabel(*m);
             if (key == "rating" && m->rating < 0) return tr("Rejected");
             if (key == "label" && m->label > 0) return tr(labelName(m->label));
+            if (std::string slowest, fastest; key == "fps" && variableRateText(*m, slowest, fastest))
+                return tr("%1 (variable)").arg(QString::fromStdString(text));
             return QString::fromStdString(text);
         }
         case Qt::EditRole:

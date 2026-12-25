@@ -392,8 +392,13 @@ FrameTime snap(const std::vector<FrameTime>& points, FrameTime frame, FrameTime 
 FrameTime nextEdit(const Sequence& s, FrameTime frame);
 FrameTime prevEdit(const Sequence& s, FrameTime frame);
 
-// Adopts the media's frame size and rate if the sequence is still empty
-// (like "match sequence settings to clip"). Returns true if anything changed.
+// The frame rate a sequence takes to be cut from footage at `fps`: that, up to 60 a second; high frame rates at the whole
+// share of them that is a standard rate (120 and 240 at 60, 119.88 at 59.94, 100 at 50), and stop motion and slow screen
+// recordings at the multiple of theirs that is one (12 at 24, 15 at 30), so titles and movement are smooth over them.
+Rational sequenceRateFor(Rational fps);
+// Adopts the media's frame size, rate (sequenceRateFor) and, for HDR footage, colour space if the sequence is still empty
+// (like "match sequence settings to clip"); its playhead, In, Out and markers stay at the moments they were. Returns true
+// if anything changed.
 bool matchSequenceToMedia(Sequence& s, const MediaItem& m);
 
 // ---- Nesting --------------------------------------------------------------------------
