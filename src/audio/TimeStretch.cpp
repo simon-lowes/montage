@@ -37,6 +37,7 @@ struct Guide {
 struct Job {
     bool done = false;
     AudioBufferPtr result;
+    std::weak_ptr<const AudioBuffer> source;  // what it is made of
 };
 std::mutex gMutex;
 std::condition_variable gDone;
@@ -261,6 +262,8 @@ AudioBufferPtr stretchedAudio(const std::string& keyIn, const AudioBufferPtr& so
     {
         std::unique_lock lock(gMutex);
         auto it = std::find_if(gCache.begin(), gCache.end(), [&](const auto& kv) { return kv.first == key; });
+        // (a sound named by where it is in memory: another may be there once the first is gone)
+        if (it != gCache.end() && it->second->source.lock() != source) it = (gCache.erase(it), gCache.end());
         if (it != gCache.end()) {
             job = it->second;
             gCache.splice(gCache.begin(), gCache, it);
@@ -270,6 +273,7 @@ AudioBufferPtr stretchedAudio(const std::string& keyIn, const AudioBufferPtr& so
             return job->result;
         }
         job = std::make_shared<Job>();
+        job->source = source;
         gCache.emplace_front(key, job);
         while (gCache.size() > kMaxCached) gCache.pop_back();
     }

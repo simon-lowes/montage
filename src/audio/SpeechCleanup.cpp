@@ -1022,6 +1022,11 @@ AudioBufferPtr cleanedAudio(const std::string& path, const AudioBufferPtr& sourc
         }
         flush();
         if (job->cancel.load()) r = source;
+        // Made again and no different, its footage still away: the one there was stays, and with it what was made of it
+        // (the sound stretched to a speed, its pitch kept).
+        if (const AudioBufferPtr& was = job->before; was && r && was->channels == r->channels && was->sampleRate == r->sampleRate &&
+                                                     was->cutShort == r->cutShort && was->samples == r->samples)
+            r = was;
         {
             std::lock_guard lock(gCacheMutex);
             job->result = r;

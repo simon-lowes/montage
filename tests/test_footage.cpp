@@ -24,6 +24,7 @@
 #include "Footage.h"
 #include "audio/ElasticAudio.h"
 #include "audio/SpeechCleanup.h"
+#include "audio/TimeStretch.h"
 #include "automation/McpServer.h"
 #include "core/EditOps.h"
 #include "core/Effects.h"
@@ -1332,8 +1333,9 @@ private slots:
         const AudioBufferPtr onMix = played(bad, badMix, {&azimuth});
         QVERIFY(onMix && onMix->samples != lined->samples);
         {
+            // (made again, and no different: the same one, so what was made of it is not made again)
             const UnreadFootage watch;
-            QVERIFY(cleanedAudio(bad, badMix, {&azimuth}, true));
+            QCOMPARE(cleanedAudio(bad, badMix, {&azimuth}, true), onMix);
             QCOMPARE(watch.file(), bad);
         }
         {
@@ -1717,7 +1719,7 @@ private slots:
         for (const char* both : {"VID.insv", "GX01.mp4", "clip.MOV", "film.mk3d", "a.lrv", "capture.f4v", "capture", "phone.3gpp"}) QTest::newRow(both) << true << true;
         for (const char* sound : {"day.mxf", "day.avi", "day.wmv", "day.mpg"}) QTest::newRow(sound) << false << false;
         for (const char* picture : {"take.wav", "take.flac", "take.mp3", "take.aiff"}) QTest::newRow(picture) << true << false;
-        for (const char* still : {"logo.png", "logo.webp", "scan.tif", "comp.exr"}) QTest::newRow(still) << false << true;
+        for (const char* still : {"logo.png", "logo.webp", "scan.tif", "comp.exr", "photo.RAF", "photo.dng", "art.pdf"}) QTest::newRow(still) << false << true;
         QTest::newRow("photo.heic") << true << true;
     }
     void missingFootageIsJudgedByItsName() {
@@ -1734,6 +1736,28 @@ private slots:
         QCOMPARE(in.sound, std::string(joined ? "joined" : ""));
         QCOMPARE(p.footageToLookAt.count(m.id), size_t(turned || joined));
     }
+    // A sound made in the place in memory of one that is gone is stretched itself, not given what the other's was.
+    void stretchedSoundIsOfItsOwnSource() {
+        auto tone = [](double hz) {
+            auto b = std::make_shared<AudioBuffer>();
+            for (int i = 0; i < 48000; ++i)
+                for (int c = 0; c < 2; ++c) b->samples.push_back(float(0.5 * std::sin(2 * M_PI * hz * i / 48000)));
+            return AudioBufferPtr(b);
+        };
+        const auto at = [] {
+            std::vector<double> positions;
+            for (int k = 0; k < 60; ++k) positions.push_back(k * 576 * 1.5);
+            return positions;
+        };
+        AudioBufferPtr first = tone(200);
+        const AudioBufferPtr low = stretchedAudio("one-place", first, at, 576, 30000, true);
+        QVERIFY(low);
+        QCOMPARE(stretchedAudio("one-place", first, at, 576, 30000, true), low);
+        first = nullptr;
+        const AudioBufferPtr second = tone(900), high = stretchedAudio("one-place", second, at, 576, 30000, true);
+        QVERIFY(high && high->samples != low->samples);
+    }
+
     // One that is there and cannot be opened yet (still being copied) is judged so too.
     void unreadableFootageIsJudgedByItsName() {
         Project p = makeDefaultProject();

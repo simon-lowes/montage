@@ -3930,7 +3930,9 @@ namespace {
 bool maySay(const std::string& path, bool sound) {
     static const QStringList neither{"mxf", "avi", "wmv", "asf", "wma", "mpg", "mpeg", "m2v", "vob", "dv", "mlv"},
         sounds{"wav", "bwf", "w64", "rf64", "aif", "aiff", "aifc", "caf", "mp3", "mp2", "flac", "ogg", "oga", "opus", "aac", "ac3", "eac3", "amr", "au"},
-        pictures{"png", "apng", "gif", "webp", "bmp", "tga", "tif", "tiff", "exr", "dpx", "cin", "jxl", "psd", "psb", "svg", "svgz", "json", "lottie"};
+        pictures{"png", "apng", "gif", "webp", "bmp", "tga", "tif", "tiff", "exr", "dpx", "cin", "jxl", "psd", "psb", "svg", "svgz", "json", "lottie", "pdf"};
+    // (nor a camera's raw stills and drawings, which FFmpeg does not read here)
+    if (const std::string file = mediaFileOnDisk(path); !sound && (isRawPath(file) || isVectorPath(file))) return false;
     const QString ext = QFileInfo(QString::fromStdString(mediaFileOnDisk(path))).suffix().toLower();
     return !neither.contains(ext) && !(sound ? sounds : pictures).contains(ext);
 }
