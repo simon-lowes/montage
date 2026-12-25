@@ -1481,6 +1481,45 @@ private slots:
         QVERIFY2(loadProject(file, saved, &err), err.c_str());
         QVERIFY(saved.footageToLookAt == std::set<Id>{ids[gaps.path]});
     }
+
+    // A file that is away when an older project is opened is marked unless its name says that it cannot ask to be mirrored,
+    // or cannot say when its sound is heard.
+    void missingFootageIsJudgedByItsName_data() {
+        QTest::addColumn<bool>("turned");
+        QTest::addColumn<bool>("joined");
+        for (const char* both : {"VID.insv", "GX01.mp4", "clip.MOV", "film.mk3d", "a.lrv", "capture.f4v", "capture", "phone.3gpp"}) QTest::newRow(both) << true << true;
+        for (const char* sound : {"day.mxf", "day.avi", "day.wmv", "day.mpg"}) QTest::newRow(sound) << false << false;
+        for (const char* picture : {"take.wav", "take.flac", "take.mp3", "take.aiff"}) QTest::newRow(picture) << true << false;
+        for (const char* still : {"logo.png", "logo.webp", "scan.tif", "comp.exr"}) QTest::newRow(still) << false << true;
+        QTest::newRow("photo.heic") << true << true;
+    }
+    void missingFootageIsJudgedByItsName() {
+        QFETCH(bool, turned);
+        QFETCH(bool, joined);
+        Project p = makeDefaultProject();
+        MediaItem m;
+        m.id = p.newId(), m.kind = MediaKind::Video, m.hasAudio = true, m.name = QTest::currentDataTag(), m.path = path("away-") + QTest::currentDataTag();
+        p.media.push_back(m);
+        p.footageChecked = false;
+        checkStereoMedia(p);
+        const Interpretation in = interpretationOf(p.media.back());
+        QCOMPARE(in.orientation, std::string(turned ? "turned" : ""));
+        QCOMPARE(in.sound, std::string(joined ? "joined" : ""));
+        QCOMPARE(p.footageToLookAt.count(m.id), size_t(turned || joined));
+    }
+    // One that is there and cannot be opened yet (still being copied) is judged so too.
+    void unreadableFootageIsJudgedByItsName() {
+        Project p = makeDefaultProject();
+        QFile half(QString::fromStdString(path("half.mov")));
+        QVERIFY(half.open(QIODevice::WriteOnly) && half.write("not yet a movie") > 0);
+        half.close();
+        MediaItem m;
+        m.id = p.newId(), m.kind = MediaKind::Video, m.name = "half.mov", m.path = path("half.mov");
+        p.media.push_back(m);
+        p.footageChecked = false;
+        checkStereoMedia(p);
+        QCOMPARE(interpretationOf(p.media.back()).orientation, std::string("turned"));
+    }
 };
 
 

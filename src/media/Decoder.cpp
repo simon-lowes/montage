@@ -3918,12 +3918,14 @@ SoundPlacing soundPlacing(const std::string& path, bool quick, const std::atomic
 }
 
 namespace {
-// Whether a file of this name can say how it is to be mirrored, or when its sound is heard: asked of one that is not there.
+// Whether a file of this name may say how it is to be mirrored, or when its sound is heard: asked of one that cannot be
+// opened. Any but those known not to: cameras name the same few containers in many ways.
 bool maySay(const std::string& path, bool sound) {
-    static const QStringList both{"mp4", "mov", "m4v", "qt", "3gp", "3g2", "mkv"}, pictures{"heic", "heif", "avif"},
-        sounds{"webm", "flv", "ts", "mts", "m2ts", "m2t", "m4a", "m4b", "mka"};
-    const QString ext = QFileInfo(QString::fromStdString(uninterpretedPath(path))).suffix().toLower();
-    return both.contains(ext) || (sound ? sounds : pictures).contains(ext);
+    static const QStringList neither{"mxf", "avi", "wmv", "asf", "wma", "mpg", "mpeg", "m2v", "vob", "dv", "mlv"},
+        sounds{"wav", "bwf", "w64", "rf64", "aif", "aiff", "aifc", "caf", "mp3", "mp2", "flac", "ogg", "oga", "opus", "aac", "ac3", "eac3", "amr", "au"},
+        pictures{"png", "apng", "gif", "webp", "bmp", "tga", "tif", "tiff", "exr", "dpx", "cin", "jxl", "psd", "psb", "svg", "svgz", "json", "lottie"};
+    const QString ext = QFileInfo(QString::fromStdString(mediaFileOnDisk(path))).suffix().toLower();
+    return !neither.contains(ext) && !(sound ? sounds : pictures).contains(ext);
 }
 }  // namespace
 
@@ -3988,7 +3990,11 @@ void checkStereoMedia(Project& p) {
         for (MediaItem& m : p.media) {
             if (m.kind == MediaKind::Sequence || m.path.empty() || m.subclipOf || isImageSequencePath(uninterpretedPath(m.path))) continue;
             const bool there = QFileInfo::exists(QString::fromStdString(mediaFileOnDisk(m.path)));
-            const bool turned = m.kind != MediaKind::Audio && (there ? askedMirrored(m.path) : maySay(m.path, false));
+            bool turned = false;
+            if (m.kind != MediaKind::Audio) {
+                bool opened = false;
+                turned = (there && askedMirrored(m.path, &opened)) || (!opened && maySay(m.path, false));
+            }
             const bool joined = m.hasAudio && (there ? soundPlacing(m.path, true) != SoundPlacing::Same : maySay(m.path, true));
             if (!turned && !joined) continue;
             p.footageToLookAt.insert(m.id);
