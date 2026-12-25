@@ -179,8 +179,17 @@ bool ModelPackDownload::keep(const QByteArray& got) {
         tooLong_ = true;
         return false;
     }
-    // (a small piece only goes into the file's buffer, and fails at the flush)
-    if (file_->write(got) == got.size() && file_->flush()) return true;
+    // (a disk that fills takes the part of a piece it has room for, and gives no reason; the next attempt, which puts
+    // down nothing, says why. A small piece only goes into the file's buffer, and does the same at the flush.)
+    for (qint64 at = 0; at < got.size();) {
+        const qint64 put = file_->write(got.constData() + at, got.size() - at);
+        if (put <= 0) {
+            noteWriteError();
+            return false;
+        }
+        at += put;
+    }
+    if (file_->flush() || file_->flush()) return true;
     noteWriteError();
     return false;
 }

@@ -12194,6 +12194,7 @@ private slots:
             signal(SIGXFSZ, handler);
             QVERIFY(!ok);
             QVERIFY2(err.startsWith("Cannot write to ") && err.contains("is kept"), qPrintable(err));
+            QVERIFY2(!err.contains("Unknown error"), qPrintable(err));  // (the piece it stopped in was taken in part)
             QVERIFY(!QFileInfo::exists(file));
             QFile f(part);
             QVERIFY(f.open(QIODevice::ReadOnly));
