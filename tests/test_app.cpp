@@ -8327,6 +8327,12 @@ private:  // (not a slot: Qt Test would run it as a test)
         *nowhere = 1;
     }
 
+    // A call through a pointer that is not to a function: the walk of the stack that follows may fault itself.
+    static void callNowhere() {
+        void (*volatile nowhere)() = reinterpret_cast<void (*)()>(uintptr_t(0x1000));
+        nowhere();
+    }
+
     // Recurses until the thread's stack is gone (every call's bytes used after the next returns, so none is reused).
 #if defined(__GNUC__) && !defined(__clang__)
 #pragma GCC diagnostic push
@@ -8418,6 +8424,13 @@ private slots:
             std::thread a(fall), b(fall);
             QTest::qWait(60000);
             std::_Exit(3);
+        } else if (mode == "bad-call") {
+            QVERIFY(crash::installed());
+            appSettings().setValue(QStringLiteral("window/workspace"), QStringLiteral("Colour"));  // (the layout "safe" does not take)
+            appSettings().sync();
+            std::fflush(stdout);
+            callNowhere();
+            QFAIL("not crashed");
         } else if (mode == "crash-saving") {
             // A project written over its file, Montage crashing as the file is about to be replaced.
             const std::string file = qEnvironmentVariable("MONTAGE_TEST_CRASH_FILE").toStdString();
@@ -8616,6 +8629,27 @@ private slots:
             QVERIFY2(!crashHelperRun(mode, recovery, settings, &out), qPrintable(out));
             QVERIFY2(out.contains("PASS   : TestApp::crashHelper()") && !out.contains("FAIL!"), qPrintable(QString(mode) + ": " + out));
         }
+    }
+
+    void aCrashWhoseStackCannotBeWalkedCounts() {
+        // Phase 27 review. After a call through a bad pointer (or with the stack written over) the walk of the stack may
+        // fault inside the crash handler, and the program ends there: the crash is counted before, so that two of them
+        // still lead to safe mode. Before, neither was counted.
+        const QString recovery = dir_.filePath(QStringLiteral("crash-badcall-recovery")), settings = dir_.filePath(QStringLiteral("crash-badcall-settings"));
+        QString out;
+        for (int i = 1; i <= 2; ++i) {
+            QVERIFY2(crashHelperRun("bad-call", recovery, settings, &out), qPrintable(out));
+            QFile streak(recovery + "/crashes/in-a-row");
+            QVERIFY2(streak.open(QIODevice::ReadOnly), qPrintable(out));
+            QCOMPARE(streak.readAll().trimmed(), QByteArray::number(i));
+        }
+        const QFileInfoList reports = QDir(recovery + "/crashes").entryInfoList({QStringLiteral("crash-*.txt")}, QDir::Files);
+        QVERIFY(!reports.isEmpty());
+        QFile f(reports.front().absoluteFilePath());
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        QVERIFY(f.readAll().contains("\nStack:\n"));  // (the report as far as the stack)
+        QVERIFY2(!crashHelperRun("safe", recovery, settings, &out), qPrintable(out));
+        QVERIFY2(out.contains("PASS   : TestApp::crashHelper()") && !out.contains("FAIL!"), qPrintable(out));
     }
 
     void crashReportFromAnyThread() {

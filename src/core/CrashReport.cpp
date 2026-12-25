@@ -231,7 +231,8 @@ void writeBody(Out& o, const char* how, const char* detail, uintptr_t address, b
     o.put("\nStack:\n");
 }
 
-// The crashes in a row, one more than when this run began (the run crashed).
+// The crashes in a row, one more than when this run began (the run crashed). Counted before the stack is walked: after
+// a call through a bad pointer, or with the stack written over, the walk itself may fault and end the program there.
 void countCrash() {
     char b[24];
     int n = 0;
@@ -299,9 +300,9 @@ void writeReport(const char* how, const char* detail, uintptr_t address, bool wi
     Out o;
     o.h = CreateFileW(path, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
     writeBody(o, how, detail, address, withAddress);
+    countCrash();
     writeStack(o, 2);
     if (o.h != INVALID_HANDLE_VALUE) CloseHandle(o.h);
-    countCrash();
 }
 
 const char* exceptionName(DWORD code) {
@@ -344,6 +345,7 @@ void writeReport(const char* how, const char* detail, uintptr_t address, bool wi
     Out o;
     o.fd = ::open(path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
     writeBody(o, how, detail, address, withAddress);
+    countCrash();
 #ifdef MONTAGE_CRASH_BACKTRACE
     void* frames[64];
     const int n = backtrace(frames, 64);
@@ -373,7 +375,6 @@ void writeReport(const char* how, const char* detail, uintptr_t address, bool wi
     o.put("  (not available on this system)\n");
 #endif
     if (o.fd >= 0) ::close(o.fd);
-    countCrash();
 }
 
 void onSignal(int sig, siginfo_t* info, void*) {
