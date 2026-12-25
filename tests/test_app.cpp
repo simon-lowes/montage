@@ -45,6 +45,7 @@
 #include <QElapsedTimer>
 #include <QTcpServer>
 #include <QNetworkAccessManager>
+#include <QNetworkInterface>
 #include <QNetworkProxy>
 #include <QNetworkReply>
 #include <QSslCertificate>
@@ -3685,6 +3686,105 @@ private slots:
         osc->stop();
         osc->setFeedbackPort(0);
         QVERIFY(!osc->isRunning());
+    }
+
+    // OSC from other computers: a datagram's source is whatever its sender wrote, so one not let in is answered nothing
+    // (the settings say what was refused), a let-in one's errors are few whatever it is sent, and it stays let in while
+    // it is used (from one day to the next) and not for ever.
+    void oscAnswersNoStranger() {
+        loadDemo();
+        QHostAddress here;  // (this computer's own network address: a message from it is another computer's to Montage)
+        for (const QHostAddress& a : QNetworkInterface::allAddresses())
+            if (a.protocol() == QAbstractSocket::IPv4Protocol && !a.isLoopback() && !a.isLinkLocal()) {
+                here = a;
+                break;
+            }
+        if (here.isNull()) QSKIP("This computer has no network address but the loopback's");
+        OscControl* osc = win_->oscControl();
+        const QString key = osc->key();
+        qint64 clock = 5000000;
+        osc->setClock([&] { return clock; });
+        QUdpSocket sender;
+        QVERIFY(sender.bind(here, 0));
+        osc->setKey(QStringLiteral("k3y-for-the-tests"));
+        osc->setFeedbackPort(sender.localPort());
+        const auto put = qScopeGuard([&] {
+            osc->stop();
+            osc->setFeedbackPort(0);
+            osc->setClock({});
+            osc->setKey(key);
+        });
+        QString err;
+        QVERIFY2(osc->start(0, true, &err), qPrintable(err));
+        QSignalSpy handled(osc, &OscControl::handled), refused(osc, &OscControl::refused);
+        auto sendOsc = [&](const osc::Message& m) {
+            const std::string bytes = osc::encode(m);
+            QCOMPARE(sender.writeDatagram(bytes.data(), qint64(bytes.size()), here, osc->port()), qint64(bytes.size()));
+        };
+        // What has come back so far: errors, and everything.
+        int errors = 0, all = 0;
+        std::string lastError;
+        auto read = [&] {
+            while (sender.hasPendingDatagrams()) {
+                QByteArray d(int(sender.pendingDatagramSize()), '\0');
+                sender.readDatagram(d.data(), d.size());
+                std::vector<osc::Message> got;
+                osc::parse(std::string(d.constData(), size_t(d.size())), got);
+                for (const osc::Message& m : got) {
+                    ++all;
+                    if (m.address == "/montage/error") ++errors, lastError = m.args.empty() ? std::string() : m.args[0].s;
+                }
+            }
+            return all;
+        };
+        // A stranger: refused, here and in the settings, and sent nothing, whatever it sends.
+        QDialog* dlg = win_->controlSurfaceDialog();
+        for (int k = 0; k < 20; ++k) sendOsc({"/x", {}});
+        sendOsc({"/montage/key", {osc::string("a wrong key")}});
+        sender.writeDatagram("bad!", 4, here, osc->port());
+        QTRY_COMPARE(handled.size(), 21);
+        QTest::qWait(300);
+        QCOMPARE(read(), 0);
+        QCOMPARE(refused.size(), 1);  // (said once a second)
+        QCOMPARE(refused.at(0).at(0).toString(), here.toString());
+        QVERIFY2(dlg->findChild<QLabel*>("oscStatus")->text().contains(here.toString()), qPrintable(dlg->findChild<QLabel*>("oscStatus")->text()));
+        dlg->close();
+        // Let in: answered, told the state, and its mistakes said, but not hundreds of them.
+        sendOsc({"/montage/key", {osc::string("k3y-for-the-tests")}});
+        sendOsc({"/montage/end", {}});
+        QTRY_VERIFY(read() >= 3);  // (the state)
+        QCOMPARE(errors, 0);
+        sendOsc({"/montage/nowhere", {}});
+        QTRY_VERIFY((read(), errors == 1));
+        for (int k = 0; k < 200; ++k) sendOsc({"/x", {}});
+        QTRY_COMPARE(handled.size(), 21 + 3 + 200);
+        QTest::qWait(300);
+        read();
+        QVERIFY2(errors >= 10 && errors <= 20, qPrintable(QString::number(errors)));
+        // Twenty-three hours quiet, twice: still let in, with no key sent again.
+        for (int k = 0; k < 2; ++k) {
+            clock += 23LL * 3600 * 1000;
+            QTest::qWait(150);  // (the feedback's own look at the time)
+            QVERIFY2(osc->handle({"/montage/start", {}}, here, &err), qPrintable(err));
+        }
+        // Twenty-five: let go. It is told once, not once a message, and gets no more of the state; the key lets it in again.
+        QTest::qWait(150);
+        read();
+        errors = 0;
+        clock += 25LL * 3600 * 1000;
+        QTest::qWait(250);
+        QVERIFY(osc->handle({"/montage/end", {}}));  // (this computer's own message takes the feedback to itself)
+        QVERIFY(!osc->handle({"/montage/start", {}}, here, &err) && err.contains("/montage/key"));
+        QTRY_VERIFY((read(), errors == 1));
+        QVERIFY2(QString::fromStdString(lastError).contains("again"), lastError.c_str());
+        QTRY_COMPARE(state()->playhead(), state()->sequence()->duration());
+        for (int k = 0; k < 50; ++k) QVERIFY(!osc->handle({"/montage/start", {}}, here, &err));
+        QTest::qWait(200);
+        read();
+        QCOMPARE(errors, 1);
+        QVERIFY(osc->handle({"/montage/key", {osc::string("k3y-for-the-tests")}}, here, &err));
+        QVERIFY2(osc->handle({"/montage/start", {}}, here, &err), qPrintable(err));
+        QTRY_COMPARE(state()->playhead(), FrameTime(0));
     }
 
     // ADM-OSC (control/AdmOsc.h): an object-based audio tool's position messages move the matching objects' panners

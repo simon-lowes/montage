@@ -10519,6 +10519,10 @@ QDialog* MainWindow::controlSurfaceDialog() {
         oscStatus->setText(osc_->isRunning() ? tr("Listening on port %1.").arg(osc_->port()) : tr("Not listening."));
     };
     showOsc();
+    // (a computer not let in is told nothing itself: said here, to whoever is setting it up)
+    connect(osc_, &OscControl::refused, dlg, [oscStatus](const QString& from, const QString& why) {
+        oscStatus->setText(tr("Refused a message from %1: %2").arg(from, why));
+    });
     // A setting here that a facility's file locks, or the environment overrides, cannot be changed: its box is off
     // (saying why), and a change that reaches it anyway is put back to what is in effect.
     for (const auto& [key, box] : {std::pair<const char*, QWidget*>{"osc/enabled", oscOn}, {"osc/port", oscPort}, {"osc/feedbackPort", oscFeedback},
