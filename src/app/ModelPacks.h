@@ -9,6 +9,7 @@
 #include <QUrl>
 #include <cstdint>
 #include <deque>
+#include <memory>
 #include <string>
 
 #include "core/Model.h"
@@ -16,6 +17,7 @@
 
 class QWidget;
 class QFile;
+class QLockFile;
 class QNetworkAccessManager;
 class QNetworkReply;
 class QTimer;
@@ -66,7 +68,9 @@ private:
 // the next one carries on from there: the server is asked for the rest (an HTTP range), and a server that sends the
 // whole file again is taken from the start. A part that cannot be the file (longer than it, or not matching once
 // whole) is thrown away and the file fetched again. Where the server cannot be reached the error says the computer
-// seems to be offline (offlineError).
+// seems to be offline (offlineError). A disk without room for what is still to come is said before anything is fetched,
+// and one that fills on the way stops the download there, the part kept. One download at a time writes a .part, whoever
+// asked for it (the model manager, a feature's own question, another Montage): a lock file beside it says it is taken.
 class ModelPackDownload : public QObject {
     Q_OBJECT
 public:
@@ -81,6 +85,8 @@ public:
     qint64 received() const { return received_; }
     // The server could not be reached at all (the error is offlineError's).
     bool offline() const { return offline_; }
+    // Whether a file of `pack` is being downloaded now, by this Montage or another.
+    static bool underWay(const ModelPack& pack);
 
 signals:
     void progress(qint64 received, qint64 total);
@@ -90,11 +96,15 @@ private:
     void next();
     void fail(const QString& error);
     void begin();  // the reply's first answer: carry on the part, or start it again
+    bool keep(const QByteArray& got);  // writes it to the part; once that fails nothing more is written (writeError_)
+    void noteWriteError();
 
     ModelPack pack_;
     QNetworkAccessManager* net_;
     QNetworkReply* reply_ = nullptr;
     QFile* file_ = nullptr;
+    std::unique_ptr<QLockFile> lock_;  // the current .part is this download's
+    QString writeError_;               // why the part could not be written
     size_t index_ = 0;
     qint64 done_ = 0;    // bytes of the files already finished
     qint64 offset_ = 0;  // bytes of the current file already in its .part when it was asked for

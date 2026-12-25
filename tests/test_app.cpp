@@ -29,6 +29,8 @@
 #include <QTreeWidgetItemIterator>
 #include <atomic>
 #include <condition_variable>
+#include <initializer_list>
+#include <tuple>
 #include <mutex>
 #include <QThread>
 #include <thread>
@@ -11687,50 +11689,296 @@ private slots:
         QCOMPARE(downloadText(5000, 0, 1000), QStringLiteral("5 kB of ?, 1.0 kB/s"));  // (a server that does not say)
     }
 
+private:  // (not a slot: Qt Test would run it as a test)
+    // A stand-in for the models' server: files by name, answering a range with the rest of the file (206), or not (the
+    // whole file again); the first answer for a file can be cut off part way, or held open.
+    struct ModelServer {
+        QTcpServer tcp;
+        QHash<QByteArray, QByteArray> files;
+        QHash<QByteArray, int> cutAt, holdAt;  // (once each)
+        bool ranges = true;
+        QList<QByteArray> asked;  // "<name> <range>"
+        QList<QPointer<QTcpSocket>> held;
+
+        ModelServer() {
+            tcp.listen(QHostAddress::LocalHost);
+            QObject::connect(&tcp, &QTcpServer::newConnection, &tcp, [this] {
+                QTcpSocket* s = tcp.nextPendingConnection();
+                QObject::connect(s, &QTcpSocket::disconnected, s, &QObject::deleteLater);
+                QObject::connect(s, &QTcpSocket::readyRead, s, [this, s] { answer(s); });
+            });
+        }
+        bool listening() const { return tcp.isListening(); }
+        QByteArray address() const { return "http://127.0.0.1:" + QByteArray::number(tcp.serverPort()); }
+
+    private:
+        void answer(QTcpSocket* s) {
+            const QByteArray head = s->peek(1 << 16);
+            if (!head.contains("\r\n\r\n")) return;
+            s->readAll();
+            const QList<QByteArray> lines = head.split('\n');
+            const QByteArray name = lines[0].split(' ').value(1).mid(1);
+            QByteArray range;
+            for (const QByteArray& l : lines)
+                if (l.toLower().startsWith("range:")) range = l.mid(6).trimmed();
+            asked << name + ' ' + range;
+            if (!files.contains(name)) {
+                s->write("HTTP/1.1 404 Not Found\r\nContent-Length: 9\r\nConnection: close\r\n\r\nnot found");
+                s->disconnectFromHost();
+                return;
+            }
+            const QByteArray body = files[name];
+            qint64 from = 0;
+            if (ranges && range.startsWith("bytes=")) from = range.mid(6, range.indexOf('-') - 6).toLongLong();
+            QByteArray reply;
+            if (from > 0)
+                reply = "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes " + QByteArray::number(from) + '-' +
+                        QByteArray::number(body.size() - 1) + '/' + QByteArray::number(body.size()) + "\r\n";
+            else
+                reply = "HTTP/1.1 200 OK\r\n";
+            const QByteArray rest = body.mid(from);
+            reply += "Content-Length: " + QByteArray::number(rest.size()) + "\r\nConnection: close\r\n\r\n";
+            if (const int cut = cutAt.take(name); cut > 0) {
+                s->write(reply + rest.left(cut));
+                s->flush();
+                s->disconnectFromHost();  // (cut off: fewer bytes than it said)
+                return;
+            }
+            if (const int hold = holdAt.take(name); hold > 0) {
+                s->write(reply + rest.left(hold));
+                held << s;  // (left open, the rest never sent)
+                return;
+            }
+            s->write(reply + rest);
+            s->disconnectFromHost();
+        }
+    };
+    // Environment variables as they were, when this goes.
+    struct EnvironmentKept {
+        explicit EnvironmentKept(std::initializer_list<const char*> names) {
+            for (const char* n : names) was.push_back({n, qEnvironmentVariableIsSet(n), qgetenv(n)});
+        }
+        ~EnvironmentKept() {
+            for (const auto& [n, set, value] : was) {
+                if (set) qputenv(n, value);
+                else qunsetenv(n);
+            }
+        }
+        std::vector<std::tuple<const char*, bool, QByteArray>> was;
+    };
+    // A download run to its end: whether it succeeded, and what it said.
+    static bool fetched(const ModelPack& pack, QString* error) {
+        ModelPackDownload dl(pack);
+        QSignalSpy done(&dl, &ModelPackDownload::finished);
+        dl.start();
+        if (done.isEmpty() && !done.wait(30000)) {
+            *error = QStringLiteral("(it never ended)");
+            return false;
+        }
+        *error = done.at(0).at(1).toString();
+        return done.at(0).at(0).toBool();
+    }
+
+private slots:
     void speechModelDownload() {
-        // A local "mirror" with a model, a file that is not a model, and nothing else.
+        // A local "mirror" with a model, a file that is not that model, and nothing else. (The Transcribe dialog's models
+        // are the model manager's packs, here with the test files' sizes and checksums.)
         QTemporaryDir mirror, models;
-        auto writeFile = [&](const QString& name, const QByteArray& data) {
-            QFile f(mirror.path() + "/" + name);
+        auto writeFile = [](const QString& path, const QByteArray& data) {
+            QFile f(path);
             QVERIFY(f.open(QIODevice::WriteOnly));
             f.write(data);
         };
-        writeFile("ggml-tiny.en.bin", QByteArray("lmgg", 4) + QByteArray(256 * 1024, '\0'));
-        writeFile("ggml-base.en.bin", "<html>Not found</html>");
+        const EnvironmentKept kept{"MONTAGE_WHISPER_MODELS", "MONTAGE_WHISPER_MODEL_URL", "MONTAGE_TRANSCRIPTION_MODEL"};
+        const QByteArray tiny = QByteArray("lmgg", 4) + QByteArray(256 * 1024, '\0');
+        writeFile(mirror.path() + "/ggml-tiny.en.bin", tiny);
+        writeFile(mirror.path() + "/ggml-base.en.bin", "<html>Not found</html>");
         qputenv("MONTAGE_WHISPER_MODELS", models.path().toLocal8Bit());
         qputenv("MONTAGE_WHISPER_MODEL_URL", QUrl::fromLocalFile(mirror.path()).toString().toLocal8Bit());
-        auto fetch = [](const char* name, QString* error) {
-            ModelDownload dl;
-            QSignalSpy done(&dl, &ModelDownload::finished);
-            dl.start(name);
-            if (done.isEmpty() && !done.wait(20000)) return false;
-            *error = done.at(0).at(1).toString();
-            return done.at(0).at(0).toBool();
+        qputenv("MONTAGE_TRANSCRIPTION_MODEL", models.path().toLocal8Bit() + "/none");
+        auto pack = [&](const std::string& name) {
+            for (ModelPack p : whisperModelPacks())
+                if (p.id == "whisper-" + name) {
+                    p.files[0].bytes = tiny.size();
+                    p.files[0].sha256 = QCryptographicHash::hash(tiny, QCryptographicHash::Sha256).toHex().toStdString();
+                    return p;
+                }
+            return ModelPack();
         };
         QString err;
-        QVERIFY2(fetch("tiny.en", &err), qPrintable(err));
-        QCOMPARE(QString::fromStdString(whisperModelPath("tiny.en")), models.path() + "/ggml-tiny.en.bin");
+        QVERIFY2(fetched(pack("tiny.en"), &err), qPrintable(err));
         QCOMPARE(QFileInfo(models.path() + "/ggml-tiny.en.bin").size(), qint64(4 + 256 * 1024));
-        QVERIFY(!fetch("base.en", &err));
-        QVERIFY2(err.contains("not a speech model"), qPrintable(err));
-        QVERIFY(whisperModelPath("base.en").empty());
-        QVERIFY(!fetch("small.en", &err));
+        QVERIFY(!fetched(pack("base.en"), &err));
         QVERIFY(!err.isEmpty());
-        QCOMPARE(QDir(models.path()).entryList(QDir::Files), QStringList{"ggml-tiny.en.bin"});  // no .part left
+        QVERIFY(!QFileInfo::exists(models.path() + "/ggml-base.en.bin"));
+        QVERIFY(!fetched(pack("small.en"), &err));
+        QVERIFY(!err.isEmpty());
+        QFile::remove(models.path() + "/ggml-base.en.bin.part");  // (a file that ends early is kept to carry on from)
+        QCOMPARE(QDir(models.path()).entryList(QDir::Files), QStringList{"ggml-tiny.en.bin"});  // (no .part or lock left)
 
-        // The dialog says which models are already here.
-        {
+        // The dialog says which models are already here. A file shorter than its model is not it (a download a full disk
+        // cut short, as Montage once kept): not here, so that it is downloaded again. Before, it was "downloaded" for
+        // good, and every transcription failed to load it. A whole one is.
+        const WhisperModel& first = whisperModels().front();
+        QCOMPARE(first.name, std::string("tiny.en"));
+        QVERIFY(whisperModelPath("tiny.en").empty());
+        for (const bool whole : {false, true}) {
+            if (whole) {
+                QFile f(models.path() + "/ggml-tiny.en.bin");
+                QVERIFY(f.open(QIODevice::ReadWrite) && f.resize(first.bytes));  // (sparse: nothing written)
+                f.close();
+                QCOMPARE(QString::fromStdString(whisperModelPath("tiny.en")), models.path() + "/ggml-tiny.en.bin");
+            }
             TranscribeDialog dlg(1, win_.get());
             auto* model = dlg.findChildren<QComboBox*>().value(0);
             QVERIFY(model);
-            QVERIFY(model->itemText(0).contains("downloaded"));
-            QVERIFY(!model->itemText(1).contains("downloaded"));
+            QCOMPARE(model->itemText(0).contains("(downloaded)"), whole);
+            QVERIFY(!model->itemText(1).contains("(downloaded)"));
             model->setCurrentIndex(0);
             QCOMPARE(QString::fromStdString(dlg.options().model), QString("tiny.en"));
             QCOMPARE(QString::fromStdString(dlg.options().language), QString("en"));  // English-only model
         }
-        qunsetenv("MONTAGE_WHISPER_MODELS");
-        qunsetenv("MONTAGE_WHISPER_MODEL_URL");
+        // A model given by its path is taken as it is, whatever its size.
+        writeFile(models.path() + "/mine.bin", "lmgg");
+        QCOMPARE(QString::fromStdString(whisperModelPath((models.path() + "/mine.bin").toStdString())), models.path() + "/mine.bin");
+    }
+
+    void transcribeSharesTheManagersDownload() {
+        // Phase 27 review. Transcribe downloads a model as the model manager does, to the same .part: it carries on from
+        // what the manager left, keeps what came when cancelled, and two downloads never write one file. Before, it began
+        // the .part again from nothing, deleted it on Cancel, and wrote into it while the manager did.
+        ModelServer server;
+        QVERIFY(server.listening());
+        QTemporaryDir folder;
+        const EnvironmentKept kept{"MONTAGE_WHISPER_MODELS", "MONTAGE_WHISPER_MODEL_URL"};
+        qputenv("MONTAGE_WHISPER_MODELS", QFile::encodeName(folder.path()));
+        qputenv("MONTAGE_WHISPER_MODEL_URL", server.address());
+        QByteArray body(100000, 0);
+        for (int i = 0; i < body.size(); ++i) body[i] = char(i * 7 + i / 251);
+        server.files["ggml-tiny.en.bin"] = body;
+        server.holdAt["ggml-tiny.en.bin"] = 20000;
+        const QString file = folder.path() + "/ggml-tiny.en.bin", part = file + ".part";
+        auto writeFile = [](const QString& path, const QByteArray& data) {
+            QFile f(path);
+            return f.open(QIODevice::WriteOnly) && f.write(data) == data.size();
+        };
+        QVERIFY(writeFile(part, body.left(30000)));
+        QVERIFY(writeFile(file, "lmgg, and cut short"));  // (one installed short: fetched again)
+        state()->newProject();
+        const auto ids = state()->importFiles({QStringLiteral(MONTAGE_TEST_DATA_DIR "/jfk.wav")});
+        QCOMPARE(ids.size(), size_t(1));
+        TranscribeOptions opts;
+        opts.model = "tiny.en";
+        startTranscription(state(), ids, opts, win_.get());
+        QTRY_COMPARE_WITH_TIMEOUT(server.asked, QList<QByteArray>{"ggml-tiny.en.bin bytes=30000-"}, 30000);
+        QTRY_COMPARE_WITH_TIMEOUT(QFileInfo(part).size(), qint64(50000), 30000);
+        QProgressDialog* progress = nullptr;
+        for (auto* d : win_->findChildren<QProgressDialog*>())
+            if (d->isVisible()) progress = d;
+        QVERIFY(progress);
+
+        // The same model asked for elsewhere meanwhile: refused, and said why; nothing fetched, the part left alone. The
+        // model manager does not remove it either.
+        const std::vector<ModelPack> packs = whisperModelPacks();
+        const auto tiny = std::find_if(packs.begin(), packs.end(), [](const ModelPack& p) { return p.id == "whisper-tiny.en"; });
+        QVERIFY(tiny != packs.end());
+        QVERIFY(ModelPackDownload::underWay(*tiny));
+        QString err;
+        QVERIFY(!fetched(*tiny, &err));
+        QVERIFY2(err.contains("already being downloaded"), qPrintable(err));
+        QCOMPARE(server.asked.size(), 1);
+        QCOMPARE(QFileInfo(part).size(), qint64(50000));
+        {
+            CatalogModel m;
+            m.pack = *tiny;
+            m.name = QStringLiteral("tiny model");
+            m.group = QStringLiteral("Testing");
+            ModelManager manager({m});
+            QVERIFY(!manager.remove(QStringLiteral("whisper-tiny.en")));
+            QVERIFY2(manager.status().contains("being downloaded"), qPrintable(manager.status()));
+        }
+
+        // Cancelled: what came is kept, and the next download may have it.
+        progress->cancel();
+        QTRY_VERIFY_WITH_TIMEOUT(!ModelPackDownload::underWay(*tiny), 30000);
+        QCOMPARE(QFileInfo(part).size(), qint64(50000));
+        QFile f(part);
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        QCOMPARE(f.readAll(), body.left(50000));
+        f.close();
+        QCOMPARE(QDir(folder.path()).entryList(QDir::Files), (QStringList{"ggml-tiny.en.bin", "ggml-tiny.en.bin.part"}));
+        QVERIFY(!state()->project().findMedia(ids[0])->transcript);
+        for (QTcpSocket* s : server.held)
+            if (s) s->disconnectFromHost();
+        state()->newProject();
+    }
+
+    void aFullDiskStopsADownload() {
+        // Phase 27 review. A download checks that there is room before it begins, and stops at the first piece that
+        // cannot be written, saying so and keeping the part, which is still the beginning of the file. Before, the rest
+        // was fetched for nothing and it "stopped early".
+        ModelServer server;
+        QVERIFY(server.listening());
+        QTemporaryDir folder;
+        const EnvironmentKept kept{"MONTAGE_TEST_FULL_DIR", "MONTAGE_TEST_FULL_URL"};
+        qputenv("MONTAGE_TEST_FULL_DIR", QFile::encodeName(folder.path()));
+        qputenv("MONTAGE_TEST_FULL_URL", server.address());
+        QByteArray body(300000, 0);
+        for (int i = 0; i < body.size(); ++i) body[i] = char(i * 7 + i / 251);
+        server.files["big.bin"] = body;
+        ModelPack pack;
+        pack.id = "test-full";
+        pack.title = "test model";
+        pack.directoryEnv = "MONTAGE_TEST_FULL_DIR";
+        pack.urlEnv = "MONTAGE_TEST_FULL_URL";
+        pack.files = {{"big.bin", "https://example.invalid/big.bin", QCryptographicHash::hash(body, QCryptographicHash::Sha256).toHex().toStdString(),
+                       int64_t(body.size())}};
+        const QString file = folder.path() + "/big.bin", part = file + ".part";
+        QString err;
+        {
+            ModelPack huge = pack;
+            huge.files[0].bytes = int64_t(1) << 60;  // (an exabyte)
+            QVERIFY(!fetched(huge, &err));
+            QVERIFY2(err.contains("not enough room"), qPrintable(err));
+            QVERIFY(server.asked.isEmpty());
+        }
+#if !defined(_WIN32)
+        // (no file of this process may grow past a fifth of a megabyte)
+        {
+            rlimit was{};
+            QCOMPARE(getrlimit(RLIMIT_FSIZE, &was), 0);
+            const auto handler = signal(SIGXFSZ, SIG_IGN);
+            rlimit small = was;
+            small.rlim_cur = 200 * 1024;
+            QCOMPARE(setrlimit(RLIMIT_FSIZE, &small), 0);
+            const bool ok = fetched(pack, &err);
+            setrlimit(RLIMIT_FSIZE, &was);
+            signal(SIGXFSZ, handler);
+            QVERIFY(!ok);
+            QVERIFY2(err.startsWith("Cannot write to ") && err.contains("is kept"), qPrintable(err));
+            QVERIFY(!QFileInfo::exists(file));
+            QFile f(part);
+            QVERIFY(f.open(QIODevice::ReadOnly));
+            const QByteArray got = f.readAll();
+            QVERIFY2(got.size() <= 200 * 1024 && body.startsWith(got), qPrintable(QString::number(got.size())));
+            f.close();
+            // Room again: it carries on from there.
+            server.asked.clear();
+            QVERIFY2(fetched(pack, &err), qPrintable(err));
+            QCOMPARE(server.asked, QList<QByteArray>{"big.bin " + (got.isEmpty() ? QByteArray() : "bytes=" + QByteArray::number(got.size()) + "-")});
+            QVERIFY(modelFileVerified(file.toStdString(), pack.files[0]));
+            QVERIFY(QFile::remove(file));
+        }
+#endif
+#ifdef __linux__
+        // (the device that is always full)
+        if (QFileInfo::exists(QStringLiteral("/dev/full"))) {
+            QVERIFY(QFile::link(QStringLiteral("/dev/full"), part));
+            QVERIFY(!fetched(pack, &err));
+            QVERIFY2(err.contains("disk is full") && err.contains("is kept"), qPrintable(err));
+            QVERIFY(QFile::remove(part));
+        }
+#endif
     }
 
     void transcribeFromMediaBin() {
@@ -23482,61 +23730,8 @@ const auto seq = [this] { return state()->sequence(); };
             }
         }
 
-        // A stand-in for the models' server: files by name, answering a range with the rest of the file (206), or
-        // not (the whole file again); the first answer for a file can be cut off part way, or held open.
-        struct Server {
-            QTcpServer tcp;
-            QHash<QByteArray, QByteArray> files;
-            QHash<QByteArray, int> cutAt, holdAt;  // (once each)
-            bool ranges = true;
-            QList<QByteArray> asked;  // "<name> <range>"
-            QList<QPointer<QTcpSocket>> held;
-        } server;
-        QVERIFY(server.tcp.listen(QHostAddress::LocalHost));
-        QObject::connect(&server.tcp, &QTcpServer::newConnection, &server.tcp, [&server] {
-            QTcpSocket* s = server.tcp.nextPendingConnection();
-            QObject::connect(s, &QTcpSocket::disconnected, s, &QObject::deleteLater);
-            QObject::connect(s, &QTcpSocket::readyRead, s, [&server, s] {
-                const QByteArray head = s->peek(1 << 16);
-                if (!head.contains("\r\n\r\n")) return;
-                s->readAll();
-                const QList<QByteArray> lines = head.split('\n');
-                const QByteArray name = lines[0].split(' ').value(1).mid(1);
-                QByteArray range;
-                for (const QByteArray& l : lines)
-                    if (l.toLower().startsWith("range:")) range = l.mid(6).trimmed();
-                server.asked << name + ' ' + range;
-                if (!server.files.contains(name)) {
-                    s->write("HTTP/1.1 404 Not Found\r\nContent-Length: 9\r\nConnection: close\r\n\r\nnot found");
-                    s->disconnectFromHost();
-                    return;
-                }
-                const QByteArray body = server.files[name];
-                qint64 from = 0;
-                if (server.ranges && range.startsWith("bytes=")) from = range.mid(6, range.indexOf('-') - 6).toLongLong();
-                QByteArray reply;
-                if (from > 0)
-                    reply = "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes " + QByteArray::number(from) + '-' +
-                            QByteArray::number(body.size() - 1) + '/' + QByteArray::number(body.size()) + "\r\n";
-                else
-                    reply = "HTTP/1.1 200 OK\r\n";
-                const QByteArray rest = body.mid(from);
-                reply += "Content-Length: " + QByteArray::number(rest.size()) + "\r\nConnection: close\r\n\r\n";
-                if (const int cut = server.cutAt.take(name); cut > 0) {
-                    s->write(reply + rest.left(cut));
-                    s->flush();
-                    s->disconnectFromHost();  // (cut off: fewer bytes than it said)
-                    return;
-                }
-                if (const int hold = server.holdAt.take(name); hold > 0) {
-                    s->write(reply + rest.left(hold));
-                    server.held << s;  // (left open, the rest never sent)
-                    return;
-                }
-                s->write(reply + rest);
-                s->disconnectFromHost();
-            });
-        });
+        ModelServer server;
+        QVERIFY(server.listening());
         const QByteArray base = "http://127.0.0.1:" + QByteArray::number(server.tcp.serverPort());
 
         // Models in Montage's own models folder (a test one), fetched from the stand-in.
@@ -23721,6 +23916,66 @@ const auto seq = [this] { return state()->sequence(); };
         QCOMPARE(server.asked, QList<QByteArray>{"big.bin bytes=50000-"});
         QVERIFY(modelFileVerified(models[0].pack.path(models[0].pack.files[0]), models[0].pack.files[0]));
         QVERIFY(manager.remove("test-big") && manager.remove("test-other"));
+    }
+
+    void modelManagerFollowsOtherDownloads() {
+        // Phase 27 review. The "base" transcription model may be in either of two folders, and downloaded by the
+        // Transcribe dialog or Simple mode while Preferences is closed: its row is as things are now when Preferences is
+        // opened again or a models folder changed, it is not downloaded a second time, and Remove takes both copies.
+        // Before, the row went by the folder it had when Preferences was first opened.
+        const EnvironmentKept kept{"MONTAGE_WHISPER_MODELS", "MONTAGE_TRANSCRIPTION_MODEL", "MONTAGE_WHISPER_MODEL_URL", "MONTAGE_TRANSCRIPTION_MODEL_URL"};
+        for (const char* n : {"MONTAGE_WHISPER_MODELS", "MONTAGE_TRANSCRIPTION_MODEL"}) qunsetenv(n);
+        for (const char* n : {"MONTAGE_WHISPER_MODEL_URL", "MONTAGE_TRANSCRIPTION_MODEL_URL"}) qputenv(n, "http://127.0.0.1:9");
+        QStandardPaths::setTestModeEnabled(true);  // (Montage's own folders, but a test's)
+        QTemporaryDir folder, own;
+        QVERIFY(prefs::set("models/folder", folder.path()));
+        const QString dialogs = QString::fromStdString(whisperModelsDirectory()) + "/ggml-base.bin";
+        const QString simple = QString::fromStdString(transcriptionModel().path(transcriptionModel().files[0]));
+        auto putBack = qScopeGuard([&] {
+            QFile::remove(dialogs);
+            prefs::restore("models/folder");
+            prefs::restore("models/speech");
+            QStandardPaths::setTestModeEnabled(false);
+        });
+        QVERIFY(simple.startsWith(folder.path() + "/") && !dialogs.startsWith(folder.path() + "/"));
+        QFile::remove(dialogs);
+        const qint64 whole = transcriptionModel().files[0].bytes;
+        auto put = [whole](const QString& path) {
+            QFile f(path);
+            return QDir().mkpath(QFileInfo(path).path()) && f.open(QIODevice::WriteOnly) && f.resize(whole);  // (sparse)
+        };
+        const QString id = QStringLiteral("transcription-base");
+        PreferencesDialog* window = PreferencesDialog::open(win_.get());
+        auto* manager = window->findChild<ModelManager*>();
+        QVERIFY(manager);
+        QCOMPARE(manager->stateOf(id), QStringLiteral("Not downloaded"));
+        window->close();
+        // Transcribe downloads it to its own folder; Preferences opened again.
+        QVERIFY(put(dialogs));
+        QCOMPARE(PreferencesDialog::open(win_.get()), window);
+        QCOMPARE(manager->stateOf(id), QStringLiteral("On this computer"));
+        QSignalSpy over(manager, &ModelManager::downloadsFinished);
+        QVERIFY(manager->download({id}));
+        QCOMPARE(over.size(), 1);  // (at once: there is nothing to fetch)
+        QVERIFY(over.at(0).at(0).toBool());
+        // In both folders: both removed.
+        QVERIFY(put(simple));
+        QVERIFY(manager->remove(id));
+        QVERIFY(!QFileInfo::exists(dialogs) && !QFileInfo::exists(simple));
+        QVERIFY(whisperModelPath("base").empty());
+        QCOMPARE(manager->stateOf(id), QStringLiteral("Not downloaded"));
+        // The speech models' folder set to one of the user's own, with the model in it: found at once, and left there.
+        const QString mine = own.path() + "/ggml-base.bin";
+        QVERIFY(put(mine) && put(simple));
+        QVERIFY(prefs::set("models/speech", own.path()));
+        QVERIFY(QFile::remove(simple));
+        emit window->changed(QStringLiteral("models/speech"));
+        QVERIFY2(manager->stateOf(id).startsWith("On this computer, in "), qPrintable(manager->stateOf(id)));
+        QVERIFY(put(simple));
+        QVERIFY(!manager->remove(id));
+        QVERIFY2(manager->status().contains("folder of your own"), qPrintable(manager->status()));
+        QVERIFY(QFileInfo::exists(mine) && !QFileInfo::exists(simple));
+        window->close();
     }
 
     // The starter pack's menu: its music and sounds copied out (checked) and added to the project once, its titles given

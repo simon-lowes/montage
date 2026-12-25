@@ -65,10 +65,11 @@ public:
     // Stops the download (what came is kept, to carry on from).
     void stop();
     bool busy() const { return current_ != nullptr; }
-    // Deletes the model's files (and parts of them). False, with why in status(), when its folder is one of the user's
-    // own (named by its environment variable), or busy downloading it.
+    // Deletes the model's files (and parts of them; the "base" transcription model's in both folders it may be in).
+    // False, with why in status(), when its folder is one of the user's own (named by its environment variable or in
+    // Preferences), or it is being downloaded.
     bool remove(const QString& id);
-    // Every row shown again as the models now are.
+    // Every row shown again as the models now are (after something else downloaded one, or a folder changed).
     void refresh();
 
 signals:

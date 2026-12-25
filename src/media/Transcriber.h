@@ -26,7 +26,8 @@ const std::vector<WhisperModel>& whisperModels();
 // Where downloaded models live ($MONTAGE_WHISPER_MODELS or the app data folder).
 std::string whisperModelsDirectory();
 // Local file for a model ("" if not downloaded). Accepts a name or a path. "base" is also found where the model manager
-// and Simple mode keep it (transcriptionModel).
+// and Simple mode keep it (transcriptionModel). A file of a known model shorter than the model is not it (a download a
+// full disk once cut short): not downloaded, so that it is fetched again.
 std::string whisperModelPath(const std::string& nameOrPath);
 // Download location of a model.
 std::string whisperModelUrl(const std::string& name);
@@ -47,8 +48,6 @@ std::string transcriptionModelPathChecked(bool* checking);
 // How many model files have been checked against their SHA-256 in this process (for tests).
 int modelFileChecks();
 bool transcriberAvailable();  // built with whisper.cpp
-// True if the file starts like a ggml whisper model (catches error pages saved as models).
-bool isWhisperModelFile(const std::string& path);
 
 struct TranscribeOptions {
     std::string model;               // name or path

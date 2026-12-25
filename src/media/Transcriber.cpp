@@ -57,7 +57,9 @@ std::string whisperModelPath(const std::string& nameOrPath) {
     if (QFileInfo::exists(QString::fromStdString(nameOrPath)) && QFileInfo(QString::fromStdString(nameOrPath)).isFile())
         return nameOrPath;
     const QString file = QString::fromStdString(whisperModelsDirectory()) + "/ggml-" + QString::fromStdString(nameOrPath) + ".bin";
-    if (QFileInfo::exists(file)) return file.toStdString();
+    const auto& models = whisperModels();
+    const auto known = std::find_if(models.begin(), models.end(), [&](const WhisperModel& m) { return m.name == nameOrPath; });
+    if (const QFileInfo fi(file); fi.exists() && (known == models.end() || fi.size() >= known->bytes)) return file.toStdString();
     if (const ModelPack& pack = transcriptionModel(); nameOrPath == "base" && pack.installed()) return pack.path(pack.files[0]);
     return {};
 }
@@ -183,13 +185,6 @@ bool transcriberAvailable() {
 #else
     return false;
 #endif
-}
-
-bool isWhisperModelFile(const std::string& path) {
-    QFile f(QString::fromStdString(path));
-    if (!f.open(QIODevice::ReadOnly)) return false;
-    const QByteArray magic = f.read(4);
-    return magic == QByteArray("lmgg", 4);  // GGML_FILE_MAGIC 0x67676d6c, little-endian
 }
 
 #ifndef MONTAGE_WITH_WHISPER

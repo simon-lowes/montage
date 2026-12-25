@@ -6,12 +6,14 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QLocale>
+#include <QLockFile>
 #include <QMessageBox>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QPointer>
 #include <QProgressDialog>
+#include <QStorageInfo>
 #include <QTimer>
 #include <algorithm>
 #include <cmath>
@@ -40,6 +42,7 @@ namespace montage {
 
 namespace {
 QString megabytes(int64_t bytes) { return QLocale().toString(double(bytes) / 1e6, 'f', 0) + QStringLiteral(" MB"); }
+QString sizeText(qint64 bytes) { return QLocale().formattedDataSize(bytes, bytes >= 1000000000 ? 1 : 0, QLocale::DataSizeSIFormat); }
 }  // namespace
 
 void DownloadRate::note(qint64 received, qint64 ms) {
@@ -120,7 +123,52 @@ void ModelPackDownload::abort() {
     if (reply_) reply_->abort();
 }
 
-void ModelPackDownload::fail(const QString& error) { emit finished(false, error); }
+void ModelPackDownload::fail(const QString& error) {
+    lock_.reset();
+    emit finished(false, error);
+}
+
+namespace {
+
+// The lock of a .part, held by the download that writes it. One left by a Montage that ended without letting go is
+// taken over (at once on this computer; after an hour, from another one whose folder this is too).
+std::unique_ptr<QLockFile> partLock(const QString& part) {
+    auto lock = std::make_unique<QLockFile>(part + QStringLiteral(".lock"));
+    lock->setStaleLockTime(60 * 60 * 1000);
+    return lock;
+}
+
+}  // namespace
+
+bool ModelPackDownload::underWay(const ModelPack& pack) {
+    for (const ModelFile& f : pack.files) {
+        const QString part = QString::fromStdString(pack.path(f)) + QStringLiteral(".part");
+        if (!QFileInfo::exists(part)) continue;
+        const auto lock = partLock(part);
+        if (!lock->tryLock(0) && lock->error() == QLockFile::LockFailedError) return true;
+    }
+    return false;
+}
+
+void ModelPackDownload::noteWriteError() {
+    const QString dir = QDir::toNativeSeparators(QString::fromStdString(pack_.directory()));
+    writeError_ = file_->error() == QFileDevice::ResourceError
+                      ? tr("The disk is full: there is no room in %1 for the rest of the %2. What was downloaded is kept, and the "
+                           "download carries on from there when you try again.")
+                            .arg(dir, QString::fromStdString(pack_.title))
+                      : tr("Cannot write to %1 (%2). What was downloaded is kept, and the download carries on from there when you "
+                           "try again.")
+                            .arg(dir, file_->errorString());
+}
+
+bool ModelPackDownload::keep(const QByteArray& got) {
+    // (what is on the disk stays an unbroken beginning of the file: nothing is written after a piece that was not)
+    if (!writeError_.isEmpty()) return false;
+    // (a small piece only goes into the file's buffer, and fails at the flush)
+    if (file_->write(got) == got.size() && file_->flush()) return true;
+    noteWriteError();
+    return false;
+}
 
 bool unreachable(int networkError) {
     switch (QNetworkReply::NetworkError(networkError)) {
@@ -146,6 +194,11 @@ QString offlineError(const QString& what, const QUrl& from) {
 }
 
 void ModelPackDownload::next() {
+    lock_.reset();
+    if (aborted_) {
+        fail({});
+        return;
+    }
     const auto& files = pack_.files;
     auto fileIn = [this](const ModelFile& f) { return QString::fromStdString(pack_.path(f)); };
     // Files already in place (from an earlier, interrupted download) are kept only if their checksum matches.
@@ -163,6 +216,14 @@ void ModelPackDownload::next() {
     const QString dir = QString::fromStdString(pack_.directory());
     delete file_;
     file_ = new QFile(fileIn(f) + ".part", this);
+    writeError_.clear();
+    const bool made = QDir().mkpath(dir);
+    lock_ = partLock(file_->fileName());
+    // (a folder that cannot be written is said below)
+    if (!lock_->tryLock(0) && lock_->error() == QLockFile::LockFailedError) {
+        fail(tr("The %1 is already being downloaded, here or by another Montage. Try again once that is done.").arg(QString::fromStdString(pack_.title)));
+        return;
+    }
     // An earlier download's part: carried on from where it stopped. One as long as the file is checked as it is (the
     // download stopped before it was renamed); one longer, or whole but not the file, is thrown away.
     qint64 have = QFileInfo(file_->fileName()).size();
@@ -182,7 +243,17 @@ void ModelPackDownload::next() {
         QFile::remove(file_->fileName());
         have = 0;
     }
-    if (!QDir().mkpath(dir) || !file_->open(QIODevice::WriteOnly | QIODevice::Append)) {
+    // Room for what is still to come, of this file and the ones after it.
+    qint64 rest = f.bytes - have;
+    for (size_t i = index_ + 1; i < files.size(); ++i)
+        if (QFileInfo(fileIn(files[i])).size() != files[i].bytes)
+            rest += std::max<qint64>(0, files[i].bytes - QFileInfo(fileIn(files[i]) + ".part").size());
+    if (const qint64 room = QStorageInfo(dir).bytesAvailable(); made && room >= 0 && room < rest) {
+        fail(tr("There is not enough room in %1 for the %2: %3 are still to come, and %4 are free.")
+                 .arg(QDir::toNativeSeparators(dir), QString::fromStdString(pack_.title), sizeText(rest), sizeText(room)));
+        return;
+    }
+    if (!made || !file_->open(QIODevice::WriteOnly | QIODevice::Append)) {
         fail(tr("Cannot write to %1").arg(QDir::toNativeSeparators(dir)));
         return;
     }
@@ -203,8 +274,11 @@ void ModelPackDownload::next() {
         const QByteArray got = reply_->readAll();
         received_ += got.size();
         if (!refused_) {
-            file_->write(got);
-            file_->flush();  // (on disk as it comes: what a crash or a lost connection leaves is there to carry on from)
+            // (on disk as it comes: what a crash or a lost connection leaves is there to carry on from)
+            if (!keep(got)) {
+                reply_->abort();  // (nowhere to put the rest: not fetched)
+                return;
+            }
             // (said as it comes: the reply's own signal keeps back what comes within a tenth of a second of the last)
             emit progress(done_ + file_->size(), pack_.bytes());
         }
@@ -217,12 +291,17 @@ void ModelPackDownload::next() {
         const QVariant status = r->attribute(QNetworkRequest::HttpStatusCodeAttribute);
         if (!started_ && r->error() == QNetworkReply::NoError) begin();
         const QByteArray rest = r->isOpen() ? r->readAll() : QByteArray();  // (closed once aborted)
-        if (started_ && !refused_) file_->write(rest);
+        if (started_ && !refused_) keep(rest);
         file_->close();
+        if (writeError_.isEmpty() && file_->error() != QFileDevice::NoError) noteWriteError();
         const QString part = file_->fileName(), target = fileIn(f);
         QString err;
+        if (!writeError_.isEmpty()) {
+            fail(writeError_);  // (the part kept: it is a beginning of the file)
+            return;
+        }
         if (aborted_ || r->error() == QNetworkReply::OperationCanceledError) {
-            emit finished(false, {});  // (the part kept, to carry on from)
+            fail({});  // (the part kept, to carry on from)
             return;
         }
         // A range the server cannot give (the part is not a beginning of this file): asked for again from nothing, once.
@@ -260,7 +339,7 @@ void ModelPackDownload::next() {
             if (!QFile::rename(part, target)) err = tr("Cannot save %1").arg(QDir::toNativeSeparators(target));
         }
         if (!err.isEmpty()) {
-            if (!keepPart) QFile::remove(part);
+            if (!keepPart || QFileInfo(part).size() == 0) QFile::remove(part);
             fail(err);
             return;
         }

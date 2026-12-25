@@ -70,6 +70,22 @@ CatalogModel entry(const ModelPack& pack, const QString& name, const QString& wh
     return m;
 }
 
+// The "base" transcription model is one row, though it may be in either of two folders: the one of its own Simple mode
+// downloads it to, or the Transcribe dialog's (both find it in either). The row stands for the one that is here, or of
+// which more is; for its own folder's while there is nothing.
+ModelPack dialogBaseModel() {
+    for (const ModelPack& pack : whisperModelPacks())
+        if (pack.id == "whisper-base") return pack;
+    return transcriptionModel();
+}
+
+ModelPack baseModel() {
+    ModelPack pack = dialogBaseModel();
+    if (transcriptionModel().installed() || modelBytesHere(pack) <= modelBytesHere(transcriptionModel())) return transcriptionModel();
+    pack.id = transcriptionModel().id;
+    return pack;
+}
+
 }  // namespace
 
 std::vector<CatalogModel> modelCatalog() {
@@ -150,10 +166,7 @@ std::vector<CatalogModel> modelCatalog() {
     // kept in either's folder, both find it.
     for (ModelPack pack : whisperModelPacks()) {
         const bool base = pack.id == "whisper-base", english = pack.id.ends_with(".en");
-        if (base) {
-            if (transcriptionModel().installed() || !pack.installed()) pack = transcriptionModel();
-            pack.id = transcriptionModel().id;
-        }
+        if (base) pack = baseModel();
         const QString name = base ? QStringLiteral("base") : QString::fromStdString(pack.id).mid(8);
         v.push_back(entry(pack, ModelManager::tr("Speech recognition model (Whisper %1)").arg(name),
                           base      ? ModelManager::tr("Transcripts and captions from speech in 99 languages; Simple mode's ideas.")
@@ -358,7 +371,9 @@ QString ModelManager::stateOf(const QString& id) const {
 QString ModelManager::status() const { return status_->text(); }
 
 void ModelManager::refresh() {
-    for (const CatalogModel& m : models_) {
+    for (CatalogModel& m : models_) {
+        // (downloaded meanwhile by the Transcribe dialog, or by Simple mode, or its folder changed)
+        if (m.pack.id == transcriptionModel().id && QString::fromStdString(m.pack.id) != currentId_) m.pack = baseModel();
         QTreeWidgetItem* item = itemFor(QString::fromStdString(m.pack.id));
         if (!item) continue;
         const qint64 here = modelBytesHere(m.pack), total = m.pack.bytes();
@@ -464,23 +479,36 @@ void ModelManager::stop() {
 bool ModelManager::remove(const QString& id) {
     const CatalogModel* m = find(id);
     if (!m) return false;
-    if (id == currentId_) {
+    std::vector<ModelPack> copies = {m->pack};
+    if (m->pack.id == transcriptionModel().id) copies = {transcriptionModel(), dialogBaseModel()};
+    // (by this list, or by the Transcribe dialog or another question)
+    if (id == currentId_ || std::any_of(copies.begin(), copies.end(), &ModelPackDownload::underWay)) {
         status_->setText(tr("The %1 is being downloaded: stop it first.").arg(m->name));
         return false;
     }
-    const QString dir = QString::fromStdString(m->pack.directory());
-    if (!modelFolderIsMontages(m->pack)) {
-        status_->setText(tr("The %1 is in a folder of your own (%2): remove it there.").arg(m->name, QDir::toNativeSeparators(dir)));
+    bool ok = true;
+    QString kept;  // a folder of the user's own it is in
+    for (const ModelPack& pack : copies) {
+        const QString dir = QString::fromStdString(pack.directory());
+        if (!modelFolderIsMontages(pack)) {
+            if (copies.size() == 1 || modelBytesHere(pack) > 0) kept = dir;
+            continue;
+        }
+        bool gone = true;
+        for (const ModelFile& f : pack.files) {
+            const QString path = QString::fromStdString(pack.path(f));
+            for (const QString& p : {path, path + QStringLiteral(".part")})
+                if (QFileInfo::exists(p) && !QFile::remove(p)) gone = false;
+        }
+        // (its folder too, when it has one to itself: what a model makes beside its files on first use goes with it)
+        if (gone && !pack.sharedFolder && QDir(dir).exists() && !QDir(dir).removeRecursively()) gone = false;
+        ok = ok && gone;
+    }
+    if (ok && !kept.isEmpty()) {
+        refresh();
+        status_->setText(tr("The %1 is in a folder of your own (%2): remove it there.").arg(m->name, QDir::toNativeSeparators(kept)));
         return false;
     }
-    bool ok = true;
-    for (const ModelFile& f : m->pack.files) {
-        const QString path = QString::fromStdString(m->pack.path(f));
-        for (const QString& p : {path, path + QStringLiteral(".part")})
-            if (QFileInfo::exists(p) && !QFile::remove(p)) ok = false;
-    }
-    // (its folder too, when it has one to itself: what a model makes beside its files on first use goes with it)
-    if (ok && !m->pack.sharedFolder && QDir(dir).exists() && !QDir(dir).removeRecursively()) ok = false;
     status_->setText(ok ? tr("Removed the %1.").arg(m->name) : tr("Some of the %1's files could not be removed.").arg(m->name));
     refresh();
     return ok;
