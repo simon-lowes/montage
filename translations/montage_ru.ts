@@ -9030,55 +9030,55 @@ Download it now?</source>
     </message>
     <message>
         <source>%1, waiting for the server</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1, ждёт сервера</translation>
     </message>
     <message>
         <source>%1, %2/s</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1, %2/с</translation>
     </message>
     <message numerus="yes">
         <source>about %n second(s) left</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>о %n Осталось несколько секунд</numerusform>
+            <numerusform>о %n Осталось несколько секунд</numerusform>
+            <numerusform>о %n Осталось несколько секунд</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>about %n minute(s) left</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>о %n минута слева</numerusform>
+            <numerusform>о %n минута слева</numerusform>
+            <numerusform>о %n минута слева</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>about %n hour(s) left</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>о %n Оставшиеся часы</numerusform>
+            <numerusform>о %n Оставшиеся часы</numerusform>
+            <numerusform>о %n Оставшиеся часы</numerusform>
         </translation>
     </message>
     <message>
         <source>%1, %2/s, %3</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1, %2/s, %3</translation>
     </message>
     <message>
         <source>Downloading the %1: %2</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Загрузка %1: %2</translation>
     </message>
     <message>
         <source>Downloading the %1 speech model: %2</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Загрузка модели речи %1: %2</translation>
     </message>
     <message>
         <source>The speech model %1 was not found</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Модель речи %1 не была найдена</translation>
     </message>
     <message>
         <source>%1, checking it</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1, проверяйте</translation>
     </message>
 </context>
 <context>
@@ -13628,27 +13628,27 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Sequence settings changed to match %1, its colour space to %2</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Параметры последовательности изменены для %1, цветное пространство — %2</translation>
     </message>
     <message>
         <source>A newer version of Montage saved %1. What this version does not know of it is left out%2</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Новая версия Montage сохранена %1. Что эта версия не знает о ней, оставлено на %2</translation>
     </message>
     <message numerus="yes">
         <source>%1 and %n more</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%1 и %n больше</numerusform>
+            <numerusform>%1 и %n больше</numerusform>
+            <numerusform>%1 и %n больше</numerusform>
         </translation>
     </message>
     <message>
         <source>Shown as this project had them, not mirrored as their files ask: %1. Interpret Footage changes it.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Показан как проект имел их, не зеркально, как их файлы спрашивают: %1. Устный перевод меняет их.</translation>
     </message>
     <message>
         <source>Heard as this project had them, their sound end to end and not at the times their files give: %1. Interpret Footage changes it.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Слышал, что когда проект был их, их звук заканчивается, а не в то время, когда файлы дают: %1. Устный перевод меняет его.</translation>
     </message>
 </context>
 <context>
@@ -15415,11 +15415,11 @@ rather than by the scaler&apos;s faster fixed-point arithmetic (planar Y′CbCr 
     </message>
     <message>
         <source>File size:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Размер файла:</translation>
     </message>
     <message>
         <source>Format and quality</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Формат и качество</translation>
     </message>
     <message>
         <source>Colour and HDR</source>
@@ -15431,19 +15431,19 @@ rather than by the scaler&apos;s faster fixed-point arithmetic (planar Y′CbCr 
     </message>
     <message>
         <source>Captions and chapters</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Субтитры и главы</translation>
     </message>
     <message>
         <source>Burn-ins and watermark</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Впечатки и водяной знак</translation>
     </message>
     <message>
         <source>Broadcast</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Вещание</translation>
     </message>
     <message>
         <source>Picture files</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Файлы изображений</translation>
     </message>
     <message>
         <source>Stereo 3D</source>
@@ -15455,39 +15455,39 @@ rather than by the scaler&apos;s faster fixed-point arithmetic (planar Y′CbCr 
     </message>
     <message>
         <source>What the export is for</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Для чего экспорт</translation>
     </message>
     <message>
         <source>Share it (H.264, plays everywhere)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Поделиться (H.264, играет везде)</translation>
     </message>
     <message>
         <source>For the web, a phone or a television: H.264 in good quality, tone mapped to Rec.709</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Для веб-сайта: телефон или телевизор: H.264 в хорошем качестве, тон, на картах которого находится рек. 709</translation>
     </message>
     <message>
         <source>For the web, a phone or a television: H.264 in good quality</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Для веб-сайта: телефон или телевизор: H.264 в хорошем качестве</translation>
     </message>
     <message>
         <source>Share it, smaller (H.265, about half the size)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Поделиться, меньше (H.265, примерно вдвое)</translation>
     </message>
     <message>
         <source>As good a picture in about half the bytes; most devices of the last years play it</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Как красивая картина в половине байтов; большинство устройств последних лет играют ее</translation>
     </message>
     <message>
         <source>Share it in HDR (H.265, 10-bit)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Поделиться в HDR (H.265, 10 бит)</translation>
     </message>
     <message>
         <source>The sequence&apos;s HDR colour as it is, for HDR screens</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Цвет HDR в том виде, в каком он имеется, для просмотров HDR</translation>
     </message>
     <message>
         <source>Hand it over for more work (ProRes 422 HQ)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Передать в дальнейшую работу (ProRes 422 HQ)</translation>
     </message>
     <message>
         <source>A large file that loses next to nothing, for another editor, a colourist or an archive</source>
@@ -15495,91 +15495,91 @@ rather than by the scaler&apos;s faster fixed-point arithmetic (planar Y′CbCr 
     </message>
     <message>
         <source>Hand it over for more work (DNxHR HQX)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Передать в дальнейшую работу (DNxHR HQX)</translation>
     </message>
     <message>
         <source>A large 10-bit file that loses next to nothing, for programs that work with DNxHR</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Большой 10-битный файл, который почти ничего не проигрывает для программ, которые работают с DNxHR</translation>
     </message>
     <message>
         <source>Sound only (WAV, 24-bit)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Только звук (WAV, 24 бита)</translation>
     </message>
     <message>
         <source>The mix without the picture</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Микс без изображения</translation>
     </message>
     <message>
         <source>Something else</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Другое</translation>
     </message>
     <message>
         <source>Every other preset, under Format and quality</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Все остальные пресеты — в разделе «Формат и качество»</translation>
     </message>
     <message>
         <source>Export to:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Экспорт в:</translation>
     </message>
     <message>
         <source>Something else: %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Другое: %1</translation>
     </message>
     <message>
         <source>%1 long</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1</translation>
     </message>
     <message>
         <source>About %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Примерно %1</translation>
     </message>
     <message>
         <source>About %1 (%2 to %3, by how much is in the pictures)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Примерно %1 (%2 %3, по количеству на фотографиях)</translation>
     </message>
     <message>
         <source>About %1 (%2 to %3, by how much is in the sound)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Примерно %1 (%2 %3, по количеству звука)</translation>
     </message>
     <message>
         <source>, and its stems</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">, и его стебли</translation>
     </message>
     <message>
         <source>There is no room for it there: %1 is free.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Там не хватит места: свободно %1.</translation>
     </message>
     <message>
         <source>There may not be room for it there: %1 is free.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Там может не хватить места: свободно %1.</translation>
     </message>
     <message>
         <source>quality %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">качество %1</translation>
     </message>
     <message>
         <source>As the sequence</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Как у секвенции</translation>
     </message>
     <message>
         <source>Loudness report</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Отчёт о громкости</translation>
     </message>
     <message>
         <source>Chapters</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Главы</translation>
     </message>
     <message>
         <source>Teletext %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Телетекст %1</translation>
     </message>
     <message>
         <source>  ·  %1 so far</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">  · %1 пока что</translation>
     </message>
     <message>
         <source>, about %1 in all</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">, примерно %1 в целом</translation>
     </message>
 </context>
 <context>
@@ -16332,7 +16332,7 @@ HDR, сохраняющийся в качестве OpenEXR</translation>
     </message>
     <message>
         <source>%1: double-click its name or the slider to put it back</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1: дважды щелкните его имя или ползунок, чтобы вернуть его обратно</translation>
     </message>
     <message>
         <source>Change %1</source>
@@ -16385,9 +16385,9 @@ HDR, сохраняющийся в качестве OpenEXR</translation>
     <message numerus="yes">
         <source>%n clip(s) picked</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n выбранные клипы</numerusform>
+            <numerusform>%n выбранные клипы</numerusform>
+            <numerusform>%n выбранные клипы</numerusform>
         </translation>
     </message>
 </context>
@@ -16508,11 +16508,11 @@ Projects it was inserted into play its pictures from there, so they would need r
     </message>
     <message>
         <source>A newer version of Montage saved this template: update Montage to use it.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Новая версия Montage сохранила этот шаблон: обновить Монтаж для его использования.</translation>
     </message>
     <message>
         <source>%1  (a newer version of Montage&apos;s)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 (новая версия Montage)</translation>
     </message>
 </context>
 <context>
@@ -19237,11 +19237,11 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>As the file asks (mirrored)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Как говорится в файле (заглушено)</translation>
     </message>
     <message>
         <source>Turned, not mirrored</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Поворачиваются, не зеркально</translation>
     </message>
     <message>
         <source>The file asks for its picture to be mirrored. Projects made before Montage did that keep showing it as it was</source>
@@ -19249,23 +19249,23 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Orientation:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Направление:</translation>
     </message>
     <message>
         <source>At the times the file gives</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">В момент, когда файл дает</translation>
     </message>
     <message>
         <source>End to end from its start</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Конец с начала</translation>
     </message>
     <message>
         <source>Where a recording has gaps, its sound stays with the picture at the file&apos;s times, or closes up when laid end to end. Projects made before Montage read those times keep it end to end</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Когда у записи есть пробелы, звук остается с картинкой в время файла, или закрывается, когда заканчивается. Проекты, сделанные до того, как Montage читает время, держат его в конце</translation>
     </message>
     <message>
         <source>Sound timing:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Время звука:</translation>
     </message>
 </context>
 <context>
@@ -19468,7 +19468,7 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>No keyframes on %1 yet. Animate a parameter with the stopwatch beside it in the Inspector, or drag its line on the timeline.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Нет настроек на %1. Анимировать параметр с часовым часы рядом с ним в Инспекторе или перенести его линию в график.</translation>
     </message>
 </context>
 <context>
@@ -28000,7 +28000,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Show over the Program monitor how many frames playback showed late or not at all, and the resolution it plays at</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Показать через монитор программы, сколько воспроизведения было показано поздно или совсем не было, и разрешение, которое он играет на</translation>
     </message>
     <message>
         <source>Finishing saving %1…</source>
@@ -28016,15 +28016,15 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Refused a message from %1: %2</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Отказ от сообщения %1: %2</translation>
     </message>
     <message>
         <source>A newer version of Montage saved this project, and what goes out from here is without what this version does not know of it.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Новая версия Montage спасла этот проект, и то, что выходит отсюда, не знает о нем эта версия.</translation>
     </message>
     <message>
         <source>Left out: %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Ненужное: %1</translation>
     </message>
     <message>
         <source>The picture or sound may differ from the project&apos;s own. Update Montage to have all of it.</source>
@@ -28032,19 +28032,19 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Go On Without It</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Идите без этого</translation>
     </message>
     <message>
         <source>A newer version of Montage closed unexpectedly, with unsaved changes to “%1” from %2.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Новая версия Montage неожиданно закрылась, с неохранёнными изменениями Δ %1°C от %2.</translation>
     </message>
     <message>
         <source>The newer version recovers all of it. This version can only open a copy, without what it does not know; the unsaved work stays for the newer version. Discard deletes it, for the newer version too.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Новая версия возвращает все. Эта версия может открыть только копию, не зная того, что не известно; неохраняемая работа остается для новой версии. Дискард удаляет ее, и для новой версии тоже.</translation>
     </message>
     <message>
         <source>Open a Copy</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Откройте копию</translation>
     </message>
     <message>
         <source>Not now</source>
@@ -30337,19 +30337,19 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Speech recognition model (Whisper %1)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Модель распознавания речи (поздняя версия %1)</translation>
     </message>
     <message>
         <source>Transcripts and captions from speech in English.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Переписные листы и субтитры из речи на английском языке.</translation>
     </message>
     <message>
         <source>Transcripts and captions from speech in 99 languages.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Переписные листы и субтитры из речи на 99 языках.</translation>
     </message>
     <message>
         <source>Downloading the %1: %2</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Загрузка %1: %2</translation>
     </message>
 </context>
 <context>
@@ -30420,7 +30420,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Downloading the %1: %2</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Загрузка %1: %2</translation>
     </message>
 </context>
 <context>
@@ -30455,19 +30455,19 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>The disk is full: there is no room in %1 for the rest of the %2. What was downloaded is kept, and the download carries on from there when you try again.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Диск заполнен: в %1 нет места для остальных %2. То, что было скачано, сохранено, и скачание происходит оттуда, когда вы снова попробуете.</translation>
     </message>
     <message>
         <source>Cannot write to %1 (%2). What was downloaded is kept, and the download carries on from there when you try again.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Невозможно записать в %1 (%2), что было скачано, и скачание происходит с этого места, когда вы снова попробуете.</translation>
     </message>
     <message>
         <source>The %1 is already being downloaded, here or by another Montage. Try again once that is done.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 уже загружается здесь или другим Montage. Попробуйте снова, когда это будет сделано.</translation>
     </message>
     <message>
         <source>There is not enough room in %1 for the %2: %3 are still to come, and %4 are free.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">В %1 не хватает места для %2: %3 все еще впереди, и %4 бесплатны.</translation>
     </message>
 </context>
 <context>
@@ -30937,7 +30937,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>%1 of %2 frames a second, resolution %3</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 из %2 вставок в секунду, резолюция %3</translation>
     </message>
     <message>
         <source>%1 of %2 frames late, %3 not shown</source>
@@ -30945,11 +30945,11 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>%1 ms to draw a frame</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 ms для рисования рамы</translation>
     </message>
     <message>
         <source>%1 ms from play to the first picture</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 мс от игры до первой фотографии</translation>
     </message>
     <message>
         <source>Automatic</source>
@@ -33726,7 +33726,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>A newer version of Montage saved the version of %1: what this one does not know of it is not compared.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Новая версия Montage сохранила версию %1: то, что этот не знает, не сравнится.</translation>
     </message>
 </context>
 <context>
@@ -35068,15 +35068,15 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Those on the local network</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Сотрудники местной сети</translation>
     </message>
     <message>
         <source>Controllers used in a web browser from elsewhere, such as over a VPN or from another subnet, that may also change where the streams go: their pages&apos; addresses, apart by spaces, such as https://controller.example:8443. Any person or page at such an address can then do so.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Регуляторы, используемые в веб-браузере из других источников, например через VPN или из другой подсети, которые могут также изменять место прохождения потоков: адреса их страниц, помимо пространства, например https://controllller.aximle:8443.</translation>
     </message>
     <message>
         <source>Allowed controllers:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Допустимые регуляторы:</translation>
     </message>
 </context>
 <context>
@@ -35203,7 +35203,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>; a newer version of Montage saved this project, and what this one does not know of it is not sent</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">; новая версия Montage сохранила этот проект, и то, что этот не знает, не отправлено</translation>
     </message>
 </context>
 <context>
@@ -39806,7 +39806,7 @@ Right-click: width, LFE, height and audio object.</source>
     </message>
     <message>
         <source>%1 was saved by a newer version of Montage: update Montage to use it</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 был сохранен новой версией Montage: обновление Montage для его использования</translation>
     </message>
 </context>
 <context>
@@ -39857,7 +39857,7 @@ Right-click: width, LFE, height and audio object.</source>
     </message>
     <message>
         <source>A newer version of Montage saved this template: update Montage to use it.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">Новая версия Montage сохранила этот шаблон: обновить Монтаж для его использования.</translation>
     </message>
 </context>
 <context>

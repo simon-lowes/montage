@@ -9002,49 +9002,49 @@ Download it now?</source>
     </message>
     <message>
         <source>%1, waiting for the server</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1,等待服务器</translation>
     </message>
     <message>
         <source>%1, %2/s</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1, %2/ 学 历</translation>
     </message>
     <message numerus="yes">
         <source>about %n second(s) left</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
+            <numerusform>关于 %n 左转秒</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>about %n minute(s) left</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
+            <numerusform>关于 %n 剩下分钟</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>about %n hour(s) left</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
+            <numerusform>关于 %n 剩余小时</numerusform>
         </translation>
     </message>
     <message>
         <source>%1, %2/s, %3</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1, %2/s, 说说看 %3</translation>
     </message>
     <message>
         <source>Downloading the %1: %2</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">下载 # %1 : %2</translation>
     </message>
     <message>
         <source>Downloading the %1 speech model: %2</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">下载 # %1 语音模式: # %2</translation>
     </message>
     <message>
         <source>The speech model %1 was not found</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">找不到语言模式 %1</translation>
     </message>
     <message>
         <source>%1, checking it</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1检查</translation>
     </message>
 </context>
 <context>
@@ -13505,25 +13505,25 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Sequence settings changed to match %1, its colour space to %2</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">序列设置已更改为匹配 %1颜色空间 %2</translation>
     </message>
     <message>
         <source>A newer version of Montage saved %1. What this version does not know of it is left out%2</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">更新版本的 Montage 保存 %1。这个版本不知道的是什么被忽略了%2</translation>
     </message>
     <message numerus="yes">
         <source>%1 and %n more</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
+            <numerusform>%1 财务报告和已审计财务报表 %n 更多( 4个)</numerusform>
         </translation>
     </message>
     <message>
         <source>Shown as this project had them, not mirrored as their files ask: %1. Interpret Footage changes it.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">显示为这个工程有它们, 而不是像文件要求的那样: %1。解释性脚注会改变它。</translation>
     </message>
     <message>
         <source>Heard as this project had them, their sound end to end and not at the times their files give: %1. Interpret Footage changes it.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">听来他们有, 他们的声音结束, 而不是在他们的文件提供的时候: %1。解释性脚注会改变它。</translation>
     </message>
 </context>
 <context>
@@ -15293,11 +15293,11 @@ rather than by the scaler&apos;s faster fixed-point arithmetic (planar Y′CbCr 
     </message>
     <message>
         <source>File size:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">文件大小：</translation>
     </message>
     <message>
         <source>Format and quality</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">格式与质量</translation>
     </message>
     <message>
         <source>Colour and HDR</source>
@@ -15309,19 +15309,19 @@ rather than by the scaler&apos;s faster fixed-point arithmetic (planar Y′CbCr 
     </message>
     <message>
         <source>Captions and chapters</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">字幕与章节</translation>
     </message>
     <message>
         <source>Burn-ins and watermark</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">烧录信息与水印</translation>
     </message>
     <message>
         <source>Broadcast</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">广播</translation>
     </message>
     <message>
         <source>Picture files</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">图像文件</translation>
     </message>
     <message>
         <source>Stereo 3D</source>
@@ -15333,39 +15333,39 @@ rather than by the scaler&apos;s faster fixed-point arithmetic (planar Y′CbCr 
     </message>
     <message>
         <source>What the export is for</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">导出用途</translation>
     </message>
     <message>
         <source>Share it (H.264, plays everywhere)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">分享（H.264，处处可播）</translation>
     </message>
     <message>
         <source>For the web, a phone or a television: H.264 in good quality, tone mapped to Rec.709</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">网络、电话或电视:H.264质量良好,音调映射到Rec.709</translation>
     </message>
     <message>
         <source>For the web, a phone or a television: H.264 in good quality</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">网络、电话或电视:H264质量良好</translation>
     </message>
     <message>
         <source>Share it, smaller (H.265, about half the size)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">分享，更小（H.265，约一半大小）</translation>
     </message>
     <message>
         <source>As good a picture in about half the bytes; most devices of the last years play it</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">一半字节里有张好照片 过去几年里大多数装置都播放</translation>
     </message>
     <message>
         <source>Share it in HDR (H.265, 10-bit)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">以 HDR 分享（H.265，10 位）</translation>
     </message>
     <message>
         <source>The sequence&apos;s HDR colour as it is, for HDR screens</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">序列中的HDR颜色,用在HDR屏幕上</translation>
     </message>
     <message>
         <source>Hand it over for more work (ProRes 422 HQ)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">交付后续制作（ProRes 422 HQ）</translation>
     </message>
     <message>
         <source>A large file that loses next to nothing, for another editor, a colourist or an archive</source>
@@ -15373,91 +15373,91 @@ rather than by the scaler&apos;s faster fixed-point arithmetic (planar Y′CbCr 
     </message>
     <message>
         <source>Hand it over for more work (DNxHR HQX)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">交付后续制作（DNxHR HQX）</translation>
     </message>
     <message>
         <source>A large 10-bit file that loses next to nothing, for programs that work with DNxHR</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">用于 DNxHR 程序的一个大 10 位文件, 其损失无益</translation>
     </message>
     <message>
         <source>Sound only (WAV, 24-bit)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">仅声音（WAV，24 位）</translation>
     </message>
     <message>
         <source>The mix without the picture</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">不含画面的混音</translation>
     </message>
     <message>
         <source>Something else</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">其他</translation>
     </message>
     <message>
         <source>Every other preset, under Format and quality</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">其他所有预设，见“格式与质量”</translation>
     </message>
     <message>
         <source>Export to:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">导出到：</translation>
     </message>
     <message>
         <source>Something else: %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">其他：%1</translation>
     </message>
     <message>
         <source>%1 long</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 长</translation>
     </message>
     <message>
         <source>About %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">关于 %1</translation>
     </message>
     <message>
         <source>About %1 (%2 to %3, by how much is in the pictures)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">有关 %1 (%2 到 %3 , 图片中有多少)</translation>
     </message>
     <message>
         <source>About %1 (%2 to %3, by how much is in the sound)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">有关 %1 (%2 到 %3 ) , 音量多少</translation>
     </message>
     <message>
         <source>, and its stems</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">, 和它的根发</translation>
     </message>
     <message>
         <source>There is no room for it there: %1 is free.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">该位置空间不足：剩余 %1。</translation>
     </message>
     <message>
         <source>There may not be room for it there: %1 is free.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">该位置空间可能不足：剩余 %1。</translation>
     </message>
     <message>
         <source>quality %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">质量 %1</translation>
     </message>
     <message>
         <source>As the sequence</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">与序列相同</translation>
     </message>
     <message>
         <source>Loudness report</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">响度报告</translation>
     </message>
     <message>
         <source>Chapters</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">章节</translation>
     </message>
     <message>
         <source>Teletext %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">图文电视 %1</translation>
     </message>
     <message>
         <source>  ·  %1 so far</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">  ·  %1 至今为止</translation>
     </message>
     <message>
         <source>, about %1 in all</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">, 全部是 %1</translation>
     </message>
 </context>
 <context>
@@ -16196,7 +16196,7 @@ HDR作为OpenEXR保存</translation>
     </message>
     <message>
         <source>%1: double-click its name or the slider to put it back</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1:双击其名称或滑块将其放回</translation>
     </message>
     <message>
         <source>Change %1</source>
@@ -16249,7 +16249,7 @@ HDR作为OpenEXR保存</translation>
     <message numerus="yes">
         <source>%n clip(s) picked</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
+            <numerusform>%n 剪辑选取</numerusform>
         </translation>
     </message>
 </context>
@@ -16370,11 +16370,11 @@ Projects it was inserted into play its pictures from there, so they would need r
     </message>
     <message>
         <source>A newer version of Montage saved this template: update Montage to use it.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">更新版本的 Montage 保存了这个模板: 更新 Montage 来使用它 。</translation>
     </message>
     <message>
         <source>%1  (a newer version of Montage&apos;s)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1  (Montage的新版本)</translation>
     </message>
 </context>
 <context>
@@ -19047,27 +19047,27 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>As the file asks (mirrored)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">照文件要求( 虚伪)</translation>
     </message>
     <message>
         <source>Turned, not mirrored</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">转身了,没有照过</translation>
     </message>
     <message>
         <source>The file asks for its picture to be mirrored. Projects made before Montage did that keep showing it as it was</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">文档要求将其照片反射。 Montage之前的项目一直显示在</translation>
     </message>
     <message>
         <source>Orientation:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">方向 :</translation>
     </message>
     <message>
         <source>At the times the file gives</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">在文件给出时</translation>
     </message>
     <message>
         <source>End to end from its start</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">结束于开始</translation>
     </message>
     <message>
         <source>Where a recording has gaps, its sound stays with the picture at the file&apos;s times, or closes up when laid end to end. Projects made before Montage read those times keep it end to end</source>
@@ -19075,7 +19075,7 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>Sound timing:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">声音时间 :</translation>
     </message>
 </context>
 <context>
@@ -19276,7 +19276,7 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>No keyframes on %1 yet. Animate a parameter with the stopwatch beside it in the Inspector, or drag its line on the timeline.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">还没有在 { %1 上设置键盘。 将一个参数与在检查员中旁边的秒表相连接, 或者在时间线上拖动它 。</translation>
     </message>
 </context>
 <context>
@@ -27615,7 +27615,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Show over the Program monitor how many frames playback showed late or not at all, and the resolution it plays at</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">显示在程序监视器上显示多少框架重播显示过迟或根本没有, 以及它播放的分辨率</translation>
     </message>
     <message>
         <source>Finishing saving %1…</source>
@@ -27631,35 +27631,35 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Refused a message from %1: %2</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">拒绝 # %1 的一条消息 : %2</translation>
     </message>
     <message>
         <source>A newer version of Montage saved this project, and what goes out from here is without what this version does not know of it.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">更新版本的Montage保存了这个项目, 并且从这里得出的东西是没有这个版本不知道的。</translation>
     </message>
     <message>
         <source>Left out: %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">左外端: %1</translation>
     </message>
     <message>
         <source>The picture or sound may differ from the project&apos;s own. Update Montage to have all of it.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">图片或声音可能与项目本身不同。 更新 Montage 以获得全部 。</translation>
     </message>
     <message>
         <source>Go On Without It</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">继续吧</translation>
     </message>
     <message>
         <source>A newer version of Montage closed unexpectedly, with unsaved changes to “%1” from %2.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">更新版的蒙塔奇(Montage)意外关闭,未保存修改为“%1” 发自 %2.</translation>
     </message>
     <message>
         <source>The newer version recovers all of it. This version can only open a copy, without what it does not know; the unsaved work stays for the newer version. Discard deletes it, for the newer version too.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">更新版本会回收全部。 版本只能打开一个副本, 而不了解它所不知道的; 未保存的工作会留在更新版本中 。 丢弃它, 也给更新版本删除 。</translation>
     </message>
     <message>
         <source>Open a Copy</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">打开副本</translation>
     </message>
     <message>
         <source>Not now</source>
@@ -29912,19 +29912,19 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Speech recognition model (Whisper %1)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">语音识别模式(耳语) %1)</translation>
     </message>
     <message>
         <source>Transcripts and captions from speech in English.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">英文演讲的文字和说明。</translation>
     </message>
     <message>
         <source>Transcripts and captions from speech in 99 languages.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">99种语言的演讲稿和说明。</translation>
     </message>
     <message>
         <source>Downloading the %1: %2</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">下载 # %1 : %2</translation>
     </message>
 </context>
 <context>
@@ -29995,7 +29995,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Downloading the %1: %2</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">下载 # %1 : %2</translation>
     </message>
 </context>
 <context>
@@ -30030,19 +30030,19 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>The disk is full: there is no room in %1 for the rest of the %2. What was downloaded is kept, and the download carries on from there when you try again.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">磁盘满了: %1 中没有空间容纳其余的 %2 。 下载的是什么被保存着, 下载从那里开始, 当你再次尝试时。</translation>
     </message>
     <message>
         <source>Cannot write to %1 (%2). What was downloaded is kept, and the download carries on from there when you try again.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">无法写入 %1 (%2)下载的内容被保存,再试一次时,下载内容会继续。</translation>
     </message>
     <message>
         <source>The %1 is already being downloaded, here or by another Montage. Try again once that is done.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 已经下载, 或在这里或由其他 Montage 下载。 完成后再试一次 。</translation>
     </message>
     <message>
         <source>There is not enough room in %1 for the %2: %3 are still to come, and %4 are free.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">里面没有足够空间 %1 用于 %2: %3 还要来 %4 免费。</translation>
     </message>
 </context>
 <context>
@@ -30512,7 +30512,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>%1 of %2 frames a second, resolution %3</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 联 合 国 %2 框架为 II, 分辨率 %3</translation>
     </message>
     <message>
         <source>%1 of %2 frames late, %3 not shown</source>
@@ -30520,11 +30520,11 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>%1 ms to draw a frame</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 秒数用于绘制框架</translation>
     </message>
     <message>
         <source>%1 ms from play to the first picture</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 ms 从播放到第一张照片</translation>
     </message>
     <message>
         <source>Automatic</source>
@@ -31668,7 +31668,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Send /montage/key with this computer&apos;s OSC key again (nothing came from this address for four days)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">使用此计算机的 OSC 密钥发送/ montage/ key 。 (地址上没有四天)</translation>
     </message>
 </context>
 <context>
@@ -33265,7 +33265,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>A newer version of Montage saved the version of %1: what this one does not know of it is not compared.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">更新版本的 Montage 保存了 # %1 : 这个人不知道的东西没有被比较 。</translation>
     </message>
 </context>
 <context>
@@ -34590,15 +34590,15 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Those on the local network</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">本地网络上的人</translation>
     </message>
     <message>
         <source>Controllers used in a web browser from elsewhere, such as over a VPN or from another subnet, that may also change where the streams go: their pages&apos; addresses, apart by spaces, such as https://controller.example:8443. Any person or page at such an address can then do so.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">由其他地方的网络浏览器,例如 VPN 或另一个子网,使用的控制器,也可以改变流去的地方:它们的网页地址,除以空格,如 https://controller.example:8443。 任何在这种地址的人或页面都可以这样做。</translation>
     </message>
     <message>
         <source>Allowed controllers:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">允许的控制器 :</translation>
     </message>
 </context>
 <context>
@@ -34705,11 +34705,11 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>The colourist&apos;s Montage is newer than this one, so what you see may differ from what they see%1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">彩色家的Montage比这个更新,所以你看到的可能和他们看到的不一样%1</translation>
     </message>
     <message>
         <source>; a newer version of Montage saved this project, and what this one does not know of it is not sent</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">; 更新版本的 Montage 保存了此工程, 而这个未知的未发送</translation>
     </message>
 </context>
 <context>
@@ -39278,7 +39278,7 @@ Right-click: width, LFE, height and audio object.</source>
     </message>
     <message>
         <source>%1 was saved by a newer version of Montage: update Montage to use it</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 被更新版本的 Montage 保存: 更新 Montage 使用它</translation>
     </message>
 </context>
 <context>
@@ -39329,7 +39329,7 @@ Right-click: width, LFE, height and audio object.</source>
     </message>
     <message>
         <source>A newer version of Montage saved this template: update Montage to use it.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">更新版本的 Montage 保存了这个模板: 更新 Montage 来使用它 。</translation>
     </message>
 </context>
 <context>

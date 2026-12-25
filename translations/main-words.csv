@@ -3949,3 +3949,28 @@ Engine,Vietnamese,"Names in lists: captions, speed ramps, animations, media fiel
 Engine,Indonesian,"Names in lists: captions, speed ramps, animations, media fields, paperwork, automation, languages",الإندونيسية,Indonesisch,Indonesio,Indonésien,Indonesiano,Индонезийский,印度尼西亚语
 Engine,Malay,"Names in lists: captions, speed ramps, animations, media fields, paperwork, automation, languages",الملايوية,Malaiisch,Malayo,Malais,Malese,Малайский,马来语
 Engine,Swahili,"Names in lists: captions, speed ramps, animations, media fields, paperwork, automation, languages",السواحيلية,Suaheli,Suajili,Swahili,Swahili,Суахили,斯瓦希里语
+,What the export is for,Export window,الغرض من التصدير,Wofür der Export ist,Para qué es la exportación,À quoi sert l’export,A cosa serve l’esportazione,Для чего экспорт,导出用途
+,"Share it (H.264, plays everywhere)",Export window,للمشاركة (H.264، يعمل في كل مكان),"Teilen (H.264, läuft überall)","Compartir (H.264, se ve en todas partes)","Partager (H.264, lisible partout)","Condividere (H.264, si apre ovunque)","Поделиться (H.264, играет везде)",分享（H.264，处处可播）
+,"Share it, smaller (H.265, about half the size)",Export window,للمشاركة بحجم أصغر (H.265، نحو نصف الحجم),"Teilen, kleiner (H.265, etwa halbe Größe)","Compartir, más pequeño (H.265, la mitad de tamaño)","Partager, plus léger (H.265, environ moitié moins)","Condividere, più piccolo (H.265, circa metà)","Поделиться, меньше (H.265, примерно вдвое)",分享，更小（H.265，约一半大小）
+,"Share it in HDR (H.265, 10-bit)",Export window,للمشاركة بتقنية HDR‏ (H.265، 10 بت),"In HDR teilen (H.265, 10 Bit)","Compartir en HDR (H.265, 10 bits)","Partager en HDR (H.265, 10 bits)","Condividere in HDR (H.265, 10 bit)","Поделиться в HDR (H.265, 10 бит)",以 HDR 分享（H.265，10 位）
+,Hand it over for more work (ProRes 422 HQ),Export window,للتسليم لعمل لاحق (ProRes 422 HQ),Zur Weiterbearbeitung (ProRes 422 HQ),Entregar para seguir trabajando (ProRes 422 HQ),Transmettre pour la suite du travail (ProRes 422 HQ),Consegnare per altre lavorazioni (ProRes 422 HQ),Передать в дальнейшую работу (ProRes 422 HQ),交付后续制作（ProRes 422 HQ）
+,Hand it over for more work (DNxHR HQX),Export window,للتسليم لعمل لاحق (DNxHR HQX),Zur Weiterbearbeitung (DNxHR HQX),Entregar para seguir trabajando (DNxHR HQX),Transmettre pour la suite du travail (DNxHR HQX),Consegnare per altre lavorazioni (DNxHR HQX),Передать в дальнейшую работу (DNxHR HQX),交付后续制作（DNxHR HQX）
+,"Sound only (WAV, 24-bit)",Export window,الصوت فقط (WAV، 24 بت),"Nur Ton (WAV, 24 Bit)","Solo sonido (WAV, 24 bits)","Son seul (WAV, 24 bits)","Solo audio (WAV, 24 bit)","Только звук (WAV, 24 бита)",仅声音（WAV，24 位）
+,Something else,Export window,شيء آخر,Etwas anderes,Otra cosa,Autre chose,Altro,Другое,其他
+,Something else: %1,Export window,شيء آخر: %1,Etwas anderes: %1,Otra cosa: %1,Autre chose : %1,Altro: %1,Другое: %1,其他：%1
+,The mix without the picture,Export window,المزيج دون الصورة,Die Mischung ohne Bild,La mezcla sin la imagen,Le mixage sans l’image,Il mix senza l’immagine,Микс без изображения,不含画面的混音
+,"Every other preset, under Format and quality",Export window,كل الإعدادات الأخرى، ضمن «الصيغة والجودة»,"Alle anderen Presets, unter „Format und Qualität“","Los demás ajustes, en «Formato y calidad»","Tous les autres préréglages, sous « Format et qualité »","Tutti gli altri preset, in «Formato e qualità»",Все остальные пресеты — в разделе «Формат и качество»,其他所有预设，见“格式与质量”
+,Format and quality,Export window,الصيغة والجودة,Format und Qualität,Formato y calidad,Format et qualité,Formato e qualità,Формат и качество,格式与质量
+,Captions and chapters,Export window,التسميات التوضيحية والفصول,Untertitel und Kapitel,Subtítulos y capítulos,Sous-titres et chapitres,Sottotitoli e capitoli,Субтитры и главы,字幕与章节
+,Chapters,Export window,الفصول,Kapitel,Capítulos,Chapitres,Capitoli,Главы,章节
+,Burn-ins and watermark,Export window,النصوص المطبوعة والعلامة المائية,Einblendungen und Wasserzeichen,Sobreimpresiones y marca de agua,Incrustations et filigrane,Sovrimpressioni e filigrana,Впечатки и водяной знак,烧录信息与水印
+,Loudness report,Export window,تقرير الجهارة,Lautheitsbericht,Informe de sonoridad,Rapport de sonie,Rapporto loudness,Отчёт о громкости,响度报告
+,Picture files,Export window,ملفات الصور,Bilddateien,Archivos de imagen,Fichiers image,File immagine,Файлы изображений,图像文件
+,Broadcast,Export window,البث,Sendung,Emisión,Diffusion,Broadcast,Вещание,广播
+,Stereo 3D,Export window,مجسّم ثلاثي الأبعاد,Stereo 3D,Estéreo 3D,3D stéréo,Stereo 3D,Стерео 3D,立体 3D
+,Teletext %1,Export window,تيليتكست %1,Teletext %1,Teletexto %1,Télétexte %1,Teletext %1,Телетекст %1,图文电视 %1
+,As the sequence,Export window,مثل التسلسل,Wie die Sequenz,Como la secuencia,Comme la séquence,Come la sequenza,Как у секвенции,与序列相同
+,Export to:,Export window,التصدير إلى:,Exportieren nach:,Exportar a:,Exporter vers :,Esporta in:,Экспорт в:,导出到：
+,File size:,Export window,حجم الملف:,Dateigröße:,Tamaño del archivo:,Taille du fichier :,Dimensione file:,Размер файла:,文件大小：
+,There is no room for it there: %1 is free.,Export window,لا توجد مساحة كافية هناك: المتاح %1.,Dort ist kein Platz dafür: %1 sind frei.,No cabe ahí: hay %1 libres.,Pas assez de place à cet endroit : %1 libres.,Lì non c’è spazio: %1 liberi.,Там не хватит места: свободно %1.,该位置空间不足：剩余 %1。
+,There may not be room for it there: %1 is free.,Export window,قد لا تكفي المساحة هناك: المتاح %1.,Dort reicht der Platz vielleicht nicht: %1 sind frei.,Puede que no quepa ahí: hay %1 libres.,La place risque de manquer à cet endroit : %1 libres.,Lì lo spazio potrebbe non bastare: %1 liberi.,Там может не хватить места: свободно %1.,该位置空间可能不足：剩余 %1。

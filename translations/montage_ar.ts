@@ -9078,64 +9078,64 @@ Download it now?</source>
     </message>
     <message>
         <source>%1, waiting for the server</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1، في انتظار الخادم</translation>
     </message>
     <message>
         <source>%1, %2/s</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1، %2/ث</translation>
     </message>
     <message numerus="yes">
         <source>about %n second(s) left</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>حوالي %n ثواني متبقية</numerusform>
+            <numerusform>حوالي %n ثواني متبقية</numerusform>
+            <numerusform>حوالي %n ثواني متبقية</numerusform>
+            <numerusform>حوالي %n ثواني متبقية</numerusform>
+            <numerusform>حوالي %n ثواني متبقية</numerusform>
+            <numerusform>حوالي %n ثواني متبقية</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>about %n minute(s) left</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>حوالي %n دقائق متبقية</numerusform>
+            <numerusform>حوالي %n دقائق متبقية</numerusform>
+            <numerusform>حوالي %n دقائق متبقية</numerusform>
+            <numerusform>حوالي %n دقائق متبقية</numerusform>
+            <numerusform>حوالي %n دقائق متبقية</numerusform>
+            <numerusform>حوالي %n دقائق متبقية</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <source>about %n hour(s) left</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>حوالي %n ساعات متبقية</numerusform>
+            <numerusform>حوالي %n ساعات متبقية</numerusform>
+            <numerusform>حوالي %n ساعات متبقية</numerusform>
+            <numerusform>حوالي %n ساعات متبقية</numerusform>
+            <numerusform>حوالي %n ساعات متبقية</numerusform>
+            <numerusform>حوالي %n ساعات متبقية</numerusform>
         </translation>
     </message>
     <message>
         <source>%1, %2/s, %3</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1، %2/s، %3</translation>
     </message>
     <message>
         <source>Downloading the %1: %2</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">جاري التنزيل %1: %2</translation>
     </message>
     <message>
         <source>Downloading the %1 speech model: %2</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">تنزيل نموذج الكلام %1: %2</translation>
     </message>
     <message>
         <source>The speech model %1 was not found</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">لم يتم العثور على نموذج الخطاب %1</translation>
     </message>
     <message>
         <source>%1, checking it</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1، أفحصه</translation>
     </message>
 </context>
 <context>
@@ -13820,30 +13820,30 @@ moved or muted, its keyframes are made again as part of that edit. A keyframe yo
     </message>
     <message>
         <source>Sequence settings changed to match %1, its colour space to %2</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">تسلسل الإعدادات تغيّر إلى متطابق %1و مساحة لونها %2</translation>
     </message>
     <message>
         <source>A newer version of Montage saved %1. What this version does not know of it is left out%2</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">نسخة أحدث من Montage حفظت %1. ما لا تعرفه هذه النسخة منه لم يُستَبعَد عن %2</translation>
     </message>
     <message numerus="yes">
         <source>%1 and %n more</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%1 و %n أكثر</numerusform>
+            <numerusform>%1 و %n أكثر</numerusform>
+            <numerusform>%1 و %n أكثر</numerusform>
+            <numerusform>%1 و %n أكثر</numerusform>
+            <numerusform>%1 و %n أكثر</numerusform>
+            <numerusform>%1 و %n أكثر</numerusform>
         </translation>
     </message>
     <message>
         <source>Shown as this project had them, not mirrored as their files ask: %1. Interpret Footage changes it.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">أظهر كما كان هذا المشروع، لم يعكس كما طلبت ملفاتهم: %1. ترجم القرّة تغيره.</translation>
     </message>
     <message>
         <source>Heard as this project had them, their sound end to end and not at the times their files give: %1. Interpret Footage changes it.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">سمعت أن هذا المشروع يحتوي على هذه الصور، ينتهي صوتها إلى النهاية وليس في الأوقات التي تعطيها ملفاتها: %1. ترجم القرّة تغيرها.</translation>
     </message>
 </context>
 <context>
@@ -15616,11 +15616,11 @@ rather than by the scaler&apos;s faster fixed-point arithmetic (planar Y′CbCr 
     </message>
     <message>
         <source>File size:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">حجم الملف:</translation>
     </message>
     <message>
         <source>Format and quality</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">الصيغة والجودة</translation>
     </message>
     <message>
         <source>Colour and HDR</source>
@@ -15632,23 +15632,23 @@ rather than by the scaler&apos;s faster fixed-point arithmetic (planar Y′CbCr 
     </message>
     <message>
         <source>Captions and chapters</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">التسميات التوضيحية والفصول</translation>
     </message>
     <message>
         <source>Burn-ins and watermark</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">النصوص المطبوعة والعلامة المائية</translation>
     </message>
     <message>
         <source>Broadcast</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">البث</translation>
     </message>
     <message>
         <source>Picture files</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">ملفات الصور</translation>
     </message>
     <message>
         <source>Stereo 3D</source>
-        <translation type="unfinished">ستيريو ثلاثي الأبعاد</translation>
+        <translation type="unfinished">مجسّم ثلاثي الأبعاد</translation>
     </message>
     <message>
         <source>Content Credentials</source>
@@ -15656,39 +15656,39 @@ rather than by the scaler&apos;s faster fixed-point arithmetic (planar Y′CbCr 
     </message>
     <message>
         <source>What the export is for</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">الغرض من التصدير</translation>
     </message>
     <message>
         <source>Share it (H.264, plays everywhere)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">للمشاركة (H.264، يعمل في كل مكان)</translation>
     </message>
     <message>
         <source>For the web, a phone or a television: H.264 in good quality, tone mapped to Rec.709</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">هاتف أو تلفاز: H.264 في جودة جيدة، لهجة مرسومة على Rec.709</translation>
     </message>
     <message>
         <source>For the web, a phone or a television: H.264 in good quality</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">هاتف أو تلفاز: H.264 في جودة جيدة</translation>
     </message>
     <message>
         <source>Share it, smaller (H.265, about half the size)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">للمشاركة بحجم أصغر (H.265، نحو نصف الحجم)</translation>
     </message>
     <message>
         <source>As good a picture in about half the bytes; most devices of the last years play it</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">صورة جيدة في نصف البايت تقريباً، معظم الأجهزة في السنوات الأخيرة تلعبها</translation>
     </message>
     <message>
         <source>Share it in HDR (H.265, 10-bit)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">للمشاركة بتقنية HDR‏ (H.265، 10 بت)</translation>
     </message>
     <message>
         <source>The sequence&apos;s HDR colour as it is, for HDR screens</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">لون HDR للتسلسل كما هو، لشاشات HDR</translation>
     </message>
     <message>
         <source>Hand it over for more work (ProRes 422 HQ)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">للتسليم لعمل لاحق (ProRes 422 HQ)</translation>
     </message>
     <message>
         <source>A large file that loses next to nothing, for another editor, a colourist or an archive</source>
@@ -15696,91 +15696,91 @@ rather than by the scaler&apos;s faster fixed-point arithmetic (planar Y′CbCr 
     </message>
     <message>
         <source>Hand it over for more work (DNxHR HQX)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">للتسليم لعمل لاحق (DNxHR HQX)</translation>
     </message>
     <message>
         <source>A large 10-bit file that loses next to nothing, for programs that work with DNxHR</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">ملف كبير من 10 بت لا يخسر إلا إلى لا شيء، للبرامج التي تعمل مع DNXHR</translation>
     </message>
     <message>
         <source>Sound only (WAV, 24-bit)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">الصوت فقط (WAV، 24 بت)</translation>
     </message>
     <message>
         <source>The mix without the picture</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">المزيج دون الصورة</translation>
     </message>
     <message>
         <source>Something else</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">شيء آخر</translation>
     </message>
     <message>
         <source>Every other preset, under Format and quality</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">كل الإعدادات الأخرى، ضمن «الصيغة والجودة»</translation>
     </message>
     <message>
         <source>Export to:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">التصدير إلى:</translation>
     </message>
     <message>
         <source>Something else: %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">شيء آخر: %1</translation>
     </message>
     <message>
         <source>%1 long</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 طويل</translation>
     </message>
     <message>
         <source>About %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">حول %1</translation>
     </message>
     <message>
         <source>About %1 (%2 to %3, by how much is in the pictures)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">حوالي %1 (%2 إلى %3، بكمية الصور)</translation>
     </message>
     <message>
         <source>About %1 (%2 to %3, by how much is in the sound)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">حوالي %1 (%2 إلى %3، بكمية الصوت)</translation>
     </message>
     <message>
         <source>, and its stems</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">, « وجنودها »</translation>
     </message>
     <message>
         <source>There is no room for it there: %1 is free.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">لا توجد مساحة كافية هناك: المتاح %1.</translation>
     </message>
     <message>
         <source>There may not be room for it there: %1 is free.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">قد لا تكفي المساحة هناك: المتاح %1.</translation>
     </message>
     <message>
         <source>quality %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">الجودة %1</translation>
     </message>
     <message>
         <source>As the sequence</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">مثل التسلسل</translation>
     </message>
     <message>
         <source>Loudness report</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">تقرير الجهارة</translation>
     </message>
     <message>
         <source>Chapters</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">الفصول</translation>
     </message>
     <message>
         <source>Teletext %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">تيليتكست %1</translation>
     </message>
     <message>
         <source>  ·  %1 so far</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">  %1 حتى الآن</translation>
     </message>
     <message>
         <source>, about %1 in all</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">, حول %1 في كل</translation>
     </message>
 </context>
 <context>
@@ -16542,7 +16542,7 @@ HDR kept as OpenEXR</source>
     </message>
     <message>
         <source>%1: double-click its name or the slider to put it back</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1: نقر مزدوج الاسم أو المزلّج إلى وضعه مرة أخرى</translation>
     </message>
     <message>
         <source>Change %1</source>
@@ -16595,12 +16595,12 @@ HDR kept as OpenEXR</source>
     <message numerus="yes">
         <source>%n clip(s) picked</source>
         <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+            <numerusform>%n مقاطع مختارة</numerusform>
+            <numerusform>%n مقاطع مختارة</numerusform>
+            <numerusform>%n مقاطع مختارة</numerusform>
+            <numerusform>%n مقاطع مختارة</numerusform>
+            <numerusform>%n مقاطع مختارة</numerusform>
+            <numerusform>%n مقاطع مختارة</numerusform>
         </translation>
     </message>
 </context>
@@ -16724,11 +16724,11 @@ Projects it was inserted into play its pictures from there, so they would need r
     </message>
     <message>
         <source>A newer version of Montage saved this template: update Montage to use it.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">نسخة أحدث من Montage حفظ هذا النموذج: تحديث Montage لاستخدامها.</translation>
     </message>
     <message>
         <source>%1  (a newer version of Montage&apos;s)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 (نسخة أحدث من Montage)</translation>
     </message>
 </context>
 <context>
@@ -19534,35 +19534,35 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>As the file asks (mirrored)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">كما يسأل الملف (مُعَجَّب)</translation>
     </message>
     <message>
         <source>Turned, not mirrored</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">ألتفت، لا أعكس</translation>
     </message>
     <message>
         <source>The file asks for its picture to be mirrored. Projects made before Montage did that keep showing it as it was</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">الملف يطلب صورة لـ مشروعات قبل Montage تستمر في إظهارها كما كانت</translation>
     </message>
     <message>
         <source>Orientation:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">التوجه:</translation>
     </message>
     <message>
         <source>At the times the file gives</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">في الأوقات التي يعطيها الملف</translation>
     </message>
     <message>
         <source>End to end from its start</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">النهاية من البداية</translation>
     </message>
     <message>
         <source>Where a recording has gaps, its sound stays with the picture at the file&apos;s times, or closes up when laid end to end. Projects made before Montage read those times keep it end to end</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">حيث يوجد في التسجيل ثغرات، يبقى صوته مع الصورة في وقت الملف، أو يغلق عند وضع النهاية إلى النهاية. المشاريع التي وضعت قبل قراءة Montage تلك الأوقات تبقيه في النهاية إلى النهاية</translation>
     </message>
     <message>
         <source>Sound timing:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">التوقيت الصوتي:</translation>
     </message>
 </context>
 <context>
@@ -19768,7 +19768,7 @@ Draw the mask on this frame first; the surface round it is tracked, and its corn
     </message>
     <message>
         <source>No keyframes on %1 yet. Animate a parameter with the stopwatch beside it in the Inspector, or drag its line on the timeline.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">لا توجد أطر مفاتيح على %1 بعد. حرك معلمة مع ساعة التوقف بجانبها في المفتش، أو اسحب خطها على الخط الزمني.</translation>
     </message>
 </context>
 <context>
@@ -28625,7 +28625,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Show over the Program monitor how many frames playback showed late or not at all, and the resolution it plays at</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">أظهر على شاشة البرنامج كم إطارات العرض التي ظهرت متأخرة أو لم تظهر على الإطلاق، والاستبانة التي تلعب في</translation>
     </message>
     <message>
         <source>Finishing saving %1…</source>
@@ -28641,35 +28641,35 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Refused a message from %1: %2</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">رفض رسالة من %1: %2</translation>
     </message>
     <message>
         <source>A newer version of Montage saved this project, and what goes out from here is without what this version does not know of it.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">نسخة أحدث من Montage أنقذت هذا المشروع، وما يخرج من هنا هو بدون ما لا تعرفه هذه النسخة.</translation>
     </message>
     <message>
         <source>Left out: %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">مُتَرَك: %1</translation>
     </message>
     <message>
         <source>The picture or sound may differ from the project&apos;s own. Update Montage to have all of it.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">الصورة أو الصوت قد يختلف عن المشروع الخاص به. تحديث Montage للحصول على كل ذلك.</translation>
     </message>
     <message>
         <source>Go On Without It</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">استمر بدونه</translation>
     </message>
     <message>
         <source>A newer version of Montage closed unexpectedly, with unsaved changes to “%1” from %2.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">نسخة أحدث من Montage أغلقت بشكل غير متوقع، مع تغييرات غير محصنة إلى &quot;%1&quot; من %2.</translation>
     </message>
     <message>
         <source>The newer version recovers all of it. This version can only open a copy, without what it does not know; the unsaved work stays for the newer version. Discard deletes it, for the newer version too.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">النسخة الأحدث تسترجع كلّها. هذه النسخة يمكن أن تفتح نسخة فقط، دون ما لا تعرفه؛ العمل غير الموفر يبقى للنسخة الأحدث. يحذفها، للنسخة الأحدث أيضا.</translation>
     </message>
     <message>
         <source>Open a Copy</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">افتح نسخة</translation>
     </message>
     <message>
         <source>Not now</source>
@@ -31022,19 +31022,19 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Speech recognition model (Whisper %1)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">نموذج تعريف الكلام (همس %1)</translation>
     </message>
     <message>
         <source>Transcripts and captions from speech in English.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">مخطوطات و مقتطفات من الكلمات باللغة الإنجليزية.</translation>
     </message>
     <message>
         <source>Transcripts and captions from speech in 99 languages.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">مخطوطات و مقتطفات من الكلمات بـ 99 لغة.</translation>
     </message>
     <message>
         <source>Downloading the %1: %2</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">جاري التنزيل %1: %2</translation>
     </message>
 </context>
 <context>
@@ -31105,7 +31105,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Downloading the %1: %2</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">جاري التنزيل %1: %2</translation>
     </message>
 </context>
 <context>
@@ -31140,19 +31140,19 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>The disk is full: there is no room in %1 for the rest of the %2. What was downloaded is kept, and the download carries on from there when you try again.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">القرص ممتلئ: لا يوجد غرفة في %1 لبقية %2. ما تم تنزيله تم الاحتفاظ به، والتنزيل يحمله من هناك عندما تحاول مرة أخرى.</translation>
     </message>
     <message>
         <source>Cannot write to %1 (%2). What was downloaded is kept, and the download carries on from there when you try again.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">لا يمكن الكتابة إلى %1 (%2ما تم تنزيله تم الاحتفاظ به، والتنزيل يستمر من هناك عندما تحاول مرة أخرى.</translation>
     </message>
     <message>
         <source>The %1 is already being downloaded, here or by another Montage. Try again once that is done.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">الـ %1 تم تحميلها بالفعل، هنا أو من قبل Montage آخر. حاول مرة أخرى عندما يتم ذلك.</translation>
     </message>
     <message>
         <source>There is not enough room in %1 for the %2: %3 are still to come, and %4 are free.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">لا يوجد مساحة كافية في %1 للـ %2: %3 لا تزال قادمة، و %4 مجانية.</translation>
     </message>
 </context>
 <context>
@@ -31622,7 +31622,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>%1 of %2 frames a second, resolution %3</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 برنامج العمل %2 إطار a ثانية قرار %3</translation>
     </message>
     <message>
         <source>%1 of %2 frames late, %3 not shown</source>
@@ -31630,11 +31630,11 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>%1 ms to draw a frame</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 ms لرسم إطار</translation>
     </message>
     <message>
         <source>%1 ms from play to the first picture</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">%1 ms من اللعب إلى الصورة الأولى</translation>
     </message>
     <message>
         <source>Automatic</source>
@@ -32843,7 +32843,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Send /montage/key with this computer&apos;s OSC key again (nothing came from this address for four days)</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">أرسل/مفتاح/مفتاح مع مفتاح OSC لهذا الكمبيوتر مرة أخرى (لم يأتي شيء من هذا العنوان لمدة أربعة أيام)</translation>
     </message>
 </context>
 <context>
@@ -34465,7 +34465,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>A newer version of Montage saved the version of %1: what this one does not know of it is not compared.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">نسخة أحدث من Montage حفظت النسخة من %1: ما لا يعرفه هذا لا يقارن.</translation>
     </message>
 </context>
 <context>
@@ -35835,15 +35835,15 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>Those on the local network</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">الذين على الشبكة المحلية</translation>
     </message>
     <message>
         <source>Controllers used in a web browser from elsewhere, such as over a VPN or from another subnet, that may also change where the streams go: their pages&apos; addresses, apart by spaces, such as https://controller.example:8443. Any person or page at such an address can then do so.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">المراقب المالي المستخدم في متصفح الويب من مكان آخر، مثل المتصفح عبر شبكة VPN أو من شبكة فرعية أخرى، الذي قد يتغير أيضاً حيث تذهب الجداول: عناوين صفحاتهم، على حدة، في فراغات، مثل https://controller.example:8443. أي شخص أو صفحة في مثل هذا العنوان يمكن أن يفعل ذلك.</translation>
     </message>
     <message>
         <source>Allowed controllers:</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">المتحكمون المسموح لهم:</translation>
     </message>
 </context>
 <context>
@@ -35994,7 +35994,7 @@ Trust a root only once the cinema or the device&apos;s maker has confirmed its t
     </message>
     <message>
         <source>; a newer version of Montage saved this project, and what this one does not know of it is not sent</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">; نسخة أحدث من Montage أنقذت هذا المشروع، وما لا يعرفه هذا الشخص لم يرسل</translation>
     </message>
 </context>
 <context>
@@ -40687,7 +40687,7 @@ Right-click: width, LFE, height and audio object.</source>
     </message>
     <message>
         <source>%1 was saved by a newer version of Montage: update Montage to use it</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">تم حفظ %1 بواسطة نسخة أحدث من Montage: تحديث Montage لاستخدامها</translation>
     </message>
 </context>
 <context>
@@ -40738,7 +40738,7 @@ Right-click: width, LFE, height and audio object.</source>
     </message>
     <message>
         <source>A newer version of Montage saved this template: update Montage to use it.</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">نسخة أحدث من Montage حفظ هذا النموذج: تحديث Montage لاستخدامها.</translation>
     </message>
 </context>
 <context>
