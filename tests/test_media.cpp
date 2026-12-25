@@ -37929,6 +37929,117 @@ private slots:
         server.stop();
     }
 
+    // Nightly 25 Dec: a render that ends while its farm's server is away is put in place and done once the server is
+    // back; a node stopped meanwhile puts nothing in place and does not say it is done, so another node renders it.
+    // (Before, the job came back as done with no file where it should be.)
+    void farmServerGoneAsARenderEnds() {
+        QTemporaryDir dir;
+        std::mutex logged;
+        QStringList nodeLog;
+        auto log = [&] {
+            std::lock_guard<std::mutex> lock(logged);
+            return nodeLog.join('\n');
+        };
+        FarmServerOptions so;
+        so.database = (dir.path() + "/farm.db").toStdString();
+        so.port = 0;
+        so.staleMs = 3000;
+        FarmServerThread server;
+        std::string err;
+        QVERIFY2(server.start(so, &err), err.c_str());
+        const std::string farm = server.url();
+        so.port = server.port();
+        struct Patience {
+            int was = farmServerPatience();
+            ~Patience() { setFarmServerPatience(was); }
+        } patience;
+        setFarmServerPatience(1000);
+        struct Node {
+            std::thread t;
+            std::atomic<bool> stop{false};
+            int rendered = 0;
+            void end() {
+                stop = true;
+                if (t.joinable()) t.join();
+            }
+            ~Node() { end(); }
+        };
+        auto run = [&](Node& n, const char* name) {
+            FarmNodeOptions o;
+            o.farm = farm;
+            o.name = name;
+            o.staleMs = 3000;
+            o.pollMs = 200;
+            o.stopped = [&n] { return n.stop.load(); };
+            o.log = [&](const std::string& l) {
+                std::lock_guard<std::mutex> lock(logged);
+                nodeLog << QString::fromStdString(l);
+            };
+            n.t = std::thread([o, &n] { runFarmNode(o, &n.rendered); });
+        };
+        Project p = makeDefaultProject();
+        Sequence& seq = *p.active();
+        seq.width = 1280;
+        seq.height = 720;
+        edit::overwrite(p, seq, {TrackKind::Video, 0}, makeGeneratorClip(p, "color", 1500));
+        auto submit = [&](const char* name, std::string& id, std::string& out) {
+            ExportSettings st;
+            st.audioCodec = "none";
+            st.videoCodec = "prores_ks";
+            st.profile = "4444";
+            st.path = out = (dir.path() + "/out/" + name + ".mov").toStdString();
+            return submitFarmJob(farm, name, p, seq.id, st, 0, &id, &err);
+        };
+        auto job = [&](const std::string& id) {
+            for (const FarmJob& j : farmJobs(farm))
+                if (j.id == id) return j;
+            return FarmJob{};
+        };
+
+        // The server goes as the node renders, and the render ends without it: the node waits, with nothing put in place.
+        std::string first, firstOut;
+        QVERIFY2(submit("First", first, firstOut), err.c_str());
+        {
+            Node steady;
+            run(steady, "Steady");
+            QTRY_VERIFY_WITH_TIMEOUT(job(first).progress > 0, 60000);
+            server.stop();
+            QTRY_VERIFY2_WITH_TIMEOUT(log().contains("waits for it"), qPrintable(log()), 120000);
+            QVERIFY(!QFileInfo::exists(QString::fromStdString(firstOut)));
+            // Back: put in place, and only then done.
+            QVERIFY2(server.start(so, &err), err.c_str());
+            QTRY_VERIFY2_WITH_TIMEOUT(job(first).state == FarmState::Done, qPrintable(log()), 60000);
+            QVERIFY(QFileInfo(QString::fromStdString(firstOut)).size() > 0);
+        }
+
+        // The same, with the node stopped while the server is away: given up, not done.
+        std::string second, secondOut;
+        QVERIFY2(submit("Second", second, secondOut), err.c_str());
+        {
+            std::lock_guard<std::mutex> lock(logged);
+            nodeLog.clear();
+        }
+        {
+            Node leaving;
+            run(leaving, "Leaving");
+            QTRY_VERIFY_WITH_TIMEOUT(job(second).progress > 0, 60000);
+            server.stop();
+            QTRY_VERIFY2_WITH_TIMEOUT(log().contains("waits for it"), qPrintable(log()), 120000);
+            leaving.stop = true;
+            // (back before it has ended: what it says of the job is heard)
+            QVERIFY2(server.start(so, &err), err.c_str());
+            leaving.end();
+        }
+        QVERIFY2(job(second).state != FarmState::Done || QFileInfo::exists(QString::fromStdString(secondOut)), qPrintable(log()));
+        // Another node takes the job up and renders it.
+        Node other;
+        run(other, "Other");
+        QTRY_VERIFY2_WITH_TIMEOUT(job(second).state == FarmState::Done, qPrintable(log()), 120000);
+        QVERIFY(QFileInfo(QString::fromStdString(secondOut)).size() > 0);
+        other.end();
+        server.stop();
+    }
+
     // Nightly 20 Dec: a notification address that answers slowly, or trickles its answer a byte at a time, holds up the
     // farm's watcher and nodes no longer than the notification time (each of its three tries), and a redirect is followed
     // only on the same scheme, host and port: never to another computer the farm can reach.
