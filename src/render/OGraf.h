@@ -110,6 +110,8 @@ Image ografFrame(const Effect& g, FrameTime t, int w, int h, int sequenceWidth, 
 // How many whole-clip jobs ografFrame has made and hashed so far: a graphic shown again and again is made once, and again
 // only when its settings, its files or the browser change.
 uint64_t ografClipJobsMade();
+// Called (when set) as a graphic's folder is about to be looked through for changes, with its manifest (tests).
+std::function<void(const std::string&)>& ografFolderLook();
 // Graphics being played live now (each a browser; let go after half a minute unasked, three at most), and all stopped.
 int ografLivePlayers();
 void ografStopLive();

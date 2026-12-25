@@ -20,6 +20,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <cstring>
 #include <fstream>
 #include <map>
@@ -64,6 +65,7 @@
 #include "render/LivePackage.h"
 #include "render/Mxl.h"
 #include "render/Nmos.h"
+#include "render/OGraf.h"
 #include "render/ReferenceOutput.h"
 #include "render/RemoteReview.h"
 #include "render/St2110.h"
@@ -1525,6 +1527,64 @@ private slots:
         MediaItem item;
         QVERIFY2(probeMedia(cs.path, item, &why), why.c_str());
         QVERIFY(item.hasVideo);
+    }
+
+    // A graphic's folder on a slow drive, looked through again for changes: other graphics' frames, and its own by what was
+    // last seen, do not wait for it.
+    void aSlowGraphicsFolderHoldsUpNoOther() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        OGrafJob slow, other;
+        for (auto [job, name] : {std::pair{&slow, "slow"}, std::pair{&other, "other"}}) {
+            QVERIFY(QDir(dir.path()).mkpath(name));
+            QFile f(dir.filePath(QString::fromLatin1(name) + "/graphic.ograf.json"));
+            QVERIFY(f.open(QIODevice::WriteOnly) && f.write("{}") == 2);
+            job->manifest = f.fileName().toStdString();
+            job->width = 64, job->height = 36, job->frames = 1;
+        }
+        const std::string seen = ografCacheFolder(slow);
+        QVERIFY(!seen.empty());
+        QTest::qWait(2100);  // (a look is good for two seconds)
+        std::mutex m;
+        std::condition_variable cv;
+        bool looking = false, let = false;
+        ografFolderLook() = [&](const std::string& manifest) {
+            if (manifest.find("/slow/") == std::string::npos) return;
+            std::unique_lock l(m);
+            looking = true;
+            cv.notify_all();
+            cv.wait_for(l, std::chrono::seconds(30), [&] { return let; });
+        };
+        std::string again;
+        std::thread looker([&] { again = ografCacheFolder(slow); });
+        {
+            std::unique_lock l(m);
+            cv.wait_for(l, std::chrono::seconds(30), [&] { return looking; });
+        }
+        // (on a thread of its own, so a wait that never ends fails the test rather than holds it)
+        std::atomic<int> done{0};
+        std::string meanwhile, another;
+        std::thread frames([&] {
+            another = ografCacheFolder(other);
+            ++done;
+            meanwhile = ografCacheFolder(slow);
+            ++done;
+        });
+        QElapsedTimer t;
+        t.start();
+        while (done < 2 && t.elapsed() < 15000) QThread::msleep(5);
+        const int before = done;
+        {
+            std::lock_guard l(m);
+            let = true;
+        }
+        cv.notify_all();
+        looker.join();
+        frames.join();
+        ografFolderLook() = nullptr;
+        QVERIFY(looking);
+        QCOMPARE(before, 2);
+        QVERIFY(meanwhile == seen && again == seen && another != seen && !another.empty());
     }
 
     // H-3: LiveOrigin rejects non-media extensions and symlink escapes outside its canonical root,
