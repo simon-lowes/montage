@@ -7,6 +7,8 @@ The **Audio Mixer** has a channel strip for each audio track (insert effects, ou
 and solo), a strip for each bus and the master. Fader and pan moves can be recorded as automation while the sequence
 plays.
 
+![The Audio workspace: the Audio Mixer with a strip each for dialogue, atmosphere, effects and music and one for the master, the meters beside it, and the waveforms of the tracks in the timeline.](pictures/sound.jpg)
+
 <!-- panels: meters -->
 ## Meters
 

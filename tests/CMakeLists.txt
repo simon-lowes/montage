@@ -178,9 +178,18 @@ if(MONTAGE_BUILD_APP)
   set_tests_properties(test_dialogs PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QTEST_FUNCTION_TIMEOUT=900000;MONTAGE_NO_PLUGIN_SCAN=1;MONTAGE_NO_RECOVERY_PROMPT=1" TIMEOUT 1200)
   target_compile_definitions(test_dialogs PRIVATE MONTAGE_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data" MONTAGE_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
 
-  # (it holds the whole application again: without its debug information, a tenth of the size)
+  # The manual's pictures (docs/manual/pictures): made with --write, checked here to still show Montage as it is.
+  add_executable(manual_pictures manual_pictures.cpp)
+  target_link_libraries(manual_pictures PRIVATE montage_ui)
+  target_compile_definitions(manual_pictures PRIVATE MONTAGE_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
+  montage_copy_runtime(manual_pictures)
+  add_test(NAME manual_pictures COMMAND manual_pictures --check)
+  set_tests_properties(manual_pictures PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;MONTAGE_NO_PLUGIN_SCAN=1;MONTAGE_NO_RECOVERY_PROMPT=1" TIMEOUT 600)
+  # (each holds the whole application again: without its debug information, a tenth of the size)
   if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    target_link_options(test_dialogs PRIVATE -Wl,--strip-debug)
+    foreach(whole test_dialogs manual_pictures)
+      target_link_options(${whole} PRIVATE -Wl,--strip-debug)
+    endforeach()
   endif()
   # Qt's lupdate, to check it finds every tr() text (everyTranslatableTextIsFound).
   find_program(MONTAGE_TEST_LUPDATE_BIN NAMES lupdate-qt6 lupdate

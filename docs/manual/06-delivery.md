@@ -1,5 +1,15 @@
 # Delivery and working together
 
+## Export
+
+**File › Export Media** makes a file of the sequence. Say what it is for at the top (to share, to share small, to hand
+over, sound only), choose where it goes, and press **Export**: the dialog says how large the file is likely to be and
+how long it runs. While it exports, it shows how much is done, how large the file has grown and how long is left.
+Everything else is beneath, grouped under headings that open: every preset and format, the picture, the sound, captions
+and more. A heading left open is open the next time.
+
+![The Export dialog: a few plain choices at the top, the file’s place, its likely size and its length, and the groups of further settings beneath, closed.](pictures/export.jpg)
+
 <!-- panels: renderqueue -->
 ## Render Queue
 

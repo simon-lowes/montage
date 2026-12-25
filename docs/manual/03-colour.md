@@ -9,6 +9,8 @@ panel is that shot's. With several clips selected, a change is made to all of th
 needs, which the Inspector then shows too; double-click a slider or its name to put it back. The buttons beside the
 shot's name switch the grade off to compare, set a keyframe and reset it.
 
+![The Colour workspace: a lighthouse in the Program monitor, the scopes measuring it, and along the bottom the Grade panel with its lift, gamma and gain wheels, sliders and curves.](pictures/colour.jpg)
+
 <!-- panels: scopes -->
 ## Scopes
 

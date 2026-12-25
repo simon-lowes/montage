@@ -13,6 +13,10 @@ It covers editing, colour, audio, captions, multicam, interchange and delivery i
 with on-device AI tools, a command-line renderer and an MCP server for AI agents. Open-source editors
 such as Kdenlive, Shotcut and Olive also build on C++, Qt and FFmpeg.
 
+![Montage's Editing workspace: the Source and Program monitors at the top, and the media, the timeline and the meters beneath](docs/manual/pictures/window.jpg)
+
+![Montage's Colour workspace: the scopes, the picture and the nodes, with the grading wheels, sliders and curves along the bottom](docs/manual/pictures/colour.jpg)
+
 ## Simple mode
 
 **Simple mode** is a second way to work on the same project: one window for making a video quickly. Switch with the

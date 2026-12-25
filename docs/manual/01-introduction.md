@@ -16,8 +16,12 @@ another, floated in a window of its own or closed, and **Window** opens any pane
 panels laid out for one kind of work (Editing, Colour, Audio, Effects, Captions and Logging, or your own): choose one
 from the tabs in the status bar, from **Window › Workspaces**, or with Alt+Shift+1 to 6.
 
+![The Editing workspace: the Source and Program monitors side by side at the top, and beneath them the Media panel with a film’s shots, the timeline with the film cut from them, and the meters.](pictures/window.jpg)
+
 **Simple** mode shows a story row in place of the timeline, for putting a video together in a few steps (see Help ›
 Getting Started); **Full** mode shows everything. Either can be chosen the first time Montage starts and changed later.
+
+![Simple mode: the media at the left, the player in the middle, three ideas for the film at the right, and along the bottom the film’s clips as a row of pictures with rows for its titles, music and voice.](pictures/simple.jpg)
 
 ## Projects
 

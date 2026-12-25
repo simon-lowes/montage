@@ -2098,7 +2098,12 @@ void TimelineWidget::paintHeaders(QPainter& p, const std::vector<Row>& rs, bool 
         p.drawLine(0, r.y + r.h - 1, kHeaderW, r.y + r.h - 1);
         bool video = r.ref.kind == TrackKind::Video;
         bool target = video ? state_->targetVideoTrack() == r.ref.index : state_->targetAudioTrack() == r.ref.index;
-        button(headerButtonRect(r, HeaderButton::Target), QString::fromStdString(t->name), target, theme::kAccent);
+        // (a name too long for the button stands beside it, the button showing which track it is)
+        const QString name = QString::fromStdString(t->name);
+        const QRect targetR = headerButtonRect(r, HeaderButton::Target), nameR = headerButtonRect(r, HeaderButton::Name);
+        const bool beside = p.fontMetrics().horizontalAdvance(name) > targetR.width() - 4;
+        button(targetR, beside ? QStringLiteral("%1%2").arg(video ? QLatin1Char('V') : QLatin1Char('A')).arg(r.ref.index + 1) : name, target, theme::kAccent);
+        if (beside) p.setPen(theme::kText), p.drawText(nameR, Qt::AlignLeft | Qt::AlignVCenter, p.fontMetrics().elidedText(name, Qt::ElideRight, nameR.width()));
         button(headerButtonRect(r, HeaderButton::Lock), QStringLiteral("L"), t->locked, QColor(0xc8, 0x8a, 0x3c));
         if (video) {
             button(headerButtonRect(r, HeaderButton::Visible), t->muted ? QStringLiteral("—") : QStringLiteral("◉"), !t->muted,

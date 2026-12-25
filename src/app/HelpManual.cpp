@@ -4,9 +4,11 @@
 #include <QDialogButtonBox>
 #include <QDir>
 #include <QDockWidget>
+#include <QEvent>
 #include <QFile>
 #include <QFileInfo>
 #include <QHBoxLayout>
+#include <QImageReader>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
@@ -18,7 +20,9 @@
 #include <QTextBrowser>
 #include <QTextCursor>
 #include <QTextDocument>
+#include <QUrl>
 #include <QVBoxLayout>
+#include <algorithm>
 
 namespace montage {
 
@@ -118,6 +122,7 @@ HelpManual::HelpManual(QWidget* parent) : QDialog(parent) {
     view_->setObjectName(QStringLiteral("manualPage"));
     view_->setAccessibleName(tr("Manual page"));
     view_->setOpenLinks(false);
+    view_->viewport()->installEventFilter(this);  // (the pictures follow its width)
     split->addWidget(pages_);
     split->addWidget(view_);
     split->setStretchFactor(1, 1);
@@ -162,6 +167,9 @@ bool HelpManual::showPage(const QString& name, const QString& heading) {
     if (shown_ != name) {
         shown_ = name;
         view_->setMarkdown(page->markdown);
+        captionPictures();
+        fitted_ = 0;
+        fitPictures();
         for (int i = 0; i < pages_->count(); ++i)
             if (pages_->item(i)->data(Qt::UserRole).toString() == name) {
                 pages_->item(i)->setHidden(false);
@@ -175,6 +183,78 @@ bool HelpManual::showPage(const QString& name, const QString& heading) {
         return true;
     }
     return goToHeading(heading);
+}
+
+bool HelpManual::eventFilter(QObject* o, QEvent* e) {
+    // (as the window opens, the scroll bar takes its width before the page is seen: its Show is then the only word of it)
+    if ((e->type() == QEvent::Resize || e->type() == QEvent::Show) && view_ && o == view_->viewport()) fitPictures();
+    return QDialog::eventFilter(o, e);
+}
+
+namespace {
+
+// The pictures of a page: where each stands and its format.
+std::vector<std::pair<int, QTextImageFormat>> picturesOf(const QTextDocument* doc) {
+    std::vector<std::pair<int, QTextImageFormat>> out;
+    for (QTextBlock b = doc->begin(); b.isValid(); b = b.next())
+        for (auto it = b.begin(); !it.atEnd(); ++it)
+            if (const QTextCharFormat f = it.fragment().charFormat(); f.isImageFormat()) out.emplace_back(it.fragment().position(), f.toImageFormat());
+    return out;
+}
+
+}  // namespace
+
+void HelpManual::captionPictures() {
+    const auto pictures = picturesOf(view_->document());
+    for (auto it = pictures.rbegin(); it != pictures.rend(); ++it) {  // (from the last, so the places before stay)
+        const QString words = it->second.property(QTextFormat::ImageAltText).toString();
+        if (words.isEmpty()) continue;
+        QTextCursor c(view_->document());
+        c.setPosition(it->first + 1);
+        QTextBlockFormat under;
+        under.setBottomMargin(12);
+        QTextCharFormat look;
+        look.setFontItalic(true);
+        look.setFontPointSize(std::max(7.0, view_->font().pointSizeF() * 0.92));
+        c.insertBlock(under, look);
+        c.insertText(words, look);
+    }
+}
+
+void HelpManual::fitPictures() {
+    if (fitting_) return;
+    fitting_ = true;
+    // The scroll bar can come in while the pictures are set and take some of the page's width: then once more, narrower.
+    fitPicturesTo(pageRoom());
+    if (pageRoom() < fitted_) fitPicturesTo(pageRoom());
+    fitting_ = false;
+}
+
+int HelpManual::pageRoom() const { return int(view_->viewport()->width() - 2 * view_->document()->documentMargin()); }
+
+void HelpManual::fitPicturesTo(int room) {
+    QTextDocument* doc = view_->document();
+    if (room < 80 || room == fitted_) return;
+    fitted_ = room;
+    const qreal dense = view_->devicePixelRatioF();
+    for (auto& [at, format] : picturesOf(doc)) {
+        const QString file = QStringLiteral(":/montage/manual/") + format.name();
+        QImageReader reader(file);
+        const QSize whole = reader.size();
+        if (!whole.isValid()) continue;
+        const int width = std::min(room, whole.width()), height = qRound(double(whole.height()) * width / whole.width());
+        QImage picture = reader.read();
+        // (the display's own pixels, scaled once here and well; never enlarged)
+        if (const int pixels = qRound(width * dense); pixels < whole.width()) picture = picture.scaledToWidth(pixels, Qt::SmoothTransformation);
+        picture.setDevicePixelRatio(double(picture.width()) / width);
+        doc->addResource(QTextDocument::ImageResource, QUrl(format.name()), picture);
+        format.setWidth(width);
+        format.setHeight(height);
+        QTextCursor c(doc);
+        c.setPosition(at);
+        c.setPosition(at + 1, QTextCursor::KeepAnchor);
+        c.setCharFormat(format);
+    }
 }
 
 bool HelpManual::showPanel(const QString& panel) {

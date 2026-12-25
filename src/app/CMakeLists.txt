@@ -22,8 +22,9 @@ qt_add_resources(montage_ui "theme" PREFIX "/montage/theme" BASE "${PROJECT_SOUR
 qt_add_resources(montage_ui "docs" PREFIX "/montage/docs" BASE "${PROJECT_SOURCE_DIR}/docs"
   FILES ${PROJECT_SOURCE_DIR}/docs/getting-started.md ${PROJECT_SOURCE_DIR}/docs/release-notes.md
         ${PROJECT_SOURCE_DIR}/docs/known-issues.md)
-# Help › Manual (HelpManual.h): every page of docs/manual, built in.
-file(GLOB MONTAGE_MANUAL_PAGES CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/docs/manual/*.md)
+# Help › Manual (HelpManual.h): every page of docs/manual and its pictures, built in.
+file(GLOB MONTAGE_MANUAL_PAGES CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/docs/manual/*.md
+     ${PROJECT_SOURCE_DIR}/docs/manual/pictures/*.jpg)
 qt_add_resources(montage_ui "manual" PREFIX "/montage/manual" BASE "${PROJECT_SOURCE_DIR}/docs/manual"
   FILES ${MONTAGE_MANUAL_PAGES})
 # Help › About Montage's build line (BuildInfo.h): cmake/BuildInfo.cmake writes BuildInfo.cpp at every build, changed

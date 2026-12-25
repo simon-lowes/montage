@@ -9,6 +9,8 @@ panel or the Source monitor onto a track. J, K and L play backwards, stop and pl
 I and O mark In and Out. The tools in **Sequence** and **Clip** cut, ripple, roll, slip and slide; the Trim mode shows
 both sides of an edit. Every change is an undo step (**Edit › Undo**).
 
+![The Trim mode: red brackets on both sides of an edit in the timeline, and the Program monitor showing the last frame before it and the first frame after it side by side.](pictures/trimming.jpg)
+
 Tracks can be locked, hidden, muted or soloed from their headers, and given roles. Caption tracks show their captions
 on lanes of their own. Right-click a clip for what can be done to it: speed, transitions, nesting, linking and more.
 
@@ -51,6 +53,8 @@ dragging, switched off or removed.
 The **Effects** panel lists the video and audio effects, transitions, generators and the audio plug-ins installed on
 this computer, in a searchable tree. Drag one onto a clip or an edit point, or select it and press Enter to apply it to
 the selected clips.
+
+![The Effects workspace: the Inspector and the Program monitor at the top, the tree of effects beneath at the left, and beside it the timeline with the node graph of the selected clip’s composite under it.](pictures/effects.jpg)
 
 <!-- panels: keyframes -->
 ## Keyframes
