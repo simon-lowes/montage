@@ -11937,6 +11937,7 @@ private:  // (not a slot: Qt Test would run it as a test)
         QTcpServer tcp;
         QHash<QByteArray, QByteArray> files;
         QHash<QByteArray, int> cutAt, holdAt;  // (once each)
+        QSet<QByteArray> silent;               // (never answered)
         bool ranges = true;
         QList<QByteArray> asked;  // "<name> <range>"
         QList<QPointer<QTcpSocket>> held;
@@ -11963,6 +11964,7 @@ private:  // (not a slot: Qt Test would run it as a test)
             for (const QByteArray& l : lines)
                 if (l.toLower().startsWith("range:")) range = l.mid(6).trimmed();
             asked << name + ' ' + range;
+            if (silent.contains(name)) return;
             if (!files.contains(name)) {
                 s->write("HTTP/1.1 404 Not Found\r\nContent-Length: 9\r\nConnection: close\r\n\r\nnot found");
                 s->disconnectFromHost();
@@ -12140,8 +12142,11 @@ private slots:
         }
 
         // Cancelled: what came is kept, and the next download may have it.
-        progress->cancel();
-        QTRY_VERIFY_WITH_TIMEOUT(!ModelPackDownload::underWay(*tiny), 30000);
+        // (its button: cancel() alone does not say that it was cancelled)
+        auto* cancel = progress->findChild<QPushButton*>();
+        QVERIFY(cancel);
+        cancel->click();
+        QTRY_VERIFY_WITH_TIMEOUT(!ModelPackDownload::underWay(*tiny), 10000);
         QCOMPARE(QFileInfo(part).size(), qint64(50000));
         QFile f(part);
         QVERIFY(f.open(QIODevice::ReadOnly));
@@ -12152,6 +12157,46 @@ private slots:
         for (QTcpSocket* s : server.held)
             if (s) s->disconnectFromHost();
         state()->newProject();
+    }
+
+    void aServerGoneSilentIsSaid() {
+        // A server that stops sending, or never answers, is given up after a while, and why the download ended is said,
+        // the part kept. Before, it ended as if it had been cancelled: the progress window closed and nothing was said.
+        ModelServer server;
+        QVERIFY(server.listening());
+        QTemporaryDir folder;
+        const EnvironmentKept kept{"MONTAGE_TEST_SILENT_DIR", "MONTAGE_TEST_SILENT_URL"};
+        qputenv("MONTAGE_TEST_SILENT_DIR", QFile::encodeName(folder.path()));
+        qputenv("MONTAGE_TEST_SILENT_URL", server.address());
+        struct Patience {
+            int was = ModelPackDownload::patienceMs;
+            ~Patience() { ModelPackDownload::patienceMs = was; }
+        } patience;
+        ModelPackDownload::patienceMs = 1000;
+        const QByteArray body(100000, 'm');
+        server.files["m.bin"] = body;
+        server.holdAt["m.bin"] = 40000;
+        ModelPack pack;
+        pack.id = "test-silent";
+        pack.title = "test model";
+        pack.directoryEnv = "MONTAGE_TEST_SILENT_DIR";
+        pack.urlEnv = "MONTAGE_TEST_SILENT_URL";
+        pack.files = {{"m.bin", "https://example.invalid/m.bin", QCryptographicHash::hash(body, QCryptographicHash::Sha256).toHex().toStdString(),
+                       int64_t(body.size())}};
+        const QString part = folder.path() + "/m.bin.part";
+        QString err;
+        QVERIFY(!fetched(pack, &err));
+        QVERIFY2(err.contains("was lost") && err.contains("kept"), qPrintable(err));
+        QCOMPARE(QFileInfo(part).size(), qint64(40000));
+        server.silent << "m.bin";
+        QVERIFY(!fetched(pack, &err));
+        QVERIFY2(err.contains("could not reach"), qPrintable(err));
+        QCOMPARE(QFileInfo(part).size(), qint64(40000));
+        // Sending again: carried on from there.
+        server.silent.clear();
+        QVERIFY2(fetched(pack, &err), qPrintable(err));
+        QCOMPARE(server.asked.last(), QByteArray("m.bin bytes=40000-"));
+        QVERIFY(!QFileInfo::exists(part));
     }
 
     void aFullDiskStopsADownload() {

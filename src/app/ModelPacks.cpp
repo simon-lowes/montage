@@ -332,8 +332,7 @@ void ModelPackDownload::request(qint64 have, bool made) {
     QNetworkRequest req(url);
     req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
     req.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("Montage/" MONTAGE_VERSION));
-    // (a connection that stops sending is given up after half a minute, and the part kept)
-    req.setTransferTimeout(30000);
+    req.setTransferTimeout(patienceMs);
     if (offset_ > 0) req.setRawHeader("Range", "bytes=" + QByteArray::number(offset_) + "-");
     reply_ = net_->get(req);
     connect(reply_, &QNetworkReply::readyRead, this, [this] {
@@ -374,7 +373,7 @@ void ModelPackDownload::request(qint64 have, bool made) {
             fail(damaged);
             return;
         }
-        if (aborted_ || r->error() == QNetworkReply::OperationCanceledError) {
+        if (aborted_) {
             fail({});  // (the part kept, to carry on from)
             return;
         }
@@ -386,11 +385,13 @@ void ModelPackDownload::request(qint64 have, bool made) {
             return;
         }
         bool keepPart = false;
-        if (r->error() != QNetworkReply::NoError && unreachable(r->error())) {
+        // (a server that went silent: Qt says it was cancelled, or that it took too long, as its version has it)
+        const bool silent = r->error() == QNetworkReply::OperationCanceledError || r->error() == QNetworkReply::TimeoutError;
+        if (silent ? !started_ : r->error() != QNetworkReply::NoError && unreachable(r->error())) {
             err = offlineError(QString::fromStdString(pack_.title), url);
             offline_ = true;
             keepPart = true;
-        } else if (r->error() == QNetworkReply::RemoteHostClosedError) {
+        } else if (silent || r->error() == QNetworkReply::RemoteHostClosedError) {
             err = tr("The connection to %1 was lost. What was downloaded is kept, and the download carries on from there "
                      "when you try again.")
                       .arg(url.host().isEmpty() ? url.toDisplayString() : url.host());

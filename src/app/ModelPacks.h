@@ -92,6 +92,8 @@ public:
     qint64 received() const { return received_; }
     // The server could not be reached at all (the error is offlineError's).
     bool offline() const { return offline_; }
+    // A connection that sends nothing for this long is given up, the part kept, and the error says so (shorter in tests).
+    static inline int patienceMs = 30000;
     // Whether a file of `pack` is being downloaded now, by this Montage or another.
     static bool underWay(const ModelPack& pack);
 
