@@ -452,13 +452,15 @@ private slots:
         };
         peer.tick = [&] {
             const auto now = Clock::now();
-            allowance = std::min(allowance + rate * std::chrono::duration<double>(now - last).count(), 40000.0);
+            // (no more saved up than 40 KB, but all that a tick that came late has earned)
+            const double earned = rate * std::chrono::duration<double>(now - last).count();
+            allowance = std::min(allowance + earned, std::max(earned, 40000.0));
             last = now;
             Peer::Connection* const viewer = c;
             if (!viewer || !viewer->cnx || viewer->closed) return;
             for (auto it = granted.begin(); it != granted.end() && allowance > 5000;) {
                 const uint64_t stream = it->first;
-                const size_t open = std::min<size_t>(size_t(allowance), 20000);
+                const size_t open = std::min<size_t>(size_t(allowance), 100000);  // (a group)
                 allowance -= double(open);
                 if (picoquic_open_flow_control(viewer->cnx, stream, open) != 0) it = granted.erase(it);
                 else ++it;
@@ -469,15 +471,18 @@ private slots:
         c = peer.connect(pub.port());
         peer.run([&] { Peer::write(*c.load(), 0, subscribeMessage({"montage"}, "review", kPassphrase), false); });
         QTRY_COMPARE_WITH_TIMEOUT(pub.stats().subscribers, 1, 5000);
-        // One megabyte a second: ten groups a second of 100 KB.
+        // One megabyte a second: ten groups a second of 100 KB. (Each object when it is due, those overdue at once: a
+        // computer that wakes a sleeper late publishes as much. Under a memory checker, no more than it can.)
         const Bytes object(10000, 1);
         auto publish = [&](int groups) {
             int64_t worst = 0;
+            auto due = Clock::now();
             for (int g = 0; g < groups; ++g) {
                 pub.startGroup();
                 for (int i = 0; i < 10; ++i) {
                     pub.publish(object.data(), object.size());
-                    QThread::msleep(10);
+                    due = checked() ? Clock::now() + std::chrono::milliseconds(10) : due + std::chrono::milliseconds(10);
+                    std::this_thread::sleep_until(due);
                 }
                 worst = std::max(worst, pub.stats().behindBytes);
             }
