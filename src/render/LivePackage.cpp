@@ -39,6 +39,7 @@
 #define WIN32_LEAN_AND_MEAN
 #endif
 #include <windows.h>
+#include <io.h>
 #else
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -2317,14 +2318,53 @@ bool resolveInOriginRoot(const QString& rootDir, const QString& rel, QString* fu
     return true;
 }
 
+#ifdef _WIN32
+// Where an open file or folder really is, the links on the way to it followed ("" where its drive cannot say it in the
+// form `kind`: some RAM disks and network drives have no drive letter to give).
+std::wstring finalPath(HANDLE h, DWORD kind) {
+    std::wstring path(size_t(MAX_PATH) + 1, L'\0');
+    DWORD n = GetFinalPathNameByHandleW(h, path.data(), DWORD(path.size()), kind);
+    if (n >= path.size()) {
+        path.resize(size_t(n) + 1);
+        n = GetFinalPathNameByHandleW(h, path.data(), DWORD(path.size()), kind);
+    }
+    if (n == 0 || n >= path.size()) return {};
+    path.resize(n);
+    return path;
+}
+
+// Whether the open `file` is inside the folder `rootDir`, wherever the names it was opened by led.
+bool isInFolder(HANDLE file, const QString& rootDir) {
+    const HANDLE folder = CreateFileW(QDir::toNativeSeparators(rootDir).toStdWString().c_str(), FILE_READ_ATTRIBUTES,
+                                      FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+    if (folder == INVALID_HANDLE_VALUE) return false;
+    bool inside = true;  // (a drive that says neither where the file is nor where the folder is: served as it always was)
+    for (const DWORD kind : {DWORD(VOLUME_NAME_DOS), DWORD(VOLUME_NAME_NT)}) {
+        std::wstring at = finalPath(folder, kind);
+        const std::wstring is = finalPath(file, kind);
+        if (at.empty() || is.empty()) continue;
+        if (at.back() != L'\\') at += L'\\';
+        inside = is.size() > at.size() && CompareStringOrdinal(is.c_str(), int(at.size()), at.c_str(), int(at.size()), TRUE) == CSTR_EQUAL;
+        break;
+    }
+    CloseHandle(folder);
+    return inside;
+}
+#endif
+
 // Opens `rel` inside `rootDir` to read, going down from the folder a name at a time and following no link: what was a
 // file when it was looked at (resolveInOriginRoot) may be a link to somewhere else by now, put there by anything that
 // can write in the folder, and what a link leads to is not the package's to serve. `f` is named by its path already.
 bool openInOrigin(QFile& f, const QString& rootDir, const QString& rel) {
 #ifdef _WIN32
-    // (making a link takes an administrator's right there, and a file is opened by its whole path)
-    (void)rootDir, (void)rel;
-    return f.open(QIODevice::ReadOnly);
+    // (A file is opened there by its whole path, and any user may put a link to a folder, a junction, in one of its
+    // folders' places: where what was opened really is gets asked before any of it is read.)
+    (void)rel;
+    if (!f.open(QIODevice::ReadOnly)) return false;
+    const intptr_t file = _get_osfhandle(f.handle());
+    if (file != -1 && isInFolder(reinterpret_cast<HANDLE>(file), rootDir)) return true;
+    f.close();
+    return false;
 #else
     int at = ::open(QFile::encodeName(rootDir).constData(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
     const QStringList parts = rel.split(QLatin1Char('/'));

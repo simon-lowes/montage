@@ -9,6 +9,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QProcess>
 #include <QSslCertificate>
 #include <QTcpServer>
 #include <QTcpSocket>
@@ -22,6 +23,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <map>
 #include <mutex>
@@ -1861,9 +1863,9 @@ private slots:
                     .toBool());
     }
 
-#ifndef _WIN32
     // A file of the package changed for a link to another file between being looked at and being read (by anything that
-    // can write in the folder, a shared one's other users say): what the link leads to is never sent.
+    // can write in the folder, a shared one's other users say): what the link leads to is never sent. On Windows, where
+    // links to files take a right of their own, the folder is changed for a link to another, which any user may make.
     void liveOriginFollowsNoLinkPutThereSince() {
         QTemporaryDir root, outside;
         QVERIFY(root.isValid() && outside.isValid());
@@ -1872,7 +1874,7 @@ private slots:
             return f.open(QIODevice::WriteOnly) && f.write(data) == data.size();
         };
         const QByteArray own = "#EXTM3U\n" + QByteArray(2000, 'o');
-        const QString secret = outside.filePath("secret"), served = root.filePath("video/seg1.m4s");
+        const QString secret = outside.filePath("seg1.m4s"), served = root.filePath("video/seg1.m4s");
         QVERIFY(QDir(root.path()).mkpath("video") && writeFile(secret, "top-secret"));
         QVERIFY(writeFile(served, own));
         LiveOrigin origin;
@@ -1880,6 +1882,30 @@ private slots:
         QVERIFY2(origin.start(root.path().toStdString(), 0, nullptr, &err, "127.0.0.1", 0.05), err.c_str());
         // The file and a link in turn under one name, as fast as they can be.
         std::atomic<bool> stop{false}, swapped{true};
+#ifdef _WIN32
+        QProcess make;
+        make.setProgram("cmd.exe");
+        make.setNativeArguments(QStringLiteral("/c mklink /J \"%1\" \"%2\"")
+                                    .arg(QDir::toNativeSeparators(root.filePath(".link")), QDir::toNativeSeparators(outside.path())));
+        make.start();
+        QVERIFY(make.waitForFinished(30000) && make.exitStatus() == QProcess::NormalExit);
+        QVERIFY2(make.exitCode() == 0, make.readAllStandardError().constData());
+        std::thread swapper([&, name = std::filesystem::path(root.filePath("video").toStdWString()), link = std::filesystem::path(root.filePath(".link").toStdWString()),
+                             away = std::filesystem::path(root.filePath(".video").toStdWString())] {
+            // (a folder keeps its name while a file in it is open: tried until it goes, and left as it was at the end)
+            auto rename = [](const std::filesystem::path& from, const std::filesystem::path& to) {
+                std::error_code failed;
+                for (int i = 0; i < 20000; ++i) {
+                    std::filesystem::rename(from, to, failed);
+                    if (!failed) return true;
+                    std::this_thread::yield();
+                    if (i > 100) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                }
+                return false;
+            };
+            while (!stop && swapped) swapped = rename(name, away) && rename(link, name) && rename(name, link) && rename(away, name);
+        });
+#else
         std::thread swapper([&, name = QFile::encodeName(served), to = QFile::encodeName(secret), next = QFile::encodeName(root.filePath("video/.next"))] {
             while (!stop && swapped) {
                 swapped = ::symlink(to.constData(), next.constData()) == 0 && ::rename(next.constData(), name.constData()) == 0 &&
@@ -1887,6 +1913,7 @@ private slots:
                 std::this_thread::yield();
             }
         });
+#endif
         int got = 0, leaked = 0, asked = 0;
         QElapsedTimer t;
         t.start();
@@ -1908,7 +1935,6 @@ private slots:
         QVERIFY(swapped);
         QVERIFY2(leaked == 0 && got > 0, qPrintable(QStringLiteral("%1 of %2 answers held the other file, %3 the package's").arg(leaked).arg(asked).arg(got)));
     }
-#endif
 
     // H-4: NMOS omits wildcard CORS on mutating endpoints/preflights, blocks cross-origin writes,
     // and rejects Transfer-Encoding and duplicate Content-Length request smuggling.
