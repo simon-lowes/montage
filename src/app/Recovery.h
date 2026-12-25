@@ -19,9 +19,10 @@
 // folder's snapshots/<project>/ instead, as the auto-saves of unsaved work always do. Each folder's versions.json says
 // what each file is (a file it does not name is an auto-save); the history lists both folders together.
 //
-// The recovery copy, the auto-saves and the versions are written on another thread (EditorState::writer), each from a
-// copy of the project taken when it was asked for, in the order asked; of recovery copies still waiting only the
-// newest is written. What asks for the versions waits for those being written.
+// The auto-saves and the versions are written on another thread, the one that writes the project (EditorState::writer),
+// each from a copy of the project taken when it was asked for, in the order asked. What asks for the versions waits for
+// those being written. The recovery copy has a thread of its own, so that it is written while a save is held up (a
+// network drive that stopped answering); of copies still waiting only the newest is written.
 #pragma once
 
 #include <QDateTime>
@@ -80,6 +81,11 @@ public:
     void saveNow();
     // The same in the background, as the session does by itself a second after an edit.
     void saveSoon();
+    // The live recovery copy alone, now, whatever is being saved; waits for the copy, not for the save. (For a save
+    // that takes long while the window waits for it: what it was to keep is kept here.)
+    void copyNow();
+    // Writes the live recovery copies.
+    const std::shared_ptr<ProjectWriter>& copies() const { return copies_; }
 
     // ---- Project history ----
     struct Version {
@@ -115,6 +121,8 @@ public:
 
 private:
     QJsonObject sessionInfo() const;
+    // The live recovery copy (or none, with nothing unsaved): `project` is written, or a copy taken here.
+    void copySoon(std::shared_ptr<const Project> project = {});
     // Whose versions are meant: a project's file, or while it has none its own key.
     struct Owner {
         QString path, untitled;
@@ -123,7 +131,8 @@ private:
     };
     // A version to be kept: what it is, of which project, and where; all the writer needs of this session.
     struct Keep;
-    std::shared_ptr<Keep> keepOf(const QString& kind, const QString& name, std::shared_ptr<const Project> project) const;
+    // (`time`: when it was the project, now when not given)
+    std::shared_ptr<Keep> keepOf(const QString& kind, const QString& name, std::shared_ptr<const Project> project, const QDateTime& time = {}) const;
     void keepSoon(const std::shared_ptr<Keep>& keep, VersionKept kept);
     // Writes it (on the writer's thread): the file kept as it, or why not.
     static void write(Keep& keep);
@@ -137,6 +146,7 @@ private:
 
     EditorState* state_;
     std::shared_ptr<ProjectWriter> writer_;  // (the state's, which may go before this does)
+    std::shared_ptr<ProjectWriter> copies_;  // the live recovery copy's own
     QString base_;
     QString sessionDir_;
     std::unique_ptr<QLockFile> lock_;

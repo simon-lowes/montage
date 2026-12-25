@@ -16,6 +16,7 @@
 #include <QFileSystemWatcher>
 #include <QDirIterator>
 #include <QDateTime>
+#include <QElapsedTimer>
 #include <cmath>
 #include <QSet>
 #include <QTimer>
@@ -1514,6 +1515,8 @@ struct EditorState::Save {
     std::shared_ptr<Project> project;  // (the writer's until it is written)
     std::string nameWas;               // the project's name when it was asked for
     uint64_t revision = 0;             // and its revision
+    QDateTime asked;                   // when that was,
+    QElapsedTimer since;               // and how long ago (whatever becomes of the clock)
     bool newLock = false;              // the file's lock was taken for it
     bool locked = false;               // it holds the file's lock: written only while it still does
     // What became of it.
@@ -1548,6 +1551,8 @@ std::shared_ptr<EditorState::Save> EditorState::beginSave(const QString& path, S
     work::add(work::Kind::ProjectCopies);
     save->nameWas = project_.name;
     save->revision = history_.revision();
+    save->asked = QDateTime::currentDateTime();
+    save->since.start();
     if (save->nameWas.empty() || save->nameWas == "Untitled") save->project->name = QFileInfo(path).completeBaseName().toStdString();
     saves_.push_back(save);
     writer_->add(
@@ -1601,15 +1606,18 @@ void EditorState::settleSave(const std::shared_ptr<Save>& save, const SaveTold& 
                 lockHolder_ = holder;
                 emit lockStateChanged();
             }
-        } else if (save->newLock && !sameFile && !again) {
+        } else if (save->locked && !sameFile && !again) {
+            // (the lock taken for it, or kept for it when the project moved to another file meanwhile)
             releaseProjectLock(save->path.toStdString());
         }
         if (told && !again && !closing_) told(false, save->error);
         return;
     }
     if (!sameFile) {
-        releaseLock();
-        holdsLock_ = save->newLock;
+        // The file it was let go of, unless a save still waiting goes back there (Save As, and to the first file again).
+        const bool back = std::any_of(saves_.begin(), saves_.end(), [&](const auto& s) { return s->locked && samePath(s->path, path_); });
+        if (!back) releaseLock();
+        holdsLock_ = save->locked;
         newer_ = false;
         newerLosses_.clear();
         if (readOnly_ || !lockHolder_.isEmpty()) {
@@ -1626,13 +1634,15 @@ void EditorState::settleSave(const std::shared_ptr<Save>& save, const SaveTold& 
     lastRefresh_ = QDateTime::currentDateTimeUtc();
     const QPointer<EditorState> alive(this);
     emit fileStateChanged();
-    if (alive) emit projectSaved(save->project);
+    if (alive) emit projectSaved(save->project, save->asked);
     if (told && !again && !closing_ && alive) told(true, {});
 }
 
 QString EditorState::savingTo() const { return saves_.empty() ? path_ : saves_.back()->path; }
 
 bool EditorState::savingAsItIs() const { return !saves_.empty() && saves_.back()->revision == history_.revision(); }
+
+qint64 EditorState::savingFor() const { return saves_.empty() ? 0 : saves_.back()->since.elapsed(); }
 
 void EditorState::finishSaving() { writer_->finish(); }
 

@@ -11252,7 +11252,7 @@ private slots:
         QCOMPARE(savedName(rm->versions().first().file), QString("Third"));
         QCOMPARE(rm->versions().size(), qsizetype(4));  // (one for each save)
 
-        // Of the recovery copies asked for while a write is under way only the newest is written.
+        // Of the recovery copies asked for while one is being written only the newest is written.
         const QString sessions = rm->baseDir() + "/sessions";
         auto recoveryCopies = [&] {
             QStringList out;
@@ -11263,13 +11263,13 @@ private slots:
         rm->saveNow();
         QVERIFY(recoveryCopies().isEmpty());  // (nothing unsaved)
         work::Tally tally;
-        writer->hold(true);
+        rm->copies()->hold(true);
         for (const char* name : {"Fourth", "Fifth", "Sixth"}) {
             QVERIFY(rename(name));
             rm->saveSoon();
         }
-        writer->hold(false);
-        state()->finishSaving();
+        rm->copies()->hold(false);
+        rm->copies()->finish();
         QCOMPARE(recoveryCopies().size(), 1);
         QCOMPARE(savedName(recoveryCopies().front()), QString("Sixth"));
         QCOMPARE(tally[work::Kind::BytesWritten], int64_t(QFileInfo(recoveryCopies().front()).size()));
@@ -11337,6 +11337,224 @@ private slots:
         QCOMPARE(savedName(path), QString("Ninth"));
         QCOMPARE(projectLockStatus(path.toStdString()).state, LockState::Free);
         QVERIFY(told.isEmpty());  // (nobody left to tell)
+        state()->newProject();
+    }
+
+    void aSaveHeldUpLeavesARecoveryCopy() {
+        // Phase 27 review. A save that cannot go on (a network drive that stopped answering) does not keep the recovery
+        // copy, on this computer, from being written: not of what is changed meanwhile, nor, once it takes long, of what
+        // was being saved; also while the window waits for the save to end. Before, both were written by one thread, and
+        // a Montage ended from outside then lost everything since the last good save.
+        auto* rm = win_->findChild<RecoveryManager*>();
+        QVERIFY(rm);
+        loadDemo();
+        const std::shared_ptr<ProjectWriter> writer = state()->writer();
+        const QString folder = dir_.filePath(QStringLiteral("save-held"));
+        QVERIFY(QDir().mkpath(folder));
+        const QString path = folder + "/reel.montage";
+        QVERIFY(state()->save(path));
+        rm->saveNow();
+        auto rename = [this](const char* name) {
+            return state()->edit("Rename", [name](Project&, Sequence& s) {
+                s.name = name;
+                return true;
+            });
+        };
+        // The recovery copy of this session: its sequence's name ("" when there is none).
+        const QString sessions = rm->baseDir() + "/sessions";
+        auto copied = [sessions]() -> QString {
+            for (const QFileInfo& d : QDir(sessions).entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+                Project p;
+                if (loadProject((d.absoluteFilePath() + "/recovery.montage").toStdString(), p) && p.active()) return QString::fromStdString(p.active()->name);
+            }
+            return {};
+        };
+        QCOMPARE(copied(), QString());
+        QAction* save = keymap::find(win_.get(), "File/Save");
+        QVERIFY(save);
+        writer->hold(true);
+        auto letGo = qScopeGuard([&] { writer->hold(false); });
+        QVERIFY(rename("Held up"));
+        QElapsedTimer since;
+        since.start();
+        save->trigger();
+        QTRY_COMPARE_WITH_TIMEOUT(copied(), QString("Held up"), 30000);  // (nothing changed since the save)
+        QVERIFY2(since.elapsed() >= 1500, qPrintable(QString::number(since.elapsed())));  // (a save as quick as most needs none)
+        QVERIFY(state()->saving());
+        QVERIFY(rename("And after"));
+        QTRY_COMPARE_WITH_TIMEOUT(copied(), QString("And after"), 30000);
+        QVERIFY(state()->saving() && state()->isModified());
+        // The save done at last: the copy goes once nothing is unsaved.
+        writer->hold(false);
+        state()->finishSaving();
+        QCOMPARE(copied(), QString("And after"));
+        QVERIFY(state()->save(path));
+        QTRY_COMPARE_WITH_TIMEOUT(copied(), QString(), 30000);
+
+        // Another project asked for right after a save: the window waits for it, and the copy is written meanwhile. (Let
+        // go of from another thread once it is there.)
+        QVERIFY(rename("Waited for"));
+        writer->hold(true);
+        save->trigger();
+        std::atomic<bool> found{false};
+        std::thread later([&] {
+            for (int i = 0; i < 200 && !found; ++i) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(100));
+                found = copied() == QLatin1String("Waited for");
+            }
+            writer->hold(false);
+        });
+        QAction* fresh = keymap::find(win_.get(), "File/New Project");
+        if (fresh) fresh->trigger();
+        later.join();
+        QVERIFY(fresh);
+        QVERIFY(found);
+        QVERIFY(state()->filePath().isEmpty() && !state()->saving());
+        Project p;
+        QVERIFY(loadProject(path.toStdString(), p));
+        QCOMPARE(p.active()->name, std::string("Waited for"));
+        QTRY_COMPARE_WITH_TIMEOUT(copied(), QString(), 30000);
+    }
+
+    void saveAsThereAndBack() {
+        // Phase 27 review. Save As to another file and back to the first before the other is written: in the end the
+        // project is the first file's and holds its lock. Before, the lock was let go as the other was written, and
+        // another editor could open the project for editing too. And when the way back fails, nothing keeps the first
+        // file locked.
+        loadDemo();
+        const std::shared_ptr<ProjectWriter> writer = state()->writer();
+        const QString folder = dir_.filePath(QStringLiteral("there-and-back"));
+        QVERIFY(QDir().mkpath(folder));
+        const QString a = folder + "/a.montage", b = folder + "/b.montage";
+        auto lockOf = [](const QString& file) { return projectLockStatus(file.toStdString()).state; };
+        auto rename = [this](const char* name) {
+            return state()->edit("Rename", [name](Project&, Sequence& s) {
+                s.name = name;
+                return true;
+            });
+        };
+        auto letGo = qScopeGuard([&] { writer->hold(false); });
+        QVERIFY(state()->save(a));
+        QCOMPARE(lockOf(a), LockState::Mine);
+        QVERIFY(rename("There"));
+        writer->hold(true);
+        QVERIFY(state()->startSave(b));
+        QVERIFY(rename("Back"));
+        QVERIFY(state()->startSave(a));
+        writer->hold(false);
+        state()->finishSaving();
+        QCOMPARE(state()->filePath(), a);
+        QVERIFY(state()->holdsLock() && !state()->isModified() && !state()->readOnly());
+        QCOMPARE(lockOf(a), LockState::Mine);
+        QCOMPARE(lockOf(b), LockState::Free);
+        QVERIFY(rename("On"));
+        QVERIFY(state()->save(a));
+
+        // The way back cannot be written (a folder has the file's name): the project stays the other file's.
+        writer->hold(true);
+        QVERIFY(state()->startSave(b));
+        QStringList told;
+        QVERIFY(state()->startSave(a, [&](bool saved, const QString& why) { told << (saved ? QStringLiteral("saved") : why); }));
+        QVERIFY(QFile::remove(a) && QDir().mkpath(a + "/in the way"));
+        writer->hold(false);
+        state()->finishSaving();
+        QVERIFY2(told.size() == 1 && told.first() != "saved", qPrintable(told.join(' ')));
+        QCOMPARE(state()->filePath(), b);
+        QVERIFY(state()->holdsLock());
+        QCOMPARE(lockOf(b), LockState::Mine);
+        QCOMPARE(lockOf(a), LockState::Free);
+        QVERIFY(QDir(a).removeRecursively());
+        state()->newProject();
+    }
+
+    void aProjectSavedAsIsRecentWhateverFollows() {
+        // Phase 27 review. Save As, and Save again before the file is written: the project is among the recent ones, and
+        // its folder the one offered next. Before, only the later save was told of, and neither was noted.
+        loadDemo();
+        const std::shared_ptr<ProjectWriter> writer = state()->writer();
+        const QString folder = dir_.filePath(QStringLiteral("save-as-recent"));
+        QVERIFY(QDir().mkpath(folder));
+        const QString path = folder + "/reel.montage";
+        const QVariant recentWas = appSettings().value("recentProjects"), dirWas = appSettings().value("lastProjectDir");
+        auto putBack = qScopeGuard([&] {
+            writer->hold(false);
+            appSettings().setValue("recentProjects", recentWas);
+            appSettings().setValue("lastProjectDir", dirWas);
+        });
+        appSettings().setValue("lastProjectDir", dir_.path());
+        QAction *as = keymap::find(win_.get(), "File/Save As"), *save = keymap::find(win_.get(), "File/Save");
+        QVERIFY(as && save);
+        writer->hold(true);
+        whenModal<QFileDialog>(this, [path](QFileDialog* d) {
+            // (the name's own field: selectFile leaves it alone while it has the focus)
+            if (auto* name = d->findChild<QLineEdit*>(QStringLiteral("fileNameEdit"))) name->setText(path);
+            else d->selectFile(path);
+            static_cast<QDialog*>(d)->accept();
+        });
+        as->trigger();
+        QCOMPARE(state()->savingTo(), path);
+        QVERIFY(state()->edit("Rename", [](Project&, Sequence& s) {
+            s.name = "Soon after";
+            return true;
+        }));
+        save->trigger();
+        QVERIFY(appSettings().value("recentProjects").toStringList().value(0) != path);  // (not before it is written)
+        writer->hold(false);
+        state()->finishSaving();
+        QCOMPARE(state()->filePath(), path);
+        QCOMPARE(appSettings().value("recentProjects").toStringList().value(0), path);
+        QCOMPARE(appSettings().value("recentProjects").toStringList().count(path), qsizetype(1));
+        QCOMPARE(QFileInfo(appSettings().value("lastProjectDir").toString()), QFileInfo(folder));
+        state()->newProject();
+    }
+
+    void aVersionIsOfTheTimeItsSaveWasAskedFor() {
+        // Phase 27 review. A save that takes long is kept as a version of when it was asked for: an auto-save made
+        // meanwhile, of a later project, is listed above it. Before, the older "Saved" had the later time and was listed
+        // as the newest.
+        auto* rm = win_->findChild<RecoveryManager*>();
+        QVERIFY(rm);
+        loadDemo();
+        const std::shared_ptr<ProjectWriter> writer = state()->writer();
+        const QString folder = dir_.filePath(QStringLiteral("version-times"));
+        QVERIFY(QDir().mkpath(folder));
+        const QString path = folder + "/version-times.montage";
+        QVERIFY(state()->save(path));
+        auto rename = [this](const char* name) {
+            return state()->edit("Rename", [name](Project&, Sequence& s) {
+                s.name = name;
+                return true;
+            });
+        };
+        auto putBack = qScopeGuard([&] {
+            writer->hold(false);
+            rm->setSnapshotInterval(5 * 60 * 1000);
+        });
+        writer->hold(true);
+        QVERIFY(rename("Saved then"));
+        QTest::qWait(20);
+        const QDateTime before = QDateTime::currentDateTime();
+        QVERIFY(state()->startSave(path));
+        const QDateTime after = QDateTime::currentDateTime();
+        QTest::qWait(20);
+        QVERIFY(rename("Changed since"));
+        rm->setSnapshotInterval(0);
+        rm->saveSoon();  // (an auto-save is due)
+        rm->setSnapshotInterval(5 * 60 * 1000);
+        QTest::qWait(20);
+        writer->hold(false);
+        state()->finishSaving();
+        const QList<RecoveryManager::Version> all = rm->versions();
+        QVERIFY(all.size() >= 3);
+        auto nameIn = [](const QString& file) {
+            Project p;
+            return loadProject(file.toStdString(), p) && p.active() ? QString::fromStdString(p.active()->name) : QStringLiteral("(unreadable)");
+        };
+        QCOMPARE(all[0].kind, QStringLiteral("auto"));
+        QCOMPARE(nameIn(all[0].file), QStringLiteral("Changed since"));
+        QCOMPARE(all[1].kind, QStringLiteral("saved"));
+        QCOMPARE(nameIn(all[1].file), QStringLiteral("Saved then"));
+        QVERIFY2(all[1].time >= before && all[1].time <= after, qPrintable(all[1].time.toString(Qt::ISODateWithMs)));
         state()->newProject();
     }
 
@@ -41866,7 +42084,13 @@ print("added " + ui["name"])
 
         // Saved: the project copied once and handed to another thread, the window going on at once; the file written
         // once, and once more as the version kept of it.
-        state()->writer()->finish();  // (the trims' recovery copy)
+        // (the trims' recovery copy first, and no other until the save is done: one of its own is written when a save
+        // takes more than two seconds, aSaveHeldUpLeavesARecoveryCopy)
+        auto* rm = win_->findChild<RecoveryManager*>();
+        QVERIFY(rm);
+        rm->saveNow();
+        rm->setLiveSaveDelay(10 * 60 * 1000);
+        auto copiesAgain = qScopeGuard([rm] { rm->setLiveSaveDelay(1000); });
         tally.restart();
         clock.restart();
         state()->writer()->hold(true);
@@ -41882,6 +42106,7 @@ print("added " + ui["name"])
         const qint64 saved = QFileInfo(path).size();
         QVERIFY2(tally[Kind::BytesWritten] >= saved && tally[Kind::BytesWritten] <= 2 * saved + 4096, qPrintable(QString::number(tally[Kind::BytesWritten])));
         QCOMPARE(tally[Kind::ProjectCopies], int64_t(1));
+        rm->setLiveSaveDelay(1000);
 
         // Both undone with the index out of sight: the states trade places with the project, neither copied nor
         // compared, and the index is left as it was until it is shown again, then changed in place.

@@ -636,8 +636,10 @@ private:
     // was not. False when refused, or no file was picked. (save() and saveAs() wait: whether everything is saved.)
     bool startSave();
     bool startSaveAs();
-    bool startSaveTo(const QString& path, std::function<void()> then);
+    bool startSaveTo(const QString& path);
     void addRecent(const QString& path);
+    void noteProjectFile();  // the project's file, once saved under a name it did not have here: a recent project
+    QString notedFile_;      // (the last one noted, "" since an untitled project)
     void rebuildRecentMenu();
     void exportMedia();
     void exportFrame();

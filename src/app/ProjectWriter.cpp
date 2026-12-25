@@ -2,6 +2,7 @@
 
 #include <QPointer>
 #include <algorithm>
+#include <chrono>
 #include <utility>
 
 namespace montage {
@@ -86,6 +87,11 @@ void ProjectWriter::tell() {
 void ProjectWriter::wait() {
     std::unique_lock lock(mutex_);
     changed_.wait(lock, [this] { return !writing_ && waiting_.empty(); });
+}
+
+bool ProjectWriter::wait(int ms) {
+    std::unique_lock lock(mutex_);
+    return changed_.wait_for(lock, std::chrono::milliseconds(ms), [this] { return !writing_ && waiting_.empty(); });
 }
 
 void ProjectWriter::finish() {

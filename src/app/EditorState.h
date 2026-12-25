@@ -258,6 +258,8 @@ public:
     QString savingTo() const;
     // Whether what is being written is the project as it is now (nothing changed since the last save was asked for).
     bool savingAsItIs() const;
+    // How long ago the last save still being written was asked for, in milliseconds (0 when none is).
+    qint64 savingFor() const;
     // Waits for the saves being written (and recovery copies and versions) and tells what became of them. Opening or
     // making another project does by itself.
     void finishSaving();
@@ -354,8 +356,8 @@ signals:
     void growingRefreshed(bool changed);       // lengths read again (refreshGrowingMedia, or a growing file's turn)
     void statusMessage(const QString& text, int timeoutMs);
     void fileStateChanged();          // path or modified flag changed
-    // Its file written: the project as it was saved (changed since, perhaps).
-    void projectSaved(const std::shared_ptr<const montage::Project>& project);
+    // Its file written: the project as it was saved (changed since, perhaps), and when that save was asked for.
+    void projectSaved(const std::shared_ptr<const montage::Project>& project, const QDateTime& asked);
     void lockStateChanged();          // read-only, who holds the lock, or whether it is free changed
     void auditionChanged(const std::function<void(montage::Sequence&)>& apply);  // (setAudition)
     void heardAnalysis(montage::AudioAnalysisPtr analysis);                      // (noteHeardAnalysis)

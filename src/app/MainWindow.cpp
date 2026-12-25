@@ -452,6 +452,10 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
             }
     });
     connect(state_, &EditorState::fileStateChanged, this, &MainWindow::updateTitle);
+    connect(state_, &EditorState::fileStateChanged, this, [this] {
+        if (state_->filePath().isEmpty()) notedFile_.clear();
+    });
+    connect(state_, &EditorState::projectSaved, this, &MainWindow::noteProjectFile);
     connect(state_, &EditorState::statusMessage, this, [this](const QString& text, int ms) {
         statusBar()->showMessage(text, ms);
         access::announce(this, text);
@@ -4077,7 +4081,12 @@ void MainWindow::waitForSaves() {
     statusBar()->showMessage(tr("Finishing saving %1…").arg(QFileInfo(state_->savingTo()).fileName()));
     statusBar()->repaint();
     QGuiApplication::setOverrideCursor(Qt::WaitCursor);
-    state_->writer()->wait();
+    // (a save held up, on a network drive that stopped answering perhaps: what it was to keep is kept on this computer
+    // first, should Montage have to be ended from outside)
+    if (!state_->writer()->wait(2000)) {
+        recovery_->copyNow();
+        state_->writer()->wait();
+    }
     QGuiApplication::restoreOverrideCursor();
     statusBar()->clearMessage();
     state_->finishSaving();  // (which says how it went)
@@ -4210,14 +4219,14 @@ bool MainWindow::saveAs() {
 bool MainWindow::startSave() {
     // (a Save As still being written: to its file, which is this project's now)
     const QString path = state_->savingTo();
-    return path.isEmpty() ? startSaveAs() : startSaveTo(path, {});
+    return path.isEmpty() ? startSaveAs() : startSaveTo(path);
 }
 
-bool MainWindow::startSaveTo(const QString& path, std::function<void()> then) {
+bool MainWindow::startSaveTo(const QString& path) {
     QString err;
     const bool started = state_->startSave(
         path,
-        [self = QPointer<MainWindow>(this), path, then = std::move(then)](bool saved, const QString& why) {
+        [self = QPointer<MainWindow>(this), path](bool saved, const QString& why) {
             if (!self) return;
             if (!saved) {
                 self->statusBar()->clearMessage();
@@ -4225,7 +4234,6 @@ bool MainWindow::startSaveTo(const QString& path, std::function<void()> then) {
                 return;
             }
             self->statusBar()->showMessage(MainWindow::tr("Saved %1").arg(path), 3000);
-            if (then) then();
         },
         &err);
     if (!started) {
@@ -4246,10 +4254,7 @@ bool MainWindow::startSaveAs() {
     QString path = QFileDialog::getSaveFileName(this, tr("Save Project"), folder + "/Untitled.montage", tr("Montage projects (*.montage)"));
     if (path.isEmpty()) return false;
     if (!path.endsWith(".montage")) path += ".montage";
-    return startSaveTo(path, [this, path] {
-        addRecent(path);
-        appSettings().setValue("lastProjectDir", QFileInfo(path).absolutePath());
-    });
+    return startSaveTo(path);  // (once written, it is noted as a recent project: noteProjectFile)
 }
 
 bool MainWindow::takeEditInteractive() {
@@ -4375,7 +4380,15 @@ void MainWindow::importFromProjectDialog(QString project) {
     if (importSequencesFrom(project, names, &error).empty()) QMessageBox::warning(this, tr("Import from Project"), error);
 }
 
+void MainWindow::noteProjectFile() {
+    const QString path = state_->filePath();
+    if (path.isEmpty() || path == notedFile_) return;
+    addRecent(path);
+    appSettings().setValue("lastProjectDir", QFileInfo(path).absolutePath());
+}
+
 void MainWindow::addRecent(const QString& path) {
+    notedFile_ = path;
     QSettings s = appSettings();
     QStringList recent = s.value("recentProjects").toStringList();
     recent.removeAll(path);
