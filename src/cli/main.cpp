@@ -165,12 +165,14 @@ int usage() {
                  "                      asks no key, and only with --address, the trusted network's address of this computer)\n"
                  "  montage-cli st2110 [--mode 1080p25] [--depth 10|8] [--video ADDR:PORT] [--audio ADDR:PORT] [--data ADDR:PORT]\n"
                  "                     [--interface ADDR] [--ttl N] [--channels 2|8] [--seconds N] [--no-nmos] [--nmos-port N]\n"
-                 "                     [--label NAME] [--registry URL | --domain DOMAIN [--dns-server ADDR]]\n"
+                 "                     [--label NAME] [--registry URL | --domain DOMAIN [--dns-server ADDR]] [--allow-controller URL]\n"
                  "                     [--video2 ADDR:PORT --audio2 ADDR:PORT --data2 ADDR:PORT [--send-interface2 ADDR]]\n"
                  "                     [--receivers [--interface2 ADDR]] [--jpeg-xs BITS [--slices]] [--metadata ADDR:PORT [--metadata2 ADDR:PORT]]\n"
                  "                     [--aes3]\n"
                  "                     (colour bars and a tone sent as SMPTE ST 2110 video, sound and time code, their SDP files\n"
-                 "                      printed; an NMOS node registers them and lets a controller route them; with --receivers\n"
+                 "                      printed; an NMOS node registers them and lets a controller route them (one shown in a web\n"
+                 "                      browser from the local network, or from the address --allow-controller gives, which may\n"
+                 "                      be given again for each); with --receivers\n"
                  "                      it offers receivers too, and says what a controller connects them to brings; the\n"
                  "                      second path's addresses send every packet twice, as ST 2022-7 does; --jpeg-xs: the\n"
                  "                      bars coded as JPEG XS at BITS a pixel (ST 2110-22, a slice a packet unit with --slices);\n"
@@ -1212,6 +1214,7 @@ int cmdSt2110(const std::vector<std::string>& args) {
         else if (a == "--registry") no.registry = QString::fromStdString(next());
         else if (a == "--domain") no.domain = QString::fromStdString(next());
         else if (a == "--dns-server") no.dnsServer = QString::fromStdString(next());
+        else if (a == "--allow-controller") no.allowedControllers << QString::fromStdString(next());
         else if (a == "--receivers") no.receivers = true;
         else if (a == "--interface2") no.interface2 = QString::fromStdString(next());
         else if (a == "--jpeg-xs") jpegXsBpp = std::atof(next().c_str());

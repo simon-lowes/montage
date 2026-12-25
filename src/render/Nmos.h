@@ -17,6 +17,7 @@
 // change with it, and the registry is told.
 #pragma once
 
+#include <QByteArrayList>
 #include <QHostAddress>
 #include <QJsonArray>
 #include <QJsonObject>
@@ -56,8 +57,19 @@ bool localNetworkOrigin(const QByteArray& origin, const QString& domain, const Q
 // The host whose addresses that needs ("" when the origin is judged without: an address, .local, or refused anyway).
 QString originNameToLookUp(const QByteArray& origin, const QString& domain);
 // An address of the local network: private, link-local or loopback, or on a subnet this computer is on itself (a
-// facility that numbers its machines from its public range).
+// facility that numbers its machines from its public range), or a neighbour's on a virtual private network that numbers
+// its machines from 100.64.0.0/10, where this computer has such an address, alone (/32), on an interface of its own.
+struct OwnSubnet {
+    QHostAddress address;
+    int bits = 0;
+    bool dialled = false;  // (a provider's line, whose 100.64 addresses are strangers')
+};
 bool onLocalNetwork(const QHostAddress& a);
+bool onLocalNetwork(const QHostAddress& a, const std::vector<OwnSubnet>& own);
+// A controller's page as its address was typed ("https://controller.example:8443/routing") as a browser's Origin header
+// names it: scheme, host and port, in lower case, the scheme's own port left out. "" when it is not one whole http or
+// https address: a name alone, "null", anything with a wildcard.
+QString controllerOrigin(const QString& page);
 
 struct NodeOptions {
     QString label = QStringLiteral("Montage");
@@ -75,6 +87,10 @@ struct NodeOptions {
     bool senders = true;           // offer the reference output's senders
     bool receivers = false;        // offer receivers
     QString interface2;            // the receivers' second leg's interface address ("" = the first's)
+    // Controllers' pages that may change connections wherever they are ("https://controller.example:8443"), beside the
+    // local network's: one reached over a VPN, or from another subnet with public addresses. Each is that scheme, host
+    // and port and no other; one that is not a page's address keeps the APIs from starting.
+    QStringList allowedControllers;
 };
 
 // What a receiver takes now (its active connection).
@@ -267,6 +283,9 @@ private:
     NodeOptions o_;
     QTcpServer* server_ = nullptr;
     QString pageDomain_;  // the search domain, whose local pages may change connections (localNetworkOrigin)
+    QStringList allowedPages_;  // the allowed controllers' origins, as controllerOrigin gives them
+    QByteArrayList refusedPages_;  // pages refused this run and told of in the log (a few, each once)
+    void tellRefused(const QByteArray& origin, const QString& why);
     // The names pages came from, and their addresses: asked for once and kept a minute.
     struct Named {
         bool known = false;

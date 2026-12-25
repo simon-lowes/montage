@@ -1983,6 +1983,103 @@ private slots:
         QTest::qWait(250);
     }
 
+    // A controller shown in a browser over a VPN, or from another subnet with public addresses, is not on the local
+    // network as far as anyone can tell: its page's address, given by the user, lets it change connections, that address
+    // whole and no other. A private network laid over others, which numbers its machines from 100.64.0.0/10, is near
+    // where this computer is on it.
+    void nmosAllowedControllers() {
+        using montage::nmos::controllerOrigin;
+        using montage::nmos::onLocalNetwork;
+        const std::pair<const char*, const char*> typed[] = {
+            {"https://controller.example:8443", "https://controller.example:8443"}, {" HTTP://Controller.Example/ ", "http://controller.example"},
+            {"https://controller.example:443/routing?x=1", "https://controller.example"}, {"http://controller.example:443", "http://controller.example:443"},
+            {"http://203.0.113.80:8010", "http://203.0.113.80:8010"}, {"http://[2001:DB8:0:2::5]:80", "http://[2001:db8:0:2::5]"},
+            {"null", ""}, {"*", ""}, {"https://*.example", ""}, {"https://*", ""}, {"controller.example", ""}, {"controller.example:8443", ""},
+            {"ftp://controller.example", ""}, {"https://me@controller.example", ""}, {"https://", ""}, {"", ""}};
+        for (const auto& [page, origin] : typed) QCOMPARE(controllerOrigin(QString::fromLatin1(page)), QString::fromLatin1(origin));
+
+        const QHostAddress peer("100.101.1.2");
+        const montage::nmos::OwnSubnet vpn{QHostAddress("100.64.0.5"), 32}, lan{QHostAddress("192.0.2.7"), 24};
+        QVERIFY(onLocalNetwork(peer, {lan, vpn}));
+        QVERIFY(!onLocalNetwork(peer, {lan}));  // (a provider's customer, somewhere)
+        QVERIFY(!onLocalNetwork(peer, {{QHostAddress("100.64.0.5"), 32, true}}));   // (this computer's own line to such a provider)
+        QVERIFY(!onLocalNetwork(peer, {{QHostAddress("100.64.0.5"), 24}}));          // (and a subnet of its, but for that subnet)
+        QVERIFY(onLocalNetwork(QHostAddress("100.64.0.9"), {{QHostAddress("100.64.0.5"), 24}}));
+        QVERIFY(!onLocalNetwork(QHostAddress("203.0.113.80"), {lan, vpn}) && !onLocalNetwork(QHostAddress("100.128.0.1"), {vpn}));
+        QVERIFY(!montage::nmos::localNetworkOrigin("http://100.101.1.2", "studio.example", {peer}));  // (by number: only when allowed)
+
+        montage::nmos::Node node;
+        QStringList asked;
+        const QList<QHostAddress> routed{QHostAddress("10.0.2.5"), QHostAddress("2001:db8:0:2::5")};
+        node.lookUp = [&](const QString& name, std::function<void(const QList<QHostAddress>&)> found) {
+            asked << name;
+            found(routed);
+        };
+        montage::nmos::NodeOptions no;
+        no.address = QStringLiteral("127.0.0.1");
+        no.domain = QStringLiteral("studio.example");
+        no.discover = no.announce = false;
+        const QByteArray body = R"({"master_enable":false})";
+        auto ask = [&](const QByteArray& method, const QByteArray& origin) {
+            QTcpSocket s;
+            s.connectToHost(QHostAddress::LocalHost, quint16(node.port()));
+            if (!s.waitForConnected(5000)) return QByteArray();
+            s.write(method + " /x-nmos/connection/v1.1/single/senders/" + node.senderId(0).toString(QUuid::WithoutBraces).toLatin1() +
+                    "/staged HTTP/1.1\r\nHost: 127.0.0.1\r\nOrigin: " + origin +
+                    (method == "OPTIONS" ? QByteArray("\r\nAccess-Control-Request-Method: PATCH\r\n")
+                                         : "\r\nContent-Type: application/json\r\nContent-Length: " + QByteArray::number(body.size()) + "\r\n") +
+                    "Connection: close\r\n\r\n" + (method == "OPTIONS" ? QByteArray() : body));
+            QByteArray out;
+            QElapsedTimer t;
+            t.start();
+            while (t.elapsed() < 10000 && s.state() != QAbstractSocket::UnconnectedState) {
+                QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+                out += s.readAll();
+                QThread::msleep(2);
+            }
+            return out + s.readAll();
+        };
+        // Not allowed: refused, and the answer and the log say which page, why, and what to do for a controller's.
+        QString why;
+        QVERIFY2(node.start(no, &why), qPrintable(why));
+        static QStringList logged;
+        logged.clear();
+        const auto before = qInstallMessageHandler([](QtMsgType, const QMessageLogContext&, const QString& m) { logged << m; });
+        const QByteArray preflight = ask("OPTIONS", "http://nmos.studio.example"), refused = ask("PATCH", "http://nmos.studio.example"),
+                         number = ask("PATCH", "http://203.0.113.80:8010"), other = ask("PATCH", "https://elsewhere.example");
+        qInstallMessageHandler(before);
+        QVERIFY2(!preflight.contains("Access-Control-Allow-Origin: http://nmos.studio.example"), preflight.constData());
+        for (const auto& [answer, page] : {std::pair{refused, "http://nmos.studio.example"}, std::pair{number, "http://203.0.113.80:8010"},
+                                           std::pair{other, "https://elsewhere.example"}}) {
+            QVERIFY2(answer.startsWith("HTTP/1.1 403") && answer.contains(page) && answer.contains("allowed controller") && answer.contains("--allow-controller"),
+                     answer.constData());
+            QCOMPARE(logged.filter(QString::fromLatin1(page)).size(), 1);  // (once, for the preflight and the request)
+        }
+        node.stop();
+        // Allowed: let in, without its name being looked up; another port, scheme or name is not.
+        asked.clear();
+        no.allowedControllers = {"http://nmos.studio.example/", "http://203.0.113.80:8010", "https://elsewhere.example:8443/routing"};
+        QVERIFY2(node.start(no, &why), qPrintable(why));
+        for (const QByteArray page : {"http://nmos.studio.example", "http://203.0.113.80:8010", "https://elsewhere.example:8443"}) {
+            const QByteArray may = ask("OPTIONS", page), done = ask("PATCH", page);
+            QVERIFY2(may.contains("Access-Control-Allow-Origin: " + page + "\r\n") && may.contains("PATCH"), may.constData());
+            QVERIFY2(done.startsWith("HTTP/1.1 200 OK") && done.contains("Access-Control-Allow-Origin: " + page + "\r\n"), done.constData());
+        }
+        QVERIFY2(asked.isEmpty(), qPrintable(asked.join(' ')));
+        for (const char* page : {"https://nmos.studio.example", "http://nmos.studio.example:8080", "http://www.studio.example", "http://203.0.113.80",
+                                 "https://elsewhere.example", "https://a.elsewhere.example:8443", "https://elsewhere.example:8443/routing", "https://*"}) {
+            const QByteArray answer = ask("PATCH", page);
+            QVERIFY2(answer.startsWith("HTTP/1.1 403"), page);
+        }
+        node.stop();
+        // What is not a page's address is said, not passed over.
+        for (const char* wrong : {"*", "null", "controller.example", "https://*.example"}) {
+            no.allowedControllers = {"http://nmos.studio.example", wrong};
+            why.clear();
+            QVERIFY2(!node.start(no, &why) && !node.running() && why.contains(wrong), wrong);
+        }
+    }
+
     // H-5: FarmWire delimits proof inputs, enforces pre-auth frame size caps, FarmServer rate-limits
     // auth failures per IP, and farmServerKey writes owner-only keys.
     void farmServerWireAndAuthHardening() {

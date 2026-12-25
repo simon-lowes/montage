@@ -42087,11 +42087,12 @@ print("added " + ui["name"])
         QVERIFY(videoAt && backend->findData(QStringLiteral("ST 2110")) >= 0);
         backend->setCurrentIndex(backend->findData(QStringLiteral("ST 2110")));
         QVERIFY(videoAt->isVisibleTo(dlg) && dlg->findChild<QCheckBox*>("outputCaptions")->isEnabled());
-        QVERIFY(dlg->findChild<QCheckBox*>("outputNmos")->isVisibleTo(dlg));
+        QVERIFY(dlg->findChild<QCheckBox*>("outputNmos")->isVisibleTo(dlg) && dlg->findChild<QLineEdit*>("outputNmosAllowed")->isVisibleTo(dlg));
         QVERIFY(dlg->findChild<QCheckBox*>("outputSt2110Redundant")->isVisibleTo(dlg));
         QVERIFY(dlg->findChild<QCheckBox*>("outputSt2110Narrow")->isVisibleTo(dlg) && dlg->findChild<QCheckBox*>("outputSt2110KernelBypass")->isVisibleTo(dlg));
         backend->setCurrentIndex(backend->findData(QStringLiteral("DeckLink")));
-        QVERIFY(!videoAt->isVisibleTo(dlg) && !dlg->findChild<QCheckBox*>("outputNmos")->isVisibleTo(dlg));
+        QVERIFY(!videoAt->isVisibleTo(dlg) && !dlg->findChild<QCheckBox*>("outputNmos")->isVisibleTo(dlg) &&
+                !dlg->findChild<QLineEdit*>("outputNmosAllowed")->isVisibleTo(dlg));
         dlg->close();
         r = call({{"action", "start"}, {"interface", "ST 2110"}, {"device", "127.0.0.1"}, {"mode", "720p50"},
                   {"st2110", QJsonObject{{"video", "127.0.0.1:15004"}, {"audio", "127.0.0.1:15006"}, {"data", "127.0.0.1:15008"}}},
@@ -42180,6 +42181,35 @@ print("added " + ui["name"])
         QVERIFY(r.value("isError").toBool());
         call({{"action", "stop"}});
         QVERIFY(!controller->running() && !controller->nmosNode());
+        // The controllers allowed beside the local network's: typed one after another, kept, and given to the Node; an
+        // agent's settings leave them as they are, and what is no page's address is said in the status.
+        ReferenceOutputController::saveSt2110(savedIp);
+        call({{"action", "start"}, {"st2110", QJsonObject{{"video", "127.0.0.1:15004"}, {"audio", "127.0.0.1:15006"}, {"data", "127.0.0.1:15008"}}}});
+        QVERIFY(controller->running());
+        call({{"action", "stop"}});
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);  // (the dialog closed above)
+        action->trigger();
+        dlg = win_->findChild<QDialog*>("referenceOutputDialog");
+        QVERIFY(dlg);
+        backend = dlg->findChild<QComboBox*>("outputBackend");
+        backend->setCurrentIndex(backend->findData(QStringLiteral("ST 2110")));
+        auto* allowed = dlg->findChild<QLineEdit*>("outputNmosAllowed");
+        allowed->setText(QStringLiteral(" https://controller.example:8443, http://203.0.113.80 "));
+        dlg->findChild<QPushButton*>("outputStart")->click();
+        const QStringList pages{"https://controller.example:8443", "http://203.0.113.80"};
+        QCOMPARE(ReferenceOutputController::loadNmos().allowedControllers, pages);
+        QVERIFY(controller->running() && controller->nmosNode());
+        r = call({{"action", "start"}, {"nmos", QJsonObject{{"enabled", true}, {"allowed_controllers", "https://elsewhere.example"}}}});
+        QCOMPARE(ReferenceOutputController::loadNmos().allowedControllers, pages);
+        QVERIFY(controller->nmosNode());
+        dlg->findChild<QPushButton*>("outputStart")->click();
+        QVERIFY(!controller->running());
+        allowed->setText(QStringLiteral("controller.example"));
+        dlg->findChild<QPushButton*>("outputStart")->click();
+        QVERIFY(controller->running() && !controller->nmosNode());
+        QVERIFY2(controller->status().contains("controller.example"), qPrintable(controller->status()));
+        dlg->close();
+        call({{"action", "stop"}});
         ReferenceOutputController::saveNmos(savedNmos, savedNmosOn);
         ReferenceOutputController::saveSt2110(savedIp);
         st2110::setOutputOptions(savedIp);
