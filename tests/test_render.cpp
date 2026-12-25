@@ -29799,6 +29799,25 @@ colorspaces:
         received.media[1].path = "\\\\server\\share\\shot1.mov";
         keepLocalMedia(local, received);
         QVERIFY(received.media[0].path == "/client/footage/shot0.mov" && received.media[1].path.empty());
+        // From a colourist whose Montage is older than the way this one reads footage: their files are read as they are
+        // there (one that is not here goes by its name), the client's own as they are, and a share is left alone.
+        for (const bool share : {false, true}) {
+            received = p;
+            received.footageChecked = received.chromaChecked = received.stereoChecked = false;
+            if (share) received.media[1].path = "//server/share/shot1.mov";
+            local.media[0].stereo = "sbs";
+            FootageSeen seen;
+            const std::set<Id> kept = keepLocalMedia(local, received);
+            QVERIFY(kept == std::set<Id>{media[0]});
+            readFootageAsSent(received, kept, seen);
+            QVERIFY(received.footageChecked && received.chromaChecked && received.stereoChecked);
+            QCOMPARE(received.media[0].path, std::string("/client/footage/shot0.mov"));
+            QCOMPARE(received.media[0].stereo, std::string("sbs"));
+            QCOMPARE(interpretationOf(received.media[1]).orientation, std::string(share ? "" : "turned"));
+            QCOMPARE(received.media[1].path.empty(), share);
+            QVERIFY(received.footageToLookAt == (share ? std::set<Id>{} : std::set<Id>{media[1]}));
+        }
+        local.media[0].stereo.clear();
         // A frame showing media the client lacks comes from the stream.
         auto lacks = [&](Id m) { return m == media[1]; };
         QVERIFY(!needsStream(p, p.sequences[0], 10, lacks));

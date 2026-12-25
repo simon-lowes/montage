@@ -115,7 +115,8 @@ private:
     // The colourist's next project, read and merged with the client's own edits on another thread than the window's (a
     // long project's takes a while), and then taken here.
     struct Arrived;
-    static std::shared_ptr<Arrived> read(remote::GradeClient& client, const Project& local, const std::string& base, const std::shared_ptr<const Project>& mine);
+    static std::shared_ptr<Arrived> read(remote::GradeClient& client, const Project& local, remote::FootageSeen& seen, const std::string& base,
+                                         const std::shared_ptr<const Project>& mine);
     // The project here when it holds edits of the client's own to merge with the colourist's next (null: none).
     std::shared_ptr<const Project> ownEdits() const;
     void takeArrived(Arrived& a);
@@ -145,6 +146,7 @@ private:
     std::vector<Seen> pointers_;
     // Following.
     Project local_;  // the project as it was here, for its media
+    remote::FootageSeen seen_;  // an older colourist's footage as it is read there (one read() at a time uses it)
     std::string base_;  // the colourist's project as last taken (JSON), the base the client's own edits are made on
     bool ownEdits_ = false;  // the client has edited the project since following began (or last took the colourist's)
     remote::MergedEdits merged_;  // the last merge (its json not kept)

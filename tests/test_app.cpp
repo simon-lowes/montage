@@ -41838,6 +41838,107 @@ print("added " + ui["name"])
         state()->newProject();
     }
 
+    // Following a colourist whose Montage is older than the way this one reads mirrored pictures: their own files show as
+    // they do there, the client's as they do here, and the project saved from it opens showing the same.
+    void remoteGradingWithAnOlderColourist() {
+        std::string why;
+        if (!remote::gradingAvailable(&why)) QSKIP(why.c_str());
+        auto* controller = win_->findChild<RemoteGradeController*>("remoteGradeController");
+        QVERIFY(controller);
+        QVERIFY(QDir(dir_.path()).mkpath("older-colourist"));
+        auto make = [&](const char* name, bool mirrored) {
+            footage::Spec s;
+            s.path = dir_.filePath(name).toStdString();
+            s.times = footage::steady(60, {30, 1}), s.sound.clear();
+            if (mirrored) s.turned = true, av_display_rotation_set(s.display, 0), av_display_matrix_flip(s.display, 1, 0);
+            std::string err;
+            return footage::make(s, &err) ? s.path : std::string();
+        };
+        const std::string own = make("client-own.mov", true), added = make("client-added.mov", true), shot = make("older-colourist/their-shot.mov", true);
+        QVERIFY(!own.empty() && !added.empty() && !shot.empty());
+        state()->newProject();
+        QCOMPARE(state()->importFiles({QString::fromStdString(own)}).size(), size_t(1));
+        QVERIFY(state()->save(dir_.filePath("older-colourist.montage")));
+        Project theirs = state()->project();
+        theirs.name = "Older colourist's";
+        theirs.footageChecked = false;  // (as their Montage writes it)
+        const Id ownId = theirs.media[0].id;
+        theirs.media[0].path = dir_.filePath("older-colourist/their-copy.mov").toStdString();
+        MediaItem only;
+        std::string err;
+        QVERIFY2(probeMedia(shot, only, &err), err.c_str());
+        only.id = theirs.newId();
+        const Id onlyId = only.id;
+        theirs.media.push_back(only);
+
+        int port = 0;
+        for (int tries = 0; tries < 50 && !port; ++tries) {
+            const quint16 p = quint16(20000 + QRandomGenerator::global()->bounded(10000));
+            QUdpSocket a, b;
+            if (a.bind(QHostAddress::LocalHost, p) && b.bind(QHostAddress::LocalHost, p + 1)) port = p;
+        }
+        QVERIFY(port > 0);
+        const QString address = QStringLiteral("srt://127.0.0.1:%1").arg(port);
+        remote::GradeSettings hs;
+        hs.address = address.toStdString();
+        hs.passphrase = output::generatePassphrase();
+        remote::GradeHost host;
+        QVERIFY(host.start(hs));
+        host.publish(theirs);
+        QJsonObject st;
+        bool isError = false;
+        const auto tidy = qScopeGuard([&] {
+            controller->stop(false);
+            host.stop();
+            state()->newProject();
+        });
+        controller->runTool({{"action", "join"}, {"address", address}, {"passphrase", QString::fromStdString(hs.passphrase)}, {"name", "Client"}},
+                            st, isError);
+        QVERIFY2(!isError, qPrintable(QJsonDocument(st).toJson()));
+        QTRY_VERIFY_WITH_TIMEOUT(state()->project().name == "Older colourist's", 15000);
+        auto paths = [&] {
+            std::map<Id, std::string> all;
+            for (const MediaItem& m : state()->project().media) all[m.id] = m.path;
+            return all;
+        };
+        Interpretation turned;
+        turned.orientation = "turned";
+        const std::string asThere = interpretedPath(shot, turned);
+        QCOMPARE(paths().at(ownId), own);
+        QCOMPARE(paths().at(onlyId), asThere);
+        QVERIFY(state()->project().footageToLookAt == std::set<Id>{onlyId});
+        QVERIFY(QByteArray::fromStdString(projectToJson(state()->project())).contains("footageReading"));
+
+        // The client adds a clip of its own, and the colourist's next change, sent as before, alters none of it. What their
+        // files ask is found once: not again at every change (told here by another file in its place).
+        const std::vector<Id> mine = state()->importFiles({QString::fromStdString(added)});
+        QCOMPARE(mine.size(), size_t(1));
+        QVERIFY(QFile::remove(QString::fromStdString(shot)));
+        QCOMPARE(make("older-colourist/their-shot.mov", false), shot);
+        theirs.name = "Older colourist's, later";
+        host.publish(theirs);
+        QTRY_VERIFY_WITH_TIMEOUT(state()->project().name == "Older colourist's, later", 15000);
+        auto addedId = [&]() -> Id {
+            for (const auto& [id, file] : paths())
+                if (file == added) return id;
+            return 0;
+        };
+        QVERIFY(addedId() != 0);
+        QCOMPARE(paths().size(), size_t(3));
+        QCOMPARE(paths().at(ownId), own);
+        QCOMPARE(paths().at(onlyId), asThere);
+        // Saved and opened again: as it was followed.
+        controller->stop();
+        QCOMPARE(controller->mode(), RemoteGradeController::Mode::Off);
+        const std::map<Id, std::string> followed = paths();
+        const QString file = dir_.filePath("followed-older-colourist.montage");
+        QString error;
+        QVERIFY2(state()->save(file, &error), qPrintable(error));
+        state()->newProject();
+        QVERIFY2(state()->open(file, &error), qPrintable(error));
+        QVERIFY(paths() == followed);
+    }
+
     void remoteReviewRoundTrip() {
         loadDemo();
         std::string why;

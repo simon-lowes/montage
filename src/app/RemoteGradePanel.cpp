@@ -140,6 +140,7 @@ bool RemoteGradeController::join(const remote::GradeSettings& settings, const QS
     stream_ = stream;
     saveSettings(settings, false, stream);
     local_ = state_->project();
+    seen_.clear();
     base_.clear();
     ownEdits_ = false;
     merged_ = remote::MergedEdits();
@@ -177,7 +178,7 @@ void RemoteGradeController::stop(bool take) {
             if (client_.hasProject()) {
                 const std::shared_ptr<const Project> mine = ownEdits();
                 projectDirty_ = false;
-                takeArrived(*read(client_, local_, mine ? base_ : std::string(), mine));
+                takeArrived(*read(client_, local_, seen_, mine ? base_ : std::string(), mine));
             }
             // (its panel says no more of it from here on)
             if (!followError_.isEmpty()) state_->message(followError_, 15000);
@@ -248,13 +249,13 @@ void RemoteGradeController::dropArriving() {
     arriving_ = {};
 }
 
-std::shared_ptr<RemoteGradeController::Arrived> RemoteGradeController::read(remote::GradeClient& client, const Project& local, const std::string& base,
-                                                                            const std::shared_ptr<const Project>& mine) {
+std::shared_ptr<RemoteGradeController::Arrived> RemoteGradeController::read(remote::GradeClient& client, const Project& local, remote::FootageSeen& seen,
+                                                                            const std::string& base, const std::shared_ptr<const Project>& mine) {
     if (mergingForTest) mergingForTest();
     auto a = std::make_shared<Arrived>();
     a->have = client.takeProject(a->project, &a->revision, &a->error, &a->origin);
     if (!a->have) return a;
-    remote::keepLocalMedia(local, a->project);
+    remote::readFootageAsSent(a->project, remote::keepLocalMedia(local, a->project), seen);
     a->theirs = projectToJson(a->project);
     if (mine) a->merge(base, *mine);
     return a;
@@ -307,7 +308,7 @@ void RemoteGradeController::followTick() {
     if (!arriving_.valid() && client_.hasProject()) {
         projectDirty_ = false;
         const std::shared_ptr<const Project> mine = ownEdits();
-        arriving_ = std::async(std::launch::async, [this, base = mine ? base_ : std::string(), mine] { return read(client_, local_, base, mine); });
+        arriving_ = std::async(std::launch::async, [this, base = mine ? base_ : std::string(), mine] { return read(client_, local_, seen_, base, mine); });
     }
     remote::ViewState v;
     int64_t age = 0;

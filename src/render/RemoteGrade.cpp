@@ -21,6 +21,7 @@
 #include "core/ProjectCompat.h"
 #include "core/ProjectIO.h"
 #include "core/ProjectMerge.h"
+#include "media/Decoder.h"
 
 extern "C" {
 #include <libavformat/avio.h>
@@ -560,7 +561,7 @@ bool mergeClientProject(const std::string& base, Project mine, const std::string
     return true;
 }
 
-void keepLocalMedia(const Project& local, Project& received) {
+std::set<Id> keepLocalMedia(const Project& local, Project& received) {
     // (the same media: its id, and the same kind, size and length, so an unrelated item that happens to share an id is
     // not shown in its place)
     auto same = [](const MediaItem& a, const MediaItem& b) {
@@ -568,15 +569,63 @@ void keepLocalMedia(const Project& local, Project& received) {
                (a.duration <= 0 || b.duration <= 0 || std::fabs(a.duration - b.duration) < 0.5);
     };
     // (a network share's path from the colourist is not opened here: on Windows that would sign in to it)
-    auto onShare = [](const std::string& path) { return path.starts_with("\\\\") || path.starts_with("//"); };
+    auto onShare = [](const std::string& path) { return path.find_first_not_of("\\/") >= 2; };
+    std::set<Id> kept;
     for (MediaItem& m : received.media) {
         if (const MediaItem* l = local.findMedia(m.id); l && same(*l, m)) {
             m.path = l->path;
             m.proxyPath = l->proxyPath;
+            if (!received.stereoChecked) m.stereo = l->stereo;  // (the colourist's Montage does not know of it)
+            if (local.footageToLookAt.count(m.id)) received.footageToLookAt.insert(m.id);
+            else received.footageToLookAt.erase(m.id);
+            kept.insert(m.id);
             continue;
         }
         if (onShare(m.path)) m.path.clear();
         if (onShare(m.proxyPath)) m.proxyPath.clear();
+    }
+    return kept;
+}
+
+void readFootageAsSent(Project& received, const std::set<Id>& kept, FootageSeen& seen) {
+    if (received.footageChecked && received.chromaChecked && received.stereoChecked) return;
+    // (what an item is read as depends on what it is, and on what the project says is settled)
+    const std::string settled = std::to_string(int(received.footageChecked) + 2 * int(received.chromaChecked) + 4 * int(received.stereoChecked));
+    auto keyOf = [&](const MediaItem& m) {
+        return settled + '\n' + std::to_string(m.id) + '\n' + std::to_string(m.subclipOf) + '\n' + m.stereo + '\n' + m.colorSpace + '\n' +
+               std::to_string(m.width) + 'x' + std::to_string(m.height) + '\n' + m.path;
+    };
+    // The items as sent, the client's own files set aside so that nothing is said of them; all are when every other is
+    // known from before.
+    std::vector<std::string> keys(received.media.size()), aside(received.media.size());
+    bool known = true;
+    for (size_t i = 0; i < received.media.size(); ++i) {
+        MediaItem& m = received.media[i];
+        if (kept.count(m.id)) {
+            aside[i] = std::exchange(m.path, {});
+        } else {
+            keys[i] = keyOf(m);
+            known = known && seen.count(keys[i]);
+        }
+    }
+    if (known)
+        for (MediaItem& m : received.media) m.path.clear();
+    checkStereoMedia(received);
+    for (size_t i = 0; i < received.media.size(); ++i) {
+        MediaItem& m = received.media[i];
+        if (kept.count(m.id)) {
+            m.path = std::move(aside[i]);
+            continue;
+        }
+        const FootageAsSent& f =
+            seen.try_emplace(keys[i], FootageAsSent{m.path, m.stereo, m.colorSpace, m.width, m.height, received.footageToLookAt.count(m.id) > 0}).first->second;
+        m.path = f.path;
+        m.stereo = f.stereo;
+        m.colorSpace = f.colorSpace;
+        m.width = f.width;
+        m.height = f.height;
+        if (f.toLookAt) received.footageToLookAt.insert(m.id);
+        else received.footageToLookAt.erase(m.id);
     }
 }
 

@@ -15,7 +15,9 @@
 
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <memory>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -163,8 +165,22 @@ bool mergeClientProject(const std::string& base, Project mine, const std::string
                         std::string* error = nullptr);
 
 // The client's own media in place of the colourist's: each media item it also has (by id, of the same kind, size and
-// length) keeps its files; the colourist's network-share paths are not kept.
-void keepLocalMedia(const Project& local, Project& received);
+// length) keeps its files, and whether they are still to be looked at (Project::footageToLookAt); the colourist's
+// network-share paths are not kept. Gives the ids of the items that kept the client's files.
+std::set<Id> keepLocalMedia(const Project& local, Project& received);
+// A colourist's media item as an older Montage read it, found once in a session: such a colourist's project comes as it
+// was written there at every change.
+struct FootageAsSent {
+    std::string path, stereo, colorSpace;
+    int width = 0, height = 0;
+    bool toLookAt = false;
+};
+using FootageSeen = std::map<std::string, FootageAsSent>;
+// A project from a colourist whose Montage is older than the way this one reads footage (Project::footageChecked and the
+// two beside it): the colourist's own files are read as they are there (media/Decoder.h checkStereoMedia), `seen`
+// keeping what was found, and the client's own (`kept`, of keepLocalMedia, which comes first) stay as the client has
+// them; the project is then one of this Montage's, saved and rendered as it is seen here.
+void readFootageAsSent(Project& received, const std::set<Id>& kept, FootageSeen& seen);
 // Whether frame `t` of `s` shows a picture from media the client lacks (`missing`), which then comes from the stream.
 bool needsStream(const Project& p, const Sequence& s, FrameTime t, const std::function<bool(Id media)>& missing);
 
