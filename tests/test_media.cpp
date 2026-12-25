@@ -38210,19 +38210,22 @@ private slots:
         seq.width = 1280;
         seq.height = 720;
         edit::overwrite(p, seq, {TrackKind::Video, 0}, makeGeneratorClip(p, "color", 500));
-        auto submit = [&](const char* name, std::string& id, std::string& out) {
+        auto submit = [&](const char* name, std::string& id, std::string& out, int segments = 1, FrameTime length = 500) {
+            Project q = p;
+            trackAt(*q.active(), {TrackKind::Video, 0})->clips.front().duration = length;
             ExportSettings st;
             st.audioCodec = "none";
             st.videoCodec = "prores_ks";
             st.profile = "4444";
             st.path = out = (dir.path() + "/out/" + name + ".mov").toStdString();
-            return submitFarmJob(farm, name, p, seq.id, st, 0, &id, &err);
+            return submitFarmJob(farm, name, q, seq.id, st, 0, &id, &err, segments);
         };
         auto job = [&](const std::string& id) {
             for (const FarmJob& j : farmJobs(farm))
                 if (j.id == id) return j;
             return FarmJob{};
         };
+        auto over = [](FarmState s) { return s == FarmState::Done || s == FarmState::Failed || s == FarmState::Cancelled; };
         auto put = [](const QString& file, const QByteArray& text) {
             QFile f(file);
             return f.open(QIODevice::WriteOnly) && f.write(text) == text.size();
@@ -38262,17 +38265,18 @@ private slots:
             QCOMPARE(node.rendered, 0);
         }
 
-        // A job that fails with the farm gone (its project cannot be read): said once the farm is back; and with the node
-        // stopped before that, nothing is said of it.
+        // Review of e4422c0: the farm gone as a job is taken up. Its project, which could not be read then, is waited for
+        // and the job rendered (it was failed for good, though nothing was wrong with it); and with the node stopped before
+        // the farm is back, nothing is said of it.
         std::string second, secondOut;
-        QVERIFY2(submit("Second", second, secondOut), err.c_str());
+        QVERIFY2(submit("Second", second, secondOut, 1, 100), err.c_str());
         onLine = [&](const QString& line) {
             if (line.startsWith("Rendering ")) QDir().rename(jobs, aside);
         };
         {
             Node leaving;
             run(leaving, "Leaving");
-            QTRY_VERIFY2_WITH_TIMEOUT(log().contains("is told once it is"), qPrintable(log()), 60000);
+            QTRY_VERIFY2_WITH_TIMEOUT(log().contains("waits for it"), qPrintable(log()), 60000);
             leaving.end();
             QVERIFY2(log().contains("Gave up ") && !log().contains("Failed "), qPrintable(log()));
             QCOMPARE(leaving.rendered, 0);
@@ -38283,13 +38287,66 @@ private slots:
         {
             Node steady;
             run(steady, "Steady");
-            QTRY_VERIFY2_WITH_TIMEOUT(log().contains("is told once it is"), qPrintable(log()), 60000);
+            QTRY_VERIFY2_WITH_TIMEOUT(log().contains("waits for it"), qPrintable(log()), 60000);
             QVERIFY(QDir(jobs).removeRecursively() && QDir().rename(aside, jobs));
-            QTRY_VERIFY2_WITH_TIMEOUT(job(second).state == FarmState::Failed, qPrintable(log()), 60000);
-            QTRY_VERIFY_WITH_TIMEOUT(log().contains("Failed "), 10000);
+            QTRY_VERIFY2_WITH_TIMEOUT(over(job(second).state), qPrintable(log()), 120000);
+            QVERIFY2(job(second).state == FarmState::Done, qPrintable(log()));
+            QTRY_VERIFY_WITH_TIMEOUT(log().contains("Done "), 10000);
             steady.end();
             QCOMPARE(steady.rendered, 1);
+            QVERIFY(QFileInfo(QString::fromStdString(secondOut)).size() > 0);
         }
+
+        // An export in two segments, the farm gone as its join is taken up: what the join reads of its segments is waited
+        // for too (they counted as removed).
+        std::string third, thirdOut;
+        QVERIFY2(submit("Third", third, thirdOut, 2, 100), err.c_str());
+        onLine = [&](const QString& line) {
+            if (line.startsWith(QString::fromStdString("Rendering " + third + " "))) QDir().rename(jobs, aside);
+        };
+        {
+            Node joining;
+            run(joining, "Joining");
+            QTRY_VERIFY2_WITH_TIMEOUT(log().contains(QString::fromStdString(" " + third + " waits for it")), qPrintable(log()), 120000);
+            QVERIFY(QDir(jobs).removeRecursively() && QDir().rename(aside, jobs));
+            QTRY_VERIFY2_WITH_TIMEOUT(over(job(third).state), qPrintable(log()), 60000);
+            QVERIFY2(job(third).state == FarmState::Done, qPrintable(log()));
+            joining.end();
+            QVERIFY(QFileInfo(QString::fromStdString(thirdOut)).size() > 0);
+        }
+#if !defined(Q_OS_WIN)
+        // A segment that fails with the farm gone (its file taken away as it is written: not on Windows, where that cannot
+        // be): it is counted and given back once the farm answers, and rendered again. (Its claim stayed, for a watcher to
+        // find it silent, while the log said that it waits to be rendered again.)
+        std::string fourth, fourthOut;
+        QVERIFY2(submit("Fourth", fourth, fourthOut, 2), err.c_str());
+        onLine = {};
+        {
+            Node failing;
+            failing.hold = true;
+            run(failing, "Failing");
+            QTRY_VERIFY_WITH_TIMEOUT(failing.held, 60000);
+            std::string segment;
+            for (const FarmJob& j : farmJobs(farm))
+                if (j.group == fourth && j.state == FarmState::Rendering) segment = j.id;
+            QVERIFY(!segment.empty());
+            QVERIFY(QDir().rename(jobs, aside));
+            int taken = 0;
+            QDirIterator it(dir.path() + "/out", QDir::Files | QDir::Hidden, QDirIterator::Subdirectories);
+            while (it.hasNext())
+                if (it.next().contains("/.montage-farm-")) taken += QFile::remove(it.filePath());
+            QVERIFY(taken > 0);
+            failing.hold = false;
+            QTRY_VERIFY2_WITH_TIMEOUT(log().contains(QString::fromStdString("how " + segment + " failed waits for it")), qPrintable(log()), 60000);
+            QVERIFY(QDir(jobs).removeRecursively() && QDir().rename(aside, jobs));
+            QTRY_VERIFY2_WITH_TIMEOUT(log().contains(QString::fromStdString("Segment " + segment + " failed (")), qPrintable(log()), 60000);
+            QVERIFY(!QFileInfo::exists(jobs + "/" + QString::fromStdString(segment) + "/claim"));
+            QCOMPARE(get(jobs + "/" + QString::fromStdString(segment) + "/failures"), QByteArray("1"));
+            QTRY_VERIFY2_WITH_TIMEOUT(over(job(fourth).state), qPrintable(log()), 120000);
+            QVERIFY2(job(fourth).state == FarmState::Done, qPrintable(log()));
+            failing.end();
+        }
+#endif
     }
 
     // Nightly 25 Dec: a render that ends while its farm's server is away is put in place and done once the server is

@@ -50,7 +50,9 @@ public:
     bool read(const QString& key, QByteArray* data) override {
         QFile f(path(key));
         if (!f.open(QIODevice::ReadOnly)) return false;
-        if (data) *data = f.readAll();
+        const QByteArray all = f.readAll();
+        if (f.error() != QFileDevice::NoError) return false;  // (the share gone in the middle of it)
+        if (data) *data = all;
         return true;
     }
     bool write(const QString& key, const QByteArray& data) override {

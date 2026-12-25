@@ -652,7 +652,7 @@ int jobCount(FarmStore& fs, const QString& d, const char* name) {
     QByteArray data;
     return fs.read(in(d, name), &data) ? data.trimmed().toInt() : 0;
 }
-void setJobCount(FarmStore& fs, const QString& d, const char* name, int n) { fs.write(in(d, name), QByteArray::number(n)); }
+bool setJobCount(FarmStore& fs, const QString& d, const char* name, int n) { return fs.write(in(d, name), QByteArray::number(n)); }
 
 // (Jobs are taken in the order of their ids. Two sent within one tick of the clock, some 15 ms on Windows, would come
 // in the order of their random ends: each id made here is a millisecond on from the one before it at least. A clock set
@@ -1859,18 +1859,44 @@ struct Node {
     // While the farm cannot be reached, what a finished render still has to ask or write waits for it: whether to stop
     // waiting (this node stopping, or, one that ends when out of work, after ten minutes).
     bool waitedEnough(int64_t since) const { return stopped() || (o.once && nowMs() - since > 10 * 60 * 1000); }
-    // Whether a finished render may be put in place: the job's claim read from the farm and this node's. False too when
-    // the farm never answered (`away`): then nothing may be put in place, nor said of the job.
-    bool mayPlace(const QString& d, const std::string& id, bool* away) {
+    // Whether a finished render may be put in place (or a job gone on with after the farm was away): the job's claim read
+    // from the farm and this node's. False too when the farm never answered (`away`): then nothing may be put in place,
+    // nor said of the job. `waiting`: what waits for the farm, as the log says it.
+    bool mayPlace(const QString& d, const std::string& waiting, bool* away) {
         bool said = false;
         for (const int64_t since = nowMs();;) {
             bool unread = false;
             const bool held = holds(d, &unread);
             if (!unread) return held;
             if (waitedEnough(since)) return *away = true, false;
-            if (!said) log("The farm " + FarmStore::shown(o.farm) + " cannot be reached: the finished render of " + id + " waits for it");
+            if (!said) log("The farm " + FarmStore::shown(o.farm) + " cannot be reached: " + waiting + " waits for it");
             said = true;
             std::this_thread::sleep_for(std::chrono::milliseconds(500));
+        }
+    }
+    // What a claimed job needs to find on the farm: `found` looks for it. What a look does not find while the farm cannot
+    // be reached is not known to be missing, so it is waited for (`waited`) as a finished render is, and with the farm
+    // answering it is looked for a few times more before it counts as missing: the farm may have come back between the
+    // look and the question.
+    enum class Look { Found, Missing, Away };
+    template <class F> Look look(const std::string& id, const F& found, bool* waited) {
+        const int64_t since = nowMs();
+        bool said = false;
+        for (int tries = 0;;) {
+            if (found()) return Look::Found;
+            // (asked with a question of its own: a farm server's store knows of the last one alone)
+            fs.exists(QStringLiteral("jobs"));
+            if (fs.lost()) {
+                if (waitedEnough(since)) return Look::Away;
+                if (!said) log("The farm " + FarmStore::shown(o.farm) + " cannot be reached: " + id + " waits for it");
+                *waited = said = true;
+                tries = 0;
+                std::this_thread::sleep_for(std::chrono::milliseconds(500));
+            } else if (++tries >= 4) {
+                return Look::Missing;
+            } else {
+                std::this_thread::sleep_for(std::chrono::milliseconds(100));
+            }
         }
     }
 
@@ -1950,7 +1976,6 @@ struct Node {
     // Renders a claimed job; whether it ended (false: given back, this node stopping or losing it).
     bool render(const std::string& id) {
         const QString d = jobDir(id);
-        const QJsonObject job = readJson(fs, in(d, "job.json"));
         const std::string started = nowIso();
         int64_t jobBeat = 0;
         auto status = [&](const char* state, double progress, const std::string& error = {}, const std::string& encoder = {}, bool* away = nullptr) {
@@ -1998,19 +2023,35 @@ struct Node {
                 std::this_thread::sleep_for(std::chrono::milliseconds(500));
             }
         };
-        const int segment = job.value("segment").toInt();
-        const bool join = job.value("join").toBool();
-        const int pass = job.value("pass").toInt();
+        auto lostIt = [&] {
+            log("Lost " + id + " (taken back by another node)");
+            return false;
+        };
+        int segment = 0;
         // Its ending told to those the farm and the job name (a segment's through its join), once.
         auto told = [&](const char* event, const std::string& error = {}) {
             if (segment > 0) return;
             notifyFarmJob(o.farm, readJob(fs, id), event, error, "node " + name);
         };
         auto failJob = [&](const std::string& e) {
-            // A segment is tried again on its own (twice), by whichever node is free.
-            if (segment > 0 && !fs.exists(in(d, "cancel")) && jobCount(fs, d, "failures") < 2 && holds(d)) {
-                setJobCount(fs, d, "failures", jobCount(fs, d, "failures") + 1);
-                releaseClaim(fs, d, token);
+            // A segment is tried again on its own (twice), by whichever node is free. (All of it with the farm answering:
+            // while it does not, no cancel and no failure is seen, and the claim stays.)
+            bool again = segment > 0, counted = false;
+            for (int tries = 0; again && tries < 20; ++tries) {
+                bool away = false;
+                if (!mayPlace(d, "how " + id + " failed", &away)) return away ? leftUnsaid("which failed (" + e + ")") : lostIt();
+                const int failures = jobCount(fs, d, "failures");
+                if (fs.exists(in(d, "cancel")) || (!counted && failures >= 2)) {
+                    again = false;
+                    break;
+                }
+                if (fs.lost()) continue;
+                if (!counted && !(counted = setJobCount(fs, d, "failures", failures + 1)) && fs.lost()) continue;
+                counted = true;
+                if (releaseClaim(fs, d, token)) break;
+                std::this_thread::sleep_for(std::chrono::milliseconds(100));
+            }
+            if (again) {
                 // (Left a while for another node, as the failure may be this computer's: a node working alone, or
                 // ending when out of work, tries it again itself.)
                 if (!o.once) leftFor[id] = nowMs() + std::max<int64_t>(4 * o.pollMs, 15000);
@@ -2023,6 +2064,38 @@ struct Node {
             if (said) told("failed", e);
             return true;
         };
+        // What the job needs of the farm, looked for (Node::look). When it had to be waited for, the job is gone on with only
+        // if it is still this node's. False: not there, or why this node leaves the job (`left`); `without` ends it then.
+        enum class Left { No, Away, Lost } left = Left::No;
+        auto find = [&](const auto& found) {
+            for (;;) {
+                bool waited = false, away = false;
+                const Look seen = look(id, found, &waited);
+                if (seen == Look::Away) return left = Left::Away, false;
+                if (!waited) return seen == Look::Found;
+                if (!mayPlace(d, id, &away)) return left = away ? Left::Away : Left::Lost, false;
+                status("rendering", 0);
+                if (seen == Look::Found) return true;
+            }
+        };
+        auto without = [&](const std::string& why) {
+            if (left == Left::Away) return leftUnsaid("not rendered");
+            return left == Left::Lost ? lostIt() : failJob(why);
+        };
+        // (A join or a second pass taken while what it waits for could not be seen: it waits on.)
+        auto tooSoon = [&](const std::string& which) {
+            releaseClaim(fs, d, token);
+            log("Gave back " + id + ": " + which + " has not ended");
+            return false;
+        };
+        auto findJson = [&](const QString& key, QJsonObject& o) {
+            return find([&] { return !(o = readJson(fs, key)).isEmpty(); });
+        };
+        QJsonObject job;
+        if (!findJson(in(d, "job.json"), job)) return without("Cannot read the job");
+        segment = job.value("segment").toInt();
+        const bool join = job.value("join").toBool();
+        const int pass = job.value("pass").toInt();
         log("Rendering " + id + " (" + ss(job.value("name").toString()) + ")");
         heartbeat("rendering", id);
         status("rendering", 0);
@@ -2038,9 +2111,12 @@ struct Node {
             return failJob(err);
         if (!package.empty() && package != "imf" && package != "dcp") return failJob("The job's package is IMF or DCP, not " + package);
         // The project with every path in it mapped (media, proxies, LUTs, pictures), then the output's.
-        QByteArray projectData;
-        if (!fs.read(in(d, "project.json"), &projectData)) return failJob("Cannot read the job's project");
-        QJsonDocument doc = QJsonDocument::fromJson(projectData);
+        QJsonDocument doc;
+        if (!find([&] {
+                QByteArray data;
+                return fs.read(in(d, "project.json"), &data) && (doc = QJsonDocument::fromJson(data)).isObject();
+            }))
+            return without("Cannot read the job's project");
         if (!o.maps.empty()) {
             std::function<QJsonValue(const QJsonValue&)> map = [&](const QJsonValue& v) -> QJsonValue {
                 if (v.isString()) return qs(mapFarmPath(ss(v.toString()), o.maps));
@@ -2095,21 +2171,28 @@ struct Node {
         std::vector<SegmentCheck> recorded;
         if (join) {
             if (!p.findSequence(seq)) return failJob("The sequence no longer exists");
-            segs = segmentIds(fs, id);
+            for (const QJsonValue& v : job.value("after").toArray()) segs.push_back(ss(v.toString()));
             const QJsonArray ranges = job.value("parts").toArray();
             if (segs.empty() || ranges.size() != qsizetype(segs.size())) return failJob("The job's segments are not listed");
             for (size_t k = 0; k < segs.size(); ++k) {
                 const std::string which = "Segment " + std::to_string(k + 1) + " of " + std::to_string(segs.size());
-                if (!jobExists(fs, segs[k])) return failJob(which + " was removed");
-                const FarmJob sj = readJob(fs, segs[k]);
-                if (sj.state == FarmState::Cancelled) return failJob(which + " was cancelled");
-                if (sj.state != FarmState::Done) return failJob(which + " failed" + (sj.node.empty() ? std::string() : " on " + sj.node) + ": " + sj.error);
+                bool there = false;
+                FarmJob sj;
+                if (!find([&] { return (there = jobExists(fs, segs[k])) && (sj = readJob(fs, segs[k])).state == FarmState::Done; })) {
+                    if (left == Left::No && there && !ended(sj.state)) return tooSoon(which);
+                    return without(which + (!there                             ? std::string(" was removed")
+                                            : sj.state == FarmState::Cancelled ? std::string(" was cancelled")
+                                                                               : " failed" + (sj.node.empty() ? std::string() : " on " + sj.node) + ": " + sj.error));
+                }
                 const QString sd = jobDir(segs[k]);
                 ExportSettings x;
-                if (!exportSettingsFromJson(readJson(fs, in(sd, "job.json")).value("settings").toObject(), x, &err)) return failJob(err);
+                QJsonObject sent, c;
+                if (!findJson(in(sd, "job.json"), sent)) return without(which + " was removed");
+                if (!exportSettingsFromJson(sent.value("settings").toObject(), x, &err)) return failJob(err);
                 x.path = mapFarmPath(x.path, o.maps);
                 segSettings.push_back(x);
-                const QJsonObject c = readJson(fs, in(sd, "segment.json"));
+                // (With no check of its own there, it does not check out.)
+                if (!findJson(in(sd, "segment.json"), c) && left != Left::No) return without({});
                 recorded.push_back({wholeNumber(c.value("frames").toDouble()), wholeNumber(c.value("bytes").toDouble()), ss(c.value("sha256").toString())});
                 const QJsonArray r = ranges.at(qsizetype(k)).toArray();
                 parts.push_back({wholeNumber(r.at(0).toDouble()), wholeNumber(r.at(1).toDouble())});
@@ -2117,7 +2200,8 @@ struct Node {
         }
         // A second pass: its share of the bits, by what every segment's first pass measured.
         if (pass == 2) {
-            const QJsonObject group = readJson(fs, in(jobDir(job.value("group").toString().toStdString()), "job.json"));
+            QJsonObject group;
+            if (!findJson(in(jobDir(job.value("group").toString().toStdString()), "job.json"), group)) return without("The job's first passes are not listed");
             const QJsonArray firsts = group.value("passes").toArray(), ranges = group.value("parts").toArray();
             if (firsts.isEmpty() || firsts.size() != ranges.size() || segment < 1 || segment > firsts.size())
                 return failJob("The job's first passes are not listed");
@@ -2126,10 +2210,15 @@ struct Node {
             for (qsizetype k = 0; k < firsts.size(); ++k) {
                 const std::string first = ss(firsts.at(k).toString());
                 const std::string which = "The first pass of segment " + std::to_string(k + 1);
-                if (!jobExists(fs, first)) return failJob(which + " was removed");
-                const FarmJob fj = readJob(fs, first);
-                if (fj.state != FarmState::Done) return failJob(which + (fj.state == FarmState::Cancelled ? " was cancelled" : " failed: " + fj.error));
-                measured.push_back(wholeNumber(readJson(fs, in(jobDir(first), "pass.json")).value("bytes").toDouble()));
+                bool there = false;
+                FarmJob fj;
+                QJsonObject measure;
+                if (!find([&] { return (there = jobExists(fs, first)) && (fj = readJob(fs, first)).state == FarmState::Done; })) {
+                    if (left == Left::No && there && !ended(fj.state)) return tooSoon(which);
+                    return without(which + (!there ? " was removed" : fj.state == FarmState::Cancelled ? " was cancelled" : " failed: " + fj.error));
+                }
+                if (!findJson(in(jobDir(first), "pass.json"), measure) && left != Left::No) return without({});
+                measured.push_back(wholeNumber(measure.value("bytes").toDouble()));
                 const QJsonArray r = ranges.at(k).toArray();
                 all.push_back({wholeNumber(r.at(0).toDouble()), wholeNumber(r.at(1).toDouble())});
             }
@@ -2320,7 +2409,7 @@ struct Node {
         // this node's any more, or could not be read, is given up whole: nothing of it is put in place, and nothing
         // says the job is done.
         bool away = false;
-        if (!lost && (ok || kept) && !mayPlace(d, id, &away)) lost = true;
+        if (!lost && (ok || kept) && !mayPlace(d, "the finished render of " + id, &away)) lost = true;
         if (lost) {
         } else if (ok && !package.empty() && !join) {
             // (A package segment's codestreams, beside the other segments'.)
@@ -2388,10 +2477,7 @@ struct Node {
             err = "Cannot write the segment's check in the render farm folder";
         }
         if (away) return leftUnsaid("rendered");
-        if (lost || (ok && !holds(d))) {
-            log("Lost " + id + " (taken back by another node)");
-            return false;
-        }
+        if (lost || (ok && !holds(d))) return lostIt();
         if (givenBack && !ok) {
             // Left for another node: no status, no claim (unless another has it by now).
             releaseClaim(fs, d, token);
@@ -2403,6 +2489,7 @@ struct Node {
             // for them; after two rounds of that, it fails.
             std::string which;
             for (size_t k : bad) which += (which.empty() ? "" : ", ") + std::to_string(k + 1);
+            if (!mayPlace(d, "what " + id + " found", &away)) return away ? leftUnsaid("whose segment " + which + " does not check out") : lostIt();
             if (jobCount(fs, d, "rechecks") >= 2) return failJob("Segment " + which + " does not check out (its frames or bytes are not what its node wrote)");
             setJobCount(fs, d, "rechecks", jobCount(fs, d, "rechecks") + 1);
             for (size_t k : bad) retryFarmJob(o.farm, segs[k]);
