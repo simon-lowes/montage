@@ -459,6 +459,11 @@ void loopbackStall(int ms) {
     if (gLoop) gLoop->stall(ms);
 }
 
+void secondLoopbackStall(int ms) {
+    std::lock_guard<std::mutex> lock(gLoopM);
+    if (gLoopB) gLoopB->stall(ms);
+}
+
 std::unique_ptr<Stream> openStream(const DeviceSettings& s, int rate, int inputs, int outputs, const std::vector<std::string>& outputNames,
                                    StreamCallbacks callbacks, std::string* error) {
     inputs = std::clamp(inputs, 0, 64);

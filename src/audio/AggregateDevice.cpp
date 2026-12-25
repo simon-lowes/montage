@@ -12,6 +12,11 @@
 // most 2000 parts per million). A gap of more than 64 frames (a device that was held up), or any a ring that ran dry
 // or full leaves (frames known lost), is closed at once: silence put in, or frames passed over, and counted.
 //
+// A ring's frames are played, or taken, at their own time or not at all. Each side reads on by its own clock whether the
+// frames are there or not, and what is written behind it is passed over: were the reader to wait for frames that come
+// late, all that was already on its way would play late with them, by as much as the ring ran dry, until the other side
+// had seen it.
+//
 // Following a clock. A callback can begin late (the computer busy elsewhere) but never early, so the time it begins
 // less its frames at the device's rate is the device's clock plus how late it was: the least of those over 32
 // callbacks is near the clock, and a line through those leasts over the last eight seconds is the clock and its slope
@@ -139,7 +144,7 @@ struct Ring {
     int ch = 0;
     int64_t cap = 0;  // a power of two
     std::vector<float> d;
-    std::atomic<int64_t> w{0}, r{0};
+    std::atomic<int64_t> w{0}, r{0};  // the frame to write next, and to read next (past w where the ring ran dry)
     void init(int channels, int64_t frames) {
         ch = std::max(1, channels);
         cap = 1;
@@ -224,15 +229,14 @@ struct Published {
     std::atomic<bool> fitted{false};
     std::atomic<int> slopes{0};
     std::atomic<double> span{0};
-    std::atomic<int64_t> outAhead{0};  // the output ring's frame its frame 0 is (the frames it ran dry for less)
-    std::atomic<int64_t> inAhead{0};   // the input ring's frame its frame 0 is
+    std::atomic<int64_t> inAhead{0};   // the input ring's frame its frame 0 is (the output ring's is its frame 0)
     std::atomic<double> lastT{0};      // when its last callback began
 };
 
 // What the first device's callback reads of it.
 struct Seen {
     Clock clock;
-    int64_t outAhead = 0, inAhead = 0;
+    int64_t inAhead = 0;
     double lastT = 0;
 };
 
@@ -267,7 +271,7 @@ struct Link {
     // Frames known lost on a path (a ring run dry or full, on either side): the gap they leave is closed at once, not
     // steered away over seconds.
     bool slipIn = false, slipOut = false;
-    int64_t inAheadWas = 0, outAheadWas = 0;
+    int64_t inAheadWas = 0;
 
     // Its callback.
     void process(const float* input, int ic, float* output, int oc, int frames) noexcept {
@@ -287,7 +291,9 @@ struct Link {
             }
         }
         if (n < frames && outStarted.load(std::memory_order_relaxed) && outCh > 0) underruns.fetch_add(1, std::memory_order_relaxed);
-        out.r.store(r0 + n, std::memory_order_release);
+        // (the frames it ran dry for are its frames all the same: read on past them, so that they are passed over when
+        // they do come, and the frames after them play when they were meant to)
+        out.r.store(r0 + frames, std::memory_order_release);
         int64_t given = in.w.load(std::memory_order_relaxed);
         const int64_t inAhead = given - this->frames;
         if (inCh > 0 && input) {
@@ -303,8 +309,6 @@ struct Link {
             given += m;
             in.w.store(given, std::memory_order_release);
         }
-        // (the frames it ran dry for are its frames all the same: the ring's frame for its frame 0 moves back by them)
-        const int64_t outAhead = r0 + n - (this->frames + frames);
         this->frames += frames;
         const uint64_t s = pub.seq.load(std::memory_order_relaxed);
         pub.seq.store(s + 1, std::memory_order_relaxed);
@@ -318,7 +322,6 @@ struct Link {
         pub.fitted.store(c.fitted, std::memory_order_relaxed);
         pub.slopes.store(c.slopes, std::memory_order_relaxed);
         pub.span.store(c.span, std::memory_order_relaxed);
-        pub.outAhead.store(outAhead, std::memory_order_relaxed);
         pub.inAhead.store(inAhead, std::memory_order_relaxed);
         pub.lastT.store(T, std::memory_order_relaxed);
         pub.seq.store(s + 2, std::memory_order_release);
@@ -337,7 +340,6 @@ struct Link {
             seen.clock.fitted = pub.fitted.load(std::memory_order_relaxed);
             seen.clock.slopes = pub.slopes.load(std::memory_order_relaxed);
             seen.clock.span = pub.span.load(std::memory_order_relaxed);
-            seen.outAhead = pub.outAhead.load(std::memory_order_relaxed);
             seen.inAhead = pub.inAhead.load(std::memory_order_relaxed);
             seen.lastT = pub.lastT.load(std::memory_order_relaxed);
             std::atomic_thread_fence(std::memory_order_acquire);
@@ -676,12 +678,13 @@ private:
         l.inAheadWas = l.seen.inAhead, l.slipIn = false;
         if (!l.inStarted || std::fabs(e) > kResync || (slip && std::fabs(e) >= 0.5)) {
             if (l.inStarted) l.resyncs.fetch_add(1, std::memory_order_relaxed);
-            // Taken from where it should be: frames passed over, or silence first.
+            // Taken from where it should be: frames passed over (those not there yet too, as they come), or silence
+            // first.
             const int64_t at = int64_t(std::floor(want));
-            const int64_t r = l.in.r.load(std::memory_order_relaxed), w = l.in.w.load(std::memory_order_acquire);
+            const int64_t r = l.in.r.load(std::memory_order_relaxed);
             if (at >= r) {
-                l.in.r.store(std::min(at, w), std::memory_order_release);
-                f.restart(std::min(at, w));
+                l.in.r.store(at, std::memory_order_release);
+                f.restart(at);
                 f.pos += want - double(at);
             } else {
                 // (not yet there: silence until it is)
@@ -739,19 +742,19 @@ private:
         // The output ring's frame the one it hands over next is meant to be: that device's frame when the first's frame
         // the interpolator is at is heard (its path's frames on, by its clock), less that device's latency.
         const int64_t w0 = l.out.w.load(std::memory_order_relaxed);
-        double e = double(w0) - (double(l.seen.outAhead) + framesAt(l, mainTime(f.point() + pathOut_, R)) - l.latOut);
-        const bool slip = l.outStarted.load(std::memory_order_relaxed) && (l.slipOut || l.seen.outAhead != l.outAheadWas);
-        l.outAheadWas = l.seen.outAhead, l.slipOut = false;
+        double e = double(w0) - (framesAt(l, mainTime(f.point() + pathOut_, R)) - l.latOut);
+        const bool slip = l.outStarted.load(std::memory_order_relaxed) && l.slipOut;
+        l.slipOut = false;
         if (!l.outStarted.load(std::memory_order_relaxed) || std::fabs(e) > kResync || (slip && std::fabs(e) >= 0.5)) {
             if (l.outStarted.load(std::memory_order_relaxed)) l.resyncs.fetch_add(1, std::memory_order_relaxed);
             double left = 0;  // (what is left of the gap, under a frame)
             if (e < 0) {
-                // (silence first, as much as is missing)
+                // (silence first, as much as is missing; none where that device has read on past it already)
                 const int64_t r = l.out.r.load(std::memory_order_acquire);
-                const int pad = int(std::min<double>(std::ceil(-e), double(l.out.cap - (w0 - r))));
-                for (int k = 0; k < pad; ++k) std::fill(l.out.at(w0 + k), l.out.at(w0 + k) + l.out.ch, 0.0f);
-                l.out.w.store(w0 + pad, std::memory_order_release);
-                left = e + pad;
+                const int64_t to = std::min(w0 + int64_t(std::ceil(-e)), r + l.out.cap);
+                for (int64_t k = std::max(w0, r); k < to; ++k) std::fill(l.out.at(k), l.out.at(k) + l.out.ch, 0.0f);
+                l.out.w.store(to, std::memory_order_release);
+                left = e + double(to - w0);
             } else {
                 // (too much waiting: this much passed over in what is handed over next)
                 l.dropOut = int(e);
