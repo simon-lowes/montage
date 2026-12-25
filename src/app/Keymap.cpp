@@ -385,6 +385,27 @@ bool assign(QWidget* window, const QString& id, const QKeySequence& key, bool ta
     return true;
 }
 
+namespace {
+// Gives the command, beside the keys it has, those of `keys` that nothing else in the window has.
+void addFree(QWidget* window, QAction* a, const QList<QKeySequence>& keys) {
+    QList<QKeySequence> all = a->shortcuts();
+    for (const QKeySequence& k : keys) {
+        const QList<KeyUse> others = uses(window, k, a);
+        if (!k.isEmpty() && !all.contains(k) && std::none_of(others.begin(), others.end(), [](const KeyUse& u) { return u.conflicts(); })) all << k;
+    }
+    if (all == a->shortcuts()) return;
+    setKeys(a, all);
+    persist(a);
+}
+}  // namespace
+
+bool restoreDefault(QWidget* window, const QString& id, bool takeOver) {
+    QAction* a = find(window, id);
+    if (!a || !assign(window, id, defaultKey(a), takeOver)) return false;
+    addFree(window, a, defaultKeys(a));
+    return true;
+}
+
 void resetAll(QWidget* window) {
     appSettings().remove(QStringLiteral("keymap"));
     for (QAction* a : actions(window)) setKeys(a, defaultKeys(a));
@@ -452,14 +473,7 @@ bool restore(QWidget* window, const QJsonObject& json, QString* error) {
     for (auto it = keys.begin(); it != keys.end(); ++it) {
         QAction* a = find(window, it.key());
         if (!a || a->shortcut().isEmpty()) continue;
-        QList<QKeySequence> all = a->shortcuts();
-        for (const QKeySequence& k : said ? keysFrom(more.value(it.key()).toString()) : a->shortcut() == defaultKey(a) ? defaultKeys(a) : QList<QKeySequence>{}) {
-            const QList<KeyUse> others = uses(window, k, a);
-            if (!k.isEmpty() && !all.contains(k) && std::none_of(others.begin(), others.end(), [](const KeyUse& u) { return u.conflicts(); })) all << k;
-        }
-        if (all == a->shortcuts()) continue;
-        setKeys(a, all);
-        persist(a);
+        addFree(window, a, said ? keysFrom(more.value(it.key()).toString()) : a->shortcut() == defaultKey(a) ? defaultKeys(a) : QList<QKeySequence>{});
     }
     return true;
 }
@@ -539,15 +553,19 @@ Dialog::Dialog(QWidget* window) : QDialog(window), window_(window) {
         edit_->setKeySequence(a ? a->shortcut() : QKeySequence());
         status_->clear();
         takeOver_->setEnabled(false);
+        pendingDefault_ = false;
     });
-    connect(edit_, &QKeySequenceEdit::keySequenceChanged, this, [this] { showPending(); });
+    connect(edit_, &QKeySequenceEdit::keySequenceChanged, this, [this] {
+        pendingDefault_ = false;
+        showPending();
+    });
     connect(edit_, &QKeySequenceEdit::editingFinished, this, [this] {
-        if (selected() && edit_->keySequence() != selected()->shortcut()) setSelectedKey(edit_->keySequence());
+        if (selected() && edit_->keySequence() != selected()->shortcut()) giveSelected(edit_->keySequence(), false, pendingDefault_);
     });
-    connect(takeOver_, &QPushButton::clicked, this, [this] { setSelectedKey(edit_->keySequence(), true); });
+    connect(takeOver_, &QPushButton::clicked, this, [this] { giveSelected(edit_->keySequence(), true, pendingDefault_); });
     connect(clear, &QPushButton::clicked, this, [this] { setSelectedKey(QKeySequence()); });
     connect(reset, &QPushButton::clicked, this, [this] {
-        if (QAction* a = selected()) setSelectedKey(defaultKey(a));
+        if (QAction* a = selected()) giveSelected(defaultKey(a), false, true);
     });
     connect(resetAllBtn, &QPushButton::clicked, this, [this] {
         resetAll(window_);
@@ -703,7 +721,9 @@ QString Dialog::pendingConflict() const {
     return other ? idOf(other) : QString();
 }
 
-bool Dialog::setSelectedKey(const QKeySequence& key, bool takeOver) {
+bool Dialog::setSelectedKey(const QKeySequence& key, bool takeOver) { return giveSelected(key, takeOver, false); }
+
+bool Dialog::giveSelected(const QKeySequence& key, bool takeOver, bool toDefault) {
     QAction* a = selected();
     if (!a) return false;
     // A conflict in the window is refused (and said, the key left in the field for Take It Over); a panel's own key is
@@ -714,13 +734,14 @@ bool Dialog::setSelectedKey(const QKeySequence& key, bool takeOver) {
                 const QSignalBlocker quiet(edit_);
                 edit_->setKeySequence(key);
             }
+            pendingDefault_ = toDefault;
             showPending();
             return false;
         }
     QAction* other = conflict(window_, key, a);
     QString said;
     if (other && other->shortcuts().size() < 2) said = tr("“%1” no longer has a shortcut.").arg(shownName(other));
-    if (!assign(window_, idOf(a), key, true)) return false;
+    if (!(toDefault ? restoreDefault(window_, idOf(a), true) : assign(window_, idOf(a), key, true))) return false;
     edit_->setKeySequence(a->shortcut());
     const QString id = idOf(a);
     rebuild();

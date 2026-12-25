@@ -43455,6 +43455,62 @@ print("added " + ui["name"])
         timeline()->zoomToFit();
     }
 
+    void defaultButtonGivesEveryKeyBack() {
+        // Review of 301259e: Default gave a command with two keys (Redo; Delete, which Backspace does too) only the first
+        // back, and stored that, so the other did nothing from then on.
+        QWidget* w = win_.get();
+        const QKeySequence own(Qt::CTRL | Qt::ALT | Qt::SHIFT | Qt::Key_F12);
+        const auto tidy = qScopeGuard([w] { keymap::resetAll(w); });
+        for (const char* id : {"Edit/Redo", "Edit/Delete (Lift)"}) {
+            keymap::resetAll(w);
+            QAction* a = keymap::find(w, id);
+            QAction* marker = keymap::find(w, "Sequence/Add Marker");
+            QVERIFY2(a && marker, id);
+            const QList<QKeySequence> keys = a->shortcuts();
+            QCOMPARE(keys.size(), qsizetype(2));
+            const QString stored = QStringLiteral("keymap/") + QString::fromLatin1(id);
+            keymap::Dialog dlg(w);
+            auto* tree = dlg.findChild<QTreeWidget*>(QStringLiteral("keymapTree"));
+            auto* edit = dlg.findChild<QKeySequenceEdit*>(QStringLiteral("keymapEdit"));
+            auto* take = dlg.findChild<QPushButton*>(QStringLiteral("keymapTakeOver"));
+            auto* back = dlg.findChild<QPushButton*>(QStringLiteral("keymapDefault"));
+            QVERIFY(tree && edit && take && back);
+            QVERIFY(dlg.select(id));
+            QVERIFY(dlg.setSelectedKey(own));
+            QVERIFY(appSettings().contains(stored) && tree->currentItem()->font(1).bold());
+            for (int times = 0; times < 2; ++times) {  // (changed, then as it is)
+                back->click();
+                QCOMPARE(a->shortcuts(), keys);
+                QVERIFY(!appSettings().contains(stored) && !tree->currentItem()->font(1).bold());
+            }
+            // The second given to another command meanwhile: that one keeps it.
+            QVERIFY(keymap::assign(w, "Sequence/Add Marker", keys[1], true));
+            QVERIFY(dlg.setSelectedKey(own));
+            back->click();
+            QCOMPARE(a->shortcuts(), QList<QKeySequence>{keys[0]});
+            QCOMPARE(marker->shortcut(), keys[1]);
+            // The first given to another: Default is refused, and Take It Over gives both back.
+            keymap::resetAll(w);
+            QVERIFY(keymap::assign(w, "Sequence/Add Marker", keys[0], true));
+            QVERIFY(dlg.setSelectedKey(own));
+            back->click();
+            QCOMPARE(a->shortcuts(), QList<QKeySequence>{own});
+            QVERIFY(take->isEnabled());
+            take->click();
+            QCOMPARE(a->shortcuts(), keys);
+            QVERIFY(marker->shortcut().isEmpty() && !appSettings().contains(stored));
+            // (another key typed after Default was refused is given alone)
+            keymap::resetAll(w);
+            QVERIFY(keymap::assign(w, "Sequence/Add Marker", keys[0], true));
+            QVERIFY(dlg.setSelectedKey(own));
+            back->click();
+            edit->setKeySequence(QKeySequence(Qt::Key_Q));
+            QVERIFY(take->isEnabled());
+            take->click();
+            QCOMPARE(a->shortcuts(), QList<QKeySequence>{QKeySequence(Qt::Key_Q)});
+        }
+    }
+
     void shortcutConflictsShown() {
         // Keys are known by where they work: the window's commands and the keys the window keeps for itself (1 to 9 cut
         // to a multicam angle), and the keys a panel keeps while it has the keyboard (Delete removes keyframes in the
