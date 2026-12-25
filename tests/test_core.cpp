@@ -4236,8 +4236,8 @@ private slots:
             "Export Keyboard Layout", "Save Settings", "Choose a Folder", "Save Script", "Save Self-Test Report", "Add Plugin Folder",
             "Add a Folder of Sounds", "Render Farm Folder", "New Production: Choose or Make Its Folder (on the Shared Drive)", "Open Production",
             // files made of other files, not of the project: recordings, copies of cards, converted folders, reports on a file
-            "Record Into", "Live Package Folder", "Folder to Encode From", "Folder to Encode Into", "Save Notes", "Card to Offload", "Copy To",
-            "Folder for the shots", "Repaired File", "Save Quality Report", "Save the Residual LUT", "Put the KDMs In", "Save SDP Files", "Media Drive",
+            "Record Into", "Live Package Folder", "Folder to Encode From", "Folder to Encode Into", "Card to Offload", "Copy To",
+            "Folder for the shots", "Repaired File", "Save the Residual LUT", "Put the KDMs In", "Save SDP Files", "Media Drive",
             "Export Picture",  // (a still of the gallery, as it was grabbed)
             // read, not written
             "Search Folder for Media", "Verify a Folder Against Its ASC MHL Hash List", "The Earlier IMF Package", "Watch Folder", "Import IMF Package",

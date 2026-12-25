@@ -28,6 +28,7 @@
 #include <memory>
 
 #include "EditorState.h"
+#include "ExportPath.h"
 #include "Settings.h"
 #include "core/History.h"
 
@@ -307,8 +308,8 @@ QualityCheckDialog::QualityCheckDialog(EditorState* state, QWidget* parent) : QD
     report_->setObjectName(QStringLiteral("qcQualityReport"));
     report_->setEnabled(false);
     connect(report_, &QPushButton::clicked, this, [this] {
-        QString base = QFileDialog::getSaveFileName(this, tr("Save Quality Report"), QFileInfo(compareFile_->text()).completeBaseName() + "-quality",
-                                                    tr("Quality report (*.pdf)"));
+        QString base = exportFileName(state_, this, tr("Save Quality Report"), QFileInfo(compareFile_->text()).completeBaseName() + "-quality",
+                                      tr("Quality report (*.pdf)"));
         if (base.isEmpty()) return;
         if (base.endsWith(".pdf", Qt::CaseInsensitive) || base.endsWith(".csv", Qt::CaseInsensitive)) base.chop(4);
         saveQualityReport(base);
