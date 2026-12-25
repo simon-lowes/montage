@@ -400,7 +400,18 @@ Queue::Result Queue::send(int route, const uint8_t* payload, size_t size) {
     desc.options = 0;
     ++d.txCached;
     __atomic_store_n(d.tx.producer, d.txCached, __ATOMIC_RELEASE);
-    if (!d.kick()) return Result::Failed;
+    if (!d.kick()) {
+        // (the interface cannot send. A packet left in the ring would go when it can again, late and after being counted
+        // lost: taken back when the copy mode, which reads the ring only within the call that failed, has not read it.
+        // With no copy the driver reads it when it likes, so there it stays.)
+        if (d.zc) return Result::Failed;
+        if (__atomic_load_n(d.tx.consumer, __ATOMIC_ACQUIRE) != d.txCached) {
+            --d.txCached;
+            __atomic_store_n(d.tx.producer, d.txCached, __ATOMIC_RELEASE);
+            d.free.push_back(at);
+            return Result::Failed;
+        }
+    }
     ++d.sentCount;
     return Result::Sent;
 }

@@ -32,9 +32,17 @@
 #include <vector>
 
 #ifdef __linux__
+#include <arpa/inet.h>
+#include <fcntl.h>
+#include <linux/if_tun.h>
+#include <net/if.h>
 #include <netinet/in.h>
 #include <poll.h>
+#include <sched.h>
+#include <sys/ioctl.h>
+#include <sys/mount.h>
 #include <sys/socket.h>
+#include <sys/wait.h>
 #include <unistd.h>
 #endif
 #ifndef _WIN32
@@ -190,6 +198,117 @@ std::vector<uint8_t> rtpBytes(int pt, uint16_t seq, uint32_t ts, bool marker, co
 void put32(std::vector<uint8_t>& d, uint32_t v) {
     for (int s = 24; s >= 0; s -= 8) d.push_back(uint8_t(v >> s));
 }
+
+#ifdef __linux__
+// st2110BypassOnAnInterfaceOfItsOwn's own process: "ok", "skip: why" or what went wrong.
+std::string bypassAlone() {
+    namespace bp = st::bypass;
+    std::string why;
+    if (!bp::supported(&why)) return "skip: " + why;
+    // (its own network, and its own /sys, which shows it)
+    if (::unshare(CLONE_NEWNET | CLONE_NEWNS) != 0 || ::mount("none", "/", "none", MS_REC | MS_PRIVATE, nullptr) != 0 ||
+        ::mount("sysfs", "/sys", "sysfs", 0, nullptr) != 0)
+        return std::string("skip: no network of its own: ") + std::strerror(errno);
+    const int s = ::socket(AF_INET, SOCK_DGRAM, 0);
+    auto up = [&](const char* name, bool on) {
+        ifreq r{};
+        std::strncpy(r.ifr_name, name, IFNAMSIZ - 1);
+        if (::ioctl(s, SIOCGIFFLAGS, &r) != 0) return false;
+        r.ifr_flags = short(on ? r.ifr_flags | IFF_UP : r.ifr_flags & ~IFF_UP);
+        return ::ioctl(s, SIOCSIFFLAGS, &r) == 0;
+    };
+    // How many packets have gone out on the loopback interface.
+    auto gone = [] {
+        std::ifstream f("/proc/self/net/dev");
+        for (std::string line; std::getline(f, line);)
+            if (const size_t at = line.find("lo:"); at != std::string::npos) {
+                std::istringstream in(line.substr(at + 3));
+                long long v = -1;
+                for (int k = 0; k < 10; ++k) in >> v;  // (the tenth number: packets sent)
+                return v;
+            }
+        return -1LL;
+    };
+    if (!up("lo", true)) return std::string("skip: no loopback interface: ") + std::strerror(errno);
+    {
+        bp::Queue q;
+        if (!q.open("127.0.0.1", {}, &why)) return "skip: " + why;
+        const int route = q.addRoute("203.0.113.7", 5000, "127.0.0.1", 5004, 1, 34, {}, &why);
+        if (route < 0) return why;
+        const uint8_t payload[64] = {};
+        const long long before = gone();
+        for (int k = 0; k < 3; ++k)
+            if (q.send(route, payload, sizeof payload) != bp::Queue::Result::Sent) return "a packet did not go with the interface up";
+        if (gone() != before + 3) return "3 packets sent, " + std::to_string(gone() - before) + " gone";
+        if (!up("lo", false)) return "the interface could not be put down";
+        for (int k = 0; k < 10; ++k)
+            if (q.send(route, payload, sizeof payload) != bp::Queue::Result::Failed) return "a packet was said to go with the interface down";
+        if (!up("lo", true)) return "the interface could not be put up again";
+        if (q.send(route, payload, sizeof payload) != bp::Queue::Result::Sent) return "a packet did not go with the interface up again";
+        if (gone() != before + 4) return "4 packets sent and 10 failed, " + std::to_string(gone() - before) + " gone";
+        // (and the queue is whole: as many as its ring holds, several times over)
+        for (int k = 0; k < 5000; ++k)
+            if (q.send(route, payload, sizeof payload) != bp::Queue::Result::Sent) return "packet " + std::to_string(k) + " did not go";
+        if (gone() != before + 5004 || q.sent() != 5004) return "5004 packets sent, " + std::to_string(gone() - before) + " gone";
+    }
+    // An interface whose other end is this test: it answers who has an address, and sees what is sent.
+    const int tap = ::open("/dev/net/tun", O_RDWR | O_CLOEXEC);
+    ifreq r{};
+    r.ifr_flags = IFF_TAP | IFF_NO_PI;
+    std::strncpy(r.ifr_name, "wire0", IFNAMSIZ - 1);
+    if (tap < 0 || ::ioctl(tap, TUNSETIFF, &r) != 0) return std::string("skip: no interface of its own: ") + std::strerror(errno);
+    auto address = [&](unsigned long what, const char* text) {
+        sockaddr_in a{};
+        a.sin_family = AF_INET;
+        ::inet_pton(AF_INET, text, &a.sin_addr);
+        std::memcpy(&r.ifr_addr, &a, sizeof a);
+        return ::ioctl(s, what, &r) == 0;
+    };
+    if (!address(SIOCSIFADDR, "10.77.0.1") || !address(SIOCSIFNETMASK, "255.255.255.0") || !up("wire0", true)) return "the interface could not be set up";
+    std::atomic<bool> stop{false};
+    std::vector<std::pair<int, int>> datagrams;  // (each one's destination port and payload size)
+    std::thread wire([&] {
+        uint8_t f[2048];
+        pollfd p{tap, POLLIN, 0};
+        while (!stop) {
+            if (::poll(&p, 1, 20) <= 0) continue;
+            const ssize_t n = ::read(tap, f, sizeof f);
+            if (n >= 42 && f[12] == 0x08 && f[13] == 0x06 && f[21] == 1) {
+                // (who has 10.77.0.9: told)
+                uint8_t a[42];
+                const uint8_t mac[6] = {0x02, 0, 0, 0, 0, 0x09};
+                std::memcpy(a, f + 6, 6), std::memcpy(a + 6, mac, 6), std::memcpy(a + 12, f + 12, 8);
+                a[20] = 0, a[21] = 2;
+                std::memcpy(a + 22, mac, 6), std::memcpy(a + 28, f + 38, 4), std::memcpy(a + 32, f + 22, 10);
+                (void)!::write(tap, a, sizeof a);
+            } else if (n >= 42 && f[12] == 0x08 && f[13] == 0x00 && f[14] == 0x45 && f[23] == 17) {
+                datagrams.emplace_back(f[36] << 8 | f[37], (f[38] << 8 | f[39]) - 8);
+            }
+        }
+    });
+    std::string result = "ok";
+    {
+        st::SenderOptions o;
+        o.video = {"10.77.0.9", 5004};
+        o.sendAudio = o.sendAnc = false;
+        o.kernelBypass = true;
+        o.interfaceAddress = "10.77.0.1";
+        st::VideoFormat format;
+        format.width = 320, format.height = 180, format.fps = {25, 1};
+        st::Sender snd;
+        if (!snd.open(o, format, st::AudioFormat{}, &why)) result = why;
+        else if (!snd.kernelBypassing()) result = "not bypassing: " + snd.kernelBypassNote();
+        std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    }
+    stop = true;
+    wire.join();
+    if (result != "ok") return result;
+    if (datagrams.empty()) return "nothing asked for the next hop";
+    for (const auto& [port, size] : datagrams)
+        if (port == 5004) return "a datagram of " + std::to_string(size) + " bytes went to the stream's port";
+    return "ok";
+}
+#endif
 
 }  // namespace
 
@@ -480,6 +599,68 @@ private slots:
         // other programs')
         if (bypass.udpSent >= 0) QVERIFY2(bypass.udpSent < int64_t(perFrame) * frames / 2, qPrintable(QString::number(bypass.udpSent)));
     }
+
+    // A sender's packets are made on one thread for all its frames, not on a new one for each.
+    void st2110MakesEveryFrameOnOneThread() {
+        const int w = 320, h = 180, frames = 12;
+        std::vector<uint8_t> pic(frameBytes(PixelFormat::V210, w, h));
+        st::VideoFormat format;
+        format.width = w, format.height = h, format.fps = {50, 1};
+        static std::atomic<int> threads;
+        threads = 0;
+        struct Counted {
+            Counted() { ++threads; }
+        };
+        std::atomic<int> made{0};
+        st::SenderOptions o;
+        o.video = {"127.0.0.1", 9};
+        o.sendAudio = o.sendAnc = false;
+        o.ttl = 1;
+        o.making = [&] {
+            thread_local Counted here;
+            (void)here;
+            ++made;
+        };
+        st::Sender snd;
+        std::string why;
+        QVERIFY2(snd.open(o, format, st::AudioFormat{}, &why), why.c_str());
+        for (int k = 0; k < frames; ++k) QVERIFY(snd.send(pic.data(), rowBytes(PixelFormat::V210, w), PixelFormat::V210, nullptr, 0, nullptr, {}));
+        QCOMPARE(made.load(), frames * st::videoPacketCount(w, h, 10, false, 1200));
+        QCOMPARE(threads.load(), 1);
+        // Stopped before a frame's time comes, and closed: nothing is waited for or left behind.
+        std::atomic<bool> stop{true};
+        QVERIFY(!snd.send(pic.data(), rowBytes(PixelFormat::V210, w), PixelFormat::V210, nullptr, 0, nullptr, {}, &stop));
+        snd.close();
+        QVERIFY(!snd.isOpen());
+    }
+
+#ifdef __linux__
+    // Kernel bypass, in a network of this test's own (a process of its own, with interfaces nothing else uses):
+    //  - packets for an interface that is down fail, and do not go out late when it is up again;
+    //  - finding the next hop's address sends the receiver nothing on the stream's port.
+    void st2110BypassOnAnInterfaceOfItsOwn() {
+        int out[2];
+        QCOMPARE(::pipe(out), 0);
+        const pid_t child = ::fork();
+        QVERIFY(child >= 0);
+        if (child == 0) {
+            ::close(out[0]);
+            const std::string said = bypassAlone();
+            (void)!::write(out[1], said.data(), said.size());
+            ::_exit(0);
+        }
+        ::close(out[1]);
+        std::string said;
+        char buf[512];
+        for (ssize_t n; (n = ::read(out[0], buf, sizeof buf)) > 0;) said.append(buf, size_t(n));
+        ::close(out[0]);
+        int status = 0;
+        QCOMPARE(::waitpid(child, &status, 0), child);
+        QVERIFY2(WIFEXITED(status) && WEXITSTATUS(status) == 0, qPrintable(QStringLiteral("status %1").arg(status)));
+        if (said.rfind("skip: ", 0) == 0) QSKIP(said.c_str() + 6);
+        QVERIFY2(said == "ok", said.c_str());
+    }
+#endif
 
     void st2110NarrowKeepsTimeWhenMakingIsSlow() {
         // A picture whose packets take 40 % of the frame to make (a large picture on a slow machine, imitated by a wait

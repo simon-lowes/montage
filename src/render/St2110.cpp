@@ -13,7 +13,9 @@
 #include <optional>
 #include <random>
 #include <sstream>
+#include <system_error>
 #include <thread>
+#include <utility>
 
 #ifdef _WIN32
 #include <winsock2.h>
@@ -1231,7 +1233,70 @@ SenderOptions outputOptions() {
 
 // ---- Sender.
 
+namespace {
+
+// A thread that makes a sender's packets, one frame's after another's (started for the first, on the thread that sends
+// them, so with its priority): a frame's packets are made while they are sent, and starting a thread for each would be
+// 120 of them a second at the highest rates, each a chance to be late or, on a system out of threads, to fail.
+class PacketMaker {
+public:
+    ~PacketMaker() {
+        {
+            const std::lock_guard l(m_);
+            end_ = true;
+        }
+        cv_.notify_all();
+        if (t_.joinable()) t_.join();
+    }
+    void start(std::function<void()> job) {
+        {
+            const std::lock_guard l(m_);
+            job_ = std::move(job);
+            busy_ = true;
+        }
+        if (!t_.joinable()) {
+            try {
+                t_ = std::thread([this] { run(); });
+            } catch (const std::system_error&) {
+                // (no thread to be had: made here, before any is sent, as a picture quickly made can be)
+                const std::function<void()> now = std::exchange(job_, nullptr);
+                now();
+                busy_ = false;
+            }
+        }
+        cv_.notify_all();
+    }
+    // Until the job is done.
+    void wait() {
+        std::unique_lock l(m_);
+        cv_.wait(l, [&] { return !busy_; });
+    }
+
+private:
+    void run() {
+        std::unique_lock l(m_);
+        for (;;) {
+            cv_.wait(l, [&] { return end_ || job_; });
+            if (!job_) return;
+            const std::function<void()> job = std::exchange(job_, nullptr);
+            l.unlock();
+            job();
+            l.lock();
+            busy_ = false;
+            cv_.notify_all();
+        }
+    }
+    std::mutex m_;
+    std::condition_variable cv_;
+    std::function<void()> job_;
+    bool busy_ = false, end_ = false;
+    std::thread t_;
+};
+
+}  // namespace
+
 struct Sender::Sockets {
+    PacketMaker maker;
     sock_t s = kBad, s2 = kBad;  // (the second path's: ST 2022-7)
     sockaddr_in video{}, audio{}, anc{}, meta{}, video2{}, audio2{}, anc2{}, meta2{};
     std::function<bool(int, int, uint64_t)> drop;
@@ -1510,7 +1575,10 @@ void Sender::openBypass(const SenderOptions& o) {
         for (int stream = 0; stream < 4; ++stream) {
             if (!on[stream]) continue;
             const Endpoint& e = *ends[stream][path];
-            const sockaddr_in to = socketAddress(e);
+            // (a datagram the system's way makes it look for the next hop. To the discard port, not the stream's: a
+            // receiver would take an empty datagram there for a packet of the stream that is no RTP)
+            sockaddr_in to = socketAddress(e);
+            to.sin_port = htons(9);
             auto prime = [sock, to] {
                 ::sendto(sock, reinterpret_cast<const char*>(""), 0, 0, reinterpret_cast<const sockaddr*>(&to), sizeof to);
             };
@@ -1680,7 +1748,7 @@ bool Sender::sendFrame(const std::function<bool(int field, uint32_t ts, const Pa
     auto fieldTs = [&](int f) {
         return uint32_t(video_.interlaced ? mulDiv(2 * nextFrame_ + f, 90000 * den, 2 * num) : mulDiv(nextFrame_, 90000 * den, num));
     };
-    // The fields' packets made on a thread of their own from now, each sent once it is made and its time has come.
+    // The fields' packets made on the maker's thread from now, each sent once it is made and its time has come.
     // (Made in the slot before any went, a large picture's milliseconds of making held the whole field up by as much
     // past its offset: a narrow sender, its packets spread over all but a few percent of the frame, then started each
     // frame later than the last, until it fell a fifth of a second behind and skipped frames.)
@@ -1693,18 +1761,17 @@ bool Sender::sendFrame(const std::function<bool(int field, uint32_t ts, const Pa
     };
     Made made[2];
     std::atomic<bool> quit{false};
-    std::thread maker;
     struct Join {
-        std::thread& t;
+        PacketMaker& maker;
         std::atomic<bool>& quit;
         ~Join() {
             quit = true;
-            if (t.joinable()) t.join();
+            maker.wait();
         }
-    } join{maker, quit};
+    } join{s_->maker, quit};
     const uint32_t tsOf[2] = {fieldTs(0), fieldTs(1)};
     if (o_.sendVideo)
-        maker = std::thread([&, fields, tsOf] {
+        s_->maker.start([&, fields, tsOf] {
             for (int f = 0; f < fields; ++f) {
                 Made& m = made[f];
                 const bool ok = !quit && pack(video_.interlaced ? f + 1 : 0, tsOf[f], [&](const uint8_t* p, size_t n) {
