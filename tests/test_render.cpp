@@ -38593,6 +38593,59 @@ colorspaces:
         QCOMPARE(qAlpha(view.pixel(150, 150)), 0);
     }
 
+    // A plug-in in Montage's own process that fetches other frames on threads of the Multi Thread Suite, on the CPU and
+    // with OpenGL: footage that cannot be read there is told of where the render was asked for, as an export watches it.
+    void ofxThreadsTellWhatCannotBeRead() {
+        QTemporaryDir dir;
+        ofx::Registry& reg = ofx::Registry::instance();
+        reg.setCachePath((dir.path() + "/ofx-cache.json").toStdString());
+        reg.setProbeExecutable(MONTAGE_PLUGIN_PROBE);
+        reg.setSearchPaths({MONTAGE_TEST_OFX_DIR "/good"});
+        QCOMPARE(reg.scan(), 7);
+        ofx::PluginDesc invert, temporal;
+        QVERIFY(reg.find("org.montage.test.invert/1", invert) && reg.find("org.montage.test.temporal/1", temporal));
+        struct Settings {
+            plugins::HostingSettings hosting = plugins::hosting();
+            bool gpu = ofx::gpuRendering();
+            ~Settings() {
+                qunsetenv("MONTAGE_TEST_PLUGIN_FAULT");
+                plugins::setHosting(hosting);
+                ofx::setGpuRendering(gpu);
+            }
+        } before;
+        plugins::HostingSettings here = before.hosting;
+        here.isolation = plugins::Isolation::InProcess;
+        plugins::setHosting(here);
+        const bool gl = ofx::initializeGpu() && invert.openGL == "true";
+        Project p = makeDefaultProject();
+        std::string err;
+        for (const auto& [plugin, onGpu] : {std::pair{&invert, false}, {&temporal, false}, {&invert, true}}) {
+            if (onGpu && !gl) continue;
+            ofx::setGpuRendering(onGpu);
+            const Effect e = ofx::makeEffect(p, *plugin);
+            Image picture(64, 36);
+            picture.fill(0.2f, 0.4f, 0.6f, 1.0f);
+            // (another frame, one that "cannot be read" when asked for on another thread than this)
+            std::atomic<int> elsewhere{0};
+            const auto mine = std::this_thread::get_id();
+            const ofx::FrameFetch fetch = [&](double, Image& out) {
+                out = Image(64, 36);
+                out.fill(0.2f, 0.4f, 0.6f, 1.0f);
+                if (std::this_thread::get_id() != mine) ++elsewhere, UnreadFootage::note("beside.mov");
+                return true;
+            };
+            qputenv("MONTAGE_TEST_PLUGIN_FAULT", "fail:threads");
+            const int renders = ofx::gpuRenders();
+            const UnreadFootage watch;
+            QVERIFY2(ofx::applyEffect(e, 5, picture, 1.0, fetch, &err), err.c_str());
+            qunsetenv("MONTAGE_TEST_PLUGIN_FAULT");
+            QCOMPARE(ofx::gpuRenders() - renders, onGpu ? 1 : 0);
+            QCOMPARE(elsewhere.load(), 1);
+            QCOMPARE(watch.file(), std::string("beside.mov"));
+        }
+        if (!gl) QSKIP("Tried on the CPU only: no OpenGL here for plug-ins");
+    }
+
     // OpenFX plug-ins' OpenCL render (OpenFX 1.5's OpenCL Buffers render), through a stand-in OpenCL library with one
     // GPU device: a plug-in that renders with OpenCL gives what it gives on the CPU, within 1/1023 (a GPU path may round
     // otherwise), and every buffer made for it is let go; a render it refuses there (kOfxStatGPURenderFailed), and every

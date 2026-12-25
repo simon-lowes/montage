@@ -23,6 +23,8 @@
  * With MONTAGE_TEST_OFX_SECOND defined it is a second binary of the same plug-ins under ids of their own
  * ("org.montage.test.second.invert" and so on), whose load action misbehaves on request (test_fault.h, call "load"),
  * for a shared host's blame of the binary it was loading.
+ * Asked to fail (test_fault.h, call "threads"), Test Invert and Test Temporal Average also fetch the source's next frame
+ * on a thread of the Multi Thread Suite as they render, on the CPU or with OpenGL.
  * Test Invert misbehaves on request when rendering (test_fault.h, call "render"), Test Probe's controls when drawing
  * (call "draw"). */
 #include <stdlib.h>
@@ -42,6 +44,7 @@
 #include "ofxDrawSuite.h"
 #include "ofxImageEffect.h"
 #include "ofxInteract.h"
+#include "ofxMultiThread.h"
 #include "ofxParam.h"
 #include "ofxProperty.h"
 #ifdef MONTAGE_TEST_OFX_GL
@@ -66,6 +69,7 @@ static OfxPropertySuiteV1* gProp;
 static OfxImageEffectSuiteV1* gEffect;
 static OfxParameterSuiteV1* gParam;
 static OfxDrawSuiteV1* gDraw;
+static OfxMultiThreadSuiteV1* gThread;
 
 static void setHost(OfxHost* h) {
     gHost = h;
@@ -76,6 +80,7 @@ static OfxStatus load(void) {
     gEffect = (OfxImageEffectSuiteV1*)gHost->fetchSuite(gHost->host, kOfxImageEffectSuite, 1);
     gParam = (OfxParameterSuiteV1*)gHost->fetchSuite(gHost->host, kOfxParameterSuite, 1);
     gDraw = (OfxDrawSuiteV1*)gHost->fetchSuite(gHost->host, kOfxDrawSuite, 1);
+    gThread = (OfxMultiThreadSuiteV1*)gHost->fetchSuite(gHost->host, kOfxMultiThreadSuite, 1);
 #ifdef MONTAGE_TEST_OFX_SECOND
     montage_test_fault("load", NULL, 0);
 #endif
@@ -228,6 +233,25 @@ static void invertPixels(OfxImageEffectHandle effect, OfxTime time, const int wi
         }
 }
 
+typedef struct {
+    OfxImageClipHandle source;
+    OfxTime time;
+} Beside;
+
+static void fetchBeside(unsigned int index, unsigned int count, void* arg) {
+    const Beside* b = (const Beside*)arg;
+    OfxPropertySetHandle img = NULL;
+    if (index + 1 != count) return;  /* (the last of them: a thread of the suite's own) */
+    if (gEffect->clipGetImage(b->source, b->time, NULL, &img) == kOfxStatOK && img) gEffect->clipReleaseImage(img);
+}
+
+/* The source's frame after `time`, on a thread of the suite's, where a test asks for that. */
+static void fetchOnAThread(OfxImageClipHandle source, OfxTime time) {
+    Beside b;
+    b.source = source, b.time = time + 1;
+    if (gThread && montage_test_fault_fails("threads")) gThread->multiThread(fetchBeside, 2, &b);
+}
+
 static OfxStatus render(OfxImageEffectHandle effect, OfxPropertySetHandle in, int invert) {
     OfxTime time;
     int window[4];
@@ -242,6 +266,7 @@ static OfxStatus render(OfxImageEffectHandle effect, OfxPropertySetHandle in, in
         gEffect->clipReleaseImage(outImg);
         return kOfxStatFailed;
     }
+    fetchOnAThread(source, time);
     View o = {0}, s = {0}, b = {0}, a = {0};  /* (the two beside it are used by the temporal average only) */
     viewOf(outImg, &o);
     viewOf(srcImg, &s);
@@ -953,6 +978,7 @@ static OfxStatus renderInvertGl(OfxImageEffectHandle effect, OfxPropertySetHandl
         suite->clipFreeTexture(outTex);
         return kOfxStatFailed;
     }
+    fetchOnAThread(source, a.time);
     int srcIndex = 0, bounds[4];
     gProp->propGetInt(srcTex, kOfxImageEffectPropOpenGLTextureIndex, 0, &srcIndex);
     gProp->propGetIntN(outTex, kOfxImagePropBounds, 4, bounds);
