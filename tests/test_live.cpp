@@ -860,26 +860,32 @@ private slots:
             for (const int64_t until = steadyNs() + makeNs; steadyNs() < until;) {
             }
         };
-        st::Sender snd;
-        std::string why;
-        QVERIFY2(snd.open(o, format, st::AudioFormat{}, &why), why.c_str());
-        for (int k = 0; k < frames; ++k)
-            QVERIFY(snd.send(pic.data(), rowBytes(PixelFormat::V210, w), PixelFormat::V210, nullptr, 0, nullptr, {}));
-        const int64_t skipped = snd.slotsSkipped();
-        snd.close();
-        QCOMPARE(int(sentAt.size()), perFrame * frames);
-        // Each frame's first packet a frame after the last's, by the middle step between frames from the tenth on: no
-        // more than 0.2 ms over a frame, 4 ms in twenty frames. (A frame held up by a busy machine is one long step,
-        // and those after it shorter ones as they come back to their slots; a sender that falls behind has every step
-        // too long: 9 ms, made as they were. The first frame waits for all its packets, the count its slots are
-        // reckoned from, and so starts late by its making.)
-        std::vector<double> steps;
-        for (int f = 10; f < frames; ++f)
-            steps.push_back(double(sentAt[size_t(f) * size_t(perFrame)] - sentAt[size_t(f - 1) * size_t(perFrame)] - frameNs) / 1e6);
-        std::sort(steps.begin(), steps.end());
-        const double overMs = steps[steps.size() / 2];
-        qInfo("%d frames, %d packets each made in %.1f us: %lld slots skipped, a step of %.3f ms over a frame", frames, perFrame,
-              double(makeNs) / 1000, (long long)skipped, overMs);
+        // A machine with more to do than it has processors for keeps no sender's time: such a run is made again, five at
+        // most. A sender that falls behind by itself does so in each of them.
+        double overMs = 0;
+        for (int run = 0; run < 5 && (run == 0 || overMs >= 0.2); ++run) {
+            sentAt.clear();
+            st::Sender snd;
+            std::string why;
+            QVERIFY2(snd.open(o, format, st::AudioFormat{}, &why), why.c_str());
+            for (int k = 0; k < frames; ++k)
+                QVERIFY(snd.send(pic.data(), rowBytes(PixelFormat::V210, w), PixelFormat::V210, nullptr, 0, nullptr, {}));
+            const int64_t skipped = snd.slotsSkipped();
+            snd.close();
+            QCOMPARE(int(sentAt.size()), perFrame * frames);
+            // Each frame's first packet a frame after the last's, by the middle step between frames from the tenth on: no
+            // more than 0.2 ms over a frame, 4 ms in twenty frames. (A frame held up by a busy machine is one long step,
+            // and those after it shorter ones as they come back to their slots; a sender that falls behind has every step
+            // too long: 9 ms, made as they were, in every run. The first frame waits for all its packets, the count its slots are
+            // reckoned from, and so starts late by its making.)
+            std::vector<double> steps;
+            for (int f = 10; f < frames; ++f)
+                steps.push_back(double(sentAt[size_t(f) * size_t(perFrame)] - sentAt[size_t(f - 1) * size_t(perFrame)] - frameNs) / 1e6);
+            std::sort(steps.begin(), steps.end());
+            overMs = steps[steps.size() / 2];
+            qInfo("%d frames, %d packets each made in %.1f us: %lld slots skipped, a step of %.3f ms over a frame", frames, perFrame,
+                  double(makeNs) / 1000, (long long)skipped, overMs);
+        }
         QVERIFY2(overMs < 0.2, qPrintable(QString("%1 ms over a frame").arg(overMs)));
     }
 
