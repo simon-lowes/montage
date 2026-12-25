@@ -1,5 +1,6 @@
 #include "AudioDescriptionDialog.h"
 #include "Language.h"
+#include "WorkThreads.h"
 
 #include <QApplication>
 #include <QFutureWatcher>
@@ -198,7 +199,7 @@ AudioDescriptionDialog::AudioDescriptionDialog(EditorState* state, QWidget* pare
             }
             if (std::exchange(listenAgain_, false) && isVisible() && stale()) refind_->start();
         });
-        watcher->setFuture(QtConcurrent::run([project, sequence, skip, cancel] {
+        watcher->setFuture(QtConcurrent::run(longWork(), [project, sequence, skip, cancel] {
             std::string err;
             Spans speech = descriptionSpeech(project, sequence, skip, &err, cancel.get());
             return std::make_pair(std::move(speech), err);

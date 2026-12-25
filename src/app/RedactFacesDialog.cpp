@@ -13,6 +13,7 @@
 #include <cmath>
 
 #include "EditorState.h"
+#include "WorkThreads.h"
 #include "core/EditOps.h"
 #include "core/FaceIndex.h"
 #include "render/Compositor.h"
@@ -166,7 +167,7 @@ bool RedactFacesDialog::findFaces(bool wait) {
     auto fraction = fraction_;
     auto out = pending_;
     auto error = error_;
-    watcher_.setFuture(QtConcurrent::run([media, start, end, cancel, fraction, out, error] {
+    watcher_.setFuture(QtConcurrent::run(longWork(), [media, start, end, cancel, fraction, out, error] {
         return trackFaces(media, start, end, *out, [&](double f) {
             fraction->store(f);
             return !cancel->load();

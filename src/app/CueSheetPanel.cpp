@@ -15,6 +15,7 @@
 
 #include "EditorState.h"
 #include "FlowLayout.h"
+#include "WorkThreads.h"
 #include "core/History.h"
 #include "media/MusicTags.h"
 #include "media/StemSeparation.h"
@@ -221,7 +222,7 @@ bool CueSheetPanel::suggestVocal() {
         else
             state_->message(tr("Could not tell: %1").arg(QString::fromStdString(found.error)), 6000);
     });
-    watcher->setFuture(QtConcurrent::run([p, seq, open] {
+    watcher->setFuture(QtConcurrent::run(longWork(), [p, seq, open] {
         Found found;
         std::set<Id> done;
         for (const MusicCue& c : open) {

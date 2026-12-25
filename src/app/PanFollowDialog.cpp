@@ -17,6 +17,7 @@
 #include <functional>
 
 #include "EditorState.h"
+#include "WorkThreads.h"
 #include "core/EditOps.h"
 #include "core/Surround.h"
 #include "render/Compositor.h"
@@ -266,7 +267,7 @@ bool PanFollowDialog::track(bool wait) {
     auto fraction = fraction_;
     auto out = pending_;
     auto error = error_;
-    watcher_.setFuture(QtConcurrent::run([project, seqId, clip, from, x, y, size, cancel, fraction, out, error] {
+    watcher_.setFuture(QtConcurrent::run(longWork(), [project, seqId, clip, from, x, y, size, cancel, fraction, out, error] {
         const Sequence* seq = project->findSequence(seqId);
         if (!seq) return false;
         const bool ok = trackPanFollow(*project, *seq, clip, from, x, y, size, out->keys, [&](double f) { fraction->store(f); },

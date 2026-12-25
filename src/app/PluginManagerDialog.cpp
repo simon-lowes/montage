@@ -1,5 +1,6 @@
 #include "PluginManagerDialog.h"
 #include "Settings.h"
+#include "WorkThreads.h"
 
 #include <QApplication>
 #include <QCheckBox>
@@ -329,7 +330,7 @@ void PluginManagerDialog::startScan(const std::function<ScanReport()>& job) {
         refresh();
         emit pluginsChanged();
     });
-    watcher->setFuture(QtConcurrent::run(job));
+    watcher->setFuture(QtConcurrent::run(longWork(), job));
 }
 
 void PluginManagerDialog::editFolders() {

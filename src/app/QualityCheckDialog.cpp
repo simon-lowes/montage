@@ -1,5 +1,6 @@
 #include "QualityCheckDialog.h"
 #include "SpellUi.h"
+#include "WorkThreads.h"
 #include "render/Intelligibility.h"
 
 #include <QCheckBox>
@@ -399,7 +400,7 @@ bool QualityCheckDialog::runCheck() {
     const uint64_t revision = state_->history().revision();
     auto comparison = std::make_shared<EncodeComparison>();
     auto hrd = std::make_shared<HrdReport>();
-    watcher.setFuture(QtConcurrent::run([project, sequence, in, out, q, cancel, done, comparison, hrd] {
+    watcher.setFuture(QtConcurrent::run(longWork(), [project, sequence, in, out, q, cancel, done, comparison, hrd] {
         return qualityCheck(project, sequence, in, out, q, [done](double f) { *done = int(f * 999); }, cancel.get(), comparison.get(), hrd.get());
     }));
     if (!watcher.isFinished()) wait.exec();

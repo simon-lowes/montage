@@ -7,6 +7,7 @@
 #include "SimpleMode.h"
 #include "LiveBridge.h"
 #include "LiveLink.h"
+#include "WorkThreads.h"
 #include "render/Fdl.h"
 #include "render/ProRes.h"
 #include "render/FilmLists.h"
@@ -6656,7 +6657,7 @@ bool runWithProgress(QWidget* parent, EditorState* state, const QString& title,
     QFutureWatcher<Out> watcher;
     QEventLoop wait;
     QObject::connect(&watcher, &QFutureWatcher<Out>::finished, &wait, &QEventLoop::quit);
-    watcher.setFuture(QtConcurrent::run([work, done, cancel] {
+    watcher.setFuture(QtConcurrent::run(longWork(), [work, done, cancel] {
         std::string err;
         const bool ok = work([done](double f) { *done = f; }, cancel.get(), &err);
         return Out{ok, err};
@@ -8994,7 +8995,7 @@ bool MainWindow::exportAdmTo(const QString& path, const AdmSettings& settings, A
     QTimer tick;
     connect(&tick, &QTimer::timeout, this, [&] { progress.setValue(done.load()); });
     tick.start(100);
-    watcher.setFuture(QtConcurrent::run([&] {
+    watcher.setFuture(QtConcurrent::run(longWork(), [&] {
         return exportAdmBwf(project, seq, settings, path.toStdString(), &result, [&](double f) {
             done = int(f * 1000);
             return !cancel.load();
@@ -9058,7 +9059,7 @@ bool MainWindow::exportIamfTo(const QString& path, const IamfSettings& settings,
     QTimer tick;
     connect(&tick, &QTimer::timeout, this, [&] { progress.setValue(done.load()); });
     tick.start(100);
-    watcher.setFuture(QtConcurrent::run([&] {
+    watcher.setFuture(QtConcurrent::run(longWork(), [&] {
         return exportIamf(project, seq, settings, path.toStdString(), &result, [&](double f) {
             done = int(f * 1000);
             return !cancel.load();
@@ -11800,7 +11801,7 @@ void MainWindow::startBackgroundRender() {
         if (rendered > 0) refreshRenderBar();
         if (rendered < 0 && backgroundRender_ && !backgroundTimer_.isActive()) backgroundTimer_.start();  // stopped: try again later
     });
-    watcher->setFuture(QtConcurrent::run([project, seqId, o, ranges, cancel] {
+    watcher->setFuture(QtConcurrent::run(longWork(), [project, seqId, o, ranges, cancel] {
         const Sequence* sq = project->findSequence(seqId);
         if (!sq) return 0;
         int total = 0;
@@ -12256,7 +12257,7 @@ bool MainWindow::exportAafTo(const QString& path, QString* summary, bool picture
     QTimer poll;
     connect(&poll, &QTimer::timeout, this, [&] { dlg.setValue(int(progress->load() * 1000)); });
     poll.start(100);
-    watcher.setFuture(QtConcurrent::run([snap, seqId, path, cancel, progress, picture, avid]() {
+    watcher.setFuture(QtConcurrent::run(longWork(), [snap, seqId, path, cancel, progress, picture, avid]() {
         Outcome o;
         if (picture && !bakeCompositeClips(*snap, seqId, path.toStdString(), &o.error, nullptr, cancel.get())) return o;
         const Sequence* sq = snap->findSequence(seqId);
@@ -12732,7 +12733,7 @@ void MainWindow::scanPluginsInBackground() {
             state_->message(tr("%n audio plugin(s) failed to load and were blocked (Tools › Audio Plugins)", "", blocked), 8000);
     });
     ofx::initializeGpu();  // (OpenGL for plugins is set up here, on the GUI thread; without it they render on the CPU)
-    watcher->setFuture(QtConcurrent::run([] {
+    watcher->setFuture(QtConcurrent::run(longWork(), [] {
         plugins::ScanReport report = plugins::Registry::instance().scan();
         ofx::Registry::instance().scan();  // and the OpenFX video plugins
         return report;

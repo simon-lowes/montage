@@ -24,6 +24,7 @@
 
 #include "EditorState.h"
 #include "ModelPacks.h"
+#include "WorkThreads.h"
 #include "core/Adr.h"
 #include "core/EditOps.h"
 #include "core/History.h"
@@ -106,7 +107,7 @@ bool convertClipVoice(EditorState* state, Id clip, const ClonedVoice& voice, QWi
     QObject::connect(&watcher, &QFutureWatcher<std::string>::finished, &wait, &QEventLoop::quit);
     const std::vector<float> sample = voice.sample;
     const std::string file = out.toStdString();
-    watcher.setFuture(QtConcurrent::run([=]() -> std::string {
+    watcher.setFuture(QtConcurrent::run(longWork(), [=]() -> std::string {
         std::vector<float> speech, converted;
         std::string err;
         if (!voiceSoundFrom(path, from, to, speech, &err, channels, rate)) return err;

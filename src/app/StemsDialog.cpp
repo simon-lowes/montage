@@ -21,6 +21,7 @@
 
 #include "EditorState.h"
 #include "ModelPacks.h"
+#include "WorkThreads.h"
 #include "core/EditOps.h"
 #include "core/Interpretation.h"
 #include "media/BanditSeparation.h"
@@ -112,7 +113,7 @@ std::vector<Id> separateStems(EditorState* state, const std::vector<Id>& clips, 
     QEventLoop wait;
     QObject::connect(&watcher, &QFutureWatcher<std::string>::finished, &wait, &QEventLoop::quit);
     const int stems = o.stems;
-    watcher.setFuture(QtConcurrent::run([jobs, stems, done, cancel]() -> std::string {
+    watcher.setFuture(QtConcurrent::run(longWork(), [jobs, stems, done, cancel]() -> std::string {
         double total = 0, before = 0;
         for (const Job& j : jobs) total += j.to - j.from;
         for (const Job& j : jobs) {

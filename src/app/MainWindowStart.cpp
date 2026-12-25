@@ -24,6 +24,7 @@
 #include "SimpleMode.h"
 #include "StartWindow.h"
 #include "TemplatesDialog.h"
+#include "WorkThreads.h"
 #include "core/ProjectTemplates.h"
 #include "render/Exporter.h"
 #include "render/SampleProject.h"
@@ -155,7 +156,7 @@ bool MainWindow::openSampleProject(const QString& folder) {
         std::atomic<bool> cancel{false};
         std::atomic<int> done{0};
         QString made, why;
-        QFuture<bool> run = QtConcurrent::run([&] {
+        QFuture<bool> run = QtConcurrent::run(longWork(), [&] {
             return makeSampleProject(where, &made, [&](double f) { done = int(f * 1000); }, &cancel, &why);
         });
         // The window stays alive while it is made: its progress moves, and Cancel stops it.

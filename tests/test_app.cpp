@@ -25852,7 +25852,7 @@ const auto seq = [this] { return state()->sequence(); };
             doomed->handle(markerCall(12, "after quitting"), [&](QByteArray a) { never = a; });
             QVERIFY(doomed->busy());
             delete doomed;
-            QVERIFY(QThreadPool::globalInstance()->waitForDone(30000));
+            QVERIFY(longWork()->waitForDone(30000));
             QTest::qWait(50);
             QVERIFY(never.isEmpty() && !hasMarker("after quitting"));
             QVERIFY(!QFileInfo::exists(dir_.filePath(".linked.agent.montage")));

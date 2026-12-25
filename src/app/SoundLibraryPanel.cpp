@@ -45,6 +45,7 @@
 #include "ModelPacks.h"
 #include "Settings.h"
 #include "SoundOut.h"
+#include "WorkThreads.h"
 #include "audio/AudioRepair.h"
 #include "media/SoundSearch.h"
 #include "core/Preferences.h"
@@ -383,7 +384,7 @@ void SoundLibraryPanel::rescan(bool wait) {
     auto heard = heard_, toHear = toHear_;
     auto dirs = std::make_shared<QStringList>();
     QPointer<SoundLibraryPanel> self(this);
-    work_ = QtConcurrent::run([lib, cancel, heard, toHear, hear, self, run, dirs] {
+    work_ = QtConcurrent::run(longWork(), [lib, cancel, heard, toHear, hear, self, run, dirs] {
         lib->scan({}, cancel.get());
         // The folders to watch: each and those inside it (a watcher sees only a folder's own entries), up to a limit.
         for (const std::string& f : lib->folders()) {

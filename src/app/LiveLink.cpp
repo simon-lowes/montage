@@ -22,6 +22,7 @@
 
 #include "EditorState.h"
 #include "LiveBridge.h"
+#include "WorkThreads.h"
 #include "automation/McpServer.h"
 #include "core/EditOps.h"
 #include "core/History.h"
@@ -791,7 +792,7 @@ void LiveLink::pump() {
     auto copy = std::make_shared<RunningCopy>();
     copy->path = live ? path : QString();
     copy_ = copy;
-    watcher->setFuture(QtConcurrent::run([worker, line, cancel, copy, given, live, file = path] {
+    watcher->setFuture(QtConcurrent::run(longWork(), [worker, line, cancel, copy, given, live, file = path] {
         std::vector<std::string> lines;
         bool ready = true;
         if (live) {

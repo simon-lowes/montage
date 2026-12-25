@@ -27,6 +27,7 @@
 #include "FlowLayout.h"
 #include "RenderQueue.h"
 #include "Settings.h"
+#include "WorkThreads.h"
 #include "core/Preferences.h"
 #include "render/BackgroundJobs.h"
 #include "render/FarmService.h"
@@ -445,7 +446,7 @@ bool RenderQueuePanel::sendToFarm(int id) {
             refresh();
             refreshFarm();
         });
-        sending->setFuture(QtConcurrent::run([=] {
+        sending->setFuture(QtConcurrent::run(longWork(), [=] {
             std::string err;
             if (submitFarmJob(farm, name, *project, sequence, settings, stems, nullptr, &err, segments)) return std::string();
             return err.empty() ? std::string("The farm server could not be reached") : err;

@@ -49,6 +49,7 @@
 #include "ProjectWriter.h"
 #include "Settings.h"
 #include "ThumbnailCache.h"
+#include "WorkThreads.h"
 #include "core/Preferences.h"
 
 namespace montage {
@@ -788,7 +789,7 @@ void EditorState::refreshLengths(const QStringList& paths) {
                     const Sequence* s = self->sequence();
                     const int rate = s ? s->sampleRate : 48000;
                     if (fresh.hasAudio)
-                        (void)QtConcurrent::run([p, rate] {
+                        (void)QtConcurrent::run(fileWork(), [p, rate] {
                             if (!MediaPool::instance().refreshAudio(p)) MediaPool::instance().audio(p, rate);
                         });
                 }
@@ -880,7 +881,7 @@ void EditorState::startClipAudioDecodes() {
                 if (c.channels.empty() && !order) continue;
                 std::string key = order ? ambisonicAudioKey(m->path, order, m->ambisonicNorm) : audioKey(m->path, c.channels);
                 if (!clipAudioRequested_.insert({key, rate}).second) continue;
-                (void)QtConcurrent::run([key, rate] { MediaPool::instance().audio(key, rate); });
+                (void)QtConcurrent::run(fileWork(), [key, rate] { MediaPool::instance().audio(key, rate); });
             }
 }
 
@@ -889,7 +890,7 @@ void EditorState::startAudioDecode(const MediaItem& m) {
     const Sequence* s = sequence();
     int rate = s ? s->sampleRate : 48000;
     std::string path = soundSource(m, true);  // (an offline file's proxy, when it carries sound)
-    (void)QtConcurrent::run([path, rate] { MediaPool::instance().audio(path, rate); });
+    (void)QtConcurrent::run(fileWork(), [path, rate] { MediaPool::instance().audio(path, rate); });
 }
 
 void EditorState::startCredentialRead(const MediaItem& m) {
@@ -901,7 +902,7 @@ void EditorState::startCredentialRead(const MediaItem& m) {
     QPointer<EditorState> self(this);
     const uint64_t generation = projectGeneration_;
     const int read = ++credentialReads_[path];
-    (void)QtConcurrent::run([self, path, file, generation, read] {
+    (void)QtConcurrent::run(fileWork(), [self, path, file, generation, read] {
         CredentialSummary c;
         if (!readContentCredentials(file, c)) return;  // (unreadable: what it said before stays)
         const std::string label = c.present ? credentialsLabel(c) : std::string();

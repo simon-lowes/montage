@@ -25,6 +25,7 @@
 #include "EditorState.h"
 #include "Language.h"
 #include "ModelPacks.h"
+#include "WorkThreads.h"
 #include "core/Captions.h"
 #include "core/EditOps.h"
 #include "media/ImageSequence.h"
@@ -146,7 +147,7 @@ std::vector<Id> generateSpeech(EditorState* state, const std::vector<SpeechLine>
     QFutureWatcher<std::string> watcher;
     QEventLoop wait;
     QObject::connect(&watcher, &QFutureWatcher<std::string>::finished, &wait, &QEventLoop::quit);
-    watcher.setFuture(QtConcurrent::run([lines, paths, voice, speed, fps, done, cancel, cloned, note]() -> std::string {
+    watcher.setFuture(QtConcurrent::run(longWork(), [lines, paths, voice, speed, fps, done, cancel, cloned, note]() -> std::string {
         for (size_t i = 0; i < lines.size(); ++i) {
             if (*cancel) return "Cancelled";
             std::vector<float> audio;

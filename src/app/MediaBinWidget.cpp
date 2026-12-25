@@ -2,6 +2,7 @@
 #include "OverflowBar.h"
 #include "RepairMediaDialog.h"
 #include "Language.h"
+#include "WorkThreads.h"
 
 #include <filesystem>
 #include <set>
@@ -626,7 +627,7 @@ void MediaBinWidget::interpretFootageDialog(const std::vector<Id>& media) {
         // (items whose cadence was not found keep their pulldown as it was, and take the rest)
         interpretFootage(media, how, kept, &pulldowns);
     });
-    watcher->setFuture(QtConcurrent::run([toFind, cancel, guard]() {
+    watcher->setFuture(QtConcurrent::run(longWork(), [toFind, cancel, guard]() {
         Found out;
         for (size_t k = 0; k < toFind.size() && !cancel->load(); ++k) {
             std::vector<PulldownStretch> st;
@@ -1833,7 +1834,7 @@ void MediaBinWidget::createSuperScaleCopies(const std::vector<Id>& ids, int fact
         else state_->message(tr("Super Scale: %n copy/copies added to the bin", "", int(made.size())), 6000);
     });
     QPointer<QProgressDialog> guard(dlg);
-    watcher->setFuture(QtConcurrent::run([jobs, cancel, guard, factor]() {
+    watcher->setFuture(QtConcurrent::run(longWork(), [jobs, cancel, guard, factor]() {
         QStringList errors;
         for (size_t i = 0; i < jobs.size(); ++i) {
             std::string err;
@@ -1996,7 +1997,7 @@ void MediaBinWidget::createProxies(const std::vector<Id>& ids, const ProxyOption
         MediaPool::instance().forget(j.dst);
         forgetFileFacts(j.dst);
     }
-    watcher->setFuture(QtConcurrent::run([jobs, cancel, guard, options]() {
+    watcher->setFuture(QtConcurrent::run(longWork(), [jobs, cancel, guard, options]() {
         QStringList errors;
         std::set<std::string> done;
         for (size_t i = 0; i < jobs.size(); ++i) {
@@ -2053,7 +2054,7 @@ int MediaBinWidget::timecodeFromLtc(const std::vector<Id>& media) {
         progress.setValue(int(i));
         // Read away from the interface, so it stays live and Cancel stops a file part way.
         LtcReading r;
-        QFuture<bool> reading = QtConcurrent::run([&r, &cancel, f = files[i]] { return readLtc(f.path, r, nullptr, 30, &cancel, f.hint); });
+        QFuture<bool> reading = QtConcurrent::run(longWork(), [&r, &cancel, f = files[i]] { return readLtc(f.path, r, nullptr, 30, &cancel, f.hint); });
         while (!reading.isFinished()) {
             QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
             if (progress.wasCanceled()) cancel = true;
@@ -2089,7 +2090,7 @@ int MediaBinWidget::checkFocus(const std::vector<Id>& media) {
     std::atomic<int> done{0};
     // Away from the interface (the frames are read and measured there), so it stays live and Cancel stops it.
     const Project project = state_->project();
-    QFuture<std::vector<MediaFocus>> checking = QtConcurrent::run([&project, &pictures, &cancel, &done] {
+    QFuture<std::vector<MediaFocus>> checking = QtConcurrent::run(longWork(), [&project, &pictures, &cancel, &done] {
         return checkMediaFocus(project, pictures, FocusOptions(), [&done](double f) { done = int(f * 999); }, &cancel);
     });
     while (!checking.isFinished()) {

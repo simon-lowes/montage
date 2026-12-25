@@ -1,5 +1,6 @@
 #include "CaptionsPanel.h"
 #include "SpellUi.h"
+#include "WorkThreads.h"
 #include "core/SpellCheck.h"
 #include "Settings.h"
 
@@ -1326,7 +1327,7 @@ int CaptionsPanel::lookForShotChanges(bool wait) {
             const FramesOf source(*m, look->source);
             const auto cancel = look->cancel;
             const auto done = look->done;
-            look->watcher->setFuture(QtConcurrent::run([source, cancel, done] {
+            look->watcher->setFuture(QtConcurrent::run(fileWork(), [source, cancel, done] {
                 std::string error;
                 std::vector<double> cuts = detectSceneCuts(source, 0.5, [done](double f) { *done = f; }, cancel.get(), &error);
                 return std::make_pair(std::move(cuts), std::move(error));
