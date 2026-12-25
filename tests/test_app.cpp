@@ -11600,7 +11600,9 @@ private slots:
                 return true;
             });
         };
-        // The recovery copy of this session: its sequence's name ("" when there is none).
+        // The recovery copy of this session: its sequence's name ("" when there is none). Read once no copy is being
+        // written: on Windows a file held open can be neither replaced nor removed, and what could not be is not tried
+        // again until the next edit.
         const QString sessions = rm->baseDir() + "/sessions";
         auto copied = [sessions, copies = rm->copies()]() -> QString {
             copies->wait();
