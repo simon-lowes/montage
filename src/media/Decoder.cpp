@@ -338,7 +338,7 @@ struct Turn {
     int degrees = 0;  // 0, 90, 180, 270
     bool mirrored = false;
 };
-Turn streamTurn(const AVStream* st) {
+Turn streamTurn(const AVStream* st, const Interpretation& in) {
     const uint8_t* data = nullptr;
 #if LIBAVCODEC_VERSION_INT >= AV_VERSION_INT(60, 29, 100)
     const AVPacketSideData* sd = av_packet_side_data_get(st->codecpar->coded_side_data,
@@ -353,6 +353,11 @@ Turn streamTurn(const AVStream* st) {
     std::memcpy(m, data, sizeof m);
     // A step right in the file is a step of (m[0], m[1]) as shown, a step down one of (m[3], m[4]).
     t.mirrored = double(m[0]) * m[4] - double(m[1]) * m[3] < 0;
+    if (t.mirrored && in.orientation == "turned") {
+        // Turned alone, by the angle FFmpeg gives the matrix, mirrored as it is.
+        const double angle = -av_display_rotation_get(m);
+        return {std::isnan(angle) ? 0 : ((int(std::lround(angle / 90.0)) % 4) + 4) % 4 * 90, false};
+    }
     const double x = t.mirrored ? -double(m[0]) : double(m[0]), y = t.mirrored ? -double(m[1]) : double(m[1]);
     if (x == 0 && y == 0) return {};
     t.degrees = ((int(std::lround(std::atan2(y, x) * 180 / M_PI / 90.0)) % 4) + 4) % 4 * 90;
@@ -586,7 +591,21 @@ bool multiviewDecoding() {
 #endif
 }
 
-bool probeMedia(const std::string& path, MediaItem& out, std::string* error) {
+void keepReading(MediaItem& now, const MediaItem& was, const HeaderFacts& header) {
+    constexpr double kSame = 0.001;
+    if (header.duration > 0 && std::fabs(was.duration - header.duration) < kSame) now.duration = was.duration;
+    if (now.videoCodec != was.videoCodec || now.width != was.width || now.height != was.height || !was.fps.valid() || !now.fps.valid()) return;
+    const bool headers = was.frameLead == 0 && was.fastestFps <= 0;  // (read without a look at its frames' times, or no different)
+    if (headers && header.fps.valid() && (was.fps == header.fps || now.fastestFps > 0)) {
+        now.fps = was.fps;
+        now.slowestFps = now.fastestFps = now.frameLead = 0;
+    } else if (std::fabs(now.fps.toDouble() / was.fps.toDouble() - 1) < 0.002) {
+        now.fps = was.fps;  // (29.97 or 30, of frames that wander: a longer look may say the other)
+    }
+}
+
+bool probeMedia(const std::string& path, MediaItem& out, std::string* error, HeaderFacts* header) {
+    if (header) *header = {};
     Interpretation in;
     parseInterpretation(path, in);
     const std::string file = uninterpretedPath(path);
@@ -910,6 +929,11 @@ bool probeMedia(const std::string& path, MediaItem& out, std::string* error) {
         return false;
     }
     double dur = fmt->duration > 0 ? double(fmt->duration) / AV_TIME_BASE : 0.0;
+    HeaderFacts says;
+    says.duration = dur;
+    for (const int s : {v, a})
+        if (s >= 0 && says.duration <= 0 && fmt->streams[s]->duration > 0) says.duration = double(fmt->streams[s]->duration) * av_q2d(fmt->streams[s]->time_base);
+    says.duration /= in.timeScale();
     // When and on what it was recorded, from the container's tags (or a stream's).
     auto tag = [&](const char* key) -> std::string {
         if (const AVDictionaryEntry* e = av_dict_get(fmt->metadata, key, nullptr, 0)) return e->value;
@@ -1001,25 +1025,27 @@ bool probeMedia(const std::string& path, MediaItem& out, std::string* error) {
         AVRational sar = st->sample_aspect_ratio.num ? st->sample_aspect_ratio : st->codecpar->sample_aspect_ratio;
         if (in.par > 0) w = int(std::lround(double(w) * in.par));  // Interpret Footage's pixel aspect
         else if (sar.num > 0 && sar.den > 0 && sar.num != sar.den) w = int(std::lround(double(w) * sar.num / sar.den));
-        if (streamTurn(st).degrees % 180 != 0) std::swap(w, h);
+        if (streamTurn(st, in).degrees % 180 != 0) std::swap(w, h);
         m.width = std::max(1, w);
         m.height = h;
         // (A gain map's HDR rendition is shown at its tone-mapped item's size: readHeifStill.)
         if (HeifStillInfo hi; in.gainMap && m.gainMap && st->codecpar->codec_id == AV_CODEC_ID_AV1 && readHeifStill(file, hi) && hi.hdrWidth > 0)
             m.width = hi.hdrWidth, m.height = hi.hdrHeight;
         AVRational fr = av_guess_frame_rate(fmt, st, nullptr);
-        if (fr.num > 0 && fr.den > 0) m.fps = Rational{fr.num, fr.den};
+        if (fr.num > 0 && fr.den > 0) m.fps = says.fps = Rational{fr.num, fr.den};
+        if (in.conformed()) says.fps = in.fps;
+        else if (says.fps.valid() && !in.pulldown.empty()) says.fps = pulldownRate(says.fps, pulldownCadenceOf(in.pulldown));
         // When its frames are shown, as the file has them (media/FrameTiming.h): the rate they keep to where the header's is
         // an average of a varying one, or a guess; and a length for a file whose header has none.
         m.slowestFps = m.fastestFps = m.frameLead = 0;
-        if (!isStillFormat(fmt) && !in.conformed() && in.pulldown.empty()) {
-            const FrameTiming timing = readFrameTiming(fmt, v, file, dur <= 0);
-            const Rational decoded = decodingRate(fmt, v, file);
+        if (!isStillFormat(fmt) && in.pulldown.empty()) {
+            const FrameTiming timing = readFrameTiming(fmt, v, file);
+            const Rational stated = fr.num > 0 && fr.den > 0 ? Rational{fr.num, fr.den} : Rational{0, 1};
             if (timing.rate.valid()) m.fps = timing.rate, fr = AVRational{m.fps.num, m.fps.den};
-            if (timing.variable) m.slowestFps = timing.slowest, m.fastestFps = timing.fastest;
-            if (dur <= 0) dur = timing.length;
+            if (timing.variable && !in.conformed()) m.slowestFps = timing.slowest, m.fastestFps = timing.fastest;
+            if (dur <= 0) dur = lengthFromItsEnd(fmt, file);
             const double first = st->start_time != AV_NOPTS_VALUE ? double(st->start_time) * av_q2d(st->time_base) - fileOrigin(fmt) : 0;
-            if (std::strstr(fmt->iformat->name, "mov")) {
+            if (std::strstr(fmt->iformat->name, "mov") && !in.conformed()) {
                 // As long as its pictures and its sound: a telemetry track can run on after both (or the clip would hold
                 // its last picture until it ends). And sound comes in packets of about 21 ms, so a camera's runs on past
                 // its last picture by part of one: the clip is then as long as its pictures (or that last one would be
@@ -1037,7 +1063,7 @@ bool probeMedia(const std::string& path, MediaItem& out, std::string* error) {
                 if (told && seen > 0 && std::max(seen, heard) < dur - 0.001) dur = std::max(seen, heard);
                 if (!timing.variable && dur > seen && dur - seen < 0.025 && seen > 0) dur = seen;
             }
-            m.frameLead = frameLeadFor(m.fps, decoded, timing.variable, first * m.fps.toDouble());
+            m.frameLead = frameLeadFor(m.fps, stated, timing.variable, first * m.fps.toDouble()) / in.timeScale();
         }
         // Conformed: each frame shown for 1 / the new rate, and the start timecode still names the same frame.
         if (in.conformed()) {
@@ -1210,6 +1236,7 @@ bool probeMedia(const std::string& path, MediaItem& out, std::string* error) {
         if (const std::string c = tag("comment"); !c.empty()) m.metadata["comment"] = c;
     avformat_close_input(&fmt);
     out = m;
+    if (header) *header = says;
     return true;
 }
 
@@ -1657,8 +1684,9 @@ bool VideoDecoder::open(const std::string& path, std::string* error) {
     next_ = av_frame_alloc();
     timeBase_ = av_q2d(st->time_base);
     origin_ = fileOrigin(fmt_);
-    const Rational fr = decodingRate(fmt_, stream_, path);
-    fps_ = fr.valid() ? fr.toDouble() : 25.0;
+    // (as the header has it, an average or a number of no use as it may be: MediaItem::frameLead makes up for that)
+    const AVRational fr = av_guess_frame_rate(fmt_, st, nullptr);
+    fps_ = fr.num > 0 && fr.den > 0 ? av_q2d(fr) : 25.0;
     duration_ = fmt_->duration > 0 ? double(fmt_->duration) / AV_TIME_BASE : 0;
     if (std::vector<PulldownStretch> stretches; !in.pulldown.empty() && parsePulldown(in.pulldown, stretches)) {
         // Pulldown removed: four frames for each five of the file's, as its cadence gives them; the video's own length
@@ -1669,7 +1697,7 @@ bool VideoDecoder::open(const std::string& path, std::string* error) {
         pulldown_ = std::make_shared<const PulldownMap>(pulldownMap(stretches, std::max<int64_t>(1, frames)));
         pulldownFps_ = fps_ * pulldown_->ratio;
     }
-    const Turn turn = streamTurn(st);
+    const Turn turn = streamTurn(st, interp_);
     rotation_ = turn.degrees;
     mirrored_ = turn.mirrored;
     int w = st->codecpar->width, h = st->codecpar->height;
@@ -1682,7 +1710,7 @@ bool VideoDecoder::open(const std::string& path, std::string* error) {
     if (rotation_ % 180 != 0) std::swap(w, h);
     dispW_ = std::max(1, w);
     dispH_ = std::max(1, h);
-    eof_ = false;
+    eof_ = ended_ = readFailed_ = cutOff_ = false;
     curPts_ = nextPts_ = -1;
     return true;
 }
@@ -1774,6 +1802,17 @@ int VideoDecoder::pickFormat(AVCodecContext* ctx, const int* formats) {
     return formats[0];
 }
 
+namespace {
+std::atomic<int> gReadsBeforeFailing{0}, gReadsToFail{0};
+bool readFailsForTesting() { return gReadsToFail > 0 && gReadsBeforeFailing-- <= 0 && gReadsToFail-- > 0; }
+}  // namespace
+
+void failReadsForTesting(int after, int count) {
+    gReadsToFail = 0;
+    gReadsBeforeFailing = after;
+    gReadsToFail = count;
+}
+
 bool VideoDecoder::decodeNext(AVFrame* into) {
     for (;;) {
         int rc = avcodec_receive_frame(ctx_, into);
@@ -1816,8 +1855,15 @@ bool VideoDecoder::decodeNext(AVFrame* into) {
         if (rc != AVERROR(EAGAIN)) return false;
         if (eof_) return false;
         rc = av_read_frame(fmt_, pkt_);
+        if (rc >= 0 && readFailsForTesting()) {
+            av_packet_unref(pkt_);
+            rc = AVERROR(EIO);
+            if (fmt_->pb) fmt_->pb->error = rc;
+        }
         if (rc < 0) {
             eof_ = true;
+            // (a demuxer can report a failed read as the file's end: FFmpeg's reader remembers it)
+            readFailed_ = rc != AVERROR_EOF || (fmt_->pb && fmt_->pb->error < 0);
             avcodec_send_packet(ctx_, nullptr);  // drain
             continue;
         }
@@ -1827,12 +1873,14 @@ bool VideoDecoder::decodeNext(AVFrame* into) {
 }
 
 bool VideoDecoder::seek(double t) {
+    // (FFmpeg's reader remembers an error for good: every later end of the file would be taken for another)
+    if (fmt_->pb) fmt_->pb->error = 0, fmt_->pb->eof_reached = 0;
     int64_t ts = int64_t(std::floor((t + origin_) / timeBase_));
     int rc = av_seek_frame(fmt_, stream_, ts, AVSEEK_FLAG_BACKWARD);
     if (rc < 0) rc = av_seek_frame(fmt_, -1, int64_t((t + origin_) * AV_TIME_BASE), AVSEEK_FLAG_BACKWARD);
     avcodec_flush_buffers(ctx_);
     eof_ = false;
-    haveCur_ = haveNext_ = ended_ = false;
+    haveCur_ = haveNext_ = ended_ = readFailed_ = cutOff_ = false;
     curPts_ = nextPts_ = -1;
     return rc >= 0;
 }
@@ -2721,7 +2769,7 @@ Frame16Ptr VideoDecoder::frameAt(double t, int targetW, int targetH, bool highQu
 
 double VideoDecoder::ahead(double t) const {
     if (!ctx_ || pulldown_) return position() >= 0 && position() <= t + 0.05 && t - position() < 2.0 ? std::max(0.0, t - position()) : -1;
-    const double at = std::max(0.0, t) * timeScale_, eps = 0.25 / std::max(1.0, fps_);
+    const double at = t * timeScale_, eps = 0.25 / std::max(1.0, fps_);
     if (!haveCur_ || curPts_ > at + eps) return -1;
     if (haveNext_ ? nextPts_ > at + eps : ended_) return 0;
     const double from = haveNext_ ? nextPts_ : curPts_;
@@ -2729,9 +2777,52 @@ double VideoDecoder::ahead(double t) const {
 }
 
 const AVFrame* VideoDecoder::decodedAt(double t, double* pts) {
+    using Clock = std::chrono::steady_clock;
+    // (a drive that went away may be back)
+    if (stoodIn() && Clock::now() >= retryAt_) ended_ = false;
+    double at = 0;
+    const AVFrame* f = readTo(t, &at);
+    // Where a read failed, the file goes on: it is sought again at once, then after a moment, and after a while when it
+    // still cannot be read. Only where it says it has more than there is of it, and stops at the same frame each time, has
+    // it been cut off there.
+    AVFrame* held = nullptr;
+    double heldAt = 0;
+    for (int tries = 0; readFailed_ && !haveNext_ && !ended_; ++tries) {
+        const bool device = fmt_->pb && fmt_->pb->error < 0;
+        const double stopped = haveCur_ ? curPts_ : -1;
+        if (haveCur_ && (!held || curPts_ >= heldAt)) {
+            av_frame_free(&held);
+            held = av_frame_clone(cur_), heldAt = curPts_;
+        }
+        if (device && tries > 0) {
+            if (tries == 3) {
+                ended_ = true;
+                retryAt_ = Clock::now() + std::chrono::seconds(1);
+                break;
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(tries == 1 ? 100 : 400));
+        }
+        haveCur_ = haveNext_ = false;  // (so that it seeks)
+        f = readTo(t, &at);
+        if (device || !readFailed_ || haveNext_ || (haveCur_ && curPts_ > stopped)) continue;
+        if (!fmt_->pb) break;  // (a run of stills with some missing: those after them can be there)
+        ended_ = cutOff_ = true;
+    }
+    if (held && !haveCur_ && !haveNext_) {
+        // Nothing could be read again: the last frame there was.
+        av_frame_unref(cur_);
+        av_frame_move_ref(cur_, held);
+        haveCur_ = true, curPts_ = at = heldAt;
+        f = cur_;
+    }
+    av_frame_free(&held);
+    if (pts) *pts = at;
+    return f;
+}
+
+const AVFrame* VideoDecoder::readTo(double t, double* pts) {
     const double fd = 1.0 / std::max(1.0, fps_);
     const double eps = fd * 0.25;
-    t = std::max(0.0, t);
     auto ptsOf = [&](const AVFrame* f, double prev) {
         int64_t ts = f->best_effort_timestamp;
         if (ts == AV_NOPTS_VALUE) ts = f->pts;
@@ -2781,7 +2872,7 @@ const AVFrame* VideoDecoder::decodedAt(double t, double* pts) {
     for (;;) {
         if (!haveNext_) {
             if (!decodeNext(next_)) {
-                ended_ = eof_;
+                ended_ = eof_ && !readFailed_;
                 break;
             }
             haveNext_ = true;
@@ -2809,7 +2900,7 @@ const AVFrame* VideoDecoder::decodedAt(double t, double* pts) {
 }
 
 bool shownTurned(const AVStream* st) {
-    const Turn t = streamTurn(st);
+    const Turn t = streamTurn(st, {});
     return t.degrees != 0 || t.mirrored;
 }
 
@@ -3023,10 +3114,6 @@ bool decodeMlvSound(const std::string& file, int sampleRate, int ordinal, std::v
     return true;
 }
 
-// One audio stream decoded whole to float at `sampleRate`, aligned so sample 0 is media time 0: the best stream
-// mixed to stereo (ordinal -1), or the ordinal-th audio stream with its own channels. `channels` says how many.
-// With `drain`, it is handed `samples` after each decoded frame (it may take some off the front; false stops the decode)
-// and once more at the end with `last` set, instead of all of them being kept.
 // Where a file's sound belongs, frame by frame, as its timestamps say: the frames are not always one after another. A
 // recording that lost sound, a stream joined or paused, and the first frames of a file written in fragments leave a gap
 // or an overlap (and laid end to end, everything after it is early or late against the picture); a recorder whose sound
@@ -3040,7 +3127,7 @@ public:
         double drift = 0;    // seconds to make up, a little at a time
     };
     static constexpr double kApart = 0.020;    // (as far as a frame of sound: below it lips and sound are together)
-    static constexpr size_t kFollowing = 8;  // the frames looked at, with the one judged
+    static constexpr size_t kFollowing = 8;    // the frames looked at, with the one judged
 
     // `end`: when the file's sound is over at the latest (0 = unknown); a time past it is not believed.
     explicit SoundTimes(double end) : end_(end) {}
@@ -3061,13 +3148,15 @@ public:
                 at += d;
             }
             const auto [lo, hi] = std::minmax_element(off.begin(), off.end());
-            const bool apart = *lo >= kApart || *hi <= -kApart;
+            // (a clock seen to run apart is followed closer, so what is still being made up stays within that too)
+            const double far = drifts_ && std::fabs(off.front() - was_) < kApart / 2 ? kApart / 2 : kApart;
+            const bool apart = *lo >= far || *hi <= -far;
             if (apart && (off.size() >= 3 || last)) {
                 std::vector<double> sorted = off;
                 std::nth_element(sorted.begin(), sorted.begin() + int64_t(sorted.size() / 2), sorted.end());
                 const double by = sorted[sorted.size() / 2];
                 if (by < -1.0 || (end_ > 0 && ts > end_ + 1.0)) shift_ += by;  // its clock was set anew: carried on from here
-                else if (std::fabs(off.front() - was_) < kApart / 2 && std::fabs(by) < 2 * kApart) v.drift = by, at_ += by;
+                else if (std::fabs(off.front() - was_) < kApart / 2 && std::fabs(by) < 2 * kApart) v.drift = by, at_ += by, drifts_ = true;
                 else if (by > 0) v.silence = by, at_ += by;
                 else v.drop = -by, at_ += by;
                 was_ = 0;
@@ -3085,7 +3174,16 @@ private:
     double at_ = 0;     // where the next frame is played, in the file's seconds
     double shift_ = 0;  // the file's clock against that, since it was set anew
     double was_ = 0;    // how far off the frame before was
+    bool drifts_ = false;
 };
+
+// The file read as `path` says but for its speed: with its sound placed as it says.
+std::string soundAsPlaced(const std::string& path) {
+    Interpretation in, sound;
+    parseInterpretation(path, in);
+    sound.sound = in.sound;
+    return interpretedPath(path, sound);
+}
 
 // Files whose timestamps place their sound (others count it: a WAV's, an MXF's).
 bool timesItsSound(const AVFormatContext* fmt) {
@@ -3093,6 +3191,10 @@ bool timesItsSound(const AVFormatContext* fmt) {
     return name && (std::strstr(name, "mov") || std::strstr(name, "matroska") || !std::strcmp(name, "flv") || !std::strcmp(name, "mpegts"));
 }
 
+// One audio stream decoded whole to float at `sampleRate`, aligned so sample 0 is media time 0: the best stream
+// mixed to stereo (ordinal -1), or the ordinal-th audio stream with its own channels. `channels` says how many.
+// With `drain`, it is handed `samples` after each decoded frame (it may take some off the front; false stops the decode)
+// and once more at the end with `last` set, instead of all of them being kept.
 bool decodeAudioStream(const std::string& path, int sampleRate, int ordinal, std::vector<float>& samples, int& channels,
                        std::string* error, const std::atomic<bool>* cancel, AVChannelLayout* layoutOut = nullptr,
                        const std::function<bool(std::vector<float>& samples, bool last)>* drain = nullptr, double seekTo = 0) {
@@ -3179,6 +3281,12 @@ bool decodeAudioStream(const std::string& path, int sampleRate, int ordinal, std
     int64_t dropNext = 0;  // samples of the stream still to leave out, from the next on (SoundTimes)
     std::vector<float> tmp;
 
+    // A drift being made up: `owed` samples, spread over `over` of those played, `since` of them so far.
+    struct {
+        double owed = 0, over = 1, since = 0;
+        double left() const { return owed * std::max(0.0, 1 - since / over); }
+    } drift;
+    double played = 0, driftSeen = 0;  // samples played, and as many when a drift was last seen
     auto append = [&](const uint8_t** in, int nb) {
         int maxOut = swr_get_out_samples(c.swr, nb);
         if (maxOut <= 0) return;
@@ -3186,6 +3294,7 @@ bool decodeAudioStream(const std::string& path, int sampleRate, int ordinal, std
         uint8_t* outPtr[1] = {reinterpret_cast<uint8_t*>(tmp.data())};
         int got = swr_convert(c.swr, outPtr, maxOut, in, nb);
         if (got <= 0) return;
+        drift.since += got, played += got;
         int64_t start = 0;
         if (dropLeading > 0) {
             start = std::min<int64_t>(dropLeading, got);
@@ -3240,14 +3349,26 @@ bool decodeAudioStream(const std::string& path, int sampleRate, int ordinal, std
                 }
             }
         }
-        if (verdict.silence > 0 && !silence(verdict.silence)) return false;
+        double quiet = verdict.silence, drop = verdict.drop;
         if (verdict.drift != 0) {
-            // Over ten seconds: a fifteenth of a semitone at most.
-            const int by = int(std::lround(verdict.drift * sampleRate));
-            swr_set_compensation(c.swr, by, sampleRate * 10);
+            // With what is left of the one before, over a little less time than it took to come about: the sound is played
+            // at the speed its clock ran at. No more than a hundredth faster or slower (a sixth of a semitone); a clock
+            // further out than that is put right at once every so often.
+            const double by = drift.left() + verdict.drift * sampleRate;
+            const double over = std::clamp(0.9 * (played - driftSeen), 2.0 * sampleRate, 10.0 * sampleRate);
+            driftSeen = played;
+            if (std::fabs(by) <= 0.01 * over) {
+                drift = {by, over, 0};
+                swr_set_compensation(c.swr, int(std::lround(by)), int(std::lround(over)));
+            } else {
+                drift = {};
+                swr_set_compensation(c.swr, 0, 0);
+                (by > 0 ? quiet : drop) += std::fabs(by) / sampleRate;
+            }
         }
+        if (quiet > 0 && !silence(quiet)) return false;
         const int rate = std::max(1, frame->sample_rate > 0 ? frame->sample_rate : c.ctx->sample_rate);
-        dropNext += int64_t(std::llround(verdict.drop * rate));
+        dropNext += int64_t(std::llround(drop * rate));
         const int skip = int(std::min<int64_t>(dropNext, frame->nb_samples));
         dropNext -= skip;
         if (!skip) {
@@ -3270,7 +3391,9 @@ bool decodeAudioStream(const std::string& path, int sampleRate, int ordinal, std
             for (AVFrame*& f : frames) av_frame_free(&f);
         }
     } waiting;
-    const bool timed = timesItsSound(fmt);
+    Interpretation reading;
+    parseInterpretation(path, reading);
+    const bool timed = timesItsSound(fmt) && reading.sound != "joined";
     double end = st->duration != AV_NOPTS_VALUE && st->duration > 0 ? double(st->duration) * tb - origin + (st->start_time != AV_NOPTS_VALUE ? double(st->start_time) * tb : 0) : 0;
     if (fmt->duration > 0) end = std::max(end, double(fmt->duration) / AV_TIME_BASE);
     SoundTimes times(end);
@@ -3418,7 +3541,7 @@ bool decodeAudioStereoBlocks(const std::string& path, int sampleRate, size_t blo
     // time (nightly 7 Dec: they were made whole first, in two copies).
     if (Interpretation in; parseInterpretation(path, in) && in.conformed()) {
         const double k = in.timeScale();  // seconds of the file per second of media time
-        const std::string file = uninterpretedPath(path);
+        const std::string file = soundAsPlaced(path);
         if (!in.keepPitch) {
             // Read as if recorded at sampleRate / k, as decodeAudio reads it: the same samples.
             const int rate = int(std::clamp(std::llround(sampleRate / k), 1000LL, 1LL << 30));
@@ -3608,6 +3731,100 @@ bool decodeAudioStereoBlocks(const std::string& path, int sampleRate, size_t blo
     return !(cancel && cancel->load());
 }
 
+bool askedMirrored(const std::string& path) {
+    AVFormatContext* fmt = nullptr;
+    if (openMediaInput(&fmt, path) < 0) return false;
+    bool mirrored = false;
+    if (const int v = bestVideoStream(fmt); v >= 0) mirrored = streamTurn(fmt->streams[v], {}).mirrored;
+    avformat_close_input(&fmt);
+    return mirrored;
+}
+
+SoundPlacing soundPlacing(const std::string& path, bool quick, const std::atomic<bool>* cancel) {
+    const std::string file = uninterpretedPath(path);
+    if (isImageSequencePath(file) || isMlvPath(file) || immersiveSound(file)) return SoundPlacing::Same;
+    AVFormatContext* fmt = nullptr;
+    if (openMediaInput(&fmt, file) < 0) return SoundPlacing::Unknown;
+    SoundPlacing found = SoundPlacing::Same;
+    if (timesItsSound(fmt) && avformat_find_stream_info(fmt, nullptr) >= 0) {
+        // Each audio stream's packets, as they would be placed (what a frame of them holds is as long as the packet says).
+        struct Lane {
+            SoundTimes times;
+            std::deque<std::pair<double, double>> whens;
+            bool judge(bool last) {
+                const SoundTimes::Verdict v = times.judge(whens, last);
+                whens.pop_front();
+                return v.silence != 0 || v.drop != 0 || v.drift != 0;
+            }
+        };
+        const double origin = fileOrigin(fmt);
+        std::map<int, Lane> lanes;
+        for (unsigned i = 0; i < fmt->nb_streams; ++i) {
+            const AVStream* st = fmt->streams[i];
+            if (st->codecpar->codec_type != AVMEDIA_TYPE_AUDIO || st->codecpar->sample_rate <= 0) {
+                fmt->streams[i]->discard = AVDISCARD_ALL;
+                continue;
+            }
+            const double tb = av_q2d(st->time_base);
+            double end = st->duration > 0 ? double(st->duration + (st->start_time != AV_NOPTS_VALUE ? st->start_time : 0)) * tb - origin : 0;
+            if (fmt->duration > 0) end = std::max(end, double(fmt->duration) / AV_TIME_BASE);
+            lanes.emplace(int(i), Lane{SoundTimes(end), {}});
+        }
+        auto add = [&](Lane& lane, const AVStream* st, int64_t ts, int bytes, int64_t ticks) {
+            const double tb = av_q2d(st->time_base);
+            const int samples = av_get_audio_frame_duration2(st->codecpar, bytes);
+            const double length = samples > 0 ? double(samples) / st->codecpar->sample_rate : double(std::max<int64_t>(0, ticks)) * tb;
+            lane.whens.emplace_back(ts == AV_NOPTS_VALUE ? std::numeric_limits<double>::quiet_NaN() : double(ts) * tb - origin, length);
+            return lane.whens.size() >= SoundTimes::kFollowing && lane.judge(false);
+        };
+        // From the file's index, where it lists every packet.
+        bool listed = std::strstr(fmt->iformat->name, "mov") != nullptr;
+        for (const auto& [i, lane] : lanes) {
+            AVStream* st = fmt->streams[i];
+            const int n = avformat_index_get_entries_count(st);
+            const AVIndexEntry* last = n > 0 ? avformat_index_get_entry(st, n - 1) : nullptr;
+            const AVIndexEntry* first = n > 0 ? avformat_index_get_entry(st, 0) : nullptr;
+            // (a file in fragments: only what has been read of it is listed)
+            listed = listed && st->duration > 0 && last && (double(st->duration) - double(last->timestamp - first->timestamp)) * av_q2d(st->time_base) < 0.5 &&
+                     av_get_audio_frame_duration2(st->codecpar, last->size) > 0;
+        }
+        if (listed) {
+            for (auto& [i, lane] : lanes) {
+                AVStream* st = fmt->streams[i];
+                for (int k = 0, n = avformat_index_get_entries_count(st); k < n && found == SoundPlacing::Same; ++k)
+                    if (const AVIndexEntry* e = avformat_index_get_entry(st, k); add(lane, st, e->timestamp, e->size, 0)) found = SoundPlacing::Differs;
+            }
+        } else if (quick && !lanes.empty()) {
+            found = SoundPlacing::Unknown;
+        } else if (AVPacket* pkt = lanes.empty() ? nullptr : av_packet_alloc()) {
+            while (found == SoundPlacing::Same && av_read_frame(fmt, pkt) >= 0) {
+                if (const auto lane = lanes.find(pkt->stream_index); lane != lanes.end())
+                    if (add(lane->second, fmt->streams[pkt->stream_index], pkt->pts, pkt->size, pkt->duration)) found = SoundPlacing::Differs;
+                av_packet_unref(pkt);
+                if (cancel && cancel->load()) found = SoundPlacing::Unknown;
+            }
+            // (a read that failed says nothing of the rest)
+            if (found == SoundPlacing::Same && fmt->pb && fmt->pb->error < 0) found = SoundPlacing::Unknown;
+            av_packet_free(&pkt);
+        }
+        for (auto& [i, lane] : lanes)
+            while (found == SoundPlacing::Same && !lane.whens.empty())
+                if (lane.judge(lane.whens.size() < 3)) found = SoundPlacing::Differs;
+    }
+    avformat_close_input(&fmt);
+    return found;
+}
+
+namespace {
+// Whether a file of this name can say how it is to be mirrored, or when its sound is heard: asked of one that is not there.
+bool maySay(const std::string& path, bool sound) {
+    static const QStringList both{"mp4", "mov", "m4v", "qt", "3gp", "3g2", "mkv"}, pictures{"heic", "heif", "avif"},
+        sounds{"webm", "flv", "ts", "mts", "m2ts", "m2t", "m4a", "m4b", "mka"};
+    const QString ext = QFileInfo(QString::fromStdString(uninterpretedPath(path))).suffix().toLower();
+    return both.contains(ext) || (sound ? sounds : pictures).contains(ext);
+}
+}  // namespace
+
 void checkStereoMedia(Project& p) {
     // ProRes RAW media read by another build: developed to ACEScct where this FFmpeg gives its colour, left to FFmpeg
     // (and not ACEScct) where it does not; their size and colour space come from probing again.
@@ -3652,6 +3869,25 @@ void checkStereoMedia(Project& p) {
                 }
         }
     }
+    // A project saved while clips filmed mirrored were only turned, and sound was laid end to end whatever its times said:
+    // its media that would now look or sound otherwise are read as they were (its editor may have put them right by hand).
+    if (!p.footageChecked) {
+        p.footageChecked = true;
+        for (MediaItem& m : p.media) {
+            if (m.kind == MediaKind::Sequence || m.path.empty() || m.subclipOf || isImageSequencePath(uninterpretedPath(m.path))) continue;
+            const bool there = QFileInfo::exists(QString::fromStdString(mediaFileOnDisk(m.path)));
+            const bool turned = m.kind != MediaKind::Audio && (there ? askedMirrored(m.path) : maySay(m.path, false));
+            const bool joined = m.hasAudio && (there ? soundPlacing(m.path, true) != SoundPlacing::Same : maySay(m.path, true));
+            if (!turned && !joined) continue;
+            for (MediaItem& x : p.media) {
+                if ((x.id != m.id && x.subclipOf != m.id) || x.path.empty()) continue;
+                Interpretation in = interpretationOf(x);
+                if (turned) in.orientation = "turned";
+                if (joined) in.sound = "joined";
+                x.path = interpretedPath(x.path, in);
+            }
+        }
+    }
     if (p.stereoChecked) return;
     p.stereoChecked = true;
     for (MediaItem& m : p.media) {
@@ -3686,13 +3922,13 @@ AudioBufferPtr decodeAmbisonic(const std::string& path, int sampleRate, std::str
         const double k = in.timeScale();
         if (!in.keepPitch) {
             const int rate = int(std::clamp(std::llround(sampleRate / k), 1000LL, 1LL << 30));
-            AudioBufferPtr played = decodeAmbisonic(uninterpretedPath(path), rate, error, cancel, maxOrder, normalisation);
+            AudioBufferPtr played = decodeAmbisonic(soundAsPlaced(path), rate, error, cancel, maxOrder, normalisation);
             if (!played) return nullptr;
             auto out = std::make_shared<AudioBuffer>(*played);
             out->sampleRate = sampleRate;
             return out;
         }
-        AudioBufferPtr src = decodeAmbisonic(uninterpretedPath(path), sampleRate, error, cancel, maxOrder, normalisation);
+        AudioBufferPtr src = decodeAmbisonic(soundAsPlaced(path), sampleRate, error, cancel, maxOrder, normalisation);
         if (!src) return nullptr;
         const int hop = stretchHop(sampleRate);
         const int64_t outFrames = int64_t(std::llround(double(src->frames()) / k));
@@ -3791,7 +4027,7 @@ AudioBufferPtr decodeAudio(const std::string& path, int sampleRate, std::string*
     // kept (core/Interpretation.h).
     if (Interpretation in; parseInterpretation(path, in) && in.conformed()) {
         const double k = in.timeScale();  // seconds of the file per second of media time
-        const std::string file = uninterpretedPath(path);
+        const std::string file = soundAsPlaced(path);
         if (!in.keepPitch) {
             // Read as if recorded at sampleRate / k: each second of the file becomes 1 / k seconds here.
             const int rate = int(std::clamp(std::llround(sampleRate / k), 1000LL, 1LL << 30));

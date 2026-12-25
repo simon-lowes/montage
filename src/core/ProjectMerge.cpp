@@ -746,6 +746,7 @@ MergeResult mergeProjects(const MergeBase& from, const Project& mine, const Proj
     }
     out.stereoChecked = mine.stereoChecked && theirs.stereoChecked;
     out.chromaChecked = mine.chromaChecked && theirs.chromaChecked;
+    out.footageChecked = mine.footageChecked && theirs.footageChecked;
     keepUsedMedia(out, mine, their);
     settleMovedClips(out, mine, choices, r);
     settleOverlaps(out, mine, choices, r);

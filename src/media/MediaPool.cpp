@@ -178,6 +178,12 @@ void MediaPool::setOpenFiles(std::optional<std::set<std::string>> paths) {
     }
 }
 
+uint64_t MediaPool::framesNotRead(std::string* path) const {
+    std::lock_guard lock(m_);
+    if (path) *path = notReadPath_;
+    return notRead_;
+}
+
 Frame16Ptr MediaPool::videoFrame(const std::string& path, double t, int w, int h, bool highQuality, bool planes) {
     FrameKey key{path, int64_t(std::llround(t * 1e6)), w, h, highQuality, planes};
     {
@@ -189,15 +195,18 @@ Frame16Ptr MediaPool::videoFrame(const std::string& path, double t, int w, int h
         }
     }
     Frame16Ptr f;
+    bool standsIn = false;
     {
         const stages::Scope stage("decode");  // (core/StageTimes.h)
         VideoDecoder* dec = acquire(path, t);
         if (!dec) return nullptr;
         f = dec->frameAt(t, w, h, highQuality, planes);
+        standsIn = dec->stoodIn();
         release(dec);
     }
-    if (!f) return nullptr;
     std::lock_guard lock(m_);
+    if (standsIn) ++notRead_, notReadPath_ = path;
+    if (!f || standsIn) return f;  // (one that stands in for a frame that could not be read is not kept: it may be read next time)
     if (index_.count(key)) return f;
     lru_.emplace_front(key, f);
     index_[key] = lru_.begin();

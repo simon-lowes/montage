@@ -4,6 +4,7 @@
 #include "render/FrameSpread.h"
 #include "media/SpatialAudio.h"
 #include "media/FieldRecorder.h"
+#include "media/MediaPool.h"
 #include "render/SpatialVideo.h"
 #include "core/AudioDescription.h"
 #include "core/Provenance.h"
@@ -995,7 +996,7 @@ private:
         const MediaItem* m = p_.findMedia(c.mediaId);
         if (!m || m->kind != MediaKind::Video || m->path.empty()) return nullptr;
         if (mediaColorSpace(*m).id != seqSpace_.id) return nullptr;  // would be converted
-        if (!interpretationOf(*m).empty()) return nullptr;            // read differently from its packets
+        if (!interpretationOf(*m).picturesAsFile()) return nullptr;   // read differently from its packets
         if (!m->stereo.empty()) return nullptr;                       // one eye of each picture is shown
         if (openMediaInput(&src.fmt, m->path) < 0) return nullptr;
         if (avformat_find_stream_info(src.fmt, nullptr) < 0) return nullptr;
@@ -3704,8 +3705,14 @@ bool exportSequence(const Project& p, const Sequence& seq, const ExportSettings&
     static thread_local int depth = 0;
     int copied = 0;
     ++depth;
-    const bool ok = exportSequenceOnce(p, seq, s, progress, cancel, error, encoderUsed, &copied, light, keptUnsigned);
+    const uint64_t notRead = MediaPool::instance().framesNotRead();
+    bool ok = exportSequenceOnce(p, seq, s, progress, cancel, error, encoderUsed, &copied, light, keptUnsigned);
     --depth;
+    // (a drive that went away for good: a frame repeated where one could not be read is no export to call finished)
+    if (std::string file; ok && MediaPool::instance().framesNotRead(&file) != notRead) {
+        if (error) *error = "Could not read all of " + uninterpretedPath(file) + ": the export repeats a frame where it could not";
+        ok = false;
+    }
     if (smartRendered) *smartRendered = copied;
     if (hrd) *hrd = HrdReport{};
     if (!ok || depth > 0 || !exportNeedsHrdCheck(s, copied)) return ok;

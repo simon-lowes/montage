@@ -972,6 +972,9 @@ struct Project {
     // False for a project saved while untagged 4:2:2 footage was read with its chroma centred: checkStereoMedia then
     // marks such footage to be read so still, once, so the project renders as it did.
     bool chromaChecked = true;
+    // False for a project saved before clips filmed mirrored were shown mirrored and sound was placed by its file's
+    // times: checkStereoMedia then marks the media it makes a difference to be read as they were, once.
+    bool footageChecked = true;
 
     Id newId() { return nextId++; }
     MediaItem* findMedia(Id id);

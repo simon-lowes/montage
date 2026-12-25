@@ -41,6 +41,10 @@ public:
     // Native display size of the video (0,0 if it cannot be opened).
     bool videoSize(const std::string& path, int& w, int& h);
 
+    // How many frames so far only stood in for one that could not be read (VideoDecoder::stoodIn), and the file of the
+    // last of them: an export during which one did is not whole.
+    uint64_t framesNotRead(std::string* path = nullptr) const;
+
     // Fully decoded stereo audio at `sampleRate` (blocking on first use), of a file or an audioKey.
     AudioBufferPtr audio(const std::string& path, int sampleRate);
     // Returns cached audio or nullptr without decoding.
@@ -106,6 +110,8 @@ private:
     std::list<std::pair<FrameKey, Frame16Ptr>> lru_;
     std::unordered_map<FrameKey, decltype(lru_)::iterator, FrameKeyHash> index_;
     size_t cacheBytes_ = 0;
+    uint64_t notRead_ = 0;
+    std::string notReadPath_;
     size_t budget_ = size_t(1) << 30;  // 1 GiB
 
     std::mutex audioM_;

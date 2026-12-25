@@ -27,7 +27,9 @@ QString fileNameOf(const std::string& path) {
 
 bool visual(MediaKind k) { return k == MediaKind::Video || k == MediaKind::Image; }
 
-bool passes(const MediaItem& was, const MediaItem& now, RelinkCheck check, std::string* why) {
+bool sameLength(double was, double now) { return was <= 0 || now <= 0 || std::fabs(was - now) <= std::max(0.1, 0.005 * was); }
+
+bool passes(const MediaItem& was, const MediaItem& now, const HeaderFacts& header, RelinkCheck check, std::string* why) {
     auto fail = [&](const std::string& reason) {
         if (why) *why = reason;
         return false;
@@ -40,7 +42,7 @@ bool passes(const MediaItem& was, const MediaItem& now, RelinkCheck check, std::
     if (was.width > 0 && now.width > 0 && (was.width != now.width || was.height != now.height))
         return fail("Its picture size is " + std::to_string(now.width) + " x " + std::to_string(now.height) + ", not " +
                     std::to_string(was.width) + " x " + std::to_string(was.height));
-    if (was.duration > 0 && now.duration > 0 && std::fabs(was.duration - now.duration) > std::max(0.1, 0.005 * was.duration))
+    if (!sameLength(was.duration, now.duration) && (header.duration <= 0 || !sameLength(was.duration, header.duration)))
         return fail("It is a different length");
     return true;
 }
@@ -137,19 +139,28 @@ bool relinkMedia(Project& p, Id id, const std::string& path, RelinkCheck check, 
     }
     // Read the same way (Interpret Footage), conformed from the new file's own rate: a replacement shot at another rate
     // still plays at the rate the footage was set to.
+    // The same footage keeps the rate it was conformed from, however that was read: its frames play where they did.
     Interpretation how = interpretationOf(*m);
-    if (how.conformed()) {
+    if (check == RelinkCheck::Replace) how.orientation.clear(), how.sound.clear();  // (kept for the old recording's sake)
+    if (how.conformed() && check == RelinkCheck::Replace) {
         MediaItem plain;
         if (probeMedia(target, plain) && plain.fps.valid()) how.fileFps = plain.fps;
         if (!how.conformed()) how.fps = how.fileFps = Rational{0, 1}, how.keepPitch = false;
     }
+    if (!how.orientation.empty() && !askedMirrored(target)) how.orientation.clear();  // (it makes no difference to this file)
+    if (!how.sound.empty() && soundPlacing(target, true) == SoundPlacing::Same) how.sound.clear();
     target = interpretedPath(target, how);
-    if (!probeMedia(target, n, &err)) {
+    HeaderFacts header;
+    if (!probeMedia(target, n, &err, &header)) {
         if (why) *why = err.empty() ? "It cannot be read" : err;
         return false;
     }
-    if (!passes(*m, n, check, why)) return false;
+    if (!passes(*m, n, header, check, why)) return false;
     const bool replace = check == RelinkCheck::Replace;
+    if (!replace) {
+        if (!sameLength(m->duration, n.duration)) n.duration = m->duration;  // (its container's, telemetry and all)
+        keepReading(n, *m, header);
+    }
     for (MediaItem& it : p.media)
         if (it.id == id || it.subclipOf == id) takeDetails(it, n, replace);
     return true;

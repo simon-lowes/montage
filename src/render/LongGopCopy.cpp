@@ -1015,7 +1015,7 @@ std::unique_ptr<LongGopCopier> LongGopCopier::plan(const Project& p, const Seque
         const MediaItem* mi = p.findMedia(src.media);
         if (!mi || mi->kind != MediaKind::Video || mi->path.empty()) continue;
         if (mediaColorSpace(*mi).id != seqSpace.id) continue;  // (would be converted)
-        if (!interpretationOf(*mi).empty() || !mi->stereo.empty()) continue;
+        if (!interpretationOf(*mi).picturesAsFile() || !mi->stereo.empty()) continue;
         if (openMediaInput(&src.fmt, mi->path) < 0) continue;
         if (avformat_find_stream_info(src.fmt, nullptr) < 0) continue;
         src.stream = av_find_best_stream(src.fmt, AVMEDIA_TYPE_VIDEO, -1, -1, nullptr, 0);

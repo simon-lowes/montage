@@ -14,7 +14,8 @@ bool isOffline(const MediaItem& m);
 std::vector<Id> offlineMedia(const Project& p);
 
 enum class RelinkCheck {
-    Strict,   // relinking the same footage: the same kind, picture size and duration (within a tenth of a second or 0.5 %)
+    Strict,   // relinking the same footage: the same kind, picture size and duration (within a tenth of a second or 0.5 %,
+              // of its pictures and sound or of its whole container, as older projects have it); read as it was read
     Replace,  // Replace Footage: any file that can stand in (pictures for pictures, sound for sound)
 };
 // Points the item and its subclips at `path`, re-reading the file's details (size, rate, codecs, duration). Logging,

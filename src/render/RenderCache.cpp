@@ -36,7 +36,7 @@ namespace montage {
 namespace {
 
 // Bump when rendering changes in a way that should make old frames stale.
-constexpr int kCacheVersion = 1;
+constexpr int kCacheVersion = 2;
 
 // Object masks are large and never change once made (edits make new ones), so
 // each is hashed once while it lives.

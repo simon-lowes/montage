@@ -2,6 +2,7 @@
 #pragma once
 
 #include <atomic>
+#include <chrono>
 #include <functional>
 #include <memory>
 #include <string>
@@ -22,8 +23,14 @@ struct SwsContext;
 
 namespace montage {
 
-// Fills `out` (kind, duration, dimensions, codecs...) from the file at `path`.
-bool probeMedia(const std::string& path, MediaItem& out, std::string* error = nullptr);
+// What a file's header alone says of its rate and length, as the media plays (at the rate it is set to): what a project
+// saved before Montage looked at the frames' own times holds of it. Invalid, 0 where it does not say.
+struct HeaderFacts {
+    Rational fps{0, 1};
+    double duration = 0;
+};
+// Fills `out` (kind, duration, dimensions, codecs...) from the file at `path`, and `header` (if given).
+bool probeMedia(const std::string& path, MediaItem& out, std::string* error = nullptr, HeaderFacts* header = nullptr);
 // Whether MV-HEVC spatial video is read as two eyes (FFmpeg 7.1 and later); without it such a file is its first view.
 bool multiviewDecoding();
 // What probing says about a file (duration, picture size and rate, streams, codecs, stereo packing), as opposed to
@@ -31,13 +38,26 @@ bool multiviewDecoding();
 // subclip's range is its own), and compared.
 void copyProbedFacts(MediaItem& to, const MediaItem& from, bool length = true);
 bool sameProbedFacts(const MediaItem& a, const MediaItem& b, bool length = true);
+// `now`, the same recording as `was` probed again (moved, or grown), with the rate, frame lead and length `was` has kept
+// where they still describe it: those its header states, as an older project read them, or the length it had when its
+// container's says so. (What Montage reads of a file has changed; the clips cut from it stay as they were.)
+void keepReading(MediaItem& now, const MediaItem& was, const HeaderFacts& header);
 // A project saved before Montage read stereo packing (or MV-HEVC spatial video): its stereo video files (side-by-side or
 // top-and-bottom metadata, or HEVC of two views) are found from their headers and read again, so their items say so and give one eye's size, as they would imported
 // now. Nothing happens once a project has been checked (Project::stereoChecked). ProRes RAW media saved by a build
 // that read them differently (with or without FFmpeg 9's colour) are probed again every time. A project saved while
 // untagged 4:2:2 was read with its chroma centred (Project::chromaChecked) has such footage marked to be read so
-// still (Interpretation::chroma), once.
+// still (Interpretation::chroma), once; and one saved before clips filmed mirrored were shown mirrored, and sound was
+// placed by its file's times (Project::footageChecked), has those it makes a difference to marked likewise
+// (Interpretation::orientation and sound), also those whose files are away or would have to be read through to tell.
 void checkStereoMedia(Project& p);
+
+// Whether a video file asks for its picture to be mirrored (its display matrix); from its header alone.
+bool askedMirrored(const std::string& path);
+// Whether a file's sound is placed otherwise by its times than laid end to end (gaps, overlaps, a clock that drifts).
+// `quick` looks at the file's index alone, and answers Unknown where that does not say; else the file is read through.
+enum class SoundPlacing { Same, Differs, Unknown };
+SoundPlacing soundPlacing(const std::string& path, bool quick, const std::atomic<bool>* cancel = nullptr);
 
 // Captions carried inside a video (the A/53 caption data of H.264, HEVC and MPEG-2 frames, as broadcast and camera
 // files carry them): CTA-708 service 1 (core/Cea708.h) or CEA-608 caption channel 1; Auto takes 708 when it holds
@@ -91,6 +111,9 @@ public:
     double position() const { return curPts_ / timeScale_; }
     // How far `t` is from what it has decoded, reading on (0: a frame it holds, however long that is shown); -1 before that.
     double ahead(double t) const;
+    // Whether the frame last handed out only stands in for one the file could not be read as far as (a drive that went
+    // away): asked for again, it may be there.
+    bool stoodIn() const { return readFailed_ && ended_ && !cutOff_; }
     // The hardware device decoding this stream ("videotoolbox", "d3d11va"...), or "" for software.
     const std::string& hardware() const { return hwName_; }
     const std::string& path() const { return path_; }
@@ -104,8 +127,10 @@ private:
     Frame16Ptr convert(const AVFrame* f, double pts, int w, int h, bool hq, bool planes = false);
     std::shared_ptr<Frame16> convertFixed(const AVFrame* f, double pts, int sw, int sh, bool hq);
     std::shared_ptr<Frame16> resizeRgba64(const Frame16& in, int w, int h);
-    // The file's frame shown at `t` (its own time), decoded (cur_ or next_), with its time in `pts`; null at the end.
+    // The file's frame shown at `t` (its own time), decoded (cur_ or next_), with its time in `pts`; null when there is
+    // none. `readTo` is one try, which a read that fails can stop short.
     const AVFrame* decodedAt(double t, double* pts);
+    const AVFrame* readTo(double t, double* pts);
 
     std::string path_;
     AVFormatContext* fmt_ = nullptr;
@@ -119,6 +144,9 @@ private:
     double nextPts_ = -1;
     bool eof_ = false;
     bool ended_ = false;     // cur_ is the last frame: nothing was left to decode after it
+    bool readFailed_ = false;   // reading stopped at an error, not at the file's end...
+    bool cutOff_ = false;       // ... which is where the file was cut off, the same each time
+    std::chrono::steady_clock::time_point retryAt_{};  // when a file that cannot be read is tried again
     int stream_ = -1;
     double timeBase_ = 0;
     double origin_ = 0;      // file start time, seconds
@@ -188,6 +216,10 @@ private:
     bool rawFrame(int width, int height, std::string* error, int format = -1);  // raw_ allocated at this size (RGB48)
     bool loadRaw(const RawImage& img, std::string* error);
 };
+
+// Tests: the video decoders' reads fail `count` times, as a drive's do that goes away for a moment, after `after` more
+// packets have been read.
+void failReadsForTesting(int after, int count);
 
 struct AudioBuffer {
     int sampleRate = 48000;

@@ -1325,8 +1325,8 @@ FadeLevels shotFadeLevels(const Sequence& seq, const Clip& c, const MediaItem* m
             if (k == 0 || i < first || i > last) continue;
             TileStats st;
             if (!cachedTileStats(key + '#' + std::to_string(i), st, [&](TileStats& made) {
-                    const double at = (double(i) + 0.25) / mf;
-                    if (at < 0 || at >= m->duration) return false;
+                    const double at = frameMoment(*m, path, double(i));
+                    if (i < 0 || at >= m->duration) return false;
                     Frame16Ptr nf = MediaPool::instance().videoFrame(path, at, sw, sh, false);
                     if (!nf) return false;
                     Image f = toImage(*nf);
@@ -1660,10 +1660,9 @@ bool clipSource(const Project& p, const Sequence& seq, const Clip& c, FrameTime 
             const std::map<int64_t, FrameDamage> damaged = fr ? damagedFramesFromString(fr->s("frames")) : std::map<int64_t, FrameDamage>();
             auto repair = [&](int64_t n, Image& img) {
                 if (!damaged.count(n)) return false;
-                const double mf = m->fps.toDouble();
                 auto fetch = [&](int64_t i, Image& into) {
-                    const double at = (double(i) + 0.25) / mf;
-                    if (at < 0 || at >= m->duration) return false;
+                    const double at = frameMoment(*m, path, double(i));
+                    if (i < 0 || at >= m->duration) return false;
                     Frame16Ptr nf = MediaPool::instance().videoFrame(path, at, w, h, o.highQuality);
                     if (nf) into = toImage(*nf);
                     return bool(nf);
@@ -1674,9 +1673,9 @@ bool clipSource(const Project& p, const Sequence& seq, const Clip& c, FrameTime 
             const int sampling = c.timing.empty() ? 0 : wholeInt(c.timing.p("sampling", lt, 0));
             if (sampling > 0 && m->kind == MediaKind::Video && m->fps.valid()) {
                 const double mf = m->fps.toDouble(), pos = sec * mf, base = std::floor(pos + 1e-6), frac = pos - base;
-                const double next = (base + 1.25) / mf;
+                const double next = frameMoment(*m, path, base + 1);
                 if (frac > 0.02 && frac < 0.98 && next < m->duration) {
-                    Frame16Ptr fa = MediaPool::instance().videoFrame(path, (base + 0.25) / mf, w, h, o.highQuality);
+                    Frame16Ptr fa = MediaPool::instance().videoFrame(path, frameMoment(*m, path, base), w, h, o.highQuality);
                     Frame16Ptr fb = MediaPool::instance().videoFrame(path, next, w, h, o.highQuality);
                     if (fa && fb) {
                         between = true;
@@ -1719,8 +1718,8 @@ bool clipSource(const Project& p, const Sequence& seq, const Clip& c, FrameTime 
                     const double mf = m->fps.toDouble();
                     const int64_t base = int64_t(std::floor(sec * mf + 1e-6));
                     auto fetch = [&](int64_t i, Image& into) {
-                        const double at = (double(i) + 0.25) / mf;
-                        if (at < 0 || at >= m->duration) return false;
+                        const double at = frameMoment(*m, path, double(i));
+                        if (i < 0 || at >= m->duration) return false;
                         Frame16Ptr nf = MediaPool::instance().videoFrame(path, at, w, h, o.highQuality);
                         if (nf) into = toImage(*nf);
                         return bool(nf);
@@ -1764,8 +1763,8 @@ bool clipSource(const Project& p, const Sequence& seq, const Clip& c, FrameTime 
                     const double mf = m->fps.toDouble();
                     const int64_t base = int64_t(std::floor(sec * mf + 1e-6));
                     for (int k = -r; k <= r; ++k) {
-                        const double at = (double(base + k) + 0.25) / mf;
-                        if (k == 0 || at < 0 || at >= m->duration) continue;
+                        const double at = frameMoment(*m, path, double(base + k));
+                        if (k == 0 || base + k < 0 || at >= m->duration) continue;
                         if (Frame16Ptr nf = MediaPool::instance().videoFrame(path, at, w, h, o.highQuality)) {
                             around.push_back(toImage(*nf));
                             offsets.push_back(k);
@@ -1798,8 +1797,8 @@ bool clipSource(const Project& p, const Sequence& seq, const Clip& c, FrameTime 
             if (const Effect* ls = enabledEffect(seq, c, "lip_sync"); ls && original)
                 applyLipSync(p, seq, c, *ls, lt, o, src, [&](int d) {
                     if (m->kind != MediaKind::Video || !m->fps.valid()) return Image();
-                    const double mf = m->fps.toDouble(), at = (std::floor(sec * mf + 1e-6) + d + 0.25) / mf;
-                    if (at < 0 || at >= m->duration) return Image();
+                    const double i = std::floor(sec * m->fps.toDouble() + 1e-6) + d, at = frameMoment(*m, path, i);
+                    if (i < 0 || at >= m->duration) return Image();
                     Frame16Ptr nf = MediaPool::instance().videoFrame(path, at, w, h, o.highQuality);
                     return nf ? toImage(*nf) : Image();
                 });
@@ -1811,8 +1810,8 @@ bool clipSource(const Project& p, const Sequence& seq, const Clip& c, FrameTime 
                 const int64_t base = int64_t(std::floor(sec * mf + 1e-6));
                 const std::string key = path + '@' + std::to_string(w) + 'x' + std::to_string(h);
                 auto fetch = [&](int64_t i, Image& into) {
-                    const double at = (double(i) + 0.25) / mf;
-                    if (at < 0 || at >= m->duration) return false;
+                    const double at = frameMoment(*m, path, double(i));
+                    if (i < 0 || at >= m->duration) return false;
                     Frame16Ptr nf = MediaPool::instance().videoFrame(path, at, w, h, o.highQuality);
                     if (nf) into = toImage(*nf);
                     return bool(nf);
