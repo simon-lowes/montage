@@ -39181,6 +39181,68 @@ private slots:
         QVERIFY(psdSizeReadable(path("no-such.psd")));
     }
 
+    void psdChannelsNotDrawnAreNotUnpacked() {
+        // Review of the nightly fixes. Of the 56 channels a Photoshop file may have the merged picture draws three, four
+        // or five: the others are not unpacked. They all were, and kept: 28 GB for a file of 3.6 MB.
+        const int side = 3000, channels = 56;
+        QByteArray head("8BPS");
+        testpsd::be(head, 2, 2);
+        head.append(QByteArray(6, 0));
+        testpsd::be(head, channels, 2);
+        testpsd::be(head, side, 4), testpsd::be(head, side, 4);
+        const auto file = [&](int mode, int perRow) {
+            QByteArray f = head;
+            testpsd::be(f, 8, 2), testpsd::be(f, uint64_t(mode), 2);
+            testpsd::be(f, 0, 4), testpsd::be(f, 0, 4), testpsd::be(f, 0, 8);  // (no colour data, resources or layers)
+            testpsd::be(f, 1, 2);  // PackBits
+            for (int row = 0; row < side * channels; ++row) testpsd::be(f, uint64_t(row < side * 4 ? perRow : 0), 4);
+            // (each of four channels' rows: 40, 50, 60 or 70, then 255; the rest of the row is left out)
+            for (int row = 0; row < side * 4; ++row) f.append(char(1)).append(char(40 + row / side * 10)).append(char(255));
+            return f;
+        };
+        for (const int mode : {3, 4, 1}) {
+            const std::string name = path("channels.psb");
+            const QByteArray bytes = file(mode, 3);
+            {
+                QFile f(QString::fromStdString(name));
+                QVERIFY(f.open(QIODevice::WriteOnly) && f.write(bytes) == bytes.size());
+            }
+            PsdInfo info;
+            std::string err;
+            std::vector<uint16_t> px;
+#ifdef __linux__
+            handBackFreeMemory();
+            auto memory = [](const char* what) {
+                QFile f(QStringLiteral("/proc/self/status"));
+                if (!f.open(QIODevice::ReadOnly)) return qint64(-1);
+                for (const QByteArray& line : f.readAll().split('\n'))
+                    if (line.startsWith(what)) return line.mid(int(qstrlen(what))).trimmed().split(' ').value(0).toLongLong();
+                return qint64(-1);
+            };
+            QFile reset(QStringLiteral("/proc/self/clear_refs"));
+            const bool counted = reset.open(QIODevice::WriteOnly) && reset.write("5") == 1;
+            reset.close();
+            const qint64 before = memory("VmRSS:");
+#endif
+            QVERIFY2(readPsdPixels(name, -1, info, px, &err), err.c_str());
+#ifdef __linux__
+            // (the picture itself is 72 MB and a channel 18 MB: all of them would be a gigabyte)
+            if (counted) QVERIFY2(memory("VmHWM:") - before < 600 * 1024, qPrintable(QString::number(memory("VmHWM:") - before)));
+#endif
+            auto of = [](int v) { return uint16_t(v * 257); };
+            if (mode == 3) QVERIFY(px[0] == of(40) && px[1] == of(50) && px[2] == of(60) && px[3] == 65535);
+            else if (mode == 1) QVERIFY(px[0] == of(40) && px[1] == of(40) && px[2] == of(40) && px[3] == 65535);
+            else QVERIFY(px[0] == uint16_t(uint32_t(of(40)) * of(70) / 65535) && px[2] == uint16_t(uint32_t(of(60)) * of(70) / 65535) && px[3] == 65535);
+            QCOMPARE(px[4], uint16_t(65535));
+            QVERIFY(px[8] == 0 && px[11] == 65535);
+            // Cut short, also in a channel that is not drawn: refused.
+            QVERIFY(QFile::resize(QString::fromStdString(name), bytes.size() - 1));
+            QVERIFY(!readPsdPixels(name, -1, info, px, &err));
+            QVERIFY(QFile::resize(QString::fromStdString(name), 200000));
+            QVERIFY(!readPsdPixels(name, -1, info, px, &err));
+        }
+    }
+
     void layeredPsd() {
         using Px = std::array<uint16_t, 4>;
         auto rgb = [](int r, int g, int b) { return Px{uint16_t(r * 257), uint16_t(g * 257), uint16_t(b * 257), 65535}; };
@@ -39347,6 +39409,26 @@ private slots:
                      qPrintable(QString("%1 %2 %3 %4").arg(got[0]).arg(got[1]).arg(got[2]).arg(got[3])));
             QVERIFY2(std::fabs(clear[3] - 0.25) < 0.002, qPrintable(QString::number(clear[3])));
         }
+        // What comes after the colours is the picture's transparency only where the file says so, in one of three places;
+        // otherwise it is a saved selection, and the picture is whole.
+        using testpsd::Fourth;
+        for (const auto& [fourth, clear] : {std::pair{Fourth::Transparency, true}, std::pair{Fourth::TransparencyDeep, true},
+                                            std::pair{Fourth::TransparencyBlock, true}, std::pair{Fourth::Selection, false},
+                                            std::pair{Fourth::SelectionFlat, false}}) {
+            const std::string file = path("fourth.psb");
+            QVERIFY(testpsd::write(QString::fromStdString(file), 16, 10, 16, true, deep,
+                                   [](int, int) { return Px{0x1111, 0x2222, 0x3333, 0x4000}; }, fourth));
+            QVERIFY2(readPsdPixels(file, -1, deepInfo, px, &err), err.c_str());
+            QCOMPARE(px.size(), size_t(16 * 10 * 4));
+            QVERIFY(px[0] == 0x1111 && px[1] == 0x2222 && px[2] == 0x3333);
+            QVERIFY2(px[3] == (clear ? 0x4000 : 0xffff), qPrintable(QString("%1: %2").arg(int(fourth)).arg(px[3])));
+        }
+        // A layer's channel that is no colour of the picture's is passed over.
+        std::vector<TestPsdLayer> stray = deep;
+        stray[0].stray = true;
+        QVERIFY(testpsd::write(QString::fromStdString(big), 16, 10, 16, true, stray, [](int, int) { return Px{0, 0, 0, 0xffff}; }));
+        QVERIFY2(readPsdPixels(big, 0, deepInfo, px, &err), err.c_str());
+        QCOMPARE(px[(size_t(4) * 16 + 5) * 4], uint16_t(0x1234 + 5));
         std::vector<TestPsdLayer> zipDeep = deep;
         zipDeep[0].compression = 3;
         QVERIFY(testpsd::write(QString::fromStdString(big), 16, 10, 16, false, zipDeep, [](int, int) { return Px{0, 0, 0, 0xffff}; }));

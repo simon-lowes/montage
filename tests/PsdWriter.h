@@ -21,6 +21,7 @@ struct TestPsdLayer {
     int section = 0;  // 1 a group's own record (open folder), 3 the record closing a group
     int compression = 0;  // 0 raw, 1 PackBits, 2 ZIP, 3 ZIP with prediction
     std::function<std::array<uint16_t, 4>(int x, int y)> pixel;  // RGBA (16-bit scale) at canvas x, y
+    bool stray = false;  // a channel more, no colour of the picture's, that cannot be read
     bool mask = false;
     int maskLeft = 0, maskTop = 0, maskRight = 0, maskBottom = 0;
     std::function<uint16_t(int x, int y)> maskValue;  // at canvas x, y; outside the mask's rectangle it is 0
@@ -96,12 +97,17 @@ inline QByteArray channel(const std::vector<uint16_t>& v, int w, int h, int dept
     return out;
 }
 
+// Where the file says that the merged picture's fourth channel is its transparency: by the sign of its count of layers,
+// there or in a 16-bit file's block of layers, or by a block of its own. Or nowhere: it is a saved selection, in a file
+// with layers or in a flat one.
+enum class Fourth { Transparency, TransparencyDeep, TransparencyBlock, Selection, SelectionFlat };
+
 inline bool write(const QString& path, int width, int height, int depth, bool psb, const std::vector<TestPsdLayer>& layers,
-                  const std::function<std::array<uint16_t, 4>(int x, int y)>& merged) {
+                  const std::function<std::array<uint16_t, 4>(int x, int y)>& merged, Fourth fourth = Fourth::Transparency) {
     QByteArray f("8BPS");
     be(f, psb ? 2 : 1, 2);
     f.append(QByteArray(6, 0));
-    be(f, 4, 2);  // R, G, B and the merged transparency
+    be(f, 4, 2);  // R, G, B and the fourth
     be(f, uint64_t(height), 4);
     be(f, uint64_t(width), 4);
     be(f, uint64_t(depth), 2);
@@ -110,7 +116,8 @@ inline bool write(const QString& path, int width, int height, int depth, bool ps
     be(f, 0, 4);  // image resources
     // Layer records, then their channels.
     QByteArray info, data;
-    be(info, uint64_t(layers.size()), 2);
+    const int count = int(layers.size());
+    be(info, uint64_t(uint16_t(int16_t(fourth == Fourth::Transparency || fourth == Fourth::TransparencyDeep ? -count : count))), 2);
     for (const TestPsdLayer& l : layers) {
         const int w = std::max(0, l.right - l.left), h = std::max(0, l.bottom - l.top);
         std::vector<int> ids = {-1, 0, 1, 2};
@@ -129,6 +136,7 @@ inline bool write(const QString& path, int width, int height, int depth, bool ps
                 }
             chans.push_back(channel(v, cw, ch, depth, psb, l.compression));
         }
+        if (l.stray) ids.push_back(7), chans.push_back(QByteArray("\0\x09", 2));
         be(info, uint64_t(uint32_t(l.top)), 4);
         be(info, uint64_t(uint32_t(l.left)), 4);
         be(info, uint64_t(uint32_t(l.bottom)), 4);
@@ -183,9 +191,19 @@ inline bool write(const QString& path, int width, int height, int depth, bool ps
     info.append(data);
     if (info.size() % 2) info.append(char(0));
     QByteArray section;
-    be(section, uint64_t(info.size()), psb ? 8 : 4);
-    section.append(info);
+    const bool deep = fourth == Fourth::TransparencyDeep;
+    be(section, deep ? 0 : uint64_t(info.size()), psb ? 8 : 4);
+    if (!deep) section.append(info);
     be(section, 0, 4);  // global layer mask
+    if (deep || fourth == Fourth::TransparencyBlock) {
+        section.append("8BIMPatt");  // (one before it, filled up to four bytes)
+        be(section, 5, 4);
+        section.append(QByteArray(8, 0));
+        section.append(deep ? "8BIMLr16" : "8BIMMt16");
+        be(section, deep ? uint64_t(info.size()) : 0, psb ? 8 : 4);
+        if (deep) section.append(info);
+    }
+    if (fourth == Fourth::SelectionFlat) section.clear();
     be(f, uint64_t(section.size()), psb ? 8 : 4);
     f.append(section);
     // The merged picture, uncompressed: each channel's rows in turn.
