@@ -345,7 +345,10 @@ if _init.get("file"):
 
 if _init.get("quiet"):
     # A panel opening again by itself: nothing run, written, moved or removed (the user did not ask). (A guard against
-    # a script doing so unawares, as Lua's: audit hooks are no sandbox.)
+    # a script doing so unawares, as Lua's, and no sandbox: a script written to get round it still can. The ways found
+    # that take only a call or two are closed below; writing memory through ctypes is not, as a Union of a number and a
+    # pointer does it with no audit event, and refusing pointer types would break libraries that define them as they are
+    # imported.)
     def _refuse_afresh(name):
         # A module whose calls that raise no event were taken away below, imported again once it is taken out of
         # sys.modules: a fresh one would have them back.
@@ -387,14 +390,14 @@ if _init.get("quiet"):
 
     try:
         # Imported before the guard, as libraries import it (pandas does, whether or not it uses it): what it is then
-        # asked to do raises its events and is refused, and its calls that raise none (writing memory, a pointer made
-        # another type) are taken away.
+        # asked to do raises its events and is refused, and its functions that raise none (writing memory, a pointer made
+        # another type) are taken away, by their private names too.
         import ctypes
 
         def _no_ctypes(*args, **kw):
             raise PermissionError("ctypes is not available while a panel opens")
 
-        ctypes.memmove = ctypes.memset = ctypes.cast = _no_ctypes
+        ctypes.memmove = ctypes.memset = ctypes.cast = ctypes._cast = _no_ctypes
     except ImportError:
         pass
     try:
@@ -422,10 +425,10 @@ if _init.get("quiet"):
     _imp.create_builtin = _refusing(_imp.create_builtin)
     if hasattr(_imp, "create_dynamic"):
         _imp.create_dynamic = _refusing(_imp.create_dynamic)
-    if "_ctypes" in sys.modules:
+    for _module in ("ctypes", "_ctypes"):  # (ctypes keeps the addresses it took from _ctypes)
         for _addr in ("_memmove_addr", "_memset_addr", "_cast_addr"):
-            if hasattr(sys.modules["_ctypes"], _addr):
-                delattr(sys.modules["_ctypes"], _addr)
+            if hasattr(sys.modules.get(_module), _addr):
+                delattr(sys.modules[_module], _addr)
     sys.addaudithook(_quiet_hook())
     del _quiet_hook, _refusing
 

@@ -28119,6 +28119,16 @@ if ui["pressed"] == "add":
                              error.contains("ModuleNotFoundError"),
                          qPrintable(script + "\n" + error));
             }
+        // (the review of 25 Dec: the functions that write memory, by the private names ctypes itself keeps them under)
+        if (runScript("import ctypes", "q.py", o, &error))
+            for (const char* way : {"ctypes.CFUNCTYPE(ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t)(ctypes._memmove_addr)"
+                                    "(b, ctypes.c_char_p(b'WORLD'), 5)",
+                                    "ctypes.CFUNCTYPE(ctypes.c_void_p, ctypes.c_void_p, ctypes.c_int, ctypes.c_size_t)(ctypes._memset_addr)(b, 65, 5)",
+                                    "ctypes._cast(b, None, ctypes.POINTER(ctypes.c_char))[0] = b'W'"}) {
+                printed.clear();
+                QVERIFY2(!runScript(QStringLiteral("import ctypes\nb = (ctypes.c_char * 5)()\n%1\nprint('written')").arg(QString::fromUtf8(way)), "q.py", o, &error), way);
+                QVERIFY(printed.isEmpty());
+            }
         printed.clear();
         QVERIFY2(runScript("import sys, importlib\nfor name in ('_struct', 'unicodedata', 'json'):\n    sys.modules.pop(name, None)\n"
                            "    print(importlib.import_module(name).__name__)",
