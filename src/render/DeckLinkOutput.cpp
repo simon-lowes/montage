@@ -607,8 +607,8 @@ void unpackUyvy(const uint8_t* src, size_t stride, st2110::Raster& r) {
 }
 
 // A card's input, as received ST 2110 frames: its pictures unpacked, its sound as floats, its RP 188 time code. The
-// driver calls in on a thread of its own; a few frames wait for the reader, the oldest let go (and counted) when it
-// falls behind. Where the card finds the signal's format, a change of it starts the input again in the new mode (and
+// driver calls in on a thread of its own; a few pictures wait for the reader, the oldest let go (and counted) when it
+// falls behind, its sound kept. Where the card finds the signal's format, a change of it starts the input again in the new mode (and
 // the depth the signal has, when 10-bit was asked for).
 class DeckLinkSource : public st2110::Input::FrameSource, public IDeckLinkInputCallback {
 public:
@@ -720,6 +720,10 @@ public:
         const bool changed = events & (bmdVideoInputDisplayModeChanged | bmdVideoInputFieldDominanceChanged);
         if (!changed && format == format_) return S_OK;
         input_->PauseStreams();
+        {
+            std::lock_guard lock(m_);
+            carried_.clear();  // (of the signal before)
+        }
         if (input_->EnableVideoInput(mode->GetDisplayMode(), format, bmdVideoInputEnableFormatDetection) == S_OK) {
             format_ = format;
             setMode(modeOf(mode), format);
@@ -748,10 +752,11 @@ public:
             for (size_t i = 0; i < sound.size(); ++i) sound[i] = float(double(p[i]) / 2147483648.0);
         }
         if (!frame || (frame->GetFlags() & bmdFrameHasNoInputSource)) {
-            // (no picture, or no signal: its sound goes with the next frame that has one)
+            // (no picture come: its sound goes with the next frame that has one. No signal: what the card gives as sound
+            // then is let go, or it would go in at the time of the picture after, and push that one's own sound out)
             std::lock_guard lock(m_);
-            if (frame) ++stats_.incomplete;
-            if (carried_.size() < size_t(48000) * size_t(std::max(channels, 1))) carried_.insert(carried_.end(), sound.begin(), sound.end());
+            if (frame) ++stats_.incomplete, carried_.clear();
+            else if (carried_.size() < size_t(48000) * size_t(std::max(channels, 1))) carried_.insert(carried_.end(), sound.begin(), sound.end());
             return S_OK;
         }
         st2110::VideoFormat v;
@@ -807,10 +812,15 @@ public:
         f->audio.insert(f->audio.end(), sound.begin(), sound.end());
         f->channels = channels_;
         ++stats_.frames;
-        if (int(held_.size()) >= queue_) {
-            held_.pop_front();
+        // (the reader behind: the oldest picture let go, its sound still handed over at its time, as other feeds' is; ten
+        // seconds or so of that at most, for a reader that has stopped)
+        if (std::count_if(held_.begin(), held_.end(), [](const st2110::InputFrame& h) { return h.picture.width > 0; }) >= queue_) {
+            const auto oldest = std::find_if(held_.begin(), held_.end(), [](const st2110::InputFrame& h) { return h.picture.width > 0; });
+            oldest->picture = {};
+            if (oldest->audio.empty()) held_.erase(oldest);
             ++stats_.dropped;
         }
+        if (held_.size() >= 512) held_.pop_front();
         held_.push_back(std::move(*f));
         cv_.notify_all();
         return S_OK;

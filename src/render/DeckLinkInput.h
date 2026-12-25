@@ -32,7 +32,7 @@ struct DeckLinkInputOptions {
     std::string mode;    // a mode's name ("" or "auto": found from the signal, else the card's first)
     bool tenBit = true;  // v210 when the card takes it, else 8-bit
     int audioChannels = 2;  // 0 none
-    int queue = 8;          // frames held for the reader (older ones dropped, and counted)
+    int queue = 8;          // pictures held for the reader (older ones let go, and counted; their sound comes without them)
 };
 // Opens the input and starts it; null with `error` when it cannot.
 std::unique_ptr<st2110::Input::FrameSource> openDeckLinkInput(const DeckLinkInputOptions& o, std::string* error = nullptr);

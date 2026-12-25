@@ -28207,6 +28207,58 @@ colorspaces:
 #endif
     }
 
+    // A card's sound stays at its time: a reader that falls behind loses the oldest pictures, never their sound, and what
+    // the card gives as sound while there is no signal is not put in with the picture after it.
+    void deckLinkSoundKeptInItsPlace() {
+#ifndef MONTAGE_TEST_DECKLINK_LIBRARY
+        QSKIP("built without the DeckLink stand-in");
+#else
+        using namespace montage::output;
+        std::string why;
+        plugins::DynLib fake;
+        QVERIFY2(fake.open(MONTAGE_TEST_DECKLINK_LIBRARY, &why), why.c_str());
+        auto signal = reinterpret_cast<int (*)(const char*, int)>(fake.symbol("fake_decklink_signal"));
+        auto reset = reinterpret_cast<void (*)()>(fake.symbol("fake_decklink_reset"));
+        QVERIFY(signal && reset);
+#ifdef _WIN32
+        auto registered = reinterpret_cast<int (*)(int)>(fake.symbol("fake_decklink_register"));
+        QVERIFY(registered && registered(1) == 0);
+        auto undo = qScopeGuard([&] { registered(0); });
+#else
+        qputenv("MONTAGE_DECKLINK_LIBRARY", MONTAGE_TEST_DECKLINK_LIBRARY);
+        auto undo = qScopeGuard([] { qunsetenv("MONTAGE_DECKLINK_LIBRARY"); });
+#endif
+        reset();
+        QCOMPARE(signal("720p50", 1), 0);
+        DeckLinkInputOptions o;
+        o.mode = "720p50";
+        auto in = openDeckLinkInput(o, &why);
+        QVERIFY2(in, why.c_str());
+        // Not read until 40 frames came: the latest eight pictures at least are there, and the sound of every frame.
+        QTRY_VERIFY_WITH_TIMEOUT(in->stats().frames >= 40, 60000);
+        st2110::InputFrame f;
+        int pictures = 0;
+        for (int64_t n = 0; n < 40; ++n) {
+            QVERIFY(in->next(f, 5000));
+            QCOMPARE(f.ptpNs, n * 20000000);
+            QCOMPARE(f.audio.size(), size_t(960 * 2));
+            pictures += f.picture.width > 0;
+        }
+        QVERIFY2(pictures <= 8 && in->stats().dropped >= 32, qPrintable(QStringLiteral("%1 pictures").arg(pictures)));
+        // The signal gone for ten frames' time and back: each picture with its own sound alone.
+        QCOMPARE(signal("", 1), 0);
+        QTRY_VERIFY_WITH_TIMEOUT(in->stats().incomplete >= 10, 60000);
+        QCOMPARE(signal("720p50", 1), 0);
+        const int64_t came = in->stats().frames;
+        QTRY_VERIFY_WITH_TIMEOUT(in->stats().frames >= came + 5, 60000);
+        for (int64_t n = 40; n < came + 5; ++n) {
+            QVERIFY(in->next(f, 5000));
+            QCOMPARE(f.ptpNs, n * 20000000);
+            QCOMPARE(f.audio.size(), size_t(960 * 2));
+        }
+#endif
+    }
+
     // The review of 25 Dec: a card's signal that changes format while it is only watched, then recorded. The card starts
     // again and its clock with it (its frames' times go back: here from six seconds to three at twice the rate), and the
     // sound kept by the times before went into the next file as far on as the clock had gone back, after silence as long,
@@ -28246,10 +28298,22 @@ colorspaces:
         Recorder r;
         QVERIFY2(r.start(cs, &why), why.c_str());
         QTRY_VERIFY_WITH_TIMEOUT(cs.live->look().pictures >= 150, 60000);
-        QCOMPARE(signal("720p50", 1), 0);
         CaptureFile file;
         file.path = dir.filePath("after.mov").toStdString();
-        if (before) QVERIFY2(r.recordTo(file, &why), why.c_str());
+        if (before) {
+            // (the signal gone first, until every picture of it was taken: one still waiting would begin the file)
+            QCOMPARE(signal("", 1), 0);
+            int64_t seen = -1;
+            QElapsedTimer still, all;
+            still.start(), all.start();
+            while (still.elapsed() < 1000 && all.elapsed() < 60000) {
+                if (const int64_t now = cs.live->look().pictures; now != seen) seen = now, still.start();
+                QTest::qWait(20);
+            }
+            QVERIFY(still.elapsed() >= 1000);
+            QVERIFY2(r.recordTo(file, &why), why.c_str());
+        }
+        QCOMPARE(signal("720p50", 1), 0);
         QTRY_VERIFY_WITH_TIMEOUT(cs.live->look().height == 720 && cs.live->look().frame >= 10, 60000);
         if (!before) QVERIFY2(r.recordTo(file, &why), why.c_str());
         QTRY_VERIFY_WITH_TIMEOUT(r.status().frames >= 75 || !r.recording(), 60000);

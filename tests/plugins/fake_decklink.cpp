@@ -690,7 +690,7 @@ private:
             }
             const bool matches = signal == mode;
             const bool depthMatches = (format == bmdFormat10BitYUV) == signalTen;
-            if ((!matches || !depthMatches) && detect && !told_) {
+            if (signal && (!matches || !depthMatches) && detect && !told_) {
                 told_ = true;
                 lock.unlock();
                 {
@@ -923,10 +923,10 @@ FAKE_EXPORT IDeckLinkIterator* CreateDeckLinkIteratorInstance_0004() { return ne
 
 #endif
 
-// The input's signal: a mode by its name here ("PAL"), at 10 bits or 8. 0 when it is one of the card's.
+// The input's signal: a mode by its name here ("PAL"), at 10 bits or 8, or none (""). 0 when it is one of the card's.
 FAKE_EXPORT int fake_decklink_signal(const char* mode, int tenBit) {
     const ModeInfo* m = modeNamed(mode);
-    if (!m) return 1;
+    if (!m && *mode) return 1;
     std::lock_guard l(g.m);
     g.signal = m;
     g.signalTen = tenBit != 0;
