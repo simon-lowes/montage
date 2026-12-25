@@ -336,6 +336,11 @@ struct GltfLoadScope {
     }
 };
 
+// What a model's file holds that is not drawn, each said once (a model of thousands of missing pictures: the first ones).
+void addNote(Model& m, const std::string& n) {
+    if (m.notes.size() < 64 && std::find(m.notes.begin(), m.notes.end(), n) == m.notes.end()) m.notes.push_back(n);
+}
+
 // The largest file a model reads (its .gltf, .bin, .obj, .mtl or a texture), and the most values it may unpack.
 constexpr qint64 kMaxModelFile = qint64(1) << 30;
 constexpr cgltf_size kMaxAccessorValues = cgltf_size(1) << 26, kMaxModelValues = cgltf_size(1) << 28;
@@ -527,6 +532,10 @@ bool loadGltf(const std::string& path, const QByteArray& bytes, Model& out, std:
         if (auto it = made.find(key); it != made.end()) return it->second;
         const cgltf_image* im = t->image;
         QByteArray b;
+        // (a picture that is not read leaves its surface plain: said, with why)
+        std::string note = "Cannot read the texture " + std::string(im->uri && std::strncmp(im->uri, "data:", 5) != 0 ? im->uri
+                                                                    : im->name                                       ? im->name
+                                                                                                                     : "in the file");
         if (im->buffer_view) {
             b = QByteArray(reinterpret_cast<const char*>(cgltf_buffer_view_data(im->buffer_view)), qsizetype(im->buffer_view->size));
         } else if (im->uri && std::strncmp(im->uri, "data:", 5) == 0) {
@@ -535,6 +544,7 @@ bool loadGltf(const std::string& path, const QByteArray& bytes, Model& out, std:
         } else if (im->uri) {
             const QString resolved = resolveGltfUri(baseDirCanonical, im->uri);
             if (!resolved.isEmpty()) b = readWhole(resolved);
+            else note += ": it is missing, or outside the folders beside the model";
         }
         ModelTexture tex;
         int id = -1;
@@ -542,6 +552,8 @@ bool loadGltf(const std::string& path, const QByteArray& bytes, Model& out, std:
             if (t->sampler) tex.wrapS = wrapOf(t->sampler->wrap_s), tex.wrapT = wrapOf(t->sampler->wrap_t);
             id = int(out.textures.size());
             out.textures.push_back(std::move(tex));
+        } else {
+            addNote(out, note);
         }
         made[key] = id;
         return id;
@@ -866,6 +878,7 @@ bool loadObj(const std::string& path, const QByteArray& bytes, Model& out, std::
         ModelTexture t;
         const int id = decodeTexture(readWhole(dir.filePath(QString::fromStdString(name))), srgb, t) ? int(out.textures.size()) : -1;
         if (id >= 0) out.textures.push_back(std::move(t));
+        else addNote(out, "Cannot read the texture " + name);
         return textures[key] = id;
     };
     for (const tinyobj::material_t& o : reader.GetMaterials()) {

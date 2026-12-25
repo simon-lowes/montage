@@ -61,6 +61,7 @@
 #include "media/LottieDocument.h"
 #include "media/Faces.h"
 #include "media/Matting.h"
+#include "media/Model3D.h"
 #include "media/MotionData.h"
 #include "media/Rife.h"
 #include "PluginEditorWindow.h"
@@ -3477,6 +3478,25 @@ private:
 };
 }  // namespace
 
+void InspectorWidget::sayModelNotes(const QString& file) {
+    // (read off the window's thread, and kept for the monitor, which draws it next)
+    auto* watcher = new QFutureWatcher<QString>(this);
+    connect(watcher, &QFutureWatcher<QString>::finished, this, [this, watcher] {
+        if (const QString notes = watcher->result(); !notes.isEmpty()) state_->message(notes, 10000);
+        watcher->deleteLater();
+    });
+    watcher->setFuture(QtConcurrent::run([path = file.toStdString()] {
+        std::string error;
+        if (!isModelPath(path)) return QString();
+        const std::shared_ptr<const Model> m = cachedModel(path, &error);
+        if (!m) return QString::fromStdString(error);
+        QStringList notes;
+        for (size_t i = 0; i < m->notes.size() && i < 3; ++i) notes << QString::fromStdString(m->notes[i]);
+        if (m->notes.size() > 3) notes << QStringLiteral("…");
+        return notes.join(QStringLiteral("; "));
+    }));
+}
+
 void InspectorWidget::addStringRow(QFormLayout* form, const StringParamInfo& si, const Target& target) {
     const std::string name = si.name;
     const QString label = language::engine(si.label);
@@ -3603,11 +3623,19 @@ void InspectorWidget::addStringRow(QFormLayout* form, const StringParamInfo& si,
             h->addWidget(line, 1);
             h->addWidget(browse);
             form->addRow(label, row);
-            connect(line, &QLineEdit::editingFinished, this, [line, write] { write(line->text()); });
+            // (a 3D model's pictures that cannot be read, and the rest of what it holds that is not drawn, said when its
+            // file is chosen: its surfaces are plain without a word otherwise)
+            const bool model = name == "file" && effectNow && effectNow->type == "model3d";
+            const auto choose = [this, write, read, model](const QString& f) {
+                const bool other = f != read();
+                write(f);
+                if (model && other && !f.isEmpty()) sayModelNotes(f);
+            };
+            connect(line, &QLineEdit::editingFinished, this, [line, choose] { choose(line->text()); });
             const QString filter = si.fileFilter.empty() ? tr("All files (*)") : QString::fromStdString(si.fileFilter);
-            connect(browse, &QToolButton::clicked, this, [this, line, write, label, filter] {
+            connect(browse, &QToolButton::clicked, this, [this, line, choose, label, filter] {
                 QString f = QFileDialog::getOpenFileName(this, label, line->text(), filter);
-                if (!f.isEmpty()) write(f);
+                if (!f.isEmpty()) choose(f);
             });
             refreshers_.push_back([line, read] {
                 if (!line->hasFocus()) line->setText(read());

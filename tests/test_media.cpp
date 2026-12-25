@@ -50688,7 +50688,23 @@ private slots:
                 Model shared;
                 QVERIFY2(loadModel(file, shared, &err), err.c_str());
                 QVERIFY2(shared.textures.empty() != read, uri);
+                // (Nightly 25 Dec: one that is not read is said, by name; it left the surface plain without a word)
+                QVERIFY2(read ? shared.notes.empty() : shared.notes.size() == 1 && shared.notes[0].find(uri) != std::string::npos, uri);
             }
+            // The same for a picture that is not there, or is no picture, and an OBJ's.
+            QVERIFY(QFile::copy(QStringLiteral(MONTAGE_TEST_DATA_DIR "/models/cube.gltf"), kit.filePath("chairs/one/notes.png")));
+            for (const char* uri : {"gone.png", "notes.png"}) {
+                QByteArray text = gltf;
+                writeTextFile(file, text.replace("\"checker.png\"", QByteArray("\"") + uri + "\"").toStdString());
+                Model plain;
+                QVERIFY2(loadModel(file, plain, &err), err.c_str());
+                QVERIFY2(plain.textures.empty() && plain.notes.size() == 1 && plain.notes[0].find(uri) != std::string::npos, uri);
+            }
+            writeTextFile(path("gone.mtl"), "newmtl m\nmap_Kd gone.png\n");
+            writeTextFile(path("gone.obj"), cubeObj("gone.mtl"));
+            Model plain;
+            QVERIFY2(loadModel(path("gone.obj"), plain, &err), err.c_str());
+            QVERIFY(plain.textures.empty() && plain.notes == std::vector<std::string>{"Cannot read the texture gone.png"});
         }
         QVERIFY(isModelPath("a.GLB") && isModelPath("b.obj") && !isModelPath("c.png"));
 
