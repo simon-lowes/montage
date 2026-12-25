@@ -43,7 +43,7 @@ fi
 # (a mirror that fails is asked again)
 again() {
   local n
-  for n in 1 2 3; do
+  for n in 1 2 3 4 5; do
     "$@" > "$WORK/install.log" 2>&1 && return 0
     echo "$1 failed (try $n)"
     sleep $((n * 10))
@@ -74,6 +74,9 @@ case " $ID ${ID_LIKE:-} " in
     TOOLS=(ffmpeg-free python3 xorg-x11-server-Xvfb xauth)
     ;;
   *" suse "* | *" opensuse "*)
+    # (its lists of packages first and by themselves: an installation without them only says that nothing is known, not
+    # which server failed. One list of several may be missing and the installation still work, so it decides)
+    again zypper --non-interactive refresh || echo "Not every list of packages came"
     install() { again zypper --non-interactive install --no-recommends "$@"; }
     DESKTOP=(libglvnd Mesa-libGL1 Mesa-libEGL1 libICE6 libSM6 libX11-6 libX11-xcb1 libasound2 libdbus-1-3 libexpat1
       fontconfig libfreetype6 libharfbuzz0 libsystemd0 libuuid1 libwayland-client0 libwayland-cursor0 libwayland-egl1
