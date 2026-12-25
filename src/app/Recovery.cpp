@@ -324,6 +324,7 @@ QList<RecoveryManager::Version> RecoveryManager::list(const QString& besideDir, 
                 v.kind = entry->value("kind").toString(v.kind);
                 v.name = entry->value("name").toString();
                 v.projectPath = entry->value("project").toString();
+                v.fallback = entry->value("fallback").toString();
             }
             v.time = versionTime(fi, entry);
             // Other projects of the same name keep their versions in the same recovery folder (another project file,
@@ -370,7 +371,17 @@ QString RecoveryManager::historyDir() const {
 
 QString RecoveryManager::historyFallback() const {
     writer_->finish();  // (a version being written may find so)
-    return !fallbackPath_.isEmpty() && samePath(fallbackPath_, state_->filePath()) ? fallback_ : QString();
+    const QString path = state_->filePath();
+    if (path.isEmpty()) return {};
+    if (fallbackPath_.isEmpty() || !samePath(fallbackPath_, path)) {
+        // None kept since it was opened: as its last version's entry says, whenever that was kept. (Auto-saves belong in
+        // the recovery folder and say nothing of it.)
+        const QList<Version> all = versions();
+        const auto last = std::find_if(all.begin(), all.end(), [](const Version& v) { return v.kind != QLatin1String("auto") || !v.fallback.isEmpty(); });
+        fallback_ = last != all.end() ? last->fallback : QString();
+        fallbackPath_ = path;
+    }
+    return fallback_;
 }
 
 struct RecoveryManager::Keep {
@@ -408,7 +419,7 @@ void RecoveryManager::keepSoon(const std::shared_ptr<Keep>& keep, VersionKept ke
             if (!self) return;
             if (keep->placed) {
                 // Kept beside it (the reason forgotten), or here in its place (the reason kept, for the history to say).
-                self->fallbackPath_ = keep->fallback.isEmpty() ? QString() : keep->owner.path;
+                self->fallbackPath_ = keep->owner.path;
                 self->fallback_ = keep->fallback;
             }
             if (kept) kept(keep->file, keep->error);
@@ -497,6 +508,8 @@ void RecoveryManager::write(Keep& keep) {
                           {"project", keep.owner.path}};
         // (an untitled project's, told apart from other untitled projects' of the same name)
         if (keep.owner.path.isEmpty()) entry["untitled"] = keep.owner.untitled;
+        // (one that belongs beside its project: why it is not, for the history to say after Montage is started again too)
+        if (beside && dir != dirs.first()) entry["fallback"] = why;
         index[QFileInfo(file).fileName()] = entry;
         writeIndex(dir, index);
         prune(dir, beside && dir == dirs.first(), keep.owner, keep.max);

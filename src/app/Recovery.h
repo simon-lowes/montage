@@ -94,6 +94,7 @@ public:
         QString name;         // a named version's name; for "restore", the version restored over it
         QDateTime time;
         QString projectPath;  // the project file it was a version of ("" when untitled or not known)
+        QString fallback;     // why it is in the recovery folder instead of beside its project ("" when it belongs where it is)
     };
     // The kind as the editor reads it ("Auto-save", "Saved", "Named", "Before restoring").
     static QString kindText(const QString& kind);
@@ -105,7 +106,8 @@ public:
     // Where the open project's next saved or named version goes: beside it, or the recovery folder's (untitled, or
     // the folder beside it could not be written the last time).
     QString historyDir() const;
-    // Why the open project's last version went to the recovery folder instead of beside it ("" when it did not).
+    // Why the open project's last version went to the recovery folder instead of beside it ("" when it did not); also
+    // one kept before Montage was last started.
     QString historyFallback() const;
     // Keeps the open project as it is now as a version; its file, or "" when it is the same as the newest version
     // (nothing is written) or writing failed (`error`).
@@ -156,7 +158,8 @@ private:
     QDateTime lastSnapshot_;
     bool dirtySinceSnapshot_ = false;
     bool versionOnSave_ = true;
-    QString fallbackPath_, fallback_;  // the project file whose versions last could not be kept beside it, and why
+    // The project file whose last version it is known where it went, and why not beside it ("" where it is beside it).
+    mutable QString fallbackPath_, fallback_;
     mutable QString untitledKey_;
     mutable uint64_t untitledGeneration_ = 0;
 };

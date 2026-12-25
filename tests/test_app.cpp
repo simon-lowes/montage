@@ -11208,6 +11208,15 @@ private slots:
             QVERIFY2(stuck.whereKept().contains("on this computer") && stuck.whereKept().contains("stuck History"), qPrintable(stuck.whereKept()));
             QCOMPARE(stuck.versionCount(), 2);
         }
+        {
+            // Nightly 25 Dec: and it still says so after Montage is started again, before anything more is kept (it was
+            // only remembered while Montage ran: the history then named a folder that has nothing in it).
+            RecoveryManager later(state(), QFileInfo(rm->snapshotDir("stuck")).absolutePath() + "/..");
+            QCOMPARE(QFileInfo(later.snapshotDir("stuck")).canonicalFilePath(), QFileInfo(rm->snapshotDir("stuck")).canonicalFilePath());
+            QCOMPARE(later.versions().size(), qsizetype(1));
+            QVERIFY2(later.historyFallback().contains("stuck History"), qPrintable(later.historyFallback()));
+            QCOMPARE(later.historyDir(), later.snapshotDir("stuck"));
+        }
         // The file taken away: the next save's version goes beside the project, and the history lists both.
         QVERIFY(QFile::remove(stuckHome + "/stuck History"));
         QVERIFY(state()->edit("Trim", [](Project&, Sequence& s) {
@@ -11221,6 +11230,12 @@ private slots:
         QCOMPARE(QFileInfo(both[1].file).absolutePath(), QFileInfo(rm->snapshotDir("stuck")).absoluteFilePath());
         QVERIFY(rm->historyFallback().isEmpty());
         QCOMPARE(rm->historyDir(), stuckHome + "/stuck History");
+        {
+            RecoveryManager later(state(), QFileInfo(rm->snapshotDir("stuck")).absolutePath() + "/..");
+            QCOMPARE(later.versions().size(), qsizetype(2));
+            QVERIFY2(later.historyFallback().isEmpty(), qPrintable(later.historyFallback()));
+            QCOMPARE(later.historyDir(), stuckHome + "/stuck History");
+        }
         state()->newProject();
     }
 
