@@ -41472,6 +41472,40 @@ print("added " + ui["name"])
         QCOMPARE(mine("Red")->effects.back().params.at("exposure").value, 0.5);
         QVERIFY(!markerNames().contains("Client mark"));
         panel->close();
+
+        // Review of 0543ef1: stopping while a change was being read threw it away, and one that had come meanwhile with it,
+        // though both were counted as received. The project left is the last the colourist sent, with the client's edits.
+        {
+            QVERIFY(state()->edit("Client's edit before stopping", [&](Project&, Sequence& s) {
+                s.markers.push_back(Marker{26, 0, "Client mark before stopping"});
+                return true;
+            }));
+            std::atomic<int> reading{0};
+            QSemaphore goOn;
+            RemoteGradeController::mergingForTest = [&] {
+                ++reading;
+                if (QThread::currentThread() != QCoreApplication::instance()->thread()) goOn.tryAcquire(1, 20000);
+            };
+            const auto tidy = qScopeGuard([&] {
+                goOn.release(1000);
+                controller->stop();
+                RemoteGradeController::mergingForTest = {};
+            });
+            theirs.name = "Colourist's, being read";
+            host.publish(theirs);
+            QTRY_VERIFY_WITH_TIMEOUT(reading > 0, 10000);
+            controller->runTool({{"action", "status"}}, st, isError);
+            const double received = st.value("revision").toDouble();
+            theirs.name = "Colourist's, the very last";
+            host.publish(theirs);
+            QTRY_VERIFY_WITH_TIMEOUT((controller->runTool({{"action", "status"}}, st, isError), st.value("revision").toDouble() > received), 10000);
+            QVERIFY(state()->project().name == "Colourist's, last");
+            goOn.release();
+            controller->stop();
+            QCOMPARE(controller->mode(), RemoteGradeController::Mode::Off);
+            QCOMPARE(QString::fromStdString(state()->project().name), QStringLiteral("Colourist's, the very last"));
+            QVERIFY2(markerNames().contains("Client mark before stopping"), qPrintable(markerNames().join(", ")));
+        }
         controller->runTool({{"action", "stop"}}, st, isError);
         host.stop();
         state()->newProject();

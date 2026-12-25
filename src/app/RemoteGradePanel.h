@@ -54,7 +54,9 @@ public:
     // Follows the colourist at `settings.address`; `stream`: their Remote Review stream, shown where media is missing
     // ("" none).
     bool join(const remote::GradeSettings& settings, const QString& stream = QString(), QString* error = nullptr);
-    void stop();
+    // Following: what the colourist sent last is still taken first (and merged with the client's own edits), unless not
+    // `take`.
+    void stop(bool take = true);
     remote::GradeSettings settings() const { return settings_; }
     QString stream() const { return stream_; }
     QString status() const;
@@ -114,6 +116,8 @@ private:
     // long project's takes a while), and then taken here.
     struct Arrived;
     static std::shared_ptr<Arrived> read(remote::GradeClient& client, const Project& local, const std::string& base, const std::shared_ptr<const Project>& mine);
+    // The project here when it holds edits of the client's own to merge with the colourist's next (null: none).
+    std::shared_ptr<const Project> ownEdits() const;
     void takeArrived(Arrived& a);
     void dropArriving();
 

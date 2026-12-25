@@ -69,8 +69,8 @@ RemoteGradeController::RemoteGradeController(EditorState* state, PlaybackControl
 
 RemoteGradeController::~RemoteGradeController() {
     blockSignals(true);
-    hooks_ = {};  // (the window may be going: nothing to hand notes to)
-    stop();
+    hooks_ = {};  // (the window may be going: nothing to hand notes to, and no project to put anything in)
+    stop(false);
 }
 
 remote::GradeSettings RemoteGradeController::loadSettings(bool hosting) {
@@ -121,7 +121,7 @@ bool RemoteGradeController::join(const remote::GradeSettings& settings, const QS
         if (error) *error = tr("Save this project first (or start a new one): following replaces it with the colourist's");
         return false;
     }
-    stop();
+    stop(false);  // (the project is about to be another's)
     std::string why;
     if (!client_.start(settings, &why)) {
         if (error) *error = qs(why);
@@ -159,7 +159,7 @@ bool RemoteGradeController::join(const remote::GradeSettings& settings, const QS
     return true;
 }
 
-void RemoteGradeController::stop() {
+void RemoteGradeController::stop(bool take) {
     if (mode_ == Mode::Off) return;
     timer_->stop();
     if (mode_ == Mode::Hosting) {
@@ -170,8 +170,20 @@ void RemoteGradeController::stop() {
         if (!last.empty() && hooks_.notes) hooks_.notes(s ? s->id : 0, last);
         pointers_.clear();
     } else {
-        dropArriving();
         client_.stop();
+        if (take) {
+            // The change being read, and one that came meanwhile: the last of them is the project the client is left with.
+            if (arriving_.valid()) takeArrived(*arriving_.get());
+            if (client_.hasProject()) {
+                const std::shared_ptr<const Project> mine = ownEdits();
+                projectDirty_ = false;
+                takeArrived(*read(client_, local_, mine ? base_ : std::string(), mine));
+            }
+            // (its panel says no more of it from here on)
+            if (!followError_.isEmpty()) state_->message(followError_, 15000);
+        } else {
+            dropArriving();
+        }
         receiver_.reset();
         showingStream_ = false;
         streamPicture_ = QImage();
@@ -248,6 +260,11 @@ std::shared_ptr<RemoteGradeController::Arrived> RemoteGradeController::read(remo
     return a;
 }
 
+std::shared_ptr<const Project> RemoteGradeController::ownEdits() const {
+    if (!(ownEdits_ || state_->canUndo()) || base_.empty()) return nullptr;
+    return std::make_shared<const Project>(state_->project());
+}
+
 void RemoteGradeController::takeArrived(Arrived& a) {
     if (a.have) {
         const QString newer = a.origin.newer ? leftOutText(a.origin) : QString();
@@ -289,8 +306,7 @@ void RemoteGradeController::followTick() {
     if (arriving_.valid() && arriving_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) takeArrived(*arriving_.get());
     if (!arriving_.valid() && client_.hasProject()) {
         projectDirty_ = false;
-        std::shared_ptr<const Project> mine;
-        if ((ownEdits_ || state_->canUndo()) && !base_.empty()) mine = std::make_shared<const Project>(state_->project());
+        const std::shared_ptr<const Project> mine = ownEdits();
         arriving_ = std::async(std::launch::async, [this, base = mine ? base_ : std::string(), mine] { return read(client_, local_, base, mine); });
     }
     remote::ViewState v;
