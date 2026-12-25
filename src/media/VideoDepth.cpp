@@ -557,9 +557,10 @@ bool estimateVideoDepth(int count, const std::function<bool(int, Image&)>& frame
         if (error) *error = "No frames";
         return false;
     }
-    // The GPU's stages where it runs networks, else ONNX Runtime's; should the GPU fail, ONNX Runtime's from there on.
+    // The GPU's stages where it runs networks (one in name only, a renderer on the processor, is no faster than ONNX
+    // Runtime but many times slower), else ONNX Runtime's; should the GPU fail, ONNX Runtime's from there on.
     std::shared_ptr<VideoDepthStages> onGpu;
-    if (std::string why; gpu::runsNets(&why)) {
+    if (std::string why; gpu::runsNets(&why) && !gpu::onProcessor()) {
         const std::string dir = videoDepthFolder(error);
         if (dir.empty()) return false;
         onGpu = videoDepthGpu(dir, &why);

@@ -82,6 +82,18 @@ layout(binding = 2) uniform sampler2D extra;   // RGBA32F: what an earlier pass 
 layout(binding = 5) uniform sampler2D table;   // RGBA32F: the pass's table, rows as its mode says
 
 float clamp01(float v) { return v > 0.0 ? min(v, 1.0) : 0.0; }
+// The angle of (x, y), as the CPU's atan2 gives it, within 1e-7. Direct3D's compiler works atan out within 1e-5 and asin
+// within 1e-4, which shows where a picture turns on the angle sharply.
+float angleOf(float y, float x) {
+    const float ax = abs(x), ay = abs(y), most = max(ax, ay);
+    if (most == 0.0) return 0.0;
+    const float a = min(ax, ay) / most, s = a * a;
+    float r = a + a * s * (-0.3333314528 + s * (0.1999355085 + s * (-0.1420889944 + s * (0.1065626393 + s * (-0.0752896400 +
+              s * (0.0429096138 + s * (-0.0161657367 + s * 0.0028662257)))))));
+    if (ay > ax) r = 1.5707963267949 - r;
+    if (x < 0.0) r = 3.14159265358979 - r;
+    return y < 0.0 ? -r : r;
+}
 float smoothstepCpu(float e0, float e1, float x) {
     if (e1 == e0) return x < e0 ? 0.0 : 1.0;
     float t = clamp01((x - e0) / (e1 - e0));
@@ -703,7 +715,7 @@ bool drawnFirst(ivec2 xy, ivec2 size, int mode, vec4 px) {
             const float dx = p[1].y, dy = p[1].z, height = p[1].w;
             const float s = 6.283185307179586 * (x * dx + y * dy) / p[2].x + p[2].y;
             float w = sin(s);
-            if (int(p[2].z) == 1) w = asin(clamp(w, -1.0, 1.0)) * 2.0 / 3.14159265358979;
+            if (int(p[2].z) == 1) w = angleOf(w, sqrt(max(0.0, 1.0 - w * w))) * 2.0 / 3.14159265358979;
             else if (int(p[2].z) == 2) w = tanh(6.0 * w) / tanh(6.0);
             sx = x + dy * height * w;
             sy = y - dx * height * w;
@@ -1288,7 +1300,7 @@ bool drawnThird(ivec2 xy, ivec2 size, int mode, vec4 px) {
             const float streak = exp(-(dy / (0.006 * R)) * (dy / (0.006 * R))) * exp(-abs(dx) / (0.8 * R));
             light += vec3(0.25, 0.45, 0.9) * streak;
         } else {
-            const float a = dx == 0.0 && dy == 0.0 ? 0.0 : atan(dy, dx);  // (undefined at the light itself: 0, as on the CPU)
+            const float a = angleOf(dy, dx);  // (0 at the light itself, as on the CPU)
             const float ray = pow(abs(cos(float(spokes) * 0.5 * a)), lens == 0 ? 60.0 : 120.0) * exp(-d / (lens == 0 ? 0.25 : 0.35));
             light += 0.5 * ray;
         }

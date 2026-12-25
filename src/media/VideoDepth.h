@@ -31,8 +31,8 @@ bool videoDepthAvailable();  // built with ONNX Runtime
 // (nearer is larger, not yet stretched); `lo` and `hi` come back as the whole run's 1st and 99th percentiles, to
 // stretch every frame alike. The short side runs at `size` (a multiple of 14; 518 as trained, less for frames wider
 // than 16:9). `progress` (0..1) may return false to stop.
-// It runs on the GPU where the GPU compositor is set up and has compute (render/VideoDepthGpu.h), else (or should the
-// GPU fail) on ONNX Runtime.
+// It runs on the GPU where the GPU compositor is set up on one that has compute (render/VideoDepthGpu.h), else (or should
+// the GPU fail) on ONNX Runtime.
 bool estimateVideoDepth(int count, const std::function<bool(int, Image&)>& frameAt,
                         const std::function<bool(int, const DepthMap&)>& sink, float& lo, float& hi, int size = 518,
                         const std::function<bool(double)>& progress = {}, std::string* error = nullptr);

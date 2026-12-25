@@ -147,6 +147,7 @@ bool runsNets(std::string* why) {
     if (why) *why = kNoGpu;
     return false;
 }
+bool onProcessor() { return false; }
 size_t storageBufferLimit() { return 0; }
 bool execute(const Frame&, Image*, QImage*, std::string*) { return false; }
 std::string mappedHardware() { return {}; }
@@ -342,6 +343,13 @@ public:
     bool runsNets() const {
         std::lock_guard lock(brokenMutex_);
         return computes_;
+    }
+    // Whether it is a renderer on the processor (which Direct3D's and OpenGL's say by their name alone).
+    bool onProcessor() const {
+        if (driver_.deviceType == QRhiDriverInfo::CpuDevice) return true;
+        for (const char* name : {"llvmpipe", "softpipe", "SwiftShader", "Microsoft Basic Render"})
+            if (driver_.deviceName.contains(name)) return true;
+        return false;
     }
     long filterPasses = 0, mixPasses = 0;  // (the last frame's)
     long textureSteps = 0;                 // (texture steps run, the last frame)
@@ -1287,10 +1295,7 @@ size_t Device::cardMemory() const {
         // (kilobytes: the card's memory in all, or the texture pool's free memory where only that is told; not asked of
         // a renderer on the CPU, which has none of its own: llvmpipe answers with a value it never set, hundreds of
         // gigabytes that change from run to run)
-        const QRhiDriverInfo info = rhi_->driverInfo();
-        if (info.deviceType == QRhiDriverInfo::CpuDevice || info.deviceName.contains("llvmpipe") || info.deviceName.contains("softpipe") ||
-            info.deviceName.contains("SwiftShader"))
-            return 0;
+        if (onProcessor()) return 0;
         if (!rhi_->makeThreadLocalNativeContextCurrent()) return 0;
         QOpenGLContext* current = QOpenGLContext::currentContext();
         if (!current) return 0;
@@ -3318,6 +3323,12 @@ bool runsNets(std::string* why) {
     if (!d->runsNets() && why)
         *why = !d->problem().empty() ? d->problem() : "the graphics device has no compute shaders (OpenGL below 4.3, or OpenGL ES below 3.1)";
     return d->runsNets();
+}
+
+bool onProcessor() {
+    DeviceLock lock;
+    Device* d = scoped();
+    return d && d->ready() && d->onProcessor();
 }
 
 size_t storageBufferLimit() {

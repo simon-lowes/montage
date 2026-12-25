@@ -27,6 +27,18 @@ layout(binding = 5) uniform sampler2D table;  // RGBA32F: Smooth Cut's flow, Dis
 const float PI = 3.14159265358979;
 
 float clamp01(float v) { return v > 0.0 ? min(v, 1.0) : 0.0; }
+// The angle of (x, y), as the CPU's atan2 gives it, within 1e-7. Direct3D's compiler works atan out within 1e-5 and asin
+// within 1e-4, which shows where a picture turns on the angle sharply.
+float angleOf(float y, float x) {
+    const float ax = abs(x), ay = abs(y), most = max(ax, ay);
+    if (most == 0.0) return 0.0;
+    const float a = min(ax, ay) / most, s = a * a;
+    float r = a + a * s * (-0.3333314528 + s * (0.1999355085 + s * (-0.1420889944 + s * (0.1065626393 + s * (-0.0752896400 +
+              s * (0.0429096138 + s * (-0.0161657367 + s * 0.0028662257)))))));
+    if (ay > ax) r = 1.5707963267949 - r;
+    if (x < 0.0) r = 3.14159265358979 - r;
+    return y < 0.0 ? -r : r;
+}
 float smoothstepCpu(float e0, float e1, float x) {
     if (e1 == e0) return x < e0 ? 0.0 : 1.0;
     float t = clamp01((x - e0) / (e1 - e0));
@@ -62,13 +74,15 @@ float shapeDistance(int shape, float qx, float qy) {
     const float ax = abs(qx), ay = abs(qy), r = sqrt(qx * qx + qy * qy);
     if (shape == 1) return ax + ay;
     if (shape == 2) return max(ax, ay);
-    if ((shape == 3 || shape == 4) && r == 0.0) return 0.0;  // (atan(0, 0) is undefined here; the CPU's is 0, and r / anything 0)
+    if ((shape == 3 || shape == 4) && r == 0.0) return 0.0;
+    // (The star's and the heart's edges from the direction's sine and cosine themselves, which the CPU works out through
+    // its angle: the heart's turns on the root of a cosine near 0, and Direct3D's angle was off by enough to show.)
     if (shape == 3) {
-        const float t = atan(-qy, qx) - PI / 2.0;
-        return r / (0.62 + 0.38 * cos(5.0 * t));
+        const float s = -qy / r, ss = s * s;  // (cos(5 (t - a quarter turn)) is sin(5 t))
+        return r / (0.62 + 0.38 * s * (5.0 + ss * (-20.0 + 16.0 * ss)));
     }
     if (shape == 4) {
-        const float t = atan(-qy + 0.35 * r, qx), s = sin(t), c = cos(t);
+        const float ty = -qy + 0.35 * r, len = sqrt(ty * ty + qx * qx), s = ty / len, c = qx / len;
         const float rho = (2.0 - 2.0 * s + s * sqrt(abs(c)) / (s + 1.4)) / 2.4;
         return r / max(0.05, rho);
     }
@@ -271,8 +285,8 @@ vec4 transition(int type, ivec2 xy, ivec2 size) {
     }
     if (type == 17) {
         const float dx = float(x) + 0.5 - float(w) * 0.5, dy = float(y) + 0.5 - float(h) * 0.5;
-        // (atan(0, -0) is undefined here; the CPU's atan2 gives a half turn)
-        float ang = dx == 0.0 && dy == 0.0 ? 0.5 : atan(dx, -dy) / (2.0 * PI);
+        // (the angle of (-0, 0) is a half turn to the CPU's atan2)
+        float ang = dx == 0.0 && dy == 0.0 ? 0.5 : angleOf(dx, -dy) / (2.0 * PI);
         if (ang < 0.0) ang += 1.0;
         const float s = max(1e-3, soft), tt = uf * (1.0 + s);
         const float mb = 1.0 - smoothstepCpu(tt - s, tt, ang);

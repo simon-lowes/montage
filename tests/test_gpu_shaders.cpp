@@ -243,6 +243,9 @@ private slots:
         const int bound = boundForWriting(source);
         QVERIFY2(bound <= kMostBound, qPrintable(QString("%1 buffers and pictures, %2 at the most").arg(bound).arg(kMostBound)));
         if (name.endsWith(".comp")) QVERIFY(source.contains("barrier()") && bound > 1);
+        // (Direct3D's compiler works these out within 1e-5 and 1e-4 only: angleOf instead)
+        static const QRegularExpression angles("\\b(atan|asin|acos)\\s*\\(");
+        QVERIFY(!withoutComments(source).contains(angles));
     }
 
     // Every shader as it is shipped, compiled by Direct3D's compiler, with no graphics device needed.
@@ -374,6 +377,9 @@ private slots:
             QSKIP(why.c_str());
         }
         qInfo("on %s", gpu::deviceName().c_str());
+        // (CI's machines have no graphics card: what draws there says that it is the processor)
+        const QString device = QString::fromStdString(gpu::deviceName());
+        if (device.contains("llvmpipe") || device.contains("Basic Render")) QVERIFY(gpu::onProcessor());
         if (!gpu::takesSplats(&why)) QVERIFY2(why.find("cannot build") == std::string::npos, why.c_str());
         if (!gpu::runsNets(&why)) QSKIP(why.c_str());
         // A tiled linear layer, 8 outputs of each of 262152 rows of one input: 32769 tiles, one more than a row of
