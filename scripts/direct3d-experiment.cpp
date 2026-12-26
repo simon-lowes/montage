@@ -213,14 +213,19 @@ int main(int argc, char** argv) {
         s[3] = stopped ? -T : T;
     };
 #ifdef _WIN32
-    std::ifstream in(argv[1]); std::stringstream text; text << in.rdbuf(); const std::string hlsl = text.str();
     Dev D; D3D_FEATURE_LEVEL level = D3D_FEATURE_LEVEL_11_0;
     if (FAILED(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, 0, &level, 1, D3D11_SDK_VERSION, &D.d, nullptr, &D.c))) { std::puts("no device"); return 1; }
+    for (int arg = 1; arg + 1 < argc; arg += 2) {
+    std::ifstream in(argv[arg]); std::stringstream text; text << in.rdbuf(); const std::string hlsl = text.str(); const UINT flags = UINT(std::stoul(argv[arg + 1]));
+    std::printf("==== %s, flags %u\n", argv[arg], flags);
     ID3DBlob *code = nullptr, *said = nullptr;
-    if (FAILED(D3DCompile(hlsl.data(), hlsl.size(), "shader", nullptr, nullptr, "main", "cs_5_0", 0, 0, &code, &said))) { std::puts(said ? (const char*)said->GetBufferPointer() : "refused"); return 1; }
+    if (FAILED(D3DCompile(hlsl.data(), hlsl.size(), "shader", nullptr, nullptr, "main", "cs_5_0", flags, 0, &code, &said))) { std::puts(said ? (const char*)said->GetBufferPointer() : "refused"); continue; }
     D.d->CreateComputeShader(code->GetBufferPointer(), code->GetBufferSize(), nullptr, &D.cs);
+    if (arg == 1) { ID3DBlob* t = nullptr; if (SUCCEEDED(D3DDisassemble(code->GetBufferPointer(), code->GetBufferSize(), 0, nullptr, &t))) { std::string x((const char*)t->GetBufferPointer()); const size_t at = x.rfind("loop"); std::puts(x.substr(at > 4500 ? at - 4500 : 0).c_str()); } }
+#else
+    {
 #endif
-    for (const size_t batch : {size_t(124864), size_t(62208), size_t(499456)}) {
+    for (const size_t batch : {size_t(124864)}) {
         std::printf("batches of %zu\n", batch);
         std::vector<float> ref(size_t(w * h) * 4, 0.0f); for (size_t i = 3; i < ref.size(); i += 4) ref[i] = 1;
         size_t most = 0;
@@ -274,13 +279,18 @@ int main(int argc, char** argv) {
             for (int y = 0; y < h; ++y) for (int x = 0; x < w; ++x) { double p = 0; for (int c = 0; c < 4; ++c) p = std::max(p, double(std::fabs(st[size_t(y * w + x) * 4 + size_t(c)] - ref[size_t(y * w + x) * 4 + size_t(c)]))); over += p > 1e-3; if (p > worst) worst = p, wx = x, wy = y; }
             const float *g = &st[size_t(wy * w + wx) * 4], *q = &ref[size_t(wy * w + wx) * 4];
             std::printf("  batch %zu: %zu splats, %zu entries, %zu out of place; worst %.7g at %d,%d (%.9g %.9g %.9g %.9g, wanted %.9g %.9g %.9g %.9g), %zu over 0.001\n", k, nb, E, wrong, worst, wx, wy, g[0], g[1], g[2], g[3], q[0], q[1], q[2], q[3], over); std::fflush(stdout);
-            static int told = 0;
-            if (worst > 1e-3 && told++ < 2) { std::vector<float> again = before; const float* f = &before[size_t(wy * w + wx) * 4]; std::printf("    from %.9g %.9g %.9g %.9g:\n", f[0], f[1], f[2], f[3]); trace(wx, wy, again, lists[size_t(wy / 16 * tX + wx / 16)], true); }
+            int told = 0;  // (the pixels off, with the 8 by 1 they are in: what each held before and holds now)
+            for (int y = 0; y < h && told < 4 && arg == 1 && k < 4; ++y) for (int x = 0; x < w && told < 4; ++x) {
+                const size_t at4 = size_t(y * w + x) * 4 + 3; if (std::fabs(st[at4] - ref[at4]) < 1e-3) continue;
+                ++told; const int x0 = x / 8 * 8; std::printf("    %d,%d (tile's %d,%d):\n", x, y, x % 16, y % 16);
+                for (int xx = x0; xx < std::min(w, x0 + 8); ++xx) { const size_t c = size_t(y * w + xx) * 4 + 3; std::printf("      %d: before %.9g, now %.9g, wanted %.9g\n", xx, before[c], st[c], ref[c]); }
+            }
             if (last) apart(st, "  Direct3D");
 #else
             (void)last, (void)before;
 #endif
         }
         apart(ref, "  the same steps on the processor");
+    }
     }
 }

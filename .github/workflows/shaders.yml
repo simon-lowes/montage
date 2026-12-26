@@ -31,4 +31,5 @@ jobs:
           python scripts/check-direct3d-shaders.py --write hlsl
           g++ --version
           g++ -std=gnu++20 -O2 -static -Isrc scripts/direct3d-experiment.cpp src/render/SplatRender.cpp -o experiment.exe -ld3d11 -ld3dcompiler -ldxguid
-          ./experiment.exe hlsl/SplatsortComp.cs_5_0.hlsl
+          python scripts/direct3d-variants.py hlsl
+          ./experiment.exe hlsl/SplatsortComp.cs_5_0.hlsl 0 hlsl/SplatsortComp.cs_5_0.hlsl 4 hlsl/condition.hlsl 0 hlsl/noif.hlsl 0 hlsl/noifbreak.hlsl 0 hlsl/ends.hlsl 0
